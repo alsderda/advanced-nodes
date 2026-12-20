@@ -5,6 +5,7 @@ import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.migration.BlockUpgrade
+import alsderda.advancednodes.migration.LegacyMigration
 import alsderda.advancednodes.migration.MigrationRules
 import alsderda.advancednodes.policy.CpuOrder
 import alsderda.advancednodes.registry.AnBlocks
@@ -62,6 +63,7 @@ object SmokeScenarios {
         scenario("fill-first machine bank") { MachineBankChecks.run(level, base.offset(0, 0, -6), ::place, ::check) }
         if (AdvancedStorage.of(level.getBlockEntity(persisted.east())) != null) {
             // A second run on the same world: only check what the first one saved.
+            scenario("automatic migration") { checkLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload") { reloadCheck(level, persisted) }
         } else {
             scenario("set edit keeps foreign keys") { setEditKeepsTag(level) }
@@ -69,6 +71,7 @@ object SmokeScenarios {
             scenario("storage upgrade") { storageUpgrade(level, base) }
             scenario("legacy handler upgrade") { handlerUpgrade(level, base.offset(0, 0, 4)) }
             scenario("tag routing") { tagRouting(level, base.offset(0, 0, 8)) }
+            scenario("legacy setup") { saveLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
         }
         logger.info("SMOKE RESULT: {} passed, {} failed", passed, failed)
@@ -172,6 +175,54 @@ object SmokeScenarios {
         check("untagged Advanced set says so", "tooltip.advanced_nodes.no_tag" in tooltipKeys(untagged)) { tooltipKeys(untagged) }
         check("ordinary set shows a kept old tag", "tooltip.advanced_nodes.legacy_tag" in tooltipKeys(legacy)) { tooltipKeys(legacy) }
         check("ordinary set without a tag is untouched", tooltipKeys(plain).none { it.startsWith("tooltip.advanced_nodes") }) { tooltipKeys(plain) }
+    }
+
+    private fun oldSet(level: ServerLevel): ItemStack {
+        val stack = ItemStack(ModItems.PROCESSING_SET, 3)
+        ProcessingSet.setRecipe(stack, "Old recipe", listOf(RecipeIngredient(ItemStack(Items.RAW_IRON), 2)),
+            listOf(RecipeIngredient(ItemStack(Items.IRON_INGOT), 2)), 420, serial = true,
+            inputPositions = intArrayOf(4), registryAccess = level.registryAccess(), metadataAny = true)
+        // Write the fork #20 key directly, independently of the add-on tag editor.
+        net.minecraft.world.item.component.CustomData.update(net.minecraft.core.component.DataComponents.CUSTOM_DATA,
+            stack) { it.putString("recipeTag", "old_smelting") }
+        return stack
+    }
+
+    private fun saveLegacy(level: ServerLevel, pos: BlockPos) {
+        val plain = recipe(level, ModItems.PROCESSING_SET, Items.COBBLESTONE, Items.STONE)
+        place(level, pos, ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        val mixed = level.getBlockEntity(pos) as ProcessingStorageBlockEntity
+        mixed.setItem(7, oldSet(level))
+        mixed.setItem(1, plain.copy())
+        place(level, pos.east(), ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        (level.getBlockEntity(pos.east()) as ProcessingStorageBlockEntity).setItem(2, plain)
+        place(level, pos.south(), ModBlocks.MULTI_PROCESSING_HANDLER.defaultBlockState())
+        val carried = net.minecraft.world.SimpleContainer(oldSet(level), plain.copy())
+        LegacyMigration.convertSets(carried)
+        check("loose set conversion keeps data", ItemStack.matches(carried.getItem(0),
+            oldSet(level).transmuteCopy(AnItems.ADVANCED_PROCESSING_SET, 3)) && ItemStack.matches(carried.getItem(1), plain))
+    }
+
+    private fun checkLegacy(level: ServerLevel, pos: BlockPos) {
+        val original = level.getBlockEntity(pos)
+        val plain = level.getBlockEntity(pos.east())
+        val handler = level.getBlockEntity(pos.south())
+        LegacyMigration.tick()
+        val upgraded = AdvancedStorage.of(level.getBlockEntity(pos))!!
+        check("legacy stack and all recipe components preserved", ItemStack.matches(upgraded.entity.getItem(7),
+            oldSet(level).transmuteCopy(AnItems.ADVANCED_PROCESSING_SET, 3)))
+        check("mixed storage retains ordinary slot", ItemStack.matches(upgraded.entity.getItem(1),
+            recipe(level, ModItems.PROCESSING_SET, Items.COBBLESTONE, Items.STONE)))
+        check("migrated tag indexed", upgraded.tagIndex().single().tag == "old_smelting")
+        check("untagged neighbor stays ordinary", plain === level.getBlockEntity(pos.east()) &&
+            plain?.blockState?.block === ModBlocks.PROCESSING_STORAGE)
+        check("handler stays ordinary", handler === level.getBlockEntity(pos.south()) &&
+            handler?.blockState?.block === ModBlocks.MULTI_PROCESSING_HANDLER)
+        LegacyMigration.tick()
+        check("migration is idempotent", level.getBlockEntity(pos) === upgraded.entity &&
+            (AdvancedStorage.of(original) == null || original === upgraded.entity))
+        check("migration drops nothing", level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity::class.java,
+            net.minecraft.world.phys.AABB(pos).inflate(2.0)).isEmpty())
     }
 
     private fun storageUpgrade(level: ServerLevel, pos: BlockPos) {

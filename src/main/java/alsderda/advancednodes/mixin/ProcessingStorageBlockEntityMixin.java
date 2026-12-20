@@ -1,6 +1,7 @@
 package alsderda.advancednodes.mixin;
 
 import alsderda.advancednodes.AnHooks;
+import alsderda.advancednodes.migration.LegacyMigration;
 import alsderda.advancednodes.bridge.AdvancedStateHolder;
 import alsderda.advancednodes.storage.AdvancedStorage;
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity;
@@ -75,11 +76,13 @@ public abstract class ProcessingStorageBlockEntityMixin implements AdvancedState
 
     @Inject(method = "loadAdditional", at = @At("TAIL"))
     private void advancedNodes$load(ValueInput input, CallbackInfo ci) {
+        LegacyMigration.loaded((ProcessingStorageBlockEntity) (Object) this);
         advancedNodes$changed();
     }
 
     @Inject(method = "setLevel", at = @At("TAIL"))
     private void advancedNodes$setLevel(Level level, CallbackInfo ci) {
+        LegacyMigration.loaded((ProcessingStorageBlockEntity) (Object) this);
         advancedNodes$changed();
     }
 

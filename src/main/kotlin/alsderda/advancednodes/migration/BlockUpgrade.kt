@@ -91,6 +91,7 @@ object BlockUpgrade {
         val connectable = NodeConnectionHelper.getConnectable(level, pos)
         if (connectable != null) {
             for (other in connectable.getConnections().toList()) {
+                if (!level.isLoaded(other)) continue
                 val far = NodeConnectionHelper.getConnectable(level, other)
                 if (far == null) connectable.removeConnection(other) else far.addConnection(pos)
             }

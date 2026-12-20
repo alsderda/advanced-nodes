@@ -4,7 +4,7 @@ package alsderda.advancednodes.migration
  * What the Advanced Upgrade does, free of Minecraft so it can be tested. The world side
  * is [BlockUpgrade].
  *
- * Nothing is ever replaced on its own: a player uses the Upgrade on one block at a time.
+ * Legacy tagged storage also uses this upgrade automatically on load.
  * The block's saved data moves over unchanged, the Advanced blocks read the same keys.
  */
 object MigrationRules {

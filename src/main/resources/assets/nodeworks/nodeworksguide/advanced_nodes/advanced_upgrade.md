@@ -20,7 +20,7 @@ it stands. One kit is used up, none in creative.
 - A Processing Storage keeps its Sets. Sets that still carry a tag from an older Nodeworks build become Advanced Processing Sets with that tag.
 - A Multi-Processing Handler keeps its ticked recipes, Parallel, and an old **Distributed** or **Tags** setting from an older Nodeworks build.
 
-Nothing is changed without the kit, so a world opened with Advanced Nodes keeps every block as it was.
+Storage containing tagged Sets from older fork builds upgrades automatically when its chunk loads. Tagged Sets in your inventory and Ender Chest upgrade on login. Handlers still need a kit or a replacement.
 
 <Recipe id="advanced_nodes:advanced_upgrade" />
 

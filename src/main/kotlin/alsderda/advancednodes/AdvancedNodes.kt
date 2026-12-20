@@ -5,6 +5,7 @@ import alsderda.advancednodes.config.AnConfig
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.item.AdvancedUpgradeItem
+import alsderda.advancednodes.migration.LegacyMigration
 import alsderda.advancednodes.migration.MigrationRules
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.ResetSetPayload
@@ -58,6 +59,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         modBus.addListener(::registerPayloads)
 
         NeoForge.EVENT_BUS.addListener(::onServerTick)
+        NeoForge.EVENT_BUS.addListener(::onLogin)
         NeoForge.EVENT_BUS.addListener(::onServerStarted)
         NeoForge.EVENT_BUS.addListener(::onServerStopping)
         NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
@@ -98,11 +100,19 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
     }
 
     private fun onServerStopping(event: ServerStoppingEvent) {
+        LegacyMigration.clear()
         AdvancedHandlerTracker.reset()
         CpuOrder.apply(false)
     }
 
+    private fun onLogin(event: net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent) {
+        val player = event.entity as? ServerPlayer ?: return
+        LegacyMigration.convertSets(player.inventory)
+        LegacyMigration.convertSets(player.enderChestInventory)
+    }
+
     private fun onServerTick(event: ServerTickEvent.Post) {
+        LegacyMigration.tick()
         tick++
         AdvancedHandlerTracker.tick(tick)
     }

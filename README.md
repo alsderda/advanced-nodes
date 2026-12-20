@@ -1,6 +1,6 @@
 # Advanced Nodes
 
-**0.1.0-alpha.1 is an experimental development build.** Use a disposable world or a backup copy. End-to-end gameplay and migration from real saves still need testing.
+**0.1.0-alpha.2 is an experimental development build.** Use a disposable world or a backup copy. End-to-end gameplay and migration from real saves still need testing.
 
 A NeoForge add-on for the alsderda Nodeworks fork (Minecraft 26.1.2). It holds the features
 that used to be built into the fork:
@@ -59,7 +59,7 @@ The build stops with a message if the file is missing. Use the full jar, not `-s
 When the fork changes, rebuild its jar, update `nodeworks_fork_revision` in
 `gradle.properties` and `FORK_REVISION` in `BuildInfo.kt`, and run the checks below.
 
-Output: `build/libs/advanced-nodes-0.1.0-alpha.1.jar`.
+Output: `build/libs/advanced-nodes-0.1.0-alpha.2.jar`.
 
 ### Checks
 
@@ -104,25 +104,20 @@ current fork keeps their saved data but no longer uses it:
 - A Handler saved with **Distributed off** spreads batches as usual.
 - Processing Sets keep their old `recipeTag` data, and work as untagged sets.
 
-With Advanced Nodes installed, nothing changes on its own. Blocks are never replaced
-without you doing it. To get the old behaviour back:
+**Back up the world before installing both jars.** Test on a copy. Once converted,
+blocks and items use Advanced Nodes IDs. Restore the backup to return to the old build.
 
-1. **Back up the world first.**
-2. **Handlers.** Sneak and use an Advanced Upgrade Kit on each Multi-Processing Handler that used
-   Tags mode or Distributed off. It becomes an Advanced Multi-Processing Handler and keeps:
-   - facing, network and links
-   - ticked recipes and Parallel
-   - Tags mode with its tag, and Distributed off
-3. **Storage.** Sneak and use a kit on each Processing Storage that holds tagged sets. It becomes
-   an Advanced Processing Storage, and every set in it that carries an old tag becomes an
-   Advanced Processing Set with the same recipe and tag. Untagged sets stay ordinary.
-4. **Loose sets.** Craft a tagged set from your inventory with a name tag to make it
-   Advanced. The old tag shows in the ordinary set's tooltip until then.
-
-Instead of the kit, you can also craft an *unplaced* block with a kit.
-
-A Handler in Tags mode resolves its tag only from sets in **Advanced** Processing
-Storage. Upgrade the storage before expecting tagged sets to be picked up.
+1. **Storage converts automatically.** When a chunk loads, Processing Storage containing
+   an ordinary Processing Set with a legacy recipe tag becomes Advanced Processing Storage.
+   Only those tagged sets become Advanced Processing Sets. Their slots, stack counts,
+   recipes and tags stay intact. Other storage in the same cluster stays ordinary.
+   The server processes up to 32 queued blocks per tick and logs each upgrade.
+2. **Loose sets** in your inventory and Ender Chest convert on login. Other inventories
+   are not scanned. For a tagged set in a chest, move it into your inventory and log
+   back in, or craft it with a name tag.
+3. **Handlers stay as they are.** Craft an Advanced Multi-Processing Handler and select
+   the existing tag, or use an Advanced Upgrade Kit on the old handler to retain its
+   links, channels, recipe selections, Parallel, Tags and Distributed settings.
 
 ## How it works
 
@@ -157,7 +152,7 @@ What was checked for the tested pair:
 - Fork: 349 unit tests, jar build, fork-only server on a fresh world and on a reload, and
   fork-only on a world saved with Advanced Nodes (loads and saves, warns that
   `advanced_nodes` is missing).
-- Add-on: 25 unit tests, jar build, 87 in-world checks on a fresh world and 33 on the reload,
+- Add-on: 25 unit tests, jar build, 91 in-world checks on a fresh world and 40 on each of two reloads,
   all Mixins applied (14 fork classes changed). The dev client started with both mods
   with NeoForge's early loading window off (`earlyWindowControl = false` in
   `run/config/fml.toml`).
