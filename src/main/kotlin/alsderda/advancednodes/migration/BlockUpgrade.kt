@@ -76,7 +76,7 @@ object BlockUpgrade {
         if (newEntity is ProcessingStorageBlockEntity) {
             val slots = (0 until newEntity.containerSize).map { slot ->
                 val stack = newEntity.getItem(slot)
-                val ordinary = !stack.isEmpty && stack.item is ProcessingSet && stack.item !is AdvancedProcessingSet
+                val ordinary = !stack.isEmpty && stack.item is ProcessingSet && !AdvancedProcessingSet.isAdvanced(stack)
                 ordinary to (if (ordinary) AdvancedProcessingSet.getRecipeTag(stack) else "")
             }
             for (slot in MigrationRules.setsToUpgrade(slots)) {

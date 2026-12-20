@@ -16,8 +16,8 @@ Target the alsderda Nodeworks fork, starting from 1fc0cdd. Ship an independent N
 
 ## Extraction sequence
 
-1. Build the fork independently. Expose only the extension points needed for registration, discovery and policy choices. Keep all item movement and execution authoritative in Nodeworks.
-2. Build Advanced Nodes against the fork artifact. Check for the fork API explicitly since the original mod can share its version number. Never bundle Nodeworks.
+1. Build the fork independently, with no hooks or API for the add-on. Keep all item movement and execution authoritative in Nodeworks.
+2. Build Advanced Nodes against a built fork jar and change the fork's behavior with add-on owned Mixins. Check for the fork's exact classes and members at startup, since the original mod can share its version number. Never bundle Nodeworks.
 3. Move feature code, screens, payloads, guide text, assets and tests with their owners. Resolve tags to ordinary recipe identities. Respect explicit and Lua claims. Refresh bindings on edits, removal, unload and reload.
 4. Provide data-preserving upgrades for existing sets and a documented transition for storage and handlers. Preserve legacy settings until migration. Test on a copy of a world, never replace player blocks silently.
 5. Remove obsolete fork UI, packets and policy implementations. Keep compatibility reads where needed. Record the tested pair of revisions and build instructions.

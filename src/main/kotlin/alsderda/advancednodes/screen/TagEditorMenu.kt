@@ -24,7 +24,7 @@ class TagEditorMenu(syncId: Int, val hand: InteractionHand) : AbstractContainerM
      *  share their data, and the recipe editor keeps the tag on a copy it splits off. */
     fun applyTag(player: Player, tag: String) {
         val stack = player.getItemInHand(hand)
-        if (stack.item !is AdvancedProcessingSet) return
+        if (!AdvancedProcessingSet.isAdvanced(stack)) return
         AdvancedProcessingSet.setRecipeTag(stack, tag)
     }
 
@@ -32,13 +32,13 @@ class TagEditorMenu(syncId: Int, val hand: InteractionHand) : AbstractContainerM
      *  ordinary set. */
     fun reset(player: Player) {
         val stack = player.getItemInHand(hand)
-        if (stack.item !is AdvancedProcessingSet) return
+        if (!AdvancedProcessingSet.isAdvanced(stack)) return
         stack.remove(net.minecraft.core.component.DataComponents.CUSTOM_DATA)
     }
 
     override fun quickMoveStack(player: Player, index: Int): ItemStack = ItemStack.EMPTY
 
-    override fun stillValid(player: Player): Boolean = player.getItemInHand(hand).item is AdvancedProcessingSet
+    override fun stillValid(player: Player): Boolean = AdvancedProcessingSet.isAdvanced(player.getItemInHand(hand))
 
     companion object {
         fun clientFactory(syncId: Int, inventory: Inventory, data: TagEditorOpenData): TagEditorMenu =

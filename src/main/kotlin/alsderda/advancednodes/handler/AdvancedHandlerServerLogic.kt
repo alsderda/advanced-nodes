@@ -1,6 +1,5 @@
 package alsderda.advancednodes.handler
 
-import alsderda.advancednodes.block.AdvancedMultiProcessingHandlerBlockEntity
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
@@ -22,7 +21,7 @@ import net.minecraft.server.level.ServerPlayer
 object AdvancedHandlerServerLogic {
 
     /** Who else owns [tag] on [self]'s parent network, or null. */
-    fun tagClaimedBy(self: AdvancedMultiProcessingHandlerBlockEntity, tag: String, snapshot: NetworkSnapshot): String? {
+    fun tagClaimedBy(self: AdvancedHandler, tag: String, snapshot: NetworkSnapshot): String? {
         val owner = AdvancedHandlerTracker.tagOwners(snapshot.networkId ?: self.networkId, tag)
             .firstOrNull { it.blockPos != self.blockPos } ?: return null
         val pos = owner.blockPos
@@ -31,7 +30,7 @@ object AdvancedHandlerServerLogic {
 
     /** Bind the tag in place of the current one, or unbind it. A bind must find the tag
      *  on a set in the parent network's own storage and see no other Handler owning it. */
-    fun toggleTag(level: ServerLevel, self: AdvancedMultiProcessingHandlerBlockEntity, rawTag: String, selected: Boolean) {
+    fun toggleTag(level: ServerLevel, self: AdvancedHandler, rawTag: String, selected: Boolean) {
         val tag = RecipeTags.normalize(rawTag)
         if (tag.isEmpty()) return
         if (!selected) {
@@ -39,7 +38,7 @@ object AdvancedHandlerServerLogic {
             return
         }
         if (self.boundTag == tag) return
-        val snapshot = ProcessingHandlerServerLogic.parentSnapshot(level, self)
+        val snapshot = ProcessingHandlerServerLogic.parentSnapshot(level, self.entity)
         if (tag !in NetworkTags.tagByName(level, snapshot).values) return
         if (tagClaimedBy(self, tag, snapshot) != null) return
         self.setBoundTag(tag)
@@ -48,23 +47,23 @@ object AdvancedHandlerServerLogic {
     /** Switch between Recipes and Tags mode. Whatever another Handler or a script took
      *  while the mode was off, a tag or a set, is dropped from the list coming back, so
      *  two owners never share one. */
-    fun setTagMode(level: ServerLevel, self: AdvancedMultiProcessingHandlerBlockEntity, enabled: Boolean) {
+    fun setTagMode(level: ServerLevel, self: AdvancedHandler, enabled: Boolean) {
         if (self.tagMode == enabled) return
-        val snapshot = ProcessingHandlerServerLogic.parentSnapshot(level, self)
+        val snapshot = ProcessingHandlerServerLogic.parentSnapshot(level, self.entity)
         if (enabled) {
             val tag = self.boundTag
             if (tag.isNotEmpty() && tagClaimedBy(self, tag, snapshot) != null) self.setBoundTag("")
         } else {
             for (name in self.savedSetNames()) {
-                if (ProcessingHandlerServerLogic.claimedBy(level, self, name, snapshot) != null) self.unbindSet(name)
+                if (ProcessingHandlerServerLogic.claimedBy(level, self.entity, name, snapshot) != null) self.unbindSet(name)
             }
         }
         self.setTagMode(enabled)
     }
 
-    fun buildOpenData(level: ServerLevel, entity: AdvancedMultiProcessingHandlerBlockEntity): AdvancedHandlerOpenData {
-        val base = MultiProcessingHandlerServerLogic.buildOpenData(level, entity)
-        val snapshot = ProcessingHandlerServerLogic.parentSnapshot(level, entity)
+    fun buildOpenData(level: ServerLevel, entity: AdvancedHandler): AdvancedHandlerOpenData {
+        val base = MultiProcessingHandlerServerLogic.buildOpenData(level, entity.entity)
+        val snapshot = ProcessingHandlerServerLogic.parentSnapshot(level, entity.entity)
         val tagByName = NetworkTags.tagByName(level, snapshot)
         val tag = entity.boundTag
         // The packet carries a capped number of sets. In Tags mode the picked tag's sets
@@ -100,7 +99,7 @@ object AdvancedHandlerServerLogic {
     }
 
     /** Refreshes the open menu after a change so the lists follow without a reopen. */
-    fun pushStateSyncIfOpen(level: ServerLevel, player: ServerPlayer, entity: AdvancedMultiProcessingHandlerBlockEntity) {
+    fun pushStateSyncIfOpen(level: ServerLevel, player: ServerPlayer, entity: AdvancedHandler) {
         val menu = player.containerMenu as? AdvancedHandlerMenu ?: return
         if (menu.devicePos != entity.blockPos) return
         player.connection.send(

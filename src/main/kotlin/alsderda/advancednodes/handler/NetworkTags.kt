@@ -1,6 +1,6 @@
 package alsderda.advancednodes.handler
 
-import alsderda.advancednodes.block.AdvancedProcessingStorageBlockEntity
+import alsderda.advancednodes.storage.AdvancedStorage
 import alsderda.advancednodes.tag.TagResolution
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.network.NetworkSnapshot
@@ -32,7 +32,7 @@ object NetworkTags {
             val entry = level.getBlockEntity(storage.pos) as? ProcessingStorageBlockEntity ?: continue
             for (member in entry.clusterMembers()) {
                 if (!seen.add(member) || !level.isLoaded(member)) continue
-                val advanced = level.getBlockEntity(member) as? AdvancedProcessingStorageBlockEntity ?: continue
+                val advanced = AdvancedStorage.of(level.getBlockEntity(member)) ?: continue
                 copies.addAll(advanced.tagIndex())
             }
         }

@@ -3,16 +3,16 @@
 package alsderda.advancednodes.registry
 
 import alsderda.advancednodes.AdvancedNodes
-import alsderda.advancednodes.block.AdvancedMultiProcessingHandlerBlock
-import alsderda.advancednodes.block.AdvancedMultiProcessingHandlerBlockEntity
-import alsderda.advancednodes.block.AdvancedProcessingStorageBlock
-import alsderda.advancednodes.block.AdvancedProcessingStorageBlockEntity
-import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import alsderda.advancednodes.screen.TagEditorMenu
 import alsderda.advancednodes.screen.TagEditorOpenData
+import damien.nodeworks.block.MultiProcessingHandlerBlock
+import damien.nodeworks.block.ProcessingStorageBlock
+import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
+import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
+import damien.nodeworks.card.ProcessingSet
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Registry
 import net.minecraft.core.registries.BuiltInRegistries
@@ -33,19 +33,27 @@ import net.neoforged.neoforge.common.extensions.IMenuTypeExtension
 
 private fun id(path: String): Identifier = Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, path)
 
+/**
+ * The Advanced blocks are Nodeworks' own block classes registered under Advanced Nodes'
+ * ids, so Nodeworks treats them as what they are (a Processing Storage, a Multi-Processing
+ * Handler) everywhere. Advanced Nodes' Mixins tell them apart by these instances.
+ */
 object AnBlocks {
     lateinit var ADVANCED_PROCESSING_STORAGE: Block
         private set
     lateinit var ADVANCED_MULTI_PROCESSING_HANDLER: Block
         private set
 
+    fun isAdvancedStorage(block: Block): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && block === ADVANCED_PROCESSING_STORAGE
+    fun isAdvancedHandler(block: Block): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && block === ADVANCED_MULTI_PROCESSING_HANDLER
+
     internal fun register() {
         ADVANCED_PROCESSING_STORAGE = block(
-            "advanced_processing_storage", ::AdvancedProcessingStorageBlock,
+            "advanced_processing_storage", ::ProcessingStorageBlock,
             BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops(),
         )
         ADVANCED_MULTI_PROCESSING_HANDLER = block(
-            "advanced_multi_processing_handler", ::AdvancedMultiProcessingHandlerBlock,
+            "advanced_multi_processing_handler", ::MultiProcessingHandlerBlock,
             BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops().noOcclusion(),
         )
     }
@@ -62,13 +70,17 @@ object AnBlocks {
 }
 
 object AnItems {
+    /** Nodeworks' Processing Set item under Advanced Nodes' id, see
+     *  [alsderda.advancednodes.item.AdvancedProcessingSet]. */
     lateinit var ADVANCED_PROCESSING_SET: Item
         private set
     lateinit var ADVANCED_UPGRADE: Item
         private set
 
+    fun isAdvancedSet(item: Item): Boolean = ::ADVANCED_PROCESSING_SET.isInitialized && item === ADVANCED_PROCESSING_SET
+
     internal fun register() {
-        ADVANCED_PROCESSING_SET = item("advanced_processing_set", ::AdvancedProcessingSet, Item.Properties().stacksTo(64))
+        ADVANCED_PROCESSING_SET = item("advanced_processing_set", ::ProcessingSet, Item.Properties().stacksTo(64))
         ADVANCED_UPGRADE = item("advanced_upgrade", ::AdvancedUpgradeItem, Item.Properties().stacksTo(64))
     }
 
@@ -79,15 +91,23 @@ object AnItems {
     }
 }
 
+/**
+ * Advanced Nodes' block entity types. Each builds Nodeworks' own block entity, which
+ * Advanced Nodes' Mixin switches to this type when its block is the Advanced one, so the
+ * block saves and reloads as Advanced and Nodeworks still sees its own class.
+ */
 object AnBlockEntities {
-    lateinit var ADVANCED_PROCESSING_STORAGE: BlockEntityType<AdvancedProcessingStorageBlockEntity>
+    lateinit var ADVANCED_PROCESSING_STORAGE: BlockEntityType<ProcessingStorageBlockEntity>
         private set
-    lateinit var ADVANCED_MULTI_PROCESSING_HANDLER: BlockEntityType<AdvancedMultiProcessingHandlerBlockEntity>
+    lateinit var ADVANCED_MULTI_PROCESSING_HANDLER: BlockEntityType<MultiProcessingHandlerBlockEntity>
         private set
 
+    fun isAdvancedStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && type === ADVANCED_PROCESSING_STORAGE
+    fun isAdvancedHandler(type: BlockEntityType<*>): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && type === ADVANCED_MULTI_PROCESSING_HANDLER
+
     internal fun register() {
-        ADVANCED_PROCESSING_STORAGE = type("advanced_processing_storage", ::AdvancedProcessingStorageBlockEntity, AnBlocks.ADVANCED_PROCESSING_STORAGE)
-        ADVANCED_MULTI_PROCESSING_HANDLER = type("advanced_multi_processing_handler", ::AdvancedMultiProcessingHandlerBlockEntity, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER)
+        ADVANCED_PROCESSING_STORAGE = type("advanced_processing_storage", ::ProcessingStorageBlockEntity, AnBlocks.ADVANCED_PROCESSING_STORAGE)
+        ADVANCED_MULTI_PROCESSING_HANDLER = type("advanced_multi_processing_handler", ::MultiProcessingHandlerBlockEntity, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER)
     }
 
     private fun <T : net.minecraft.world.level.block.entity.BlockEntity> type(

@@ -1,32 +1,70 @@
 package alsderda.advancednodes
 
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.FieldVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+
 /**
- * Advanced Nodes builds on extension points only the alsderda Nodeworks fork has. Upstream
- * Nodeworks can share the fork's version number, so the mod version says nothing: the
- * check looks for the fork's API marker and its version instead, and stops the game with
- * a clear message rather than failing later on a missing method.
+ * Advanced Nodes' Mixins target code only the alsderda Nodeworks fork has. Upstream
+ * Nodeworks can share the fork's version number, so the mod version says nothing: this
+ * reads the installed Nodeworks classes (without loading them) and stops the game with a
+ * clear message when a member a Mixin needs is missing, rather than failing later inside
+ * a Mixin error.
  */
 object ForkCheck {
-    /** The lowest `damien.nodeworks.api.NodeworksExtensionApi.VERSION` this build needs. */
-    const val REQUIRED_API = 1
+
+    /** Class -> the fields and methods Advanced Nodes' Mixins need on it. */
+    internal val REQUIRED: Map<String, List<String>> = mapOf(
+        "damien/nodeworks/block/entity/MultiProcessingHandlerBlockEntity" to
+            listOf("legacyTagMode", "legacyRecipeTag", "legacyDistributed", "boundSetNames()", "handles()", "loadAdditional()", "saveAdditional()"),
+        "damien/nodeworks/block/entity/ProcessingStorageBlockEntity" to listOf("setItem()", "loadAdditional()"),
+        "damien/nodeworks/block/MultiProcessingHandlerBlock" to listOf("openMenu()"),
+        "damien/nodeworks/card/ProcessingSet" to listOf("use()", "appendHoverText()"),
+        "damien/nodeworks/card/ProcessingSet\$Companion" to listOf("setRecipe()"),
+        "damien/nodeworks/script/cpu/BlockHandlerRegistry" to listOf("byNetwork", "find()", "syncFromBE()", "unregisterByPos()"),
+        "damien/nodeworks/script/cpu/BlockProcessingHandler" to listOf("invokeBatches\$common()"),
+        "damien/nodeworks/script/cpu/BlockProcessingHandler\$Machine" to listOf("slots", "topPriority"),
+        "damien/nodeworks/script/cpu/BlockProcessingHandler\$StepSlot" to listOf("cards"),
+        "damien/nodeworks/script/cpu/MachineBank" to listOf("probes", "probed", "probeEnoughFor()", "plan()", "dispatch()"),
+        "damien/nodeworks/script/cpu/CpuSelection" to listOf("ORDER", "select()"),
+        "damien/nodeworks/script/SchedulerImpl" to listOf("pendingJobs"),
+        "damien/nodeworks/screen/ProcessingHandlerServerLogic" to listOf("claimedBy()"),
+        "damien/nodeworks/item/DiagnosticToolItem" to listOf("useOn()"),
+    )
 
     /** Null when the installed Nodeworks will do, otherwise what is wrong. */
-    fun problem(): String? {
-        val api = try {
-            Class.forName("damien.nodeworks.api.NodeworksExtensionApi")
-        } catch (_: ClassNotFoundException) {
-            return "Advanced Nodes needs the alsderda fork of Nodeworks (extension API $REQUIRED_API or later). " +
-                "The installed Nodeworks has no extension API, it is probably the upstream build."
+    fun problem(loader: ClassLoader = ForkCheck::class.java.classLoader): String? {
+        val missing = ArrayList<String>()
+        for ((owner, members) in REQUIRED) {
+            val found = members(loader, owner)
+            if (found == null) {
+                missing += owner.replace('/', '.')
+                continue
+            }
+            for (member in members) if (member !in found) missing += "${owner.substringAfterLast('/')}.$member"
         }
-        val version = try {
-            api.getField("VERSION").getInt(null)
-        } catch (_: ReflectiveOperationException) {
-            val instance = api.getField("INSTANCE").get(null)
-            api.getMethod("getVERSION").invoke(instance) as Int
-        }
-        if (version < REQUIRED_API) {
-            return "Advanced Nodes needs Nodeworks extension API $REQUIRED_API or later, the installed fork has $version."
-        }
-        return null
+        if (missing.isEmpty()) return null
+        return "Advanced Nodes needs the alsderda fork of Nodeworks (${BuildInfo.FORK_VERSION}, tested at ${BuildInfo.FORK_REVISION}). " +
+            "The installed Nodeworks lacks: ${missing.joinToString()}. It is probably the upstream build or a different fork revision."
+    }
+
+    /** Field names and `method()` names of [owner], null when the class isn't there. */
+    private fun members(loader: ClassLoader, owner: String): Set<String>? {
+        val bytes = loader.getResourceAsStream("$owner.class")?.use { it.readBytes() } ?: return null
+        val out = HashSet<String>()
+        ClassReader(bytes).accept(object : ClassVisitor(Opcodes.ASM9) {
+            override fun visitField(access: Int, name: String, descriptor: String, signature: String?, value: Any?): FieldVisitor? {
+                out += name
+                return null
+            }
+
+            override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?): MethodVisitor? {
+                out += "$name()"
+                return null
+            }
+        }, ClassReader.SKIP_CODE)
+        return out
     }
 }

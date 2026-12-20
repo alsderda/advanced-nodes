@@ -8,8 +8,12 @@ version = "${version}"
 displayName = "Advanced Nodes"
 description = '''
 Tag-based processing sets, a tag-indexed Processing Storage and a tag-routing Multi-Processing Handler for the Nodeworks fork.
-Requires Nodeworks fork ${nodeworks_fork_version} or newer (extension API ${nodeworks_api_version}).
+Requires the alsderda Nodeworks fork ${nodeworks_fork_version} (tested at ${nodeworks_fork_revision}). Upstream Nodeworks is not supported.
 '''
+
+# Advanced Nodes changes Nodeworks behaviour only through these Mixins.
+[[mixins]]
+config = "advanced_nodes.mixins.json"
 
 [[dependencies.advanced_nodes]]
 modId = "nodeworks"

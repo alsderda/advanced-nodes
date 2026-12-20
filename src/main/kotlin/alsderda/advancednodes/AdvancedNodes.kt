@@ -1,10 +1,9 @@
 package alsderda.advancednodes
 
-import alsderda.advancednodes.block.AdvancedMultiProcessingHandlerBlockEntity
+import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.config.AnConfig
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
-import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.migration.MigrationRules
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
@@ -20,10 +19,8 @@ import alsderda.advancednodes.registry.AnCreativeTab
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.screen.TagEditorMenu
-import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.Registries
-import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionResult
@@ -35,7 +32,6 @@ import net.neoforged.fml.config.ModConfig
 import net.neoforged.fml.event.config.ModConfigEvent
 import net.neoforged.fml.loading.FMLEnvironment
 import net.neoforged.neoforge.common.NeoForge
-import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
 import net.neoforged.neoforge.event.server.ServerStartedEvent
 import net.neoforged.neoforge.event.server.ServerStoppingEvent
@@ -65,12 +61,11 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NeoForge.EVENT_BUS.addListener(::onServerStarted)
         NeoForge.EVENT_BUS.addListener(::onServerStopping)
         NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
-        NeoForge.EVENT_BUS.addListener(::onTooltip)
 
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
             alsderda.advancednodes.client.AnClient.register(modBus)
         }
-        logger.info("Advanced Nodes initialized on Nodeworks extension API")
+        logger.info("Advanced Nodes initialized, Nodeworks fork checked")
     }
 
     private fun onRegister(event: RegisterEvent) {
@@ -124,15 +119,6 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         event.isCanceled = true
     }
 
-    /** A tag an earlier fork build put on an ordinary set is kept but unused. */
-    private fun onTooltip(event: ItemTooltipEvent) {
-        val stack = event.itemStack
-        if (stack.item !is damien.nodeworks.card.ProcessingSet || stack.item is AdvancedProcessingSet) return
-        val tag = AdvancedProcessingSet.getRecipeTag(stack)
-        if (tag.isEmpty()) return
-        event.toolTip.add(Component.translatable("tooltip.advanced_nodes.legacy_tag", tag).withStyle(ChatFormatting.GOLD))
-    }
-
     private fun registerPayloads(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar("1")
 
@@ -175,10 +161,10 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         }
     }
 
-    private fun handlerFor(player: net.minecraft.world.entity.player.Player, pos: BlockPos): Pair<ServerLevel, AdvancedMultiProcessingHandlerBlockEntity>? {
+    private fun handlerFor(player: net.minecraft.world.entity.player.Player, pos: BlockPos): Pair<ServerLevel, AdvancedHandler>? {
         val level = player.level() as? ServerLevel ?: return null
         if (!player.blockPosition().closerThan(pos, 8.0)) return null
-        val entity = level.getBlockEntity(pos) as? AdvancedMultiProcessingHandlerBlockEntity ?: return null
+        val entity = AdvancedHandler.of(level.getBlockEntity(pos)) ?: return null
         return level to entity
     }
 }

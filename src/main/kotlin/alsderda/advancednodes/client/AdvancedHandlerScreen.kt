@@ -1,6 +1,7 @@
 package alsderda.advancednodes.client
 
-import alsderda.advancednodes.block.AdvancedMultiProcessingHandlerBlockEntity
+import alsderda.advancednodes.handler.AdvancedHandler
+import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import alsderda.advancednodes.network.SetDistributedPayload
 import alsderda.advancednodes.network.SetTagModePayload
 import alsderda.advancednodes.network.ToggleTagPayload
@@ -201,9 +202,11 @@ class AdvancedHandlerScreen(
         addRenderableWidget(output)
     }
 
-    private fun entity(): AdvancedMultiProcessingHandlerBlockEntity? {
+    private fun entity(): MultiProcessingHandlerBlockEntity? = advanced()?.entity
+
+    private fun advanced(): AdvancedHandler? {
         val level = Minecraft.getInstance().level ?: return null
-        return level.getBlockEntity(menu.devicePos) as? AdvancedMultiProcessingHandlerBlockEntity
+        return AdvancedHandler.of(level.getBlockEntity(menu.devicePos))
     }
 
     private fun pretty(color: DyeColor): String =
@@ -224,9 +227,9 @@ class AdvancedHandlerScreen(
 
     /** The one tag of tag mode as a list of none or one, so it diffs like [boundNames]. */
     private fun boundTags(): List<String> =
-        listOfNotNull((entity()?.boundTag ?: menu.boundTag).takeIf { it.isNotEmpty() })
+        listOfNotNull((advanced()?.boundTag ?: menu.boundTag).takeIf { it.isNotEmpty() })
 
-    private fun tagMode(): Boolean = entity()?.tagMode ?: menu.tagMode
+    private fun tagMode(): Boolean = advanced()?.tagMode ?: menu.tagMode
 
     /** What the list shows: the sets of Recipes mode, the tags to pick from, or the
      *  sets of the picked tag. */
@@ -635,7 +638,7 @@ class AdvancedHandlerScreen(
             "One recipe at a time, other crafts wait or run elsewhere",
         )
         drawToggle(
-            graphics, mouseX, mouseY, distributedToggleBounds(), "Distributed", be?.distributed != false,
+            graphics, mouseX, mouseY, distributedToggleBounds(), "Distributed", advanced()?.distributed != false,
             "A craft's batches are shared out over the machines",
             "A craft fills one machine before the next, an idle machine first",
         )
@@ -763,7 +766,7 @@ class AdvancedHandlerScreen(
         val (dx, dy, dw, dh) = distributedToggleBounds().toList()
         if (mx in dx until dx + dw && my in dy until dy + dh) {
             playClickSound()
-            val enabled = entity()?.distributed == false
+            val enabled = advanced()?.distributed == false
             PlatformServices.clientNetworking.sendToServer(SetDistributedPayload(menu.devicePos, enabled))
             return true
         }

@@ -1,6 +1,6 @@
 package alsderda.advancednodes.screen
 
-import alsderda.advancednodes.block.AdvancedMultiProcessingHandlerBlockEntity
+import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.registry.AnMenus
 import damien.nodeworks.screen.BlockBackedMenu
 import net.minecraft.core.BlockPos
@@ -56,7 +56,7 @@ class AdvancedHandlerMenu(
             return menu
         }
 
-        fun createServer(syncId: Int, playerInventory: Inventory, entity: AdvancedMultiProcessingHandlerBlockEntity): AdvancedHandlerMenu =
+        fun createServer(syncId: Int, playerInventory: Inventory, entity: AdvancedHandler): AdvancedHandlerMenu =
             AdvancedHandlerMenu(syncId, entity.blockPos)
     }
 

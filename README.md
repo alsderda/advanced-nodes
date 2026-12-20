@@ -21,55 +21,78 @@ In-game docs are under *Advanced Nodes* in the Nodeworks guide.
 
 ## Requirements
 
-- Nodeworks **fork** build with extension API 1 or newer. Upstream Nodeworks lacks
-  the API, and the add-on refuses to load without it.
+- The alsderda Nodeworks **fork** (`alsderda/nodeworks`), at the tested revision below or a
+  build with the same classes and members. Advanced Nodes changes the fork with its own
+  Mixins, so it needs the fork's exact class layout. At startup it checks every class and
+  member its Mixins touch and refuses to load with a clear message if one is missing.
+  Upstream Nodeworks is not supported.
 - NeoForge 26.1.2.109+, Kotlin for Forge 6.3+, GuideME (as for Nodeworks).
 - Advanced Nodes does not bundle Nodeworks. Install both jars.
+
+The fork needs nothing from Advanced Nodes and runs fine without it.
 
 ## Tested revision pair
 
 | Repo | Revision |
 | --- | --- |
-| Nodeworks fork (`alsderda/nodeworks`, branch `t3/split-fixes-and-addon`) | `934d5bf` |
-| Advanced Nodes | 70ec9c8 plus the upgrade rollback fix in this revision |
+| Nodeworks fork (`alsderda/nodeworks`, branch `t3/split-fixes-and-addon`) | `3a3e09c` |
+| Advanced Nodes | this revision |
 
 ## Building
 
-The add-on compiles against the fork's published jar, `damien.nodeworks:nodeworks-fork`
-from Maven local.
+The add-on compiles against a built fork jar. Nothing is published to Maven.
 
 ```sh
 # 1. In the Nodeworks fork checkout
-sh ./gradlew :common:test :neoforge:build :neoforge:publishToMavenLocal
+sh ./gradlew :common:test :neoforge:build
+#    -> neoforge/build/libs/nodeworks-0.11.3.jar
 
-# 2. Here
-./gradlew build            # compile, unit tests, jar
-./gradlew runSmokeServer   # in-world checks, see below
+# 2. Here, pointing at that jar
+./gradlew build -Pnodeworks_fork_jar=/path/to/nodeworks/neoforge/build/libs/nodeworks-0.11.3.jar
 ```
 
-Outputs:
+The jar path comes from, in order: the `NODEWORKS_FORK_JAR` environment variable, the
+`nodeworks_fork_jar` Gradle property (`-P`, `~/.gradle/gradle.properties`, or this repo's
+`gradle.properties`, whose default is `../nodeworks/neoforge/build/libs/nodeworks-0.11.3.jar`).
+The build stops with a message if the file is missing. Use the full jar, not `-slim.jar`.
 
-- add-on jar: `build/libs/advanced-nodes-0.1.0-alpha.1.jar`
-- fork jar: `neoforge/build/libs/nodeworks-0.11.3.jar` in the fork, also published as
-  `~/.m2/repository/damien/nodeworks/nodeworks-fork/0.11.3/`
+When the fork changes, rebuild its jar, update `nodeworks_fork_revision` in
+`gradle.properties` and `FORK_REVISION` in `BuildInfo.kt`, and run the checks below.
 
-Bump `nodeworks_fork_version` in `gradle.properties` when the fork's version changes.
+Output: `build/libs/advanced-nodes-0.1.0-alpha.1.jar`.
 
-### Smoke server
+### Checks
 
-`runSmokeServer` boots a dedicated server on a throwaway world in `run/smoke`, runs
-in-world checks, and stops. They cover:
+```sh
+J=-Pnodeworks_fork_jar=/path/to/nodeworks-0.11.3.jar
+./gradlew build $J                     # unit tests
+rm -rf run/smoke/world run/smoke/.mixin.out
+./gradlew runSmokeServer $J            # fresh world: in-world checks with both mods
+./gradlew runSmokeServer $J            # again: reload checks on the same world
+scripts/fork-only-smoke.sh --fresh /path/to/nodeworks-0.11.3.jar   # fork alone, new world
+scripts/fork-only-smoke.sh /path/to/nodeworks-0.11.3.jar           # fork alone, reload
+```
 
-- CPU order
-- set edits keeping tags
-- storage and legacy-handler upgrades
-- tag routing: resolution, duplicate tag claims, name bindings outranking tags,
-  retag, removal, mode switches, handler removal
+`runSmokeServer` boots a dedicated server on a throwaway world in `run/smoke`, runs the
+in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They cover:
 
-Look for `SMOKE RESULT: <n> passed, 0 failed` in the log.
+- every Mixin target class loading with its Mixins applied
+- CPU order, on and off
+- set tooltips and set edits keeping tags
+- storage and legacy-handler upgrades, the block entity type switch, and settings saved
+  under the old keys
+- tag routing: resolution, duplicate claims, name bindings outranking tags, retag,
+  removal, mode switches, handler removal, claim labels, Diagnostic Tool lines
+- the real `MachineBank` with Distributed on (spread) and off (fill first, early probe stop,
+  no waiting for peers, overflow)
+- on the second run: Advanced blocks reloading as Advanced with their settings
 
-Run it a second time without deleting `run/smoke/world` to check a reload: the first run
-leaves a configured handler and storage behind. Delete `run/smoke/world` to start over.
+The smoke server also writes every class a Mixin changed to `run/smoke/.mixin.out`, so you
+can inspect what applied with `javap`.
+
+`scripts/fork-only-smoke.sh` starts the fork jar with Advanced Nodes left off the mod
+list, waits for the world, then stops it with SIGTERM so it saves. It fails if
+`advanced_nodes` was loaded.
 
 ## Moving from a fork build that had tags built in
 
@@ -101,36 +124,50 @@ Instead of the kit, you can also craft an *unplaced* block with a kit.
 A Handler in Tags mode resolves its tag only from sets in **Advanced** Processing
 Storage. Upgrade the storage before expecting tagged sets to be picked up.
 
-## How it fits the fork
+## How it works
 
-The add-on uses only the fork's extension API (`docs/extension-api.md` in the fork):
+Advanced Nodes changes the fork with NeoForge Mixins declared in
+`advanced_nodes.mixins.json`. The fork has no hooks for it.
 
-- **Tag routing.** A tag resolves to ordinary recipe ids. The handler reports them as
-  rule-picked sets (`derivedSetNames`).
-- **Claims.** Nodeworks's own claims come first:
+- **Blocks and item.** The Advanced blocks and set are instances of the fork's own classes,
+  registered under `advanced_nodes` ids. A Mixin on each block entity's constructor gives it
+  Advanced Nodes' block entity type when its block is the Advanced one, so it saves and
+  reloads as Advanced. The Advanced state (Tags mode, tag, Distributed) sits in a Mixin field,
+  saved under the same keys older fork builds used.
+- **Tag routing.** A tag resolves to ordinary recipe ids. Advanced Nodes keeps its tag
+  claims in its own registry and merges them below the fork's `BlockHandlerRegistry`:
   - a set bound by name on any Handler stays there
   - a Lua handler registered for a recipe name still wins at dispatch
   - one Handler per network owns a tag, and the first rule to pick a set keeps it
-- **Refresh.** Resolutions are refreshed:
-  - on the next tick after any change to an Advanced Processing Storage
-  - every 2 s for everything else: chunks loading or unloading, bindings elsewhere,
-    and reloads
-- **Distributed** maps to the fork's `MachineDispatch` policy. **CPU order** uses
-  `CpuSelection.setOrder`. Eligibility stays with Nodeworks.
+- **Refresh.** Resolutions are refreshed on the next tick after any change to an Advanced
+  Processing Storage, and every 2 s for everything else: chunks loading or unloading,
+  bindings elsewhere, and reloads.
+- **Distributed off.** While an Advanced handler with Distributed off dispatches, Mixins on
+  `BlockProcessingHandler` and `MachineBank` order idle machines first, fill one machine
+  before the next, stop probing once enough fits, and skip waiting for peers.
+- **CPU order.** A Mixin on `CpuSelection.select` swaps its order for smallest fitting first
+  while `smallestCpuFirst` is on. Eligibility stays with Nodeworks.
+
+No access transformers are used. Item movement, execution and recovery stay in Nodeworks.
 
 ## Verification status
 
 What was checked for the tested pair:
 
-- Fork: 358 unit tests, jar build, fork-only dedicated server start.
-- Add-on: 32 unit tests, jar build, server start with both mods, 47 in-world checks including rejected placement recovery, plus
-  4 reload checks. The dev client initialized both mods with NeoForge’s early loading window disabled.
+- Fork: 349 unit tests, jar build, fork-only server on a fresh world and on a reload, and
+  fork-only on a world saved with Advanced Nodes (loads and saves, warns that
+  `advanced_nodes` is missing).
+- Add-on: 25 unit tests, jar build, 87 in-world checks on a fresh world and 33 on the reload,
+  all Mixins applied (14 fork classes changed). The dev client started with both mods
+  with NeoForge's early loading window off (`earlyWindowControl = false` in
+  `run/config/fml.toml`).
 
 Not yet verified in game:
 
-- client screens, tag editor UI, textures and models
+- client screens, tag editor UI, textures and models; the client was not taken into a world
 - a real craft through a tag-routed handler
-- Distributed dispatch on real machines
+- Distributed off with real machines and a real craft (checked on `MachineBank` directly)
+- the Diagnostic Tool used on a block (checked through its hooks)
 - wireless (Receiver Antenna) networks
 - reloading during a running job
 - upgrading a copy of a real world from an earlier fork build

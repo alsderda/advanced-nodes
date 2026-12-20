@@ -1,0 +1,159 @@
+package alsderda.advancednodes
+
+import alsderda.advancednodes.handler.AdvancedHandler
+import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
+import alsderda.advancednodes.handler.AdvancedHandlerTracker
+import alsderda.advancednodes.handler.AnTagRegistry
+import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.registry.AnBlockEntities
+import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.screen.AdvancedHandlerMenu
+import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
+import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
+import damien.nodeworks.platform.PlatformServices
+import net.minecraft.core.BlockPos
+import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.entity.BlockEntityType
+import net.minecraft.world.level.block.state.BlockState
+import java.util.UUID
+
+/**
+ * What Advanced Nodes' Mixins (Java, `alsderda.advancednodes.mixin`) call into. Each hook
+ * leaves Nodeworks' own behaviour alone for every block entity, item and call that isn't
+ * Advanced Nodes'.
+ */
+object AnHooks {
+
+    // ---- Block entity types --------------------------------------------------
+
+    /** The type a Nodeworks Multi-Processing Handler block entity is built with: Advanced
+     *  Nodes' for the Advanced Handler block, Nodeworks' [type] otherwise. */
+    @JvmStatic
+    fun handlerType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
+        if (AnBlocks.isAdvancedHandler(state.block)) AnBlockEntities.ADVANCED_MULTI_PROCESSING_HANDLER else type
+
+    /** As [handlerType], for the Processing Storage block entity. */
+    @JvmStatic
+    fun storageType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
+        if (AnBlocks.isAdvancedStorage(state.block)) AnBlockEntities.ADVANCED_PROCESSING_STORAGE else type
+
+    // ---- Handler block entity ------------------------------------------------
+
+    @JvmStatic
+    fun boundSetNames(entity: MultiProcessingHandlerBlockEntity): List<String>? = AdvancedHandler.of(entity)?.boundSetNames()
+
+    @JvmStatic
+    fun handles(entity: MultiProcessingHandlerBlockEntity, apiName: String): Boolean? = AdvancedHandler.of(entity)?.handles(apiName)
+
+    @JvmStatic
+    fun saveHandler(entity: MultiProcessingHandlerBlockEntity, output: net.minecraft.world.level.storage.ValueOutput) {
+        AdvancedHandler.of(entity)?.save(output)
+    }
+
+    /** True when [entity] is Advanced: its settings were read, the caller clears the
+     *  copies Nodeworks keeps as legacy settings so they aren't written twice. */
+    @JvmStatic
+    fun loadHandler(entity: MultiProcessingHandlerBlockEntity, input: net.minecraft.world.level.storage.ValueInput): Boolean {
+        val advanced = AdvancedHandler.of(entity) ?: return false
+        advanced.load(input)
+        return true
+    }
+
+    /** Nodeworks' Multi-Processing Handler block opens its menu. True when Advanced Nodes
+     *  opened its own instead. */
+    @JvmStatic
+    fun openHandlerMenu(block: Block, level: ServerLevel, player: ServerPlayer, entity: ProcessingHandlerBlockEntity): Boolean {
+        if (!AnBlocks.isAdvancedHandler(block)) return false
+        val advanced = AdvancedHandler.of(entity) ?: return true
+        val openData = AdvancedHandlerServerLogic.buildOpenData(level, advanced)
+        PlatformServices.menu.openExtendedMenu(
+            player,
+            Component.translatable("container.advanced_nodes.advanced_multi_processing_handler"),
+            openData,
+            AdvancedHandlerOpenData.STREAM_CODEC,
+            { syncId, inv, _ -> AdvancedHandlerMenu.createServer(syncId, inv, advanced) },
+        )
+        return true
+    }
+
+    // ---- Handler registry ----------------------------------------------------
+
+    /** Nodeworks re-registered [handler]'s name bindings. */
+    @JvmStatic
+    fun afterRegistrySync(handler: ProcessingHandlerBlockEntity) {
+        val advanced = AdvancedHandler.of(handler) ?: return
+        AnTagRegistry.sync(advanced)
+        if (handler.level is ServerLevel) AdvancedHandlerTracker.add(advanced)
+    }
+
+    @JvmStatic
+    fun afterUnregister(pos: BlockPos) = AnTagRegistry.unregisterByPos(pos)
+
+    @JvmStatic
+    fun afterRegistryReset() = AnTagRegistry.reset()
+
+    /** Nodeworks found no name binding for [apiName]: a tag claim, or null. */
+    @JvmStatic
+    fun findDerived(networkId: UUID?, apiName: String): BlockPos? = AnTagRegistry.findDerived(networkId, apiName)
+
+    @JvmStatic
+    fun handlersOnNetwork(networkId: UUID?, bound: Map<String, BlockPos>): Map<String, BlockPos> = AnTagRegistry.merged(networkId, bound)
+
+    /** Nodeworks' claim label for [apiName], with the tag added when a tag holds the set. */
+    @JvmStatic
+    fun claimLabel(level: ServerLevel, networkId: UUID?, apiName: String, label: String?): String? {
+        if (label == null || AnTagRegistry.findBound(networkId, apiName) != null) return label
+        val owner = AnTagRegistry.findDerived(networkId, apiName) ?: return label
+        val note = AdvancedHandler.of(level.getBlockEntity(owner))?.claimNote().orEmpty()
+        return if (note.isEmpty()) label else "$label ($note)"
+    }
+
+    // ---- Diagnostic Tool -----------------------------------------------------
+
+    private val pendingDiagnosticLine = ThreadLocal<String?>()
+
+    /** The Diagnostic Tool lists a Multi-Processing Handler's sets: a Tags-mode Handler
+     *  lists what its tag resolved to, and its binding line names the tag. */
+    @JvmStatic
+    fun diagnosticNames(entity: MultiProcessingHandlerBlockEntity, names: List<String>): List<String> {
+        val advanced = AdvancedHandler.of(entity)
+        val line = advanced?.diagnosticLine()
+        pendingDiagnosticLine.set(line)
+        if (advanced == null || line == null) return names
+        return (names + advanced.derivedSetNames()).distinct()
+    }
+
+    /** Swaps Nodeworks' binding line ("Recipes: n" or "Not bound") for the one
+     *  [diagnosticNames] prepared, once. */
+    @JvmStatic
+    fun diagnosticDetail(detail: Any?): Any? {
+        val line = pendingDiagnosticLine.get() ?: return detail
+        if (detail !is String || !(detail.startsWith("Recipes: ") || detail == "Not bound")) return detail
+        pendingDiagnosticLine.remove()
+        return line
+    }
+
+    @JvmStatic
+    fun diagnosticReset() = pendingDiagnosticLine.remove()
+
+    // ---- Processing Sets -----------------------------------------------------
+
+    private val heldTag = ThreadLocal<String?>()
+
+    /** Nodeworks is about to write a recipe into [stack]: remember its tag. */
+    @JvmStatic
+    fun beforeSetRecipe(stack: ItemStack) = heldTag.set(AdvancedProcessingSet.getRecipeTag(stack))
+
+    /** Put the tag back should the recipe write have dropped it. */
+    @JvmStatic
+    fun afterSetRecipe(stack: ItemStack) {
+        val tag = heldTag.get()
+        heldTag.remove()
+        if (!tag.isNullOrEmpty() && AdvancedProcessingSet.getRecipeTag(stack).isEmpty()) AdvancedProcessingSet.setRecipeTag(stack, tag)
+    }
+}

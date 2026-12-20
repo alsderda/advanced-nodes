@@ -1,6 +1,5 @@
 package alsderda.advancednodes.handler
 
-import alsderda.advancednodes.block.AdvancedMultiProcessingHandlerBlockEntity
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -14,17 +13,16 @@ object AdvancedHandlerTracker {
     /** How often, in ticks, a Handler re-resolves without being told to. */
     const val REFRESH_INTERVAL = 40L
 
-    private val loaded: MutableSet<AdvancedMultiProcessingHandlerBlockEntity> = ConcurrentHashMap.newKeySet()
+    private val loaded: MutableSet<AdvancedHandler> = ConcurrentHashMap.newKeySet()
 
     @Volatile
     private var dirty = true
 
-    fun add(handler: AdvancedMultiProcessingHandlerBlockEntity) {
-        loaded.add(handler)
-        dirty = true
+    fun add(handler: AdvancedHandler) {
+        if (loaded.add(handler)) dirty = true
     }
 
-    fun remove(handler: AdvancedMultiProcessingHandlerBlockEntity) {
+    fun remove(handler: AdvancedHandler) {
         loaded.remove(handler)
     }
 
@@ -47,7 +45,7 @@ object AdvancedHandlerTracker {
     }
 
     /** The loaded Handlers in Tags mode on [networkId] holding [tag], for the claim rule. */
-    fun tagOwners(networkId: java.util.UUID?, tag: String): List<AdvancedMultiProcessingHandlerBlockEntity> {
+    fun tagOwners(networkId: java.util.UUID?, tag: String): List<AdvancedHandler> {
         if (networkId == null || tag.isEmpty()) return emptyList()
         return loaded.filter { !it.isRemoved && it.tagMode && it.boundTag == tag && it.networkId == networkId }
     }

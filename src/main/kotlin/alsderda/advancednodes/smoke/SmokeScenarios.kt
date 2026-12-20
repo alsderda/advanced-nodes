@@ -1,14 +1,16 @@
 package alsderda.advancednodes.smoke
 
-import alsderda.advancednodes.block.AdvancedMultiProcessingHandlerBlockEntity
-import alsderda.advancednodes.block.AdvancedProcessingStorageBlockEntity
+import alsderda.advancednodes.bridge.AdvancedStateHolder
+import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.migration.BlockUpgrade
 import alsderda.advancednodes.migration.MigrationRules
 import alsderda.advancednodes.policy.CpuOrder
 import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnItems
+import alsderda.advancednodes.storage.AdvancedStorage
 import alsderda.advancednodes.tag.TagResolution
 import damien.nodeworks.block.ProcessingHandlerBlock
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
@@ -20,8 +22,9 @@ import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
+import damien.nodeworks.script.cpu.CpuFeasibility
 import damien.nodeworks.script.cpu.CpuSelection
-import damien.nodeworks.script.cpu.MachineDispatch
+import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.nbt.CompoundTag
@@ -54,12 +57,15 @@ object SmokeScenarios {
         // High in the air at spawn, away from anything the flat world generates.
         val base = BlockPos(0, 200, 0)
         val persisted = base.offset(0, 0, 12)
+        scenario("mixins applied") { mixinsApplied() }
         scenario("CPU order") { cpuOrder() }
-        if (level.getBlockEntity(persisted.east()) is AdvancedProcessingStorageBlockEntity) {
+        scenario("fill-first machine bank") { MachineBankChecks.run(level, base.offset(0, 0, -6), ::place, ::check) }
+        if (AdvancedStorage.of(level.getBlockEntity(persisted.east())) != null) {
             // A second run on the same world: only check what the first one saved.
             scenario("reload") { reloadCheck(level, persisted) }
         } else {
             scenario("set edit keeps foreign keys") { setEditKeepsTag(level) }
+            scenario("set tooltips") { setTooltips(level) }
             scenario("storage upgrade") { storageUpgrade(level, base) }
             scenario("legacy handler upgrade") { handlerUpgrade(level, base.offset(0, 0, 4)) }
             scenario("tag routing") { tagRouting(level, base.offset(0, 0, 8)) }
@@ -102,8 +108,42 @@ object SmokeScenarios {
         check("placed ${state.block} at $pos", level.setBlock(pos, state, Block.UPDATE_ALL))
     }
 
+    private fun mixinsApplied() {
+        // Load every class Advanced Nodes' Mixins target: a Mixin that can't apply stops
+        // the game here (defaultRequire = 1) instead of on the first craft.
+        for (owner in alsderda.advancednodes.ForkCheck.REQUIRED.keys) {
+            val name = owner.replace('/', '.')
+            check("loaded $name", runCatching { Class.forName(name, false, javaClass.classLoader) }.isSuccess)
+        }
+        check("handler block entity carries Advanced state", AdvancedStateHolder::class.java.isAssignableFrom(MultiProcessingHandlerBlockEntity::class.java))
+        check("storage block entity carries Advanced state", AdvancedStateHolder::class.java.isAssignableFrom(ProcessingStorageBlockEntity::class.java))
+        check("Advanced blocks are Nodeworks' classes", AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER is damien.nodeworks.block.MultiProcessingHandlerBlock &&
+            AnBlocks.ADVANCED_PROCESSING_STORAGE is damien.nodeworks.block.ProcessingStorageBlock && AnItems.ADVANCED_PROCESSING_SET is ProcessingSet)
+    }
+
+    private fun cpu(name: String, buffer: Long, throttle: Float = 1.0f, pos: Long = 0L, accepting: Boolean = true, ticking: Boolean = true) =
+        CpuSelection.Candidate(name, CpuSelection.Stats(buffer, throttle, 1, pos), 64, 0L, 0, accepting, ticking)
+
+    private fun needs(count: Long): (Long, Int) -> CpuFeasibility.Result = { cap, _ ->
+        if (count > cap) CpuFeasibility.Result(false, "needs $count, holds $cap") else CpuFeasibility.Result(true)
+    }
+
     private fun cpuOrder() {
-        check("smallest-first CPU order is installed", CpuSelection.order === CpuOrder.SMALLEST_FIRST)
+        check("smallest-first is on from the server config", CpuOrder.smallestFirst)
+        val cpus = listOf(cpu("huge", 300_000), cpu("tiny", 32), cpu("small", 1_000))
+        check("select takes the smallest CPU that fits", CpuSelection.select(cpus, needs(64)) == CpuSelection.Outcome.Chosen("small")) { CpuSelection.select(cpus, needs(64)) }
+        val equal = listOf(cpu("slow", 1_000, throttle = 0.7f, pos = 1), cpu("fast", 1_000, throttle = 1.3f, pos = 2))
+        check("equal buffers go to the faster CPU", CpuSelection.select(equal, needs(64)) == CpuSelection.Outcome.Chosen("fast"))
+        val busySmall = listOf(cpu("small", 1_000, accepting = false), cpu("big", 300_000))
+        check("busy small CPU falls through to the next size", CpuSelection.select(busySmall, needs(64)) == CpuSelection.Outcome.Chosen("big"))
+        val far = listOf(cpu("farSmall", 1_000, ticking = false), cpu("big", 300_000))
+        check("Nodeworks still skips non-ticking CPUs", CpuSelection.select(far, needs(64)) == CpuSelection.Outcome.Chosen("big"))
+        CpuOrder.apply(false)
+        try {
+            check("off restores Nodeworks' largest-first order", CpuSelection.select(cpus, needs(64)) == CpuSelection.Outcome.Chosen("huge"))
+        } finally {
+            CpuOrder.apply(true)
+        }
     }
 
     private fun setEditKeepsTag(level: ServerLevel) {
@@ -114,6 +154,24 @@ object SmokeScenarios {
             0, registryAccess = level.registryAccess(),
         )
         check("tag survives a recipe edit", AdvancedProcessingSet.getRecipeTag(stack) == "smelting") { AdvancedProcessingSet.getRecipeTag(stack) }
+    }
+
+    private fun tooltipKeys(stack: ItemStack): List<String> {
+        val lines = ArrayList<net.minecraft.network.chat.Component>()
+        @Suppress("DEPRECATION")
+        stack.item.appendHoverText(stack, Item.TooltipContext.EMPTY, net.minecraft.world.item.component.TooltipDisplay.DEFAULT, { lines += it }, net.minecraft.world.item.TooltipFlag.NORMAL)
+        return lines.mapNotNull { (it.contents as? net.minecraft.network.chat.contents.TranslatableContents)?.key }
+    }
+
+    private fun setTooltips(level: ServerLevel) {
+        val tagged = recipe(level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT, "smelting")
+        val untagged = recipe(level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_GOLD, Items.GOLD_INGOT)
+        val legacy = recipe(level, ModItems.PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT, "smelting")
+        val plain = recipe(level, ModItems.PROCESSING_SET, Items.SAND, Items.GLASS)
+        check("Advanced set tooltip shows its tag", "tooltip.advanced_nodes.tag" in tooltipKeys(tagged)) { tooltipKeys(tagged) }
+        check("untagged Advanced set says so", "tooltip.advanced_nodes.no_tag" in tooltipKeys(untagged)) { tooltipKeys(untagged) }
+        check("ordinary set shows a kept old tag", "tooltip.advanced_nodes.legacy_tag" in tooltipKeys(legacy)) { tooltipKeys(legacy) }
+        check("ordinary set without a tag is untouched", tooltipKeys(plain).none { it.startsWith("tooltip.advanced_nodes") }) { tooltipKeys(plain) }
     }
 
     private fun storageUpgrade(level: ServerLevel, pos: BlockPos) {
@@ -133,16 +191,18 @@ object SmokeScenarios {
 
         val result = BlockUpgrade.upgrade(level, pos)
         check("storage upgrade reports one set", result == BlockUpgrade.Result.Upgraded(MigrationRules.Target.PROCESSING_STORAGE, 1)) { result }
-        val now = level.getBlockEntity(pos)
-        check("block entity is advanced storage", now is AdvancedProcessingStorageBlockEntity) { now }
-        now as AdvancedProcessingStorageBlockEntity
+        val nowEntity = level.getBlockEntity(pos)
+        val advanced = AdvancedStorage.of(nowEntity)
+        check("block entity is advanced storage", advanced != null && nowEntity?.type === AnBlockEntities.ADVANCED_PROCESSING_STORAGE) { nowEntity?.type }
+        advanced!!
+        val now = advanced.entity
         val s0 = now.getItem(0)
         val s1 = now.getItem(1)
-        check("tagged set became advanced", s0.item is AdvancedProcessingSet) { s0 }
+        check("tagged set became advanced", AdvancedProcessingSet.isAdvanced(s0)) { s0 }
         check("tag kept", AdvancedProcessingSet.getRecipeTag(s0) == "smelting")
         check("recipe id unchanged", ProcessingSet.computeRecipeId(s0, level.registryAccess()) == legacyId)
         check("untagged set stays ordinary", s1.item === ModItems.PROCESSING_SET) { s1 }
-        check("tag index", now.tagIndex() == listOf(TagResolution.Copy(legacyId, "smelting"))) { now.tagIndex() }
+        check("tag index", advanced.tagIndex() == listOf(TagResolution.Copy(legacyId, "smelting"))) { advanced.tagIndex() }
         check("ordinary and advanced sets both discovered", now.getProcessingApis().size == 2) { now.getProcessingApis() }
         check("no items dropped", level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity::class.java, net.minecraft.world.phys.AABB(pos).inflate(3.0)).isEmpty())
     }
@@ -165,13 +225,18 @@ object SmokeScenarios {
 
         val result = BlockUpgrade.upgrade(level, pos)
         check("handler upgrade", result is BlockUpgrade.Result.Upgraded) { result }
-        val now = level.getBlockEntity(pos)
-        check("block entity is advanced handler", now is AdvancedMultiProcessingHandlerBlockEntity) { now }
-        now as AdvancedMultiProcessingHandlerBlockEntity
+        val nowEntity = level.getBlockEntity(pos)
+        val now = AdvancedHandler.of(nowEntity)
+        check("block entity is advanced handler", now != null && nowEntity?.type === AnBlockEntities.ADVANCED_MULTI_PROCESSING_HANDLER) { nowEntity?.type }
+        now!!
         check("facing kept", level.getBlockState(pos).getValue(ProcessingHandlerBlock.FACING) == Direction.EAST)
         check("tag mode kept", now.tagMode && now.boundTag == "smelting") { "${now.tagMode} ${now.boundTag}" }
-        check("distributed off kept", !now.distributed && now.machineDispatch == MachineDispatch.FILL_IDLE_FIRST) { now.machineDispatch }
+        check("distributed off kept", !now.distributed) { now.distributed }
         check("ticked recipes kept", now.savedSetNames().contains("some_recipe")) { now.savedSetNames() }
+        check("legacy copy cleared on the Advanced block", now.entity.legacyTag.isEmpty()) { now.entity.legacyTag }
+        val resaved = now.entity.saveWithoutMetadata(level.registryAccess())
+        check("Advanced settings saved under the old keys", resaved.getBooleanOr(AdvancedHandler.KEY_TAG_MODE, false) &&
+            resaved.getStringOr(AdvancedHandler.KEY_RECIPE_TAG, "") == "smelting" && !resaved.getBooleanOr(AdvancedHandler.KEY_DISTRIBUTED, true)) { resaved }
     }
 
     private fun tagRouting(level: ServerLevel, origin: BlockPos) {
@@ -188,10 +253,11 @@ object SmokeScenarios {
         place(level, rivalPos, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER.defaultBlockState().setValue(ProcessingHandlerBlock.FACING, Direction.DOWN))
         NodeConnectionHelper.propagateNetworkId(level, controllerPos)
 
-        val storage = level.getBlockEntity(storagePos) as AdvancedProcessingStorageBlockEntity
-        val handler = level.getBlockEntity(handlerPos) as AdvancedMultiProcessingHandlerBlockEntity
+        val storage = AdvancedStorage.of(level.getBlockEntity(storagePos))!!.entity
+        val handler = AdvancedHandler.of(level.getBlockEntity(handlerPos))!!
         val named = level.getBlockEntity(namedPos) as MultiProcessingHandlerBlockEntity
-        val rival = level.getBlockEntity(rivalPos) as AdvancedMultiProcessingHandlerBlockEntity
+        check("an ordinary Handler is not Advanced", AdvancedHandler.of(named) == null)
+        val rival = AdvancedHandler.of(level.getBlockEntity(rivalPos))!!
         val net = handler.networkId
         check("handler joined the network", net != null && net == storage.networkId && net == named.networkId) { "$net ${storage.networkId} ${named.networkId}" }
 
@@ -215,10 +281,19 @@ object SmokeScenarios {
         check("tag resolves to its sets", handler.resolvedSetNames().toSet() == setOf(ironId, goldId)) { handler.resolvedSetNames() }
         check("registry routes tagged sets to the handler", BlockHandlerRegistry.find(net, ironId) == handlerPos && BlockHandlerRegistry.find(net, goldId) == handlerPos)
         check("other tags and untagged sets are not taken", BlockHandlerRegistry.find(net, copperId) == null && BlockHandlerRegistry.find(net, plainId) == null)
+        check("Nodeworks asks the handler and it runs the tagged sets", handler.entity.handles(ironId) && !handler.entity.handles(copperId) && handler.entity.boundSetNames().isEmpty())
+        check("handlersOnNetwork lists tag claims", BlockHandlerRegistry.handlersOnNetwork(net)[ironId] == handlerPos)
+        val claim = ProcessingHandlerServerLogic.claimedBy(level, named, ironId, NetworkDiscovery.discoverNetwork(level, namedPos.relative(named.backFace)))
+        check("claim label names the tag", claim == "a handler at ${handlerPos.x}, ${handlerPos.y}, ${handlerPos.z} (tag smelting)") { claim }
+
+        val diagnosticNames = alsderda.advancednodes.AnHooks.diagnosticNames(handler.entity, handler.entity.boundSetNames())
+        val diagnosticLine = alsderda.advancednodes.AnHooks.diagnosticDetail("Not bound")
+        check("Diagnostic Tool lists the tag's sets and names the tag", diagnosticNames.toSet() == setOf(ironId, goldId) && diagnosticLine == "Tag: smelting (2 sets)") { "$diagnosticNames $diagnosticLine" }
+        check("Diagnostic Tool leaves other lines alone", alsderda.advancednodes.AnHooks.diagnosticDetail("Recipes: 3") == "Recipes: 3")
 
         // Duplicate claims: a second Advanced Handler can't own the same tag.
         rival.setTagMode(true)
-        val snapshot = NetworkDiscovery.discoverNetwork(level, rivalPos.relative(rival.backFace))
+        val snapshot = NetworkDiscovery.discoverNetwork(level, rivalPos.relative(rival.entity.backFace))
         check("second handler is refused the tag", AdvancedHandlerServerLogic.tagClaimedBy(rival, "smelting", snapshot) != null)
         check("a free tag is not refused", AdvancedHandlerServerLogic.tagClaimedBy(rival, "blasting", snapshot) == null)
 
@@ -263,10 +338,10 @@ object SmokeScenarios {
         place(level, origin.east(), AnBlocks.ADVANCED_PROCESSING_STORAGE.defaultBlockState())
         place(level, origin.east(2), AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER.defaultBlockState().setValue(ProcessingHandlerBlock.FACING, Direction.EAST))
         NodeConnectionHelper.propagateNetworkId(level, origin)
-        val storage = level.getBlockEntity(origin.east()) as AdvancedProcessingStorageBlockEntity
+        val storage = AdvancedStorage.of(level.getBlockEntity(origin.east()))!!.entity
         storage.setItem(0, recipe(level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT, "smelting"))
         storage.setChanged()
-        val handler = level.getBlockEntity(origin.east(2)) as AdvancedMultiProcessingHandlerBlockEntity
+        val handler = AdvancedHandler.of(level.getBlockEntity(origin.east(2)))!!
         handler.setTagMode(true)
         handler.setBoundTag("smelting")
         handler.setDistributed(false)
@@ -275,10 +350,13 @@ object SmokeScenarios {
     }
 
     private fun reloadCheck(level: ServerLevel, origin: BlockPos) {
-        val storage = level.getBlockEntity(origin.east()) as AdvancedProcessingStorageBlockEntity
-        val handler = level.getBlockEntity(origin.east(2)) as AdvancedMultiProcessingHandlerBlockEntity
+        val storage = AdvancedStorage.of(level.getBlockEntity(origin.east()))!!.entity
+        val handlerEntity = level.getBlockEntity(origin.east(2))
+        check("reload: block entities reload as Advanced", handlerEntity?.type === AnBlockEntities.ADVANCED_MULTI_PROCESSING_HANDLER &&
+            storage.type === AnBlockEntities.ADVANCED_PROCESSING_STORAGE) { handlerEntity?.type }
+        val handler = AdvancedHandler.of(handlerEntity)!!
         val set = storage.getItem(0)
-        check("reload: set and tag kept", set.item is AdvancedProcessingSet && AdvancedProcessingSet.getRecipeTag(set) == "smelting") { set }
+        check("reload: set and tag kept", AdvancedProcessingSet.isAdvanced(set) && AdvancedProcessingSet.getRecipeTag(set) == "smelting") { set }
         check("reload: handler settings kept", handler.tagMode && handler.boundTag == "smelting" && !handler.distributed) { "${handler.tagMode} ${handler.boundTag} ${handler.distributed}" }
         val id = ProcessingSet.computeRecipeId(set, level.registryAccess())
         // The tracker, not this check, re-resolves loaded handlers.
