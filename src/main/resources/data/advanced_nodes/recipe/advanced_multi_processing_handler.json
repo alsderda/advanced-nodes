@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": ["nodeworks:multi_processing_handler", "advanced_nodes:advanced_upgrade"],
+  "result": { "id": "advanced_nodes:advanced_multi_processing_handler", "count": 1 }
+}

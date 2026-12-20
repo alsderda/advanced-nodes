@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "advanced_nodes:block/advanced_processing_storage" },
+    "facing=south": { "model": "advanced_nodes:block/advanced_processing_storage", "y": 180 },
+    "facing=west":  { "model": "advanced_nodes:block/advanced_processing_storage", "y": 270 },
+    "facing=east":  { "model": "advanced_nodes:block/advanced_processing_storage", "y": 90 }
+  }
+}

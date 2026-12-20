@@ -1,0 +1,17 @@
+{
+  "block.advanced_nodes.advanced_processing_storage": "Advanced Processing Storage",
+  "block.advanced_nodes.advanced_multi_processing_handler": "Advanced Multi-Processing Handler",
+  "item.advanced_nodes.advanced_processing_set": "Advanced Processing Set",
+  "item.advanced_nodes.advanced_upgrade": "Advanced Upgrade Kit",
+  "container.advanced_nodes.advanced_multi_processing_handler": "Advanced Multi-Processing Handler",
+  "container.advanced_nodes.recipe_tag": "Recipe Tag",
+  "itemGroup.advanced_nodes": "Advanced Nodes",
+  "tooltip.advanced_nodes.no_tag": "No recipe tag (sneak + use to set one)",
+  "tooltip.advanced_nodes.tag": "Recipe tag: %s",
+  "tooltip.advanced_nodes.upgrade.1": "Use on a Processing Storage or Multi-Processing Handler",
+  "tooltip.advanced_nodes.upgrade.2": "Turns it into the Advanced version and keeps its contents and settings",
+  "tooltip.advanced_nodes.legacy_tag": "Old recipe tag: %s (craft into an Advanced Processing Set to use it)",
+  "message.advanced_nodes.upgraded_handler": "Upgraded to an Advanced Multi-Processing Handler",
+  "message.advanced_nodes.upgraded_storage": "Upgraded to an Advanced Processing Storage (%s tagged sets converted)",
+  "message.advanced_nodes.upgrade_failed": "Could not upgrade this block"
+}

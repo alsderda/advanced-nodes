@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": ["nodeworks:processing_storage", "advanced_nodes:advanced_upgrade"],
+  "result": { "id": "advanced_nodes:advanced_processing_storage", "count": 1 }
+}

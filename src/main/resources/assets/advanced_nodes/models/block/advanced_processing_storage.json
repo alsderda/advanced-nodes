@@ -1,0 +1,12 @@
+{
+  "parent": "nodeworks:block/processing_storage",
+  "textures": {
+    "up": "advanced_nodes:block/advanced_processing_storage_top",
+    "down": "advanced_nodes:block/advanced_processing_storage_bottom",
+    "north": "advanced_nodes:block/advanced_processing_storage_front",
+    "south": "advanced_nodes:block/advanced_processing_storage_side",
+    "east": "advanced_nodes:block/advanced_processing_storage_side",
+    "west": "advanced_nodes:block/advanced_processing_storage_side",
+    "particle": "advanced_nodes:block/advanced_processing_storage_side"
+  }
+}

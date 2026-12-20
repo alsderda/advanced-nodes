@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "facing=up":    {"model": "advanced_nodes:block/advanced_multi_processing_handler", "x": 270},
+    "facing=down":  {"model": "advanced_nodes:block/advanced_multi_processing_handler", "x": 90},
+    "facing=north": {"model": "advanced_nodes:block/advanced_multi_processing_handler"},
+    "facing=south": {"model": "advanced_nodes:block/advanced_multi_processing_handler", "y": 180},
+    "facing=east":  {"model": "advanced_nodes:block/advanced_multi_processing_handler", "y": 90},
+    "facing=west":  {"model": "advanced_nodes:block/advanced_multi_processing_handler", "y": 270}
+  }
+}

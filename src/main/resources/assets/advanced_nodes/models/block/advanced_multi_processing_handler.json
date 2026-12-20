@@ -1,0 +1,7 @@
+{
+  "parent": "nodeworks:block/multi_processing_handler",
+  "textures": {
+    "1": "advanced_nodes:block/advanced_multi_processing_handler",
+    "particle": "advanced_nodes:block/advanced_multi_processing_handler"
+  }
+}

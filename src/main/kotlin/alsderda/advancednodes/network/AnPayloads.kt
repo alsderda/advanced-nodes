@@ -1,0 +1,88 @@
+package alsderda.advancednodes.network
+
+import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import alsderda.advancednodes.tag.RecipeTags
+import net.minecraft.core.BlockPos
+import net.minecraft.network.FriendlyByteBuf
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload
+import net.minecraft.resources.Identifier
+
+private fun <T : CustomPacketPayload> type(path: String): CustomPacketPayload.Type<T> =
+    CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, path))
+
+/** Room for untrimmed typing, the server normalizes to [RecipeTags.MAX_LENGTH]. */
+private const val MAX_TAG_WIRE = 64
+
+/** C2S: bind or unbind one recipe tag on an Advanced Multi-Processing Handler in Tags mode. */
+data class ToggleTagPayload(val pos: BlockPos, val recipeTag: String, val selected: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<ToggleTagPayload> = type("handler_toggle_tag")
+        val CODEC: StreamCodec<FriendlyByteBuf, ToggleTagPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeBlockPos(p.pos); buf.writeUtf(p.recipeTag.take(MAX_TAG_WIRE), MAX_TAG_WIRE); buf.writeBoolean(p.selected) },
+            { buf -> ToggleTagPayload(buf.readBlockPos(), buf.readUtf(MAX_TAG_WIRE), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: switch an Advanced Multi-Processing Handler between Recipes and Tags mode. */
+data class SetTagModePayload(val pos: BlockPos, val tagMode: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetTagModePayload> = type("handler_set_mode")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetTagModePayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeBlockPos(p.pos); buf.writeBoolean(p.tagMode) },
+            { buf -> SetTagModePayload(buf.readBlockPos(), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: share an Advanced Multi-Processing Handler's batches over its machines, or fill one at a time. */
+data class SetDistributedPayload(val pos: BlockPos, val enabled: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetDistributedPayload> = type("handler_set_distributed")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetDistributedPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeBlockPos(p.pos); buf.writeBoolean(p.enabled) },
+            { buf -> SetDistributedPayload(buf.readBlockPos(), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: refresh the open Advanced Multi-Processing Handler menu after a change. */
+data class AdvancedHandlerStateSyncPayload(val data: AdvancedHandlerOpenData) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<AdvancedHandlerStateSyncPayload> = type("handler_state_sync")
+        val CODEC: StreamCodec<FriendlyByteBuf, AdvancedHandlerStateSyncPayload> = CustomPacketPayload.codec(
+            { p, buf -> AdvancedHandlerOpenData.STREAM_CODEC.encode(buf, p.data) },
+            { buf -> AdvancedHandlerStateSyncPayload(AdvancedHandlerOpenData.STREAM_CODEC.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: set the tag of the Advanced Processing Set the open tag editor belongs to. */
+data class SetRecipeTagPayload(val containerId: Int, val recipeTag: String) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetRecipeTagPayload> = type("set_recipe_tag")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetRecipeTagPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.recipeTag.take(MAX_TAG_WIRE), MAX_TAG_WIRE) },
+            { buf -> SetRecipeTagPayload(buf.readVarInt(), buf.readUtf(MAX_TAG_WIRE)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: clear the recipe and tag of the Advanced Processing Set the open tag editor belongs to. */
+data class ResetSetPayload(val containerId: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<ResetSetPayload> = type("reset_set")
+        val CODEC: StreamCodec<FriendlyByteBuf, ResetSetPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId) },
+            { buf -> ResetSetPayload(buf.readVarInt()) },
+        )
+    }
+    override fun type() = TYPE
+}

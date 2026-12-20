@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_transmute",
+  "category": "misc",
+  "input": "nodeworks:processing_set",
+  "material": "minecraft:name_tag",
+  "result": { "id": "advanced_nodes:advanced_processing_set" }
+}

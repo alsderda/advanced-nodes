@@ -1,0 +1,184 @@
+package alsderda.advancednodes
+
+import alsderda.advancednodes.block.AdvancedMultiProcessingHandlerBlockEntity
+import alsderda.advancednodes.config.AnConfig
+import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
+import alsderda.advancednodes.handler.AdvancedHandlerTracker
+import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.item.AdvancedUpgradeItem
+import alsderda.advancednodes.migration.MigrationRules
+import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
+import alsderda.advancednodes.network.ResetSetPayload
+import alsderda.advancednodes.network.SetDistributedPayload
+import alsderda.advancednodes.network.SetRecipeTagPayload
+import alsderda.advancednodes.network.SetTagModePayload
+import alsderda.advancednodes.network.ToggleTagPayload
+import alsderda.advancednodes.policy.CpuOrder
+import alsderda.advancednodes.registry.AnBlockEntities
+import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.registry.AnCreativeTab
+import alsderda.advancednodes.registry.AnItems
+import alsderda.advancednodes.registry.AnMenus
+import alsderda.advancednodes.screen.TagEditorMenu
+import net.minecraft.ChatFormatting
+import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.Registries
+import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.InteractionResult
+import net.neoforged.api.distmarker.Dist
+import net.neoforged.bus.api.IEventBus
+import net.neoforged.fml.ModContainer
+import net.neoforged.fml.common.Mod
+import net.neoforged.fml.config.ModConfig
+import net.neoforged.fml.event.config.ModConfigEvent
+import net.neoforged.fml.loading.FMLEnvironment
+import net.neoforged.neoforge.common.NeoForge
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
+import net.neoforged.neoforge.event.server.ServerStartedEvent
+import net.neoforged.neoforge.event.server.ServerStoppingEvent
+import net.neoforged.neoforge.event.tick.ServerTickEvent
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent
+import net.neoforged.neoforge.registries.RegisterEvent
+import org.slf4j.LoggerFactory
+
+@Mod(AdvancedNodes.MOD_ID)
+class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
+
+    companion object {
+        const val MOD_ID = "advanced_nodes"
+        private val logger = LoggerFactory.getLogger(MOD_ID)
+        private var tick = 0L
+    }
+
+    init {
+        ForkCheck.problem()?.let { throw IllegalStateException(it) }
+
+        container.registerConfig(ModConfig.Type.SERVER, AnConfig.SPEC)
+        modBus.addListener(::onConfig)
+        modBus.addListener(::onRegister)
+        modBus.addListener(::registerPayloads)
+
+        NeoForge.EVENT_BUS.addListener(::onServerTick)
+        NeoForge.EVENT_BUS.addListener(::onServerStarted)
+        NeoForge.EVENT_BUS.addListener(::onServerStopping)
+        NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
+        NeoForge.EVENT_BUS.addListener(::onTooltip)
+
+        if (FMLEnvironment.getDist() == Dist.CLIENT) {
+            alsderda.advancednodes.client.AnClient.register(modBus)
+        }
+        logger.info("Advanced Nodes initialized on Nodeworks extension API")
+    }
+
+    private fun onRegister(event: RegisterEvent) {
+        // Cross-registry registration inside the BLOCK window, as Nodeworks does.
+        event.register(Registries.BLOCK) {
+            AnBlocks.register()
+            AnItems.register()
+            AnBlockEntities.register()
+            AnCreativeTab.register()
+        }
+        event.register(Registries.MENU) { AnMenus.register() }
+    }
+
+    private fun onConfig(event: ModConfigEvent) {
+        if (event.config.spec !== AnConfig.SPEC) return
+        if (event is ModConfigEvent.Unloading) {
+            CpuOrder.apply(false)
+            return
+        }
+        CpuOrder.apply(AnConfig.SMALLEST_CPU_FIRST.get())
+    }
+
+    private fun onServerStarted(event: ServerStartedEvent) {
+        CpuOrder.apply(AnConfig.SMALLEST_CPU_FIRST.get())
+        if (System.getProperty("advanced_nodes.smoke") == "true") {
+            val ok = alsderda.advancednodes.smoke.SmokeScenarios.run(event.server)
+            logger.info("Advanced Nodes smoke check: server started, scenarios {}, stopping", if (ok) "passed" else "FAILED")
+            event.server.halt(false)
+        }
+    }
+
+    private fun onServerStopping(event: ServerStoppingEvent) {
+        AdvancedHandlerTracker.reset()
+        CpuOrder.apply(false)
+    }
+
+    private fun onServerTick(event: ServerTickEvent.Post) {
+        tick++
+        AdvancedHandlerTracker.tick(tick)
+    }
+
+    /** The Upgrade works on a block whose own right-click opens a screen, so it acts
+     *  before the block does. */
+    private fun onRightClickBlock(event: PlayerInteractEvent.RightClickBlock) {
+        if (event.itemStack.item !is AdvancedUpgradeItem) return
+        val id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(event.level.getBlockState(event.pos).block).toString()
+        if (MigrationRules.targetFor(id) == null) return
+        val context = net.minecraft.world.item.context.UseOnContext(event.entity, event.hand, event.hitVec)
+        val result = event.itemStack.useOn(context)
+        event.cancellationResult = if (result == InteractionResult.PASS) InteractionResult.SUCCESS else result
+        event.isCanceled = true
+    }
+
+    /** A tag an earlier fork build put on an ordinary set is kept but unused. */
+    private fun onTooltip(event: ItemTooltipEvent) {
+        val stack = event.itemStack
+        if (stack.item !is damien.nodeworks.card.ProcessingSet || stack.item is AdvancedProcessingSet) return
+        val tag = AdvancedProcessingSet.getRecipeTag(stack)
+        if (tag.isEmpty()) return
+        event.toolTip.add(Component.translatable("tooltip.advanced_nodes.legacy_tag", tag).withStyle(ChatFormatting.GOLD))
+    }
+
+    private fun registerPayloads(event: RegisterPayloadHandlersEvent) {
+        val registrar = event.registrar("1")
+
+        registrar.playToServer(ToggleTagPayload.TYPE, ToggleTagPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val (level, entity) = handlerFor(context.player(), payload.pos) ?: return@enqueueWork
+                AdvancedHandlerServerLogic.toggleTag(level, entity, payload.recipeTag, payload.selected)
+                AdvancedHandlerServerLogic.pushStateSyncIfOpen(level, context.player() as ServerPlayer, entity)
+            }
+        }
+        registrar.playToServer(SetTagModePayload.TYPE, SetTagModePayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val (level, entity) = handlerFor(context.player(), payload.pos) ?: return@enqueueWork
+                AdvancedHandlerServerLogic.setTagMode(level, entity, payload.tagMode)
+                AdvancedHandlerServerLogic.pushStateSyncIfOpen(level, context.player() as ServerPlayer, entity)
+            }
+        }
+        registrar.playToServer(SetDistributedPayload.TYPE, SetDistributedPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val (_, entity) = handlerFor(context.player(), payload.pos) ?: return@enqueueWork
+                entity.setDistributed(payload.enabled)
+            }
+        }
+        registrar.playToServer(SetRecipeTagPayload.TYPE, SetRecipeTagPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val player = context.player()
+                val menu = player.containerMenu as? TagEditorMenu ?: return@enqueueWork
+                if (menu.containerId == payload.containerId) menu.applyTag(player, payload.recipeTag)
+            }
+        }
+        registrar.playToServer(ResetSetPayload.TYPE, ResetSetPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val player = context.player()
+                val menu = player.containerMenu as? TagEditorMenu ?: return@enqueueWork
+                if (menu.containerId == payload.containerId) menu.reset(player)
+            }
+        }
+        registrar.playToClient(AdvancedHandlerStateSyncPayload.TYPE, AdvancedHandlerStateSyncPayload.CODEC) { payload, context ->
+            context.enqueueWork { alsderda.advancednodes.client.AnClient.applyStateSync(payload) }
+        }
+    }
+
+    private fun handlerFor(player: net.minecraft.world.entity.player.Player, pos: BlockPos): Pair<ServerLevel, AdvancedMultiProcessingHandlerBlockEntity>? {
+        val level = player.level() as? ServerLevel ?: return null
+        if (!player.blockPosition().closerThan(pos, 8.0)) return null
+        val entity = level.getBlockEntity(pos) as? AdvancedMultiProcessingHandlerBlockEntity ?: return null
+        return level to entity
+    }
+}

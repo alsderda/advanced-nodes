@@ -1,0 +1,4 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": { "layer0": "advanced_nodes:item/advanced_upgrade" }
+}

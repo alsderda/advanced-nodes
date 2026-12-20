@@ -1,0 +1,33 @@
+modLoader = "kotlinforforge"
+loaderVersion = "[6,)"
+license = "All Rights Reserved"
+
+[[mods]]
+modId = "advanced_nodes"
+version = "${version}"
+displayName = "Advanced Nodes"
+description = '''
+Tag-based processing sets, a tag-indexed Processing Storage and a tag-routing Multi-Processing Handler for the Nodeworks fork.
+Requires Nodeworks fork ${nodeworks_fork_version} or newer (extension API ${nodeworks_api_version}).
+'''
+
+[[dependencies.advanced_nodes]]
+modId = "nodeworks"
+type = "required"
+versionRange = "[${nodeworks_fork_version},)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.advanced_nodes]]
+modId = "neoforge"
+type = "required"
+versionRange = "[26.1.2,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.advanced_nodes]]
+modId = "minecraft"
+type = "required"
+versionRange = "[26.1.2,)"
+ordering = "NONE"
+side = "BOTH"

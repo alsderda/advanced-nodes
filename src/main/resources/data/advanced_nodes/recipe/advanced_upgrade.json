@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " G ",
+    "GSG",
+    " G "
+  ],
+  "key": {
+    "G": "nodeworks:celestine_shard",
+    "S": "minecraft:name_tag"
+  },
+  "result": { "id": "advanced_nodes:advanced_upgrade", "count": 1 }
+}

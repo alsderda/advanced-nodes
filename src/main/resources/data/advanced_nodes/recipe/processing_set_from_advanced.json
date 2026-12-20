@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:crafting_transmute",
+  "category": "misc",
+  "input": "advanced_nodes:advanced_processing_set",
+  "material": "minecraft:paper",
+  "result": { "id": "nodeworks:processing_set" }
+}
