@@ -35,7 +35,7 @@ The fork needs nothing from Advanced Nodes and runs fine without it.
 
 | Repo | Revision |
 | --- | --- |
-| Nodeworks fork (`alsderda/nodeworks`, branch `t3/split-fixes-and-addon`) | `3a3e09c` |
+| Nodeworks fork (`alsderda/nodeworks`, branch `t3/split-fixes-and-addon`) | `399713e` |
 | Advanced Nodes | this revision |
 
 ## Building
