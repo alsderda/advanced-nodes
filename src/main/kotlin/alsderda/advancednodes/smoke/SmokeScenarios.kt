@@ -126,6 +126,11 @@ object SmokeScenarios {
         old.setItem(0, legacy)
         old.setItem(1, plain)
 
+        val rejected = BlockUpgrade.replace(level, pos) { false }
+        check("rejected upgrade restores both sets", rejected == BlockUpgrade.Result.Failed &&
+            level.getBlockEntity(pos) === old && ItemStack.matches(old.getItem(0), legacy) &&
+            ItemStack.matches(old.getItem(1), plain))
+
         val result = BlockUpgrade.upgrade(level, pos)
         check("storage upgrade reports one set", result == BlockUpgrade.Result.Upgraded(MigrationRules.Target.PROCESSING_STORAGE, 1)) { result }
         val now = level.getBlockEntity(pos)

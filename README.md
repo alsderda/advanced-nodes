@@ -9,7 +9,7 @@ that used to be built into the fork:
   ordinary sets too and clusters with ordinary storage.
 - **Advanced Multi-Processing Handler**:
   - **Tags mode**: takes every set with one tag, including sets added later.
-  - **Distributed** toggle, which fills one machine first and prefers idle ones.
+  - **Distributed** shares batches across machines when enabled. Turn it off to fill one machine first, preferring idle machines.
 - **Smallest-fitting CPU first**: crafts go to the smallest eligible Crafting CPU, the
   fastest among equal sizes. Set with `smallestCpuFirst` in
   `serverconfig/advanced_nodes-server.toml`; the default is on.
@@ -29,7 +29,7 @@ In-game docs are under *Advanced Nodes* in the Nodeworks guide.
 | Repo | Revision |
 | --- | --- |
 | Nodeworks fork (`alsderda/nodeworks`, branch `t3/split-fixes-and-addon`) | `934d5bf` |
-| Advanced Nodes | the commit that adds this README |
+| Advanced Nodes | 70ec9c8 plus the upgrade rollback fix in this revision |
 
 ## Building
 
@@ -83,12 +83,12 @@ With Advanced Nodes installed, nothing changes on its own. Blocks are never repl
 without you doing it. To get the old behaviour back:
 
 1. **Back up the world first.**
-2. **Handlers.** Use an Advanced Upgrade Kit on each Multi-Processing Handler that used
+2. **Handlers.** Sneak and use an Advanced Upgrade Kit on each Multi-Processing Handler that used
    Tags mode or Distributed off. It becomes an Advanced Multi-Processing Handler and keeps:
    - facing, network and links
    - ticked recipes and Parallel
    - Tags mode with its tag, and Distributed off
-3. **Storage.** Use a kit on each Processing Storage that holds tagged sets. It becomes
+3. **Storage.** Sneak and use a kit on each Processing Storage that holds tagged sets. It becomes
    an Advanced Processing Storage, and every set in it that carries an old tag becomes an
    Advanced Processing Set with the same recipe and tag. Untagged sets stay ordinary.
 4. **Loose sets.** Craft a tagged set from your inventory with a name tag to make it
@@ -121,13 +121,12 @@ The add-on uses only the fork's extension API (`docs/extension-api.md` in the fo
 What was checked for the tested pair:
 
 - Fork: 358 unit tests, jar build, fork-only dedicated server start.
-- Add-on: 32 unit tests, jar build, server start with both mods, 46 in-world checks plus
-  4 reload checks.
+- Add-on: 32 unit tests, jar build, server start with both mods, 47 in-world checks including rejected placement recovery, plus
+  4 reload checks. The dev client initialized both mods with NeoForge’s early loading window disabled.
 
 Not yet verified in game:
 
-- client screens, tag editor UI, textures and models (the client couldn't open a window
-  on the build machine)
+- client screens, tag editor UI, textures and models
 - a real craft through a tag-routed handler
 - Distributed dispatch on real machines
 - wireless (Receiver Antenna) networks

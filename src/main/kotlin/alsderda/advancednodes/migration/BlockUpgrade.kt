@@ -34,7 +34,10 @@ object BlockUpgrade {
         data object Failed : Result
     }
 
-    fun upgrade(level: ServerLevel, pos: BlockPos): Result {
+    fun upgrade(level: ServerLevel, pos: BlockPos): Result =
+        replace(level, pos) { state -> level.setBlock(pos, state, Block.UPDATE_ALL) }
+
+    internal fun replace(level: ServerLevel, pos: BlockPos, place: (BlockState) -> Boolean): Result {
         val oldState = level.getBlockState(pos)
         val id = BuiltInRegistries.BLOCK.getKey(oldState.block).toString()
         val target = MigrationRules.targetFor(id) ?: return Result.NotUpgradable
@@ -49,13 +52,20 @@ object BlockUpgrade {
         // would drop them too.
         (oldEntity as? ProcessingStorageBlockEntity)?.clearContent()
         val newState = copyProperties(oldState, newBlock.defaultBlockState())
-        if (!level.setBlock(pos, newState, Block.UPDATE_ALL)) {
-            logger.error("Advanced Upgrade at {} could not place {}, the old block's data was: {}", pos, newBlock, saved)
-            return Result.Failed
-        }
-        val newEntity = level.getBlockEntity(pos)
+        val newEntity = if (place(newState)) level.getBlockEntity(pos) else null
         if (newEntity == null) {
-            logger.error("Advanced Upgrade at {} found no block entity after placing {}, the old block's data was: {}", pos, newBlock, saved)
+            // A rejected placement leaves the emptied original in the world. If
+            // placement succeeded without creating its entity, put the original back.
+            if (level.getBlockState(pos) == newState) level.setBlock(pos, oldState, Block.UPDATE_ALL)
+            val original = level.getBlockEntity(pos)
+            if (original != null && original.type === oldEntity.type) {
+                ProblemReporter.ScopedCollector(original.problemPath(), logger).use { reporter ->
+                    original.loadWithComponents(TagValueInput.create(reporter, registries, saved))
+                }
+                original.setChanged()
+            } else {
+                logger.error("Could not restore failed upgrade at {}, saved data: {}", pos, saved)
+            }
             return Result.Failed
         }
         ProblemReporter.ScopedCollector(newEntity.problemPath(), logger).use { reporter ->
