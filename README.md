@@ -1,5 +1,7 @@
 # Advanced Nodes
 
+**0.1.0-alpha.1 is an experimental development build.** Use a disposable world or a backup copy. End-to-end gameplay and migration from real saves still need testing.
+
 A NeoForge add-on for the alsderda Nodeworks fork (Minecraft 26.1.2). It holds the features
 that used to be built into the fork:
 
@@ -47,7 +49,7 @@ sh ./gradlew :common:test :neoforge:build :neoforge:publishToMavenLocal
 
 Outputs:
 
-- add-on jar: `build/libs/advanced-nodes-1.0.0.jar`
+- add-on jar: `build/libs/advanced-nodes-0.1.0-alpha.1.jar`
 - fork jar: `neoforge/build/libs/nodeworks-0.11.3.jar` in the fork, also published as
   `~/.m2/repository/damien/nodeworks/nodeworks-fork/0.11.3/`
 
