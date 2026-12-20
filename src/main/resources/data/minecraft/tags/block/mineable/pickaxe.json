@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "advanced_nodes:advanced_multi_processing_handler",
+    "advanced_nodes:advanced_processing_storage"
+  ]
+}

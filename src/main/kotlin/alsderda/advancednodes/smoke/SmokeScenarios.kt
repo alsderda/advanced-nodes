@@ -71,6 +71,7 @@ object SmokeScenarios {
             scenario("storage upgrade") { storageUpgrade(level, base) }
             scenario("legacy handler upgrade") { handlerUpgrade(level, base.offset(0, 0, 4)) }
             scenario("tag routing") { tagRouting(level, base.offset(0, 0, 8)) }
+            scenario("survival mining") { mining(level, base.offset(0, 0, 20)) }
             scenario("legacy setup") { saveLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
         }
@@ -175,6 +176,32 @@ object SmokeScenarios {
         check("untagged Advanced set says so", "tooltip.advanced_nodes.no_tag" in tooltipKeys(untagged)) { tooltipKeys(untagged) }
         check("ordinary set shows a kept old tag", "tooltip.advanced_nodes.legacy_tag" in tooltipKeys(legacy)) { tooltipKeys(legacy) }
         check("ordinary set without a tag is untouched", tooltipKeys(plain).none { it.startsWith("tooltip.advanced_nodes") }) { tooltipKeys(plain) }
+    }
+
+    private fun mining(level: ServerLevel, base: BlockPos) {
+        val player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level)
+        check("miner is in survival", player.gameMode.gameModeForPlayer == net.minecraft.world.level.GameType.SURVIVAL)
+        for ((index, pair) in listOf(
+            AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER to ModBlocks.MULTI_PROCESSING_HANDLER,
+            AnBlocks.ADVANCED_PROCESSING_STORAGE to ModBlocks.PROCESSING_STORAGE,
+        ).withIndex()) {
+            val (block, original) = pair
+            val pos = base.east(index * 5)
+            place(level, pos, block.defaultBlockState())
+            val state = level.getBlockState(pos)
+            val pick = ItemStack(Items.IRON_PICKAXE)
+            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, pick)
+            check("$block requires a stone pickaxe or better", !ItemStack(Items.WOODEN_PICKAXE).isCorrectToolForDrops(state)
+                && ItemStack(Items.STONE_PICKAXE).isCorrectToolForDrops(state) && pick.isCorrectToolForDrops(state))
+            check("$block matches original mining speed", state.getDestroyProgress(player, level, pos) ==
+                original.defaultBlockState().getDestroyProgress(player, level, pos))
+            check("$block breaks in survival", player.gameMode.destroyBlock(pos))
+            val drops = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity::class.java,
+                net.minecraft.world.phys.AABB(pos).inflate(1.0))
+            check("$block drops exactly one copy", drops.singleOrNull()?.item?.let {
+                it.item === block.asItem() && it.count == 1
+            } == true) { drops.map { it.item } }
+        }
     }
 
     private fun oldSet(level: ServerLevel): ItemStack {

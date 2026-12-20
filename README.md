@@ -1,6 +1,6 @@
 # Advanced Nodes
 
-**0.1.0-alpha.2 is an experimental development build.** Use a disposable world or a backup copy. End-to-end gameplay and migration from real saves still need testing.
+**0.1.0-alpha.3 is an experimental development build.** Use a disposable world or a backup copy. End-to-end gameplay and migration from real saves still need testing.
 
 A NeoForge add-on for the alsderda Nodeworks fork (Minecraft 26.1.2). It holds the features
 that used to be built into the fork:
@@ -59,7 +59,7 @@ The build stops with a message if the file is missing. Use the full jar, not `-s
 When the fork changes, rebuild its jar, update `nodeworks_fork_revision` in
 `gradle.properties` and `FORK_REVISION` in `BuildInfo.kt`, and run the checks below.
 
-Output: `build/libs/advanced-nodes-0.1.0-alpha.2.jar`.
+Output: `build/libs/advanced-nodes-0.1.0-alpha.3.jar`.
 
 ### Checks
 
@@ -78,6 +78,7 @@ in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They c
 
 - every Mixin target class loading with its Mixins applied
 - CPU order, on and off
+- survival mining speed, tool tier and actual block drops for both advanced blocks
 - set tooltips and set edits keeping tags
 - storage and legacy-handler upgrades, the block entity type switch, and settings saved
   under the old keys
@@ -152,7 +153,7 @@ What was checked for the tested pair:
 - Fork: 349 unit tests, jar build, fork-only server on a fresh world and on a reload, and
   fork-only on a world saved with Advanced Nodes (loads and saves, warns that
   `advanced_nodes` is missing).
-- Add-on: 25 unit tests, jar build, 91 in-world checks on a fresh world and 40 on each of two reloads,
+- Add-on: 25 unit tests, jar build, 102 in-world checks on a fresh world and 40 on each of two reloads,
   all Mixins applied (14 fork classes changed). The dev client started with both mods
   with NeoForge's early loading window off (`earlyWindowControl = false` in
   `run/config/fml.toml`).
