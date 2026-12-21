@@ -8,14 +8,14 @@ description: recipe tags, tag routing and CPU choice from the Advanced Nodes add
 
 # Advanced Nodes
 
-These pages come from the **Advanced Nodes** add-on. It adds:
+Want one furnace bank to handle every smelting recipe?
 
-- the [Advanced Processing Set](./advanced_processing_set.md), a <ItemLink id="processing_set" /> that can carry a recipe tag
-- the [Advanced Processing Storage](./advanced_processing_storage.md), which reads those tags
-- the [Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md), which can take every Set with one tag, and has a **Distributed** toggle
-- the [Advanced Upgrade Kit](./advanced_upgrade.md), which turns your existing blocks into the advanced ones in place
+1. Give each [Advanced Processing Set](./advanced_processing_set.md) the tag `smelting`.
+2. Put the Sets in [Advanced Processing Storage](./advanced_processing_storage.md).
+3. Open the [Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md), switch to **Tags** and select `smelting`.
 
-With the add-on installed, crafts also go to the **smallest idle Crafting CPU whose
-buffer can hold them**, fastest first among equal sizes, so a big CPU stays free for
-the crafts only it can run. Set `smallestCpuFirst = false` in
-`serverconfig/advanced_nodes-server.toml` in the world folder to keep Nodeworks' own order (largest idle CPU first).
+New Sets with that tag join automatically. Use an [Advanced Upgrade Kit](./advanced_upgrade.md)
+to keep your existing blocks and settings.
+
+Advanced Nodes also picks the smallest idle CPU that fits each craft by default,
+leaving larger CPUs free for big orders.

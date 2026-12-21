@@ -15,35 +15,27 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_multi_processing_handler" scale="4" p:facing="south" />
 
-Everything a <ItemLink id="multi_processing_handler" /> does, plus Tags mode and the
-Distributed toggle.
+Use **Recipes** to pick individual Sets, or **Tags** to run a whole group.
 
 ## Tags mode
 
-The button next to the search box switches the Handler between **Recipes**
-and **Tags**. In Tags mode the list shows the
-[recipe tags](./advanced_processing_set.md#recipe-tags) on the parent network instead of
-the recipes, each with how many Processing Sets carry it. Click a tag and the
-Handler takes every Set with that tag, including Sets you tag and add later,
-with no trip back to the GUI.
+Switch to **Tags** beside the search box and pick a [recipe tag](./advanced_processing_set.md#recipe-tags).
+The Handler takes matching Sets from [Advanced Processing Storage](./advanced_processing_storage.md),
+including any you add later.
 
-Once a tag is picked, the search box shows the tag instead, and the list shows
-every Set carrying it. Click the tag at the top to drop it and pick another.
+Click the selected tag to change it. Switching modes remembers both selections.
+Only the active mode runs.
 
-- A Handler in Tags mode handles one tag.
-- Only one Handler per network can own a tag. A tag another Handler owns is greyed out.
-- A Set run through a tag can't be ticked on its own anywhere else, so no Set is
-  picked twice.
-- A Set ticked by name on another Handler, or claimed by a script, stays with that owner. It shows greyed in the tag's list.
-- Each mode keeps its own choice, so switching back and forth loses nothing.
-  Only the shown mode is active.
-
-A Handler picks up a Set added to, removed from or retagged in an Advanced Processing Storage on the next tick, and checks everything else (bindings made elsewhere, chunks loading or unloading) every two seconds.
+**Greyed out?** Another Handler already owns that tag, or a Handler or script
+already runs that recipe by name. Each Handler can use one tag at a time.
 
 ## Distributed
 
-By default each craft is shared out over every machine behind the input cards, so 40 batches on eight furnaces cook five apiece. A batch is never split across two machines, and machines on higher-priority cards fill first.
+Leave **Distributed** on to share a craft across machines. Eight equal-priority
+furnaces can smelt 40 batches, five each. Each batch stays together.
 
-Some machines run a large batch at once. Spreading one recipe over two of them gains nothing, and it is better if each runs a different recipe. Turn **Distributed** off and a craft fills one machine before the next gets any, choosing a machine no craft is running in first. With **Parallel** on as well, a second recipe then goes to a second machine instead of queuing behind the first.
+Turn it off to fill one machine at a time, starting with an idle one.
+Enable **Parallel** too if you want a second machine to run a different recipe
+at the same time.
 
 <Recipe id="advanced_nodes:advanced_multi_processing_handler" />

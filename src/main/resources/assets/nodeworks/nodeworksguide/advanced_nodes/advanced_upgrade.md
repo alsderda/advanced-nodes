@@ -12,16 +12,15 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_upgrade" scale="2" />
 
-Use it on a placed <ItemLink id="processing_storage" /> or
-<ItemLink id="multi_processing_handler" /> to turn it into its Advanced version where
-it stands. One kit is used up, none in creative.
-
-- The block keeps its facing, network, laser links and contents.
-- A Processing Storage keeps its Sets. Sets that still carry a tag from an older Nodeworks build become Advanced Processing Sets with that tag.
-- A Multi-Processing Handler keeps its ticked recipes, Parallel, and an old **Distributed** or **Tags** setting from an older Nodeworks build.
-
-Storage containing tagged Sets from older fork builds upgrades automatically when its chunk loads. Tagged Sets in your inventory and Ender Chest upgrade on login. Handlers still need a kit or a replacement.
+Use one kit on a placed <ItemLink id="processing_storage" /> or
+<ItemLink id="multi_processing_handler" />. It keeps its contents, links
+and settings. You can also craft the kit with an unplaced block.
 
 <Recipe id="advanced_nodes:advanced_upgrade" />
 
-You can also craft an unplaced block with a kit.
+## Bringing over tagged recipes
+
+Storage holding old tagged Sets upgrades automatically when its chunk loads.
+Tagged Sets in your inventory and Ender Chest upgrade when you log in.
+
+Use a kit on your old Handler to keep its tag and **Distributed** setting.

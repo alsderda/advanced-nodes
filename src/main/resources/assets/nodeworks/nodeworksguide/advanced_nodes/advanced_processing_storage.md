@@ -12,18 +12,15 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_processing_storage" scale="4" p:facing="south" />
 
-Works exactly like a <ItemLink id="processing_storage" />: it holds Processing Sets,
-joins storage clusters, and can be broadcast to other networks. It also reads the
-tags on [Advanced Processing Sets](./advanced_processing_set.md) inside it, so
-[Advanced Multi-Processing Handlers](./advanced_multi_processing_handler.md) can route by tag.
+Put [tagged Sets](./advanced_processing_set.md) here so an
+[Advanced Handler](./advanced_multi_processing_handler.md) can find them.
+Ordinary Sets work here too.
 
-It takes ordinary Processing Sets too, and you can mix ordinary and advanced storage
-in one cluster. Only the advanced ones are read for tags.
+You can mix both kinds of storage in one cluster. Only Advanced Storage
+reads tags. If you share recipes by antenna, set up the Handler on the
+network that holds the Sets.
 
-Tags on Sets that reach a network through a Receiver Antenna are not used there. The
-providing network's own Advanced Handlers handle them.
+Use an [Advanced Upgrade Kit](./advanced_upgrade.md) on existing
+<ItemLink id="processing_storage" /> to keep its contents and connections.
 
 <Recipe id="advanced_nodes:advanced_processing_storage" />
-
-To keep a Processing Storage that is already set up, use an
-[Advanced Upgrade Kit](./advanced_upgrade.md) on it instead of rebuilding it.

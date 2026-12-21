@@ -12,35 +12,24 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_processing_set" scale="2" />
 
-An ordinary <ItemLink id="processing_set" /> that can also carry one **recipe tag**,
-a word such as `smelting` that groups it with other recipes. An
-[Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md) in Tags
-mode handles every Set with its tag.
-
-Use it to edit the recipe as usual. **Sneak + use** opens the tag editor.
+Craft a <ItemLink id="processing_set" /> with a name tag to keep its recipe and
+add a tag. Use the Set to edit its recipe as usual.
 
 <Recipe id="advanced_nodes:advanced_processing_set" />
 
-Craft a Processing Set with a name tag to get an Advanced one. Its recipe is kept.
-Craft an Advanced Set with paper to turn it back. The recipe is kept, the tag is not used any more.
-
 ## Recipe tags
 
-Tags are your own words, written in lowercase letters, digits, `_` and `-`
-(`Smelting` is stored as `smelting`). While you type, the field suggests the
-tags already used on a network, so `sm` offers `smelting`. Pick one with the
-mouse, the arrow keys and Enter, or Tab. To start a new tag, type it and press **+**.
+**Sneak + use** to edit the tag for the whole stack. Type a name like
+`smelting` and press **+**, or pick a suggestion. Use letters, numbers,
+`_` or `-`. Tags are saved in lowercase.
 
-The suggestions come from the network your
-<ItemLink id="portable_inventory_terminal" /> is linked to. Carry one in your
-inventory or its Curios slot, with a Link Crystal for a network in range. With
-none, a **?** next to the **+** says so, and you can still type any tag.
-Tags on Sets in your inventory are suggested too.
+Suggestions come from Sets you carry and the network linked to your
+<ItemLink id="portable_inventory_terminal" />. A **?** means the network
+is out of reach or missing. You can still type a tag.
 
-The tag editor applies to the whole stack in your hand. **Reset** wipes the recipe and the tag.
+Put the Set in [Advanced Processing Storage](./advanced_processing_storage.md)
+and select its tag on an [Advanced Handler](./advanced_multi_processing_handler.md).
+Ordinary storage ignores tags.
 
-Changing a Set's tag doesn't change the recipe, so Handlers bound to the recipe by name keep it.
-
-Tags are only read from Sets in an
-[Advanced Processing Storage](./advanced_processing_storage.md). In an ordinary
-<ItemLink id="processing_storage" /> the Set works like any other Set and its tag is ignored.
+**Reset clears both the recipe and the tag.** To keep the recipe and return to
+an ordinary Set, craft it with paper.
