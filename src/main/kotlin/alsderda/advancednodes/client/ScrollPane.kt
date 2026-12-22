@@ -24,15 +24,16 @@ class ScrollPane(val rowH: Int) {
     private var dragging = false
 
     private val maxFirst get() = (rows - visible).coerceAtLeast(0)
-    val h get() = visible * rowH
+    var h = rowH; private set
     private val barX get() = x + w + GAP
     private val thumbH get() = maxOf(12, h * visible / rows.coerceAtLeast(1))
 
-    /** [width] includes the scrollbar. */
-    fun place(x: Int, y: Int, width: Int, visible: Int) {
+    /** [width] includes the scrollbar. The rows may leave a little of [height] empty. */
+    fun place(x: Int, y: Int, width: Int, visible: Int, height: Int = visible * rowH) {
         this.x = x
         this.y = y
         this.visible = visible
+        h = height
         w = width - BAR_W - GAP
         first = first
     }
@@ -44,7 +45,7 @@ class ScrollPane(val rowH: Int) {
 
     fun rowAt(mx: Int, my: Int): Int? {
         if (mx !in x until x + w || my !in y until y + h) return null
-        return ((my - y) / rowH + first).takeIf { it < rows }
+        return ((my - y) / rowH + first).takeIf { it < minOf(rows, first + visible) }
     }
 
     fun contains(mx: Int, my: Int) = mx in x until barX + BAR_W && my in y until y + h

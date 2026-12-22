@@ -17,13 +17,13 @@ and a Crafting CPU, then right-click it.
 
 1. Click **+ Group**. Name the group and set **Keep**, how many of each item to have in storage,
    and **Batch**, how many to craft at a time.
-2. Type an item's name in the group and pick it from the list. Or go **Back** and drag items
-   from the top of the screen onto the group.
+2. Drag items from the left of the screen into the group. In the list of groups, drag them onto
+   a group.
 
 When storage holds fewer of an item than **Keep**, one batch is crafted, then the next until
 there are enough. The last batch can go over the number.
 
-The top of the screen is an Inventory Terminal that only shows what the network can craft and
+The left of the screen is an Inventory Terminal that only shows what the network can craft and
 no group has yet. The buttons at its left change the size and the sorting, as in any terminal,
 and Alt-click crafts an item once. The **G** button next to the search makes it search the
 groups too.
@@ -31,7 +31,7 @@ groups too.
 - The box at the left of a group turns it on and off. Crafts that already run are finished.
 - **Max CPUs** is how many Crafting CPUs it may use at once. Each batch takes one.
 - A group with a problem says so in red. Open it to see what's wrong with which item.
-- The buttons at the left of an open group sort its items by name or by status, and show only
+- The buttons below the items of an open group sort its items by name or by status, and show only
   the items with a problem, waiting for a CPU, being crafted or in stock.
 - An item can be in one group.
 

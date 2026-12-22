@@ -23,7 +23,7 @@ that used to be built into the fork:
   and Stock can also order crafts for what storage lacks.
 - **Stock Manager**: keeps craftable items in stock, in groups with their own amount, batch
   size and on/off switch. It uses no more Crafting CPUs at once than you allow. Its screen is
-  the Inventory Terminal, with its layouts and sorting, and the groups below the grid.
+  the Inventory Terminal, with its layouts and sorting, and the groups right of the grid.
 - **Advanced Multi-Processing Handler**:
   - **Tags mode**: takes every set with one tag, including sets added later.
   - **Parallel** controls how recipes overlap. **Off** runs one recipe at a time for the
@@ -179,7 +179,7 @@ Advanced Nodes changes the fork with NeoForge Mixins declared in
   plans on the CPUs, which name the block that ordered them, so a reload doesn't order twice.
   Two Stock Managers on one network don't know about each other's items. It opens Nodeworks'
   own Inventory Terminal menu and screen. Mixins limit the grid to craftable items without a
-  group and put the groups where the crafting grid and player inventory are.
+  group, give it the room of the crafting grid and player inventory, and add the groups at its right.
 
 No access transformers are used. Item movement, execution and recovery stay in Nodeworks.
 

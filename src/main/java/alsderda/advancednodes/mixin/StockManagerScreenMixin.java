@@ -2,6 +2,7 @@ package alsderda.advancednodes.mixin;
 
 import alsderda.advancednodes.client.StockPanel;
 import alsderda.advancednodes.client.StockTerminalHost;
+import damien.nodeworks.compat.AcsCompat;
 import damien.nodeworks.screen.InventoryRepo;
 import damien.nodeworks.screen.InventoryTerminalMenu;
 import damien.nodeworks.screen.InventoryTerminalScreen;
@@ -23,14 +24,16 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Turns Nodeworks' Inventory Terminal screen into the Stock Manager when it was opened from
  * one, see {@link StockPanel}. The window, layouts, search, sorting, grid and scrollbar stay
- * the terminal's. The groups take the place of the crafting grid and the player's inventory,
- * which are moved off the screen. Every other terminal has no panel and gets nothing.
+ * the terminal's. The grid also gets the room of the crafting grid and the player's inventory,
+ * which are moved off the screen, and the groups go to the right of it. Every other terminal
+ * has no panel and gets nothing.
  */
 @Mixin(value = InventoryTerminalScreen.class, remap = false)
 public abstract class StockManagerScreenMixin extends AbstractContainerScreen<InventoryTerminalMenu> implements StockTerminalHost {
@@ -40,7 +43,6 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
     @Shadow private int gridY;
     @Shadow private int searchW;
     @Shadow private int craftX;
-    @Shadow private int craftY;
     @Shadow private int scrollOffset;
     @Shadow private int channelBtnX;
     @Shadow private boolean craftingCollapsed;
@@ -52,6 +54,8 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
     @Shadow @Final private InventoryRepo repo;
 
     @Unique private static final int ADVANCED_NODES$AWAY = -9999;
+    /** Height of the window above and below the grid. */
+    @Unique private static final int ADVANCED_NODES$AROUND_GRID = 53;
     @Unique @Nullable private StockPanel advancedNodes$panel;
 
     private StockManagerScreenMixin(InventoryTerminalMenu menu, Inventory inventory, Component title) {
@@ -88,6 +92,24 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
         if (advancedNodes$panel != null) craftingCollapsed = false;
     }
 
+    /** As many more rows as fit on the screen. */
+    @Redirect(
+        method = {"computeLayout", "init", "extractBackground", "extractRenderState", "mouseClicked", "mouseDragged"},
+        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/screen/InventoryTerminalScreen$Layout;getRows()I")
+    )
+    private int advancedNodes$rows(InventoryTerminalScreen.Layout layout) {
+        int rows = layout.getRows();
+        if (advancedNodes$panel == null) return rows;
+        int fit = (height - ADVANCED_NODES$AROUND_GRID) / 18 - rows;
+        return rows + Math.clamp(fit, 0, StockPanel.MORE_ROWS);
+    }
+
+    @Inject(method = "computeLayout", at = @At("TAIL"))
+    private void advancedNodes$size(CallbackInfo ci) {
+        if (advancedNodes$panel == null) return;
+        AcsCompat.INSTANCE.setImageSize(this, imageWidth + StockPanel.WIDTH, ADVANCED_NODES$AROUND_GRID + advancedNodes$rows(layout) * 18);
+    }
+
     @Inject(method = "init", at = @At("TAIL"))
     private void advancedNodes$init(CallbackInfo ci) {
         StockPanel panel = advancedNodes$panel;
@@ -100,7 +122,7 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
         if (searchBox.getValue().isEmpty()) searchBox.setValue(panel.getKeptSearch());
         searchW -= 18;
         searchBox.setWidth(searchW);
-        panel.place(gridX, gridY, craftY, layout.getCols(), layout.getRows());
+        panel.place(gridX, gridY, layout.getCols(), advancedNodes$rows(layout));
         craftX = ADVANCED_NODES$AWAY;
         playerMainGrid.moveTo(ADVANCED_NODES$AWAY, ADVANCED_NODES$AWAY);
         playerHotbarGrid.moveTo(ADVANCED_NODES$AWAY, ADVANCED_NODES$AWAY);
