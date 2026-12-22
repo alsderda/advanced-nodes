@@ -51,6 +51,18 @@ data class SetDistributedPayload(val pos: BlockPos, val enabled: Boolean) : Cust
     override fun type() = TYPE
 }
 
+/** C2S: set how many recipes an Advanced Multi-Processing Handler runs at once, by [alsderda.advancednodes.handler.ParallelMode.id]. */
+data class SetParallelModePayload(val pos: BlockPos, val modeId: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetParallelModePayload> = type("handler_set_parallel_mode")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetParallelModePayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeBlockPos(p.pos); buf.writeVarInt(p.modeId) },
+            { buf -> SetParallelModePayload(buf.readBlockPos(), buf.readVarInt()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 /** S2C: refresh the open Advanced Multi-Processing Handler menu after a change. */
 data class AdvancedHandlerStateSyncPayload(val data: AdvancedHandlerOpenData) : CustomPacketPayload {
     companion object {

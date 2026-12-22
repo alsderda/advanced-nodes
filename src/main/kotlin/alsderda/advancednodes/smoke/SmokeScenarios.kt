@@ -2,6 +2,7 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.bridge.AdvancedStateHolder
 import alsderda.advancednodes.handler.AdvancedHandler
+import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.migration.BlockUpgrade
@@ -60,6 +61,10 @@ object SmokeScenarios {
         val persisted = base.offset(0, 0, 12)
         scenario("mixins applied") { mixinsApplied() }
         scenario("CPU order") { cpuOrder() }
+        scenario("parallel") {
+            val counts = ParallelChecks.run(level, base.offset(20, 0, 0))
+            check("one recipe per input card, fourth waits for release", counts == listOf(1, 1, 2)) { counts }
+        }
         scenario("fill-first machine bank") { MachineBankChecks.run(level, base.offset(0, 0, -6), ::place, ::check) }
         if (AdvancedStorage.of(level.getBlockEntity(persisted.east())) != null) {
             // A second run on the same world: only check what the first one saved.
@@ -423,6 +428,7 @@ object SmokeScenarios {
         handler.setTagMode(true)
         handler.setBoundTag("smelting")
         handler.setDistributed(false)
+        handler.setParallelMode(ParallelMode.PER_INPUT_CARD)
         check("reload setup resolved", handler.resolvedSetNames().size == 1) { handler.resolvedSetNames() }
         logger.info("SMOKE reload setup saved at {}, run again without deleting run/smoke/world to check it", origin)
     }
@@ -435,6 +441,7 @@ object SmokeScenarios {
         val handler = AdvancedHandler.of(handlerEntity)!!
         val set = storage.getItem(0)
         check("reload: set and tag kept", AdvancedProcessingSet.isAdvanced(set) && AdvancedProcessingSet.getRecipeTag(set) == "smelting") { set }
+        check("reload: per input card kept", handler.parallelMode == ParallelMode.PER_INPUT_CARD) { handler.parallelMode }
         check("reload: handler settings kept", handler.tagMode && handler.boundTag == "smelting" && !handler.distributed) { "${handler.tagMode} ${handler.boundTag} ${handler.distributed}" }
         val id = ProcessingSet.computeRecipeId(set, level.registryAccess())
         // The tracker, not this check, re-resolves loaded handlers.

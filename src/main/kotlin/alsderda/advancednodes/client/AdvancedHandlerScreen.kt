@@ -1,8 +1,10 @@
 package alsderda.advancednodes.client
 
 import alsderda.advancednodes.handler.AdvancedHandler
+import alsderda.advancednodes.handler.ParallelMode
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import alsderda.advancednodes.network.SetDistributedPayload
+import alsderda.advancednodes.network.SetParallelModePayload
 import alsderda.advancednodes.network.SetTagModePayload
 import alsderda.advancednodes.network.ToggleTagPayload
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
@@ -16,7 +18,6 @@ import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
 import damien.nodeworks.compat.renderComponentTooltip
 import damien.nodeworks.network.MultiProcessingHandlerSetChannelPayload
-import damien.nodeworks.network.MultiProcessingHandlerSetParallelPayload
 import damien.nodeworks.network.MultiProcessingHandlerTogglePayload
 import damien.nodeworks.compat.renderItem
 import damien.nodeworks.platform.PlatformServices
@@ -37,7 +38,7 @@ import net.minecraft.world.item.DyeColor
 
 /**
  * Settings screen for the Advanced Multi-Processing Handler, the Multi-Processing
- * Handler's screen with Tags mode and the Distributed toggle. One list of every Processing Set
+ * Handler's screen with Tags mode, the three-way Parallel button and the Distributed toggle. One list of every Processing Set
  * on the parent network, each row an inline `inputs -> outputs` strip with a checkbox.
  * Checked rows sort to the top, a search box filters by set or item name, and a
  * counter shows how many of the cap are bound. Rows a script or another handler
@@ -629,14 +630,8 @@ class AdvancedHandlerScreen(
         graphics.drawString(font, "In", leftPos + OUTER_PAD, rowTextY(TOP_ROW_Y), LABEL_GRAY)
         graphics.drawString(font, "Out", leftPos + OUTER_PAD, rowTextY(BOTTOM_ROW_Y), LABEL_GRAY)
 
-        // Parallel above Distributed, each label right-aligned before its toggle (the
-        // Processing Set editor's control).
-        val be = entity()
-        drawToggle(
-            graphics, mouseX, mouseY, parallelToggleBounds(), "Parallel", be?.parallel == true,
-            "Several recipes may run through this handler at once",
-            "One recipe at a time, other crafts wait or run elsewhere",
-        )
+        // Parallel above Distributed, each label right-aligned before its control.
+        drawParallelButton(graphics, mouseX, mouseY)
         drawToggle(
             graphics, mouseX, mouseY, distributedToggleBounds(), "Distributed", advanced()?.distributed != false,
             "A craft's batches are shared out over the machines",
@@ -649,6 +644,30 @@ class AdvancedHandlerScreen(
         Icons.QUESTION_9.drawTopLeft(graphics, hx + (hw - 9) / 2, hy + (hh - 9) / 2, 9, 9)
         if (helpHover) queueTooltip(mouseX, mouseY, "Open guidebook")
     }
+
+    /** A button naming the setting, the two-way toggle has no third position. */
+    private fun drawParallelButton(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        val (bx, by, bw, bh) = parallelButtonBounds().toList()
+        val mode = parallelMode()
+        val key = "gui.advanced_nodes.parallel.${mode.key}"
+        val textY = by + (bh - font.lineHeight) / 2 + 1
+        val label = tr("gui.advanced_nodes.parallel")
+        graphics.drawString(font, label, bx - LABEL_GAP - font.width(label), textY, LABEL_GRAY)
+        val hover = mouseX in bx until bx + bw && mouseY in by until by + bh
+        (if (hover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, bx, by, bw, bh)
+        val short = tr("$key.short")
+        graphics.drawString(font, short, bx + (bw - font.width(short)) / 2, textY, WHITE)
+        if (hover) queueTooltip(
+            mouseX, mouseY,
+            "$label: ${tr(key)}",
+            tr("$key.tip"),
+            tr("gui.advanced_nodes.parallel.click", tr("gui.advanced_nodes.parallel.${mode.next().key}")),
+        )
+    }
+
+    private fun parallelMode(): ParallelMode = advanced()?.parallelMode ?: ParallelMode.OFF
+
+    private fun tr(key: String, vararg args: Any): String = Component.translatable(key, *args).string
 
     private fun drawToggle(
         graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, bounds: IntArray,
@@ -672,7 +691,9 @@ class AdvancedHandlerScreen(
     /** The toggles stack in one column that ends just before the help button. */
     private fun toggleX(): Int = leftPos + IMAGE_W - OUTER_PAD - BUTTON_SIZE - LABEL_GAP - TOGGLE_W
 
-    private fun parallelToggleBounds(): IntArray = intArrayOf(toggleX(), topPos + TOP_ROW_Y, TOGGLE_W, TOGGLE_H)
+    /** From the toggles' left edge to the help button's right one, for the longest name. */
+    private fun parallelButtonBounds(): IntArray =
+        intArrayOf(toggleX(), topPos + TOP_ROW_Y, TOGGLE_W + LABEL_GAP + BUTTON_SIZE, TOGGLE_H)
 
     private fun distributedToggleBounds(): IntArray = intArrayOf(toggleX(), topPos + BOTTOM_ROW_Y, TOGGLE_W, TOGGLE_H)
 
@@ -756,11 +777,12 @@ class AdvancedHandlerScreen(
             return true
         }
 
-        val (tx, ty, tw, th) = parallelToggleBounds().toList()
+        val (tx, ty, tw, th) = parallelButtonBounds().toList()
         if (mx in tx until tx + tw && my in ty until ty + th) {
             playClickSound()
-            val enabled = entity()?.parallel != true
-            PlatformServices.clientNetworking.sendToServer(MultiProcessingHandlerSetParallelPayload(menu.devicePos, enabled))
+            // Right click goes back.
+            val mode = parallelMode().next(back = event.buttonNum == 1)
+            PlatformServices.clientNetworking.sendToServer(SetParallelModePayload(menu.devicePos, mode.id))
             return true
         }
         val (dx, dy, dw, dh) = distributedToggleBounds().toList()

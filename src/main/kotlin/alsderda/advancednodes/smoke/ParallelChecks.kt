@@ -1,0 +1,100 @@
+@file:Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+package alsderda.advancednodes.smoke
+
+import alsderda.advancednodes.handler.AdvancedHandler
+import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.mixin.SchedulerImplAccessor
+import alsderda.advancednodes.policy.CardClaims
+import alsderda.advancednodes.registry.AnBlocks
+import damien.nodeworks.block.ProcessingHandlerBlock
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.block.entity.ProcessingStorageBlockEntity.ProcessingApiInfo
+import damien.nodeworks.card.CardChannel
+import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.RecipeIngredient
+import damien.nodeworks.script.ResumeScheduler
+import damien.nodeworks.script.SchedulerImpl
+import damien.nodeworks.script.cpu.BlockProcessingHandler
+import damien.nodeworks.script.cpu.BlockProcessingHandler.InvokeResult
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.util.ProblemReporter
+import net.minecraft.world.Container
+import net.minecraft.world.item.DyeColor
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.storage.TagValueInput
+
+/** Three blue input cards and one shared red output. Barrels have ample room, so
+ * only the handler's parallel policy can stop a fourth one-batch recipe. */
+internal object ParallelChecks {
+    fun run(level: ServerLevel, pos: BlockPos): List<Int> {
+        val front = pos.east()
+        val inputs = listOf(Direction.NORTH, Direction.SOUTH, Direction.EAST)
+        val sides = inputs + Direction.UP
+        val cpuPos = pos.west(2)
+        val scheduler = ResumeScheduler.scheduler
+        @Suppress("CAST_NEVER_SUCCEEDS")
+        val pending = (scheduler as Any as SchedulerImplAccessor).advancedNodesPendingJobs()
+        val jobs = mutableListOf<SchedulerImpl.PendingJob>()
+        fun cancel(job: SchedulerImpl.PendingJob) {
+            if (scheduler.removePendingJob(job)) job.onComplete?.invoke(false)
+        }
+        try {
+            level.setBlockAndUpdate(pos, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER.defaultBlockState()
+                .setValue(ProcessingHandlerBlock.FACING, Direction.EAST))
+            val handler = AdvancedHandler.of(level.getBlockEntity(pos))!!
+            handler.setParallelMode(ParallelMode.PER_INPUT_CARD)
+            level.setBlockAndUpdate(cpuPos, ModBlocks.CRAFTING_CORE.defaultBlockState())
+            val cpu = level.getBlockEntity(cpuPos) as CraftingCoreBlockEntity
+            level.setBlockAndUpdate(front, ModBlocks.NODE.defaultBlockState())
+            val node = level.getBlockEntity(front) as NodeBlockEntity
+            for (side in sides) {
+                level.setBlockAndUpdate(front.relative(side), Blocks.BARREL.defaultBlockState())
+                val card = ItemStack(ModItems.STORAGE_CARD)
+                CardChannel.set(card, if (side == Direction.UP) DyeColor.RED else DyeColor.BLUE)
+                node.setStack(side, 0, card)
+            }
+            cpu.addToBufferForced(ItemStack(Items.COBBLESTONE), 4, false)
+            val ingredient = RecipeIngredient(ItemStack(Items.COBBLESTONE), 1)
+            fun send(id: Int): BlockProcessingHandler.BatchInvoke {
+                val api = ProcessingApiInfo("parallel_$id", listOf(ingredient),
+                    listOf(RecipeIngredient(ItemStack(Items.STONE), 1)), 200)
+                return BlockProcessingHandler.invokeBatches(cpu, level, api, handler.entity, 1, id, api.inputs, emptyList())
+            }
+            fun start(id: Int) {
+                val call = send(id)
+                check(call.batches == 1L) { "Recipe $id did not start: ${call.result}" }
+                check(call.result is InvokeResult.InProgress)
+                jobs += pending.last()
+            }
+            repeat(3) { start(it) }
+            fun counts() = inputs.map { (level.getBlockEntity(front.relative(it)) as Container).countItem(Items.COBBLESTONE) }
+            check(counts() == listOf(1, 1, 1)) { "Input counts: ${counts()}" }
+            val waiting = send(3)
+            check(waiting.result is InvokeResult.WaitingForPeers && waiting.batches == 0L) { "Fourth recipe: $waiting" }
+            check(cpu.getBufferCount("minecraft:cobblestone") == 1L)
+            val saved = cpu.saveWithoutMetadata(level.registryAccess())
+            cancel(jobs.removeAt(1))
+            handler.setParallelMode(ParallelMode.OFF)
+            check(send(3).result is InvokeResult.WaitingForPeers) { "Off ignored running recipes" }
+            handler.setParallelMode(ParallelMode.PER_INPUT_CARD)
+            // Restore the card records against the CPU's still-present resume records.
+            // Even the card whose poll we cancelled must be busy again until cleared.
+            CardClaims.of(cpu).load(cpu, TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), saved))
+            check(send(3).result is InvokeResult.WaitingForPeers) { "Lost a saved card claim" }
+            cpu.clearOpResume(1)
+            start(3)
+            return counts().sorted()
+        } finally {
+            jobs.forEach(::cancel)
+            (level.getBlockEntity(cpuPos) as? CraftingCoreBlockEntity)?.let { CardClaims.of(it).clearAll() }
+            for (side in sides) level.removeBlock(front.relative(side), false)
+            for (block in listOf(front, pos, cpuPos)) level.removeBlock(block, false)
+        }
+    }
+}

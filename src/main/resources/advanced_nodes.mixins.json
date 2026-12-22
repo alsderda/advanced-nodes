@@ -8,6 +8,7 @@
 		"BlockHandlerRegistryMixin",
 		"BlockProcessingHandlerMixin",
 		"CpuSelectionMixin",
+		"CraftingCoreBlockEntityMixin",
 		"DiagnosticToolItemMixin",
 		"MachineAccessor",
 		"MachineBankMixin",

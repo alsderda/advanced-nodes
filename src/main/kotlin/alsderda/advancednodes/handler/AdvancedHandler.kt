@@ -18,7 +18,7 @@ import net.minecraft.world.level.storage.ValueOutput
  * The Advanced Multi-Processing Handler's own state, kept on a Nodeworks
  * [MultiProcessingHandlerBlockEntity] whose type is Advanced Nodes' (see
  * [AnBlockEntities.ADVANCED_MULTI_PROCESSING_HANDLER]). Everything else (faces,
- * micro-network, channels, Recipes mode, Parallel, routing, pulling, recovery) is the
+ * micro-network, channels, Recipes mode, routing, pulling, recovery) is the
  * Nodeworks Handler's, unchanged. Advanced Nodes' Mixins ask this object wherever the
  * Handler's answer differs.
  *
@@ -31,6 +31,10 @@ import net.minecraft.world.level.storage.ValueOutput
  *
  * Distributed off makes a call fill one machine before the next, idle machines first,
  * see [alsderda.advancednodes.policy.AnDispatch].
+ *
+ * Parallel has a third setting between Nodeworks' off and on, one recipe on each input
+ * card, see [ParallelMode] and [alsderda.advancednodes.policy.PerCardDispatch]. Nodeworks'
+ * own switch is on for it, so its one-job-per-Handler rule stands aside.
  *
  * Its settings live under the keys earlier fork builds used on the Multi-Processing
  * Handler (`tagMode`, `recipeTag`, `distributed`), so an upgraded block keeps them.
@@ -50,6 +54,17 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
      *  machine at a time, idle machines first. */
     var distributed: Boolean = true
         private set
+
+    /** Meant only while Nodeworks' switch is on, see [parallelMode]. */
+    private var perInputCard: Boolean = false
+
+    /** How many recipes may run through this Handler at once. */
+    val parallelMode: ParallelMode
+        get() = when {
+            !entity.parallel -> ParallelMode.OFF
+            perInputCard -> ParallelMode.PER_INPUT_CARD
+            else -> ParallelMode.ON
+        }
 
     /** The recipe ids [boundTag] resolved to last, sorted. Server only. */
     private var derived: List<String> = emptyList()
@@ -108,6 +123,13 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         markDirtyAndSync()
     }
 
+    fun setParallelMode(mode: ParallelMode) {
+        if (parallelMode == mode) return
+        perInputCard = mode == ParallelMode.PER_INPUT_CARD
+        entity.setParallel(mode != ParallelMode.OFF)
+        markDirtyAndSync()
+    }
+
     /**
      * Re-resolve [boundTag] against the parent network. [fresh] walks the network now,
      * otherwise a walk up to a second old will do. Registers the result when it changed.
@@ -135,12 +157,16 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         output.putBoolean(KEY_TAG_MODE, tagMode)
         output.putString(KEY_RECIPE_TAG, boundTag)
         output.putBoolean(KEY_DISTRIBUTED, distributed)
+        // Beside Nodeworks' own "parallel", which a build without this key reads as on.
+        output.putString(KEY_PARALLEL_MODE, parallelMode.key)
     }
 
     internal fun load(input: ValueInput) {
         tagMode = input.getBooleanOr(KEY_TAG_MODE, false)
         boundTag = RecipeTags.normalize(input.getStringOr(KEY_RECIPE_TAG, ""))
         distributed = input.getBooleanOr(KEY_DISTRIBUTED, true)
+        // Nodeworks has read "parallel" by now.
+        perInputCard = ParallelMode.of(entity.parallel, input.getStringOr(KEY_PARALLEL_MODE, "")) == ParallelMode.PER_INPUT_CARD
     }
 
     private fun markDirtyAndSync() {
@@ -158,6 +184,9 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         const val KEY_TAG_MODE = MultiProcessingHandlerBlockEntity.KEY_TAG_MODE
         const val KEY_RECIPE_TAG = MultiProcessingHandlerBlockEntity.KEY_RECIPE_TAG
         const val KEY_DISTRIBUTED = MultiProcessingHandlerBlockEntity.KEY_DISTRIBUTED
+
+        /** Advanced Nodes' own, absent in saves from before Parallel had three settings. */
+        const val KEY_PARALLEL_MODE = "parallelMode"
 
         /** The Advanced state of [entity], null when it is not an Advanced Handler. */
         @JvmStatic

@@ -4,15 +4,18 @@ import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.config.AnConfig
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
+import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.migration.LegacyMigration
 import alsderda.advancednodes.migration.MigrationRules
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.ResetSetPayload
 import alsderda.advancednodes.network.SetDistributedPayload
+import alsderda.advancednodes.network.SetParallelModePayload
 import alsderda.advancednodes.network.SetRecipeTagPayload
 import alsderda.advancednodes.network.SetTagModePayload
 import alsderda.advancednodes.network.ToggleTagPayload
+import alsderda.advancednodes.policy.CardClaims
 import alsderda.advancednodes.policy.CpuOrder
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
@@ -102,6 +105,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
     private fun onServerStopping(event: ServerStoppingEvent) {
         LegacyMigration.clear()
         AdvancedHandlerTracker.reset()
+        CardClaims.reset()
         CpuOrder.apply(false)
     }
 
@@ -150,6 +154,12 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
             context.enqueueWork {
                 val (_, entity) = handlerFor(context.player(), payload.pos) ?: return@enqueueWork
                 entity.setDistributed(payload.enabled)
+            }
+        }
+        registrar.playToServer(SetParallelModePayload.TYPE, SetParallelModePayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val (_, entity) = handlerFor(context.player(), payload.pos) ?: return@enqueueWork
+                entity.setParallelMode(ParallelMode.byId(payload.modeId) ?: return@enqueueWork)
             }
         }
         registrar.playToServer(SetRecipeTagPayload.TYPE, SetRecipeTagPayload.CODEC) { payload, context ->
