@@ -76,7 +76,7 @@ internal object StockChecks {
         val menu = InventoryTerminalMenu.createServer(97, player.inventory, level, NodeBackedSource(level.dimension(), net.freePos), net.freePos)
         player.containerMenu = menu
         fun act(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, batch: Int = 0, item: Item = Items.AIR) =
-            StockViewer.act(player, StockActionPayload(97, action, group, name, number, batch, ItemStack(item, if (item === Items.AIR) 0 else 5)))
+            StockViewer.act(player, StockActionPayload(97, action, group, name, number, batch, if (item === Items.AIR) emptyList() else listOf(ItemStack(item, 5))))
         fun groups() = entity.settings.groups
 
         val found = Craftables.on(level, NetworkDiscovery.discoverNetwork(level, net.freePos))
@@ -98,11 +98,13 @@ internal object StockChecks {
 
         val view = StockView.of(entity, 3)
         check("the screen's data survives the network", passed(net, StockViewPayload.CODEC, StockViewPayload(97, view)).view == view)
-        val sent = passed(net, StockActionPayload.CODEC, StockActionPayload(97, StockAction.EDIT, 2, "Name", 7, 8, ItemStack(LOG)))
-        check("an action survives the network", sent.action == StockAction.EDIT && sent.group == 2 && sent.name == "Name" && sent.number == 7 && sent.batch == 8 && sent.item.`is`(LOG)) { sent }
+        val sent = passed(net, StockActionPayload.CODEC, StockActionPayload(97, StockAction.EDIT, 2, "Name", 7, 8, listOf(ItemStack(LOG), ItemStack(PLANKS))))
+        check("an action survives the network", sent.action == StockAction.EDIT && sent.group == 2 && sent.name == "Name" && sent.number == 7 && sent.batch == 8 && sent.items.map { it.item } == listOf(LOG.asItem(), PLANKS.asItem())) { sent }
 
         act(StockAction.REMOVE, 1, item = PLANKS)
         check("an item is removed", groups()[0].items.isEmpty())
+        StockViewer.act(player, StockActionPayload(97, StockAction.ADD, 1, items = listOf(ItemStack(PLANKS), ItemStack(Items.DIAMOND), ItemStack(Items.STICK), ItemStack(PLANKS))))
+        check("many items are added at once, without what can't be crafted", groups()[0].items == listOf(key(PLANKS), key(Items.STICK))) { groups() }
         act(StockAction.DELETE, 2)
         check("a group is deleted", groups().map { it.id } == listOf(1))
         val before = entity.settings

@@ -250,10 +250,13 @@ data class StockActionPayload(
     val name: String = "",
     val number: Int = 0,
     val batch: Int = 0,
-    val item: net.minecraft.world.item.ItemStack = net.minecraft.world.item.ItemStack.EMPTY,
+    val items: List<net.minecraft.world.item.ItemStack> = emptyList(),
 ) : CustomPacketPayload {
     companion object {
         private const val MAX_NAME = 64
+        private val ITEMS = net.minecraft.world.item.ItemStack.STREAM_CODEC.apply(
+            net.minecraft.network.codec.ByteBufCodecs.list(alsderda.advancednodes.stock.StockRules.MAX_ITEMS),
+        )
         val TYPE: CustomPacketPayload.Type<StockActionPayload> = type("stock_action")
         val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, StockActionPayload> = CustomPacketPayload.codec(
             { p, buf ->
@@ -263,12 +266,12 @@ data class StockActionPayload(
                 buf.writeUtf(p.name.take(MAX_NAME), MAX_NAME)
                 buf.writeVarInt(p.number)
                 buf.writeVarInt(p.batch)
-                net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, p.item)
+                ITEMS.encode(buf, p.items)
             },
             { buf ->
                 StockActionPayload(
                     buf.readVarInt(), buf.readEnum(alsderda.advancednodes.stock.StockAction::class.java), buf.readVarInt(), buf.readUtf(MAX_NAME),
-                    buf.readVarInt(), buf.readVarInt(), net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.decode(buf),
+                    buf.readVarInt(), buf.readVarInt(), ITEMS.decode(buf),
                 )
             },
         )

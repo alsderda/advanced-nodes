@@ -77,7 +77,7 @@ enum class StockAction {
     /** Name, stock and batch of the group. */
     EDIT,
     TOGGLE,
-    /** Item and group. */
+    /** Items and group. */
     ADD,
     REMOVE,
     /** [StockActionPayload.number] CPUs. */
@@ -123,21 +123,22 @@ class StockViewer(private val entity: StockManagerBlockEntity, private val playe
             val now = entity.settings
             val group = now.group(action.group)
             if (group == null && action.action != StockAction.NEW && action.action != StockAction.CPUS) return
-            val item = action.item.takeIf { !it.isEmpty }?.let { StockSettings.key(it) }
+            val items = action.items.filter { !it.isEmpty }.map { StockSettings.key(it) }
             entity.change(when (action.action) {
                 StockAction.NEW -> now.withNewGroup()
                 StockAction.DELETE -> now.without(action.group)
                 StockAction.EDIT -> now.edit(action.group) { it.copy(name = action.name, stock = action.number, batch = action.batch) }
                 StockAction.TOGGLE -> now.edit(action.group) { it.copy(enabled = !it.enabled) }
-                StockAction.ADD -> if (item == null || !craftable(entity, item)) now else now.withItem(action.group, item)
-                StockAction.REMOVE -> now.edit(action.group) { it.copy(items = it.items - setOfNotNull(item)) }
+                StockAction.ADD -> craftable(entity, items).fold(now) { to, item -> to.withItem(action.group, item) }
+                StockAction.REMOVE -> now.edit(action.group) { it.copy(items = it.items - items.toSet()) }
                 StockAction.CPUS -> now.copy(maxCpus = action.number.coerceIn(1, StockRules.MAX_CPUS))
             })
         }
 
-        private fun craftable(entity: StockManagerBlockEntity, item: ItemStackTemplate): Boolean {
-            val level = entity.level as? ServerLevel ?: return false
-            return item in Craftables.on(level, NetworkDiscovery.discoverNetwork(level, entity.blockPos))
+        private fun craftable(entity: StockManagerBlockEntity, items: List<ItemStackTemplate>): List<ItemStackTemplate> {
+            val level = entity.level as? ServerLevel ?: return emptyList()
+            val all = Craftables.on(level, NetworkDiscovery.discoverNetwork(level, entity.blockPos))
+            return items.filter { it in all }
         }
     }
 }

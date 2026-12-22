@@ -142,7 +142,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
     }
 
     private fun registerPayloads(event: RegisterPayloadHandlersEvent) {
-        val registrar = event.registrar("1")
+        val registrar = event.registrar("2")
 
         registrar.playToServer(ToggleTagPayload.TYPE, ToggleTagPayload.CODEC) { payload, context ->
             context.enqueueWork {

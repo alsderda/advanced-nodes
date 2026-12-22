@@ -20,6 +20,10 @@ and a Crafting CPU, then right-click it.
 2. Drag items from the left of the screen into the group. In the list of groups, drag them onto
    a group.
 
+To add many items at once, open a group and search on the left. The **Add** button below the
+group's items puts everything the search finds right now into the group. Items that match later
+are not added by themselves.
+
 When storage holds fewer of an item than **Keep**, one batch is crafted, then the next until
 there are enough. The last batch can go over the number.
 

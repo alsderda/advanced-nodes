@@ -145,6 +145,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     private var mouseOnList = false
     private var deleteAsked = false
     private var enabledButton: ChoiceButton? = null
+    private var addButton: ChoiceButton? = null
 
     /** The highest group id when "+ Group" was pressed: the next one opens when it arrives. */
     private var awaitingNewer: Int? = null
@@ -162,8 +163,8 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         limit()
     }
 
-    private fun send(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, batch: Int = 0, item: ItemStack = ItemStack.EMPTY) =
-        PlatformServices.clientNetworking.sendToServer(StockActionPayload(screen.menu.containerId, action, group, name, number, batch, item))
+    private fun send(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, batch: Int = 0, items: List<ItemStack> = emptyList()) =
+        PlatformServices.clientNetworking.sendToServer(StockActionPayload(screen.menu.containerId, action, group, name, number, batch, items))
 
     private fun group(id: Int?) = view.groups.firstOrNull { it.group.id == id }
 
@@ -301,6 +302,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     private fun build() {
         cpuField = null
         enabledButton = null
+        addButton = null
         // Next to the search, in the room the terminal's search box gave up.
         add(ChoiceButton(gridX + columns * CELL + 10 - 16, gridY - 21, 16, 16, "G", searchGroups, GREEN) {
             searchGroups = !searchGroups
@@ -376,6 +378,19 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
                 else -> "Showing ${rows.size} of ${now?.items?.size ?: 0} items"
             })
         }
+        addButton = add(ChoiceButton(x + 38, bottom - 16, W - 80 - 38 - 3, 16, "") {
+            val items = found().take(room())
+            if (items.isNotEmpty()) send(StockAction.ADD, id, items = items)
+        }) {
+            val found = found().size
+            val room = room()
+            listOf("Add what the search finds", when {
+                room == 0 -> "This group is full"
+                found > room -> "Adds the first $room of $found items, then the group is full"
+                else -> "Items: $found"
+            })
+        }
+        showAddButton()
         add(ChoiceButton(x + W - 80, bottom - 16, 80, 16, if (deleteAsked) "Really delete?" else "Delete group", deleteAsked) {
             if (deleteAsked) {
                 send(StockAction.DELETE, id)
@@ -387,6 +402,24 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         })
         placeList(itemList, gridY + 19, bottom - 19)
         arrange()
+    }
+
+    /** What the grid lists for the search. */
+    private fun found(): List<ItemStack> {
+        repo.ensureUpdated()
+        return repo.view.map { stackOf(it) }.filter { !it.isEmpty }
+    }
+
+    /** How many more items the open group takes. */
+    private fun room() = StockRules.MAX_ITEMS - (group(page)?.items?.size ?: 0)
+
+    /** Only there while a search finds something. */
+    private fun showAddButton() {
+        val button = addButton ?: return
+        repo.ensureUpdated()
+        button.visible = repo.searchText.isNotBlank() && repo.viewSize > 0 && !repo.isLoadingFullSync
+        button.active = room() > 0
+        button.text = if (button.active) "Add ${minOf(repo.viewSize, room())}" else "Full"
     }
 
     /** One of the buttons under the open group's items that change what is listed. */
@@ -427,6 +460,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     fun draw(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, active: Boolean) {
         tooltip = emptyList()
         filter()
+        showAddButton()
         // Every element is compared with all before it in its stratum, and the terminal drew hundreds.
         graphics.nextStratum()
         val mx = if (active) mouseX else -1
@@ -559,7 +593,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         } else if (mx >= itemList.x + itemList.w - 16) {
             val item = rows.getOrNull(row) ?: return true
             click()
-            send(StockAction.REMOVE, open, item = shown(item.item).stack)
+            send(StockAction.REMOVE, open, items = listOf(shown(item.item).stack))
         }
         return true
     }
@@ -587,7 +621,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         val my = event.mouseY.toInt()
         val to = if (page != null) page.takeIf { inPanel(mx, my) } else groupList.rowAt(mx, my)?.let { groups[it].group.id }
         if (to != null) {
-            send(StockAction.ADD, to, item = stack)
+            send(StockAction.ADD, to, items = listOf(stack))
             click()
         }
         return true
