@@ -184,14 +184,14 @@ class StockGroupScreen(
     private fun drawGroup(graphics: GuiGraphicsExtractor, g: StockView.Group, mouseX: Int, mouseY: Int) {
         label(graphics, "Keep", PAD + 1, NUMBERS_Y + 4)
         label(graphics, "Batch", PAD + inner - 82, NUMBERS_Y + 4)
-        NineSlice.PANEL_INSET.draw(graphics, itemList.x - 1, itemList.y - 1, itemList.w + 2, itemList.h + 2)
+        NineSlice.PANEL_INSET.drawStretched(graphics, itemList.x - 1, itemList.y - 1, itemList.w + 2, itemList.h + 2)
         mouseOnList = itemList.contains(mouseX, mouseY)
         val hovered = if (dropdownRow(mouseX, mouseY) == null) itemList.rowAt(mouseX, mouseY) else null
         itemList.forEachShown { i, y ->
             val item = rows.getOrNull(i) ?: return@forEachShown
             val (stack, name) = panel.shown(item.item).let { it.stack to it.name }
             val x = itemList.x
-            (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).draw(graphics, x, y, itemList.w, ITEM_H)
+            (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).drawStretched(graphics, x, y, itemList.w, ITEM_H)
             graphics.renderItem(stack, x + 2, y + 2)
             val removeX = x + itemList.w - 14
             Icons.X.draw(graphics, removeX, y + 4, 12)

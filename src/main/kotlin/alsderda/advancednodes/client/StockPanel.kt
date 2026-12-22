@@ -92,6 +92,13 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
             return !menu.hasCrystalSlot && Minecraft.getInstance().level?.getBlockState(pos)?.block is StockManagerBlock
         }
 
+        /** Whether a Stock Manager is on the screen, its groups or one of them. */
+        @JvmStatic
+        fun isOpen(): Boolean {
+            val screen = Minecraft.getInstance().screen
+            return screen is StockGroupScreen || (screen as? StockTerminalHost)?.advancedNodesStockPanel() != null
+        }
+
         fun receive(payload: StockViewPayload) {
             val screen = InventoryTerminalScreen.liveScreen() ?: return
             if (screen.menu.containerId == payload.containerId) (screen as StockTerminalHost).advancedNodesStockPanel()?.receive(payload.view)
@@ -323,13 +330,15 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     fun draw(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, active: Boolean) {
         tooltip = emptyList()
         filter()
+        // Every element is compared with all before it in its stratum, and the terminal drew hundreds.
+        graphics.nextStratum()
         val mx = if (active) mouseX else -1
         drawGroups(graphics, mx, mouseY)
     }
 
     private fun drawGroups(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         graphics.drawString(font, "Max CPUs", x + 1, y + 4, GRAY)
-        NineSlice.PANEL_INSET.draw(graphics, groupList.x - 1, groupList.y - 1, groupList.w + 2, groupList.h + 2)
+        NineSlice.PANEL_INSET.drawStretched(graphics, groupList.x - 1, groupList.y - 1, groupList.w + 2, groupList.h + 2)
         val hovered = groupList.rowAt(mouseX, mouseY)
         groupList.forEachShown { i, y -> drawGroupRow(graphics, groups[i], i, y, i == hovered, mouseX) }
         if (loaded && groups.isEmpty()) {
@@ -340,7 +349,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
 
     private fun drawGroupRow(graphics: GuiGraphicsExtractor, g: StockView.Group, i: Int, y: Int, hovered: Boolean, mouseX: Int) {
         val x = groupList.x
-        (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).draw(graphics, x, y, groupList.w, GROUP_H)
+        (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).drawStretched(graphics, x, y, groupList.w, GROUP_H)
         NineSlice.SLOT.draw(graphics, x + 3, y + 5, 12, 12)
         if (g.group.enabled) Icons.CHECKMARK.draw(graphics, x + 4, y + 6, 10)
         val query = filteredBy.orEmpty()

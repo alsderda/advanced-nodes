@@ -50,7 +50,7 @@ class ScrollPane(val rowH: Int) {
     fun contains(mx: Int, my: Int) = mx in x until barX + BAR_W && my in y until y + h
 
     fun drawBar(graphics: GuiGraphicsExtractor, mx: Int, my: Int) {
-        NineSlice.SCROLLBAR_TRACK.draw(graphics, barX, y, BAR_W, h)
+        NineSlice.SCROLLBAR_TRACK.drawStretched(graphics, barX, y, BAR_W, h)
         if (maxFirst == 0) return
         val hovered = dragging || (mx in barX until barX + BAR_W && my in y until y + h)
         (if (hovered) NineSlice.SCROLLBAR_THUMB_HOVER else NineSlice.SCROLLBAR_THUMB).draw(graphics, barX, y + (h - thumbH) * first / maxFirst, BAR_W, thumbH)

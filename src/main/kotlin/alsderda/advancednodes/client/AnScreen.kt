@@ -100,6 +100,8 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
         tooltip = emptyList()
         NineSlice.WINDOW_FRAME.draw(graphics, leftPos, topPos, imageWidth, imageHeight)
         NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TITLE_H)
+        // Every element is compared with all before it in its stratum, and the window is many tiles.
+        graphics.nextStratum()
         drawPanel(graphics, mouseX, mouseY)
     }
 
