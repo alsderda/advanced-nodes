@@ -602,6 +602,12 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     fun clicked(event: MouseButtonEvent, doubleClick: Boolean, scroll: Int): Boolean {
         val mx = event.mouseX.toInt()
         val my = event.mouseY.toInt()
+        // The mouse's back button, as in a browser.
+        if (event.buttonNum == GLFW.GLFW_MOUSE_BUTTON_4 && page != null && inPanel(mx, my)) {
+            click()
+            open(null)
+            return true
+        }
         (screen.focused as? EditBox)?.let { box -> if (widgets.any { it.first === box } && !over(box, mx, my)) screen.setFocused(null) }
         if (gridClicked(event, doubleClick, mx, my, scroll)) return true
         lastClicked = null
@@ -623,8 +629,10 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     /** A plain left click picks an item up for a group, a double click adds it to the open one. With Alt it is the terminal's to craft,
      *  with Shift to take into the inventory. */
     private fun gridClicked(event: MouseButtonEvent, doubleClick: Boolean, mx: Int, my: Int, scroll: Int): Boolean {
-        if (event.buttonNum != 0 || hasAltDownCompat() || hasShiftDownCompat() || !screen.menu.carried.isEmpty) return false
         if (mx !in gridX until gridX + columns * CELL || my !in gridY + CELL until gridY + gridRows * CELL) return false
+        // The terminal takes the back and forward buttons for clicks on the item.
+        if (event.buttonNum >= GLFW.GLFW_MOUSE_BUTTON_4) return true
+        if (event.buttonNum != 0 || hasAltDownCompat() || hasShiftDownCompat() || !screen.menu.carried.isEmpty) return false
         repo.ensureUpdated()
         val entry = repo.getViewEntry((scroll + (my - gridY) / CELL - 1) * columns + (mx - gridX) / CELL) ?: return false
         val stack = stackOf(entry)
