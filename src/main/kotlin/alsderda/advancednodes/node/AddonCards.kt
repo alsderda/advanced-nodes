@@ -1,0 +1,60 @@
+package alsderda.advancednodes.node
+
+import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.card.NodeCard
+import net.minecraft.core.Direction
+import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.Container
+import net.minecraft.world.item.ItemStack
+import java.util.Collections
+import java.util.WeakHashMap
+
+/**
+ * A card Advanced Nodes adds. It does its work in the Advanced Node that holds it, through
+ * the [CardRuntime] it makes there, so it fits in no other Node (see [NodeCardRules]).
+ */
+abstract class AddonCard(properties: Properties) : NodeCard(properties) {
+
+    /** A new runtime for this card in [slot] of [side] of [node]. Server only. */
+    abstract fun createRuntime(node: AdvancedNodeBlockEntity, side: Direction, slot: Int): CardRuntime
+
+    /** Opens the card's settings for the card in a node, see [NodeCardEdit]. */
+    abstract fun openInNode(player: ServerPlayer, session: NodeCardEdit.Session)
+}
+
+/** What one add-on card does while it sits in a loaded Advanced Node. */
+interface CardRuntime {
+    /** The card's settings, when it was put in and whenever they changed since. */
+    fun configure(stack: ItemStack)
+
+    /** Every server tick while the card faces a block. */
+    fun tick(level: ServerLevel)
+
+    /** The card can't work right now (it faces air or a network part), or the node is going
+     *  away. [tick] may follow again later. */
+    fun suspend()
+
+    /** What keeps the card from working, for its settings screen. */
+    fun problem(): Component? = null
+}
+
+/** Which Nodes take which cards. */
+object NodeCardRules {
+
+    /** The stand-in inventories of client node screens that belong to an Advanced Node. */
+    private val clientScreens: MutableSet<Container> = Collections.newSetFromMap(WeakHashMap())
+
+    @JvmStatic
+    fun fits(node: NodeBlockEntity, stack: ItemStack): Boolean = stack.item !is AddonCard || node is AdvancedNodeBlockEntity
+
+    @JvmStatic
+    fun fitsSlot(container: Container, stack: ItemStack): Boolean =
+        stack.item !is AddonCard || container is AdvancedNodeBlockEntity || container in clientScreens
+
+    @JvmStatic
+    fun markClientScreen(container: Container) {
+        clientScreens += container
+    }
+}

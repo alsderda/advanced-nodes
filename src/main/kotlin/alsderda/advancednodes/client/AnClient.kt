@@ -21,6 +21,7 @@ object AnClient {
 
     private fun onScreens(event: RegisterMenuScreensEvent) {
         event.register(AnMenus.ADVANCED_MULTI_PROCESSING_HANDLER) { menu, inventory, title -> AdvancedHandlerScreen(menu, inventory, title) }
+        event.register(AnMenus.ADVANCED_TRANSFER_CARD) { menu, inventory, title -> AdvancedTransferCardScreen(menu, inventory, title) }
     }
 
     fun showTags(payload: RecipeTagsPayload) {
@@ -34,6 +35,13 @@ object AnClient {
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_INSTRUCTION_STORAGE) { ctx -> damien.nodeworks.render.InstructionStorageRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_TERMINAL) { ctx -> damien.nodeworks.render.InventoryTerminalRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_NODE) { ctx -> damien.nodeworks.render.NodeRenderer(ctx) }
+        colorCards()
+    }
+
+    /** The lights on a Node's faces are coloured by kind of card, Nodeworks skips kinds it doesn't know. */
+    private fun colorCards() {
+        val colors = alsderda.advancednodes.mixin.NodeRendererAccessor.`advancedNodes$cardColors`()
+        colors["advanced_transfer"] = Triple(0x5B, 0x6C, 0xFF)
     }
 
     fun applyStateSync(payload: AdvancedHandlerStateSyncPayload) {

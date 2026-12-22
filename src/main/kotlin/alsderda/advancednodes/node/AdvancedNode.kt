@@ -5,14 +5,20 @@ import com.mojang.serialization.MapCodec
 import damien.nodeworks.block.NodeBlock
 import damien.nodeworks.block.entity.NodeBlockEntity
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.BaseEntityBlock
 import net.minecraft.world.level.block.entity.BlockEntity
+import net.minecraft.world.level.block.entity.BlockEntityTicker
+import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
 
 /**
  * The Advanced Node: a Nodeworks Node in every way, whose cards can be configured without
  * taking them out. Right-click a card in its screen to open the card's settings, see
- * [NodeCardEdit].
+ * [NodeCardEdit]. It is also the only Node that runs Advanced Nodes' own cards, [AddonCard].
  */
 class AdvancedNodeBlock(properties: Properties) : NodeBlock(properties) {
     companion object {
@@ -22,6 +28,56 @@ class AdvancedNodeBlock(properties: Properties) : NodeBlock(properties) {
     override fun codec(): MapCodec<out BaseEntityBlock> = ADVANCED_CODEC
 
     override fun newBlockEntity(pos: BlockPos, state: BlockState): BlockEntity = AdvancedNodeBlockEntity(pos, state)
+
+    override fun <T : BlockEntity> getTicker(level: Level, state: BlockState, type: BlockEntityType<T>): BlockEntityTicker<T>? =
+        if (level.isClientSide || type !== AnBlockEntities.ADVANCED_NODE) null
+        else BlockEntityTicker { l, _, _, entity -> (entity as AdvancedNodeBlockEntity).tickCards(l as ServerLevel) }
 }
 
-class AdvancedNodeBlockEntity(pos: BlockPos, state: BlockState) : NodeBlockEntity(AnBlockEntities.ADVANCED_NODE, pos, state)
+class AdvancedNodeBlockEntity(pos: BlockPos, state: BlockState) : NodeBlockEntity(AnBlockEntities.ADVANCED_NODE, pos, state) {
+
+    /** The stack each slot held when it was last looked at. Nodeworks replaces the stack
+     *  whenever a slot changes, so comparing references finds every change. */
+    private val seen = arrayOfNulls<ItemStack>(TOTAL_SLOTS)
+    private val runtimes = arrayOfNulls<CardRuntime>(TOTAL_SLOTS)
+    private var anyRuntime = false
+
+    fun runtime(side: Direction, slot: Int): CardRuntime? = runtimes[side.ordinal * SLOTS_PER_SIDE + slot]
+
+    fun tickCards(level: ServerLevel) {
+        for (i in 0 until TOTAL_SLOTS) {
+            val stack = getItem(i)
+            if (stack !== seen[i]) slotChanged(i, stack)
+        }
+        if (!anyRuntime) return
+        for (side in Direction.entries) {
+            val offset = side.ordinal * SLOTS_PER_SIDE
+            if ((offset until offset + SLOTS_PER_SIDE).none { runtimes[it] != null }) continue
+            val works = level.isLoaded(worldPosition.relative(side)) && faceRole(side) == FaceRole.DEVICE
+            for (i in offset until offset + SLOTS_PER_SIDE) {
+                val runtime = runtimes[i] ?: continue
+                if (works) runtime.tick(level) else runtime.suspend()
+            }
+        }
+    }
+
+    private fun slotChanged(index: Int, stack: ItemStack) {
+        val card = stack.item as? AddonCard
+        // New settings on the same card go to its runtime, which may have work under way.
+        if (card == null || seen[index]?.item !== card) {
+            runtimes[index]?.suspend()
+            runtimes[index] = card?.createRuntime(this, Direction.entries[index / SLOTS_PER_SIDE], index % SLOTS_PER_SIDE)
+        }
+        seen[index] = stack
+        runtimes[index]?.configure(stack)
+        anyRuntime = runtimes.any { it != null }
+    }
+
+    override fun setRemoved() {
+        for (runtime in runtimes) runtime?.suspend()
+        runtimes.fill(null)
+        seen.fill(null)
+        anyRuntime = false
+        super.setRemoved()
+    }
+}

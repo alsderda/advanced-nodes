@@ -89,6 +89,7 @@ object NodeCardEdit {
 
     private fun openMenu(player: ServerPlayer, session: Session) {
         val stack = session.working
+        (stack.item as? AddonCard)?.let { return it.openInNode(player, session) }
         val name = stack.get(DataComponents.CUSTOM_NAME)?.string.orEmpty()
         val hand = InteractionHand.MAIN_HAND
         when (stack.item) {

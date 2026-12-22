@@ -32,5 +32,8 @@
   "message.advanced_nodes.upgraded_terminal": "Upgraded to an Advanced Terminal",
   "block.advanced_nodes.advanced_node": "Advanced Node",
   "tooltip.advanced_nodes.node_card": "Right-click to configure",
-  "message.advanced_nodes.upgraded_node": "Upgraded to an Advanced Node"
+  "message.advanced_nodes.upgraded_node": "Upgraded to an Advanced Node",
+  "item.advanced_nodes.advanced_transfer_card": "Advanced Transfer Card",
+  "container.advanced_nodes.advanced_transfer_card": "Advanced Transfer Card",
+  "tooltip.advanced_nodes.advanced_node_only": "Only fits in an Advanced Node"
 }

@@ -44,6 +44,10 @@ object ForkCheck {
         "damien/nodeworks/screen/StorageCardMenu" to listOf("<init>()", "setCardName()", "removed()", "stillValid()"),
         "damien/nodeworks/screen/TransferCardMenu" to listOf("<init>()", "setCardName()", "removed()", "stillValid()"),
         "damien/nodeworks/screen/NodeSideScreenHandler" to listOf("getNodePos()", "getActiveSide()"),
+        "damien/nodeworks/screen/NodeSideScreenHandler\$CardOnlySlot" to listOf("mayPlace()"),
+        "damien/nodeworks/screen/NodeSideScreenHandler\$Companion" to listOf("clientFactory()"),
+        "damien/nodeworks/block/entity/NodeBlockEntity" to listOf("canPlaceItem()", "canPlaceItemThroughFace()"),
+        "damien/nodeworks/block/NodeBlock\$Companion" to listOf("tryQuickPlaceCard()"),
     )
 
     /** As [REQUIRED], for classes only a client can load: screens, and Nodeworks' JEI plugin
@@ -52,6 +56,7 @@ object ForkCheck {
         "damien/nodeworks/screen/InventoryTerminalScreen" to
             listOf("craftX", "craftY", "craftingCollapsed", "init()", "extractBackground()", "extractRenderState()", "mouseClicked()", "mouseScrolled()", "keyPressed()", "charTyped()"),
         "damien/nodeworks/screen/NodeSideScreen" to listOf("mouseClicked()"),
+        "damien/nodeworks/render/NodeRenderer" to listOf("CARD_COLORS"),
         "damien/nodeworks/integration/jei/InventoryTerminalCraftOutputHandler" to listOf("transferRecipe()"),
         "damien/nodeworks/integration/jei/InventoryTerminalTransferHandler" to listOf("transferRecipe()"),
         "damien/nodeworks/integration/jei/ChanceOutputs" to listOf("detect()"),

@@ -83,6 +83,7 @@ object SmokeScenarios {
             scenario("ghost slots") { TerminalChecks.ghostSlots() }
             scenario("advanced terminal") { TerminalChecks.run(level, base.offset(0, 0, 28)) }
             scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }
+            scenario("transfer card") { TransferChecks.run(server, level, base.offset(0, 0, 48)) }
             scenario("storage and terminal upgrades") { simpleUpgrades(level, base.offset(0, 0, 34)) }
             scenario("legacy setup") { saveLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload setup") { reloadSetup(level, persisted) }

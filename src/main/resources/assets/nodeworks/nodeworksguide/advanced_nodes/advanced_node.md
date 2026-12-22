@@ -17,6 +17,9 @@ Works like a <ItemLink id="node" />, and you don't need to take a card out to ch
 Open the Advanced Node and right-click a card to open that card's settings. Close them to
 save and go back to the node. This works for every card, and you can rename them there too.
 
+It is also the only place for cards that do their work by themselves, such as the
+[Advanced Transfer Card](./advanced_transfer_card.md).
+
 To take a card out, left-click or shift-click it.
 
 If someone removes or changes the card while you have its settings open, your changes

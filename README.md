@@ -15,7 +15,9 @@ that used to be built into the fork:
   Processing Storage. Both use blank sets from the player or the network.
 - **Advanced Instruction Storage**: an Instruction Storage the Advanced Terminals write to.
 - **Advanced Node**: a Node whose cards open their settings with a right-click in its screen,
-  without taking them out.
+  without taking them out. Advanced Nodes' own cards only fit here.
+- **Advanced Transfer Card**: Insert, Extract or Stock between a block and the network. Insert
+  and Stock can also order crafts for what storage lacks.
 - **Advanced Multi-Processing Handler**:
   - **Tags mode**: takes every set with one tag, including sets added later.
   - **Parallel** controls how recipes overlap. **Off** runs one recipe at a time for the
@@ -93,6 +95,7 @@ in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They c
 - set tooltips and set edits keeping tags
 - the Advanced Terminal saving crafting and processing recipes, and refusing bad ones
 - configuring cards inside an Advanced Node, and dropping the edit when the card is gone
+- in a running network: the Advanced Transfer Card's modes, and it ordering a real craft
 - storage, terminal, node and legacy-handler upgrades, the block entity type switch, and settings saved
   under the old keys
 - tag routing: resolution, duplicate claims, name bindings outranking tags, retag,

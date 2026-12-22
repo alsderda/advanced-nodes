@@ -18,6 +18,10 @@
 		"MachineBankMixin",
 		"MultiProcessingHandlerBlockEntityMixin",
 		"MultiProcessingHandlerBlockMixin",
+		"NodeCardRulesMixin",
+		"NodeCardSlotMixin",
+		"NodeQuickPlaceMixin",
+		"NodeSideMenuFactoryMixin",
 		"ProcessingHandlerServerLogicMixin",
 		"ProcessingSetCompanionMixin",
 		"ProcessingSetMixin",
@@ -26,7 +30,7 @@
 		"SchedulerImplAccessor",
 		"StepSlotAccessor"
 	],
-	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "NodeSideScreenMixin", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
+	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	},

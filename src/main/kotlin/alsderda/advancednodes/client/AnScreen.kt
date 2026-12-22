@@ -1,0 +1,156 @@
+package alsderda.advancednodes.client
+
+import damien.nodeworks.compat.drawString
+import damien.nodeworks.compat.mouseX
+import damien.nodeworks.compat.mouseY
+import damien.nodeworks.compat.renderComponentTooltip
+import damien.nodeworks.screen.NineSlice
+import damien.nodeworks.screen.widget.ChannelPickerWidget
+import damien.nodeworks.screen.widget.FacePickerWidget
+import net.minecraft.ChatFormatting
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.AbstractWidget
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.narration.NarrationElementOutput
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.client.input.KeyEvent
+import net.minecraft.client.input.MouseButtonEvent
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
+import net.minecraft.network.chat.Component
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.world.entity.player.Inventory
+import net.minecraft.world.inventory.AbstractContainerMenu
+import org.lwjgl.glfw.GLFW
+
+/**
+ * What Advanced Nodes' own screens share: Nodeworks' window, text fields that keep their
+ * keys to themselves, the pop-ups of the channel and face pickers, and tooltips drawn last.
+ */
+abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory, title: Component, width: Int, height: Int) :
+    AbstractContainerScreen<M>(menu, inventory, title, width, height) {
+
+    private var tooltip: List<Component> = emptyList()
+    private val channelPickers = ArrayList<ChannelPickerWidget>()
+    private val facePickers = ArrayList<FacePickerWidget>()
+    private val tips = ArrayList<Pair<AbstractWidget, () -> List<String>>>()
+
+    init {
+        inventoryLabelY = -9999
+        titleLabelY = -9999
+    }
+
+    override fun init() {
+        super.init()
+        clearWidgets()
+        channelPickers.clear()
+        facePickers.clear()
+        tips.clear()
+        build()
+    }
+
+    /** Add the widgets, called whenever the screen is laid out. */
+    protected abstract fun build()
+
+    /** Draw behind the slots, inside the window frame and title bar. */
+    protected abstract fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int)
+
+    protected fun <T : AbstractWidget> add(widget: T, tip: (() -> List<String>)? = null): T {
+        addRenderableWidget(widget)
+        if (tip != null) tips += widget to tip
+        if (widget is ChannelPickerWidget) channelPickers += widget
+        if (widget is FacePickerWidget) facePickers += widget
+        return widget
+    }
+
+    private fun pickerOpen() = channelPickers.any { it.expanded } || facePickers.any { it.expanded }
+
+    /** Show [lines] at the mouse, the first as the heading. */
+    protected fun tooltip(lines: List<String>) {
+        tooltip = lines.mapIndexed { i, s -> Component.literal(s).also { if (i > 0) it.withStyle(ChatFormatting.GRAY) } }
+    }
+
+    protected fun tooltipOf(lines: List<Component>) {
+        tooltip = lines
+    }
+
+    protected fun click() = Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f))
+
+    /** [text] cut to [width] pixels. */
+    protected fun fit(text: String, width: Int): String =
+        if (font.width(text) <= width) text else font.plainSubstrByWidth(text, width - font.width("...")) + "..."
+
+    protected fun label(graphics: GuiGraphicsExtractor, text: String, x: Int, y: Int, color: Int = LABEL_GRAY) =
+        graphics.drawString(font, text, leftPos + x, topPos + y, color)
+
+    override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick)
+        tooltip = emptyList()
+        NineSlice.WINDOW_FRAME.draw(graphics, leftPos, topPos, imageWidth, imageHeight)
+        NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TITLE_H)
+        drawPanel(graphics, mouseX, mouseY)
+    }
+
+    override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick)
+        drawOver(graphics, mouseX, mouseY)
+        for (p in channelPickers) p.renderOverlay(graphics, mouseX, mouseY)
+        for (p in facePickers) p.renderOverlay(graphics, mouseX, mouseY)
+        if (pickerOpen()) return
+        tips.firstOrNull { (w, _) -> w.visible && mouseX in w.x until w.x + w.width && mouseY in w.y until w.y + w.height }?.let { tooltip(it.second()) }
+        if (tooltip.isNotEmpty()) graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY)
+    }
+
+    /** Draw over widgets and slots. */
+    protected open fun drawOver(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {}
+
+    override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
+        for (p in channelPickers) if (p.expanded && p.handleOverlayClick(event.mouseX, event.mouseY)) return true
+        for (p in facePickers) if (p.expanded && p.handleOverlayClick(event.mouseX, event.mouseY)) return true
+        (focused as? EditBox)?.let { if (!it.isMouseOver(event.mouseX, event.mouseY)) setFocused(null) }
+        if (panelClicked(event)) return true
+        return super.mouseClicked(event, doubleClick)
+    }
+
+    /** A click no picker took, before widgets and slots see it. True to keep it. */
+    protected open fun panelClicked(event: MouseButtonEvent): Boolean = false
+
+    override fun keyPressed(event: KeyEvent): Boolean {
+        val box = focused as? EditBox ?: return super.keyPressed(event)
+        when (event.key) {
+            GLFW.GLFW_KEY_ESCAPE, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> setFocused(null)
+            GLFW.GLFW_KEY_TAB -> return super.keyPressed(event)
+            // Kept here even when the field has no use for it, or E would close the screen.
+            else -> box.keyPressed(event)
+        }
+        return true
+    }
+
+    companion object {
+        const val TITLE_H = 20
+        const val LABEL_GRAY = 0xFFAAAAAA.toInt()
+        const val WHITE = 0xFFFFFFFF.toInt()
+        const val PROBLEM = 0xFFFF8866.toInt()
+    }
+}
+
+/** A Nodeworks-style text button that can stay pressed. */
+class ChoiceButton(x: Int, y: Int, w: Int, h: Int, var text: String, var selected: Boolean = false, private val onPress: () -> Unit) :
+    AbstractWidget(x, y, w, h, Component.literal(text)) {
+
+    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        val slice = when {
+            selected -> NineSlice.BUTTON_ACTIVE
+            isHovered && active -> NineSlice.BUTTON_HOVER
+            else -> NineSlice.BUTTON
+        }
+        slice.draw(graphics, x, y, width, height)
+        val font = Minecraft.getInstance().font
+        val color = if (!active) 0xFF777777.toInt() else 0xFFFFFFFF.toInt()
+        graphics.drawString(font, text, x + (width - font.width(text)) / 2, y + (height - font.lineHeight) / 2 + 1, color)
+    }
+
+    override fun onClick(event: MouseButtonEvent, doubleClick: Boolean) = onPress()
+
+    override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
+}

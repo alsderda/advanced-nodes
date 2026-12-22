@@ -3,6 +3,9 @@
 package alsderda.advancednodes.registry
 
 import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.card.AdvancedTransferCard
+import alsderda.advancednodes.card.AdvancedTransferCardMenu
+import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.node.AdvancedNodeBlock
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
@@ -26,6 +29,7 @@ import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.inventory.MenuType
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.CreativeModeTab
@@ -111,16 +115,21 @@ object AnItems {
     lateinit var ADVANCED_WIRELESS_TERMINAL: Item
         private set
 
+    lateinit var ADVANCED_TRANSFER_CARD: Item
+        private set
+
     fun isAdvancedSet(item: Item): Boolean = ::ADVANCED_PROCESSING_SET.isInitialized && item === ADVANCED_PROCESSING_SET
     fun isAdvancedWirelessTerminal(item: Item): Boolean = ::ADVANCED_WIRELESS_TERMINAL.isInitialized && item === ADVANCED_WIRELESS_TERMINAL
 
     internal fun register() {
+        alsderda.advancednodes.card.TransferSettings.register()
         ADVANCED_PROCESSING_SET = item("advanced_processing_set", ::ProcessingSet, Item.Properties().stacksTo(64))
         ADVANCED_UPGRADE = item("advanced_upgrade", ::AdvancedUpgradeItem, Item.Properties().stacksTo(64))
         ADVANCED_WIRELESS_TERMINAL = item(
             "advanced_wireless_terminal", ::PortableInventoryTerminalItem,
             Item.Properties().stacksTo(1).rarity(net.minecraft.world.item.Rarity.EPIC),
         )
+        ADVANCED_TRANSFER_CARD = item("advanced_transfer_card", ::AdvancedTransferCard, Item.Properties().stacksTo(64))
     }
 
     private fun item(path: String, factory: (Item.Properties) -> Item, properties: Item.Properties): Item {
@@ -170,12 +179,20 @@ object AnBlockEntities {
 object AnMenus {
     lateinit var ADVANCED_MULTI_PROCESSING_HANDLER: MenuType<AdvancedHandlerMenu>
         private set
+    lateinit var ADVANCED_TRANSFER_CARD: MenuType<AdvancedTransferCardMenu>
+        private set
 
     internal fun register() {
         ADVANCED_MULTI_PROCESSING_HANDLER = Registry.register(
             BuiltInRegistries.MENU, id("advanced_multi_processing_handler"),
             IMenuTypeExtension.create { syncId, inv, buf ->
                 AdvancedHandlerMenu.clientFactory(syncId, inv, AdvancedHandlerOpenData.STREAM_CODEC.decode(buf))
+            },
+        )
+        ADVANCED_TRANSFER_CARD = Registry.register(
+            BuiltInRegistries.MENU, id("advanced_transfer_card"),
+            IMenuTypeExtension.create { syncId, inv, buf ->
+                AdvancedTransferCardMenu(ADVANCED_TRANSFER_CARD, syncId, inv, InteractionHand.MAIN_HAND, TransferCardOpenData.STREAM_CODEC.decode(buf))
             },
         )
     }
@@ -197,6 +214,7 @@ object AnCreativeTab {
                     output.accept(AnBlocks.ADVANCED_TERMINAL)
                     output.accept(AnItems.ADVANCED_WIRELESS_TERMINAL)
                     output.accept(AnBlocks.ADVANCED_NODE)
+                    output.accept(AnItems.ADVANCED_TRANSFER_CARD)
                 }
                 .build(),
         )

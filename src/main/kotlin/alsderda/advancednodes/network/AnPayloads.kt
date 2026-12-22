@@ -198,3 +198,19 @@ data class OpenNodeCardPayload(val containerId: Int, val slot: Int) : CustomPack
     }
     override fun type() = TYPE
 }
+
+/** C2S: all settings of the Advanced Transfer Card whose screen [containerId] is open. */
+data class SetTransferCardPayload(val containerId: Int, val settings: alsderda.advancednodes.card.TransferSettings, val channel: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetTransferCardPayload> = type("transfer_card_settings")
+        val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, SetTransferCardPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                alsderda.advancednodes.card.TransferSettings.STREAM_CODEC.encode(buf, p.settings)
+                buf.writeVarInt(p.channel + 1)
+            },
+            { buf -> SetTransferCardPayload(buf.readVarInt(), alsderda.advancednodes.card.TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1) },
+        )
+    }
+    override fun type() = TYPE
+}
