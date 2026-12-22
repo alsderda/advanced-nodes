@@ -32,6 +32,7 @@ no group has yet. The buttons at its left change the size and the sorting, as in
 and Alt-click crafts an item once. The **G** button next to the search makes it search the
 groups too.
 
+- The groups are listed by name.
 - The box at the left of a group turns it on and off. Crafts that already run are finished.
 - **Max CPUs** is how many Crafting CPUs it may use at once. Each batch takes one.
 - A group with a problem says so in red. Open it to see what's wrong with which item, and point at

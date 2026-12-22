@@ -252,9 +252,9 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         if (query == filteredBy) return
         if (filteredBy != null) groupList.first = 0
         filteredBy = query
-        groups = if (query.isEmpty()) view.groups else view.groups.filter { g ->
-            StockRules.matches(g.group.name.lowercase(), query.lowercase()) || g.items.any { found(it, query) }
-        }
+        groups = view.groups.filter { g ->
+            query.isEmpty() || StockRules.matches(g.group.name.lowercase(), query.lowercase()) || g.items.any { found(it, query) }
+        }.sortedBy { StockRules.sortKey(it.group.name) }
         groupList.rows = groups.size
     }
 

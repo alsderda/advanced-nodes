@@ -44,4 +44,10 @@ class StockRulesTest {
         assertEquals(emptyList<String>(), list(true, StockState.WAITING))
         assertEquals(StockState.entries.toSet(), StockState.BY_URGENCY.toSet())
     }
+
+    @Test
+    fun `groups sort by name, numbers by value`() {
+        assertEquals(listOf("Group 2", "group 3", "Group 10", "wool", "Zinc"),
+            listOf("Zinc", "Group 10", "wool", "group 3", "Group 2").sortedBy(StockRules::sortKey))
+    }
 }

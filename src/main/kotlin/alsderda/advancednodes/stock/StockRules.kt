@@ -36,4 +36,10 @@ object StockRules {
 
     /** Every word of [query] in [text], in any order. Both lower case. */
     fun matches(text: String, query: String): Boolean = query.split(' ').all { it in text }
+
+    /** Sorts names alphabetically, with "Group 2" before "Group 10". */
+    fun sortKey(name: String): String = NUMBER.replace(name.trim().lowercase()) { it.value.padStart(NUMBER_WIDTH, '0') }
+
+    private const val NUMBER_WIDTH = 32
+    private val NUMBER = Regex("[0-9]+")
 }
