@@ -1,5 +1,6 @@
 package alsderda.advancednodes.smoke
 
+import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.LOG
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
@@ -36,7 +37,7 @@ internal object NodeworksChecks {
         net.clear()
     }
 
-    /** Sets from before Metadata: Exact/Any existed don't say which they are. */
+    /** Sets that don't say whether they are Metadata: Exact or Any, see [OldSets]. */
     private fun oldSets(level: ServerLevel) {
         fun set(substitutions: Boolean, any: Boolean, old: Boolean) = ItemStack(ModItems.PROCESSING_SET).also {
             ProcessingSet.setRecipe(
@@ -49,8 +50,13 @@ internal object NodeworksChecks {
         for (substitutions in listOf(false, true)) for (any in listOf(false, true)) {
             check("a set keeps Metadata: ${if (any) "Any" else "Exact"}, substitutions $substitutions", ProcessingSet.isMetadataAny(set(substitutions, any, old = false)) == any)
         }
-        check("an old set with substitutions is Any", ProcessingSet.isMetadataAny(set(substitutions = true, any = false, old = true)))
-        check("an old set without substitutions is Exact", !ProcessingSet.isMetadataAny(set(substitutions = false, any = false, old = true)))
+        check("a new world has no old sets", !OldSets.inWorld)
+        check("where the setting existed, a set stays Exact", listOf(false, true).none { ProcessingSet.isMetadataAny(set(substitutions = it, any = false, old = true)) })
+        OldSets.inWorld = true
+        check("in a world from Nodeworks alone, an old set with substitutions is Any", ProcessingSet.isMetadataAny(set(substitutions = true, any = false, old = true)))
+        check("one without substitutions is Exact", !ProcessingSet.isMetadataAny(set(substitutions = false, any = false, old = true)))
+        check("and so is a new one", !ProcessingSet.isMetadataAny(set(substitutions = true, any = false, old = false)) && !ProcessingSet.isMetadataAny(ItemStack(ModItems.PROCESSING_SET)))
+        OldSets.inWorld = false
     }
 
     @Suppress("UNCHECKED_CAST")

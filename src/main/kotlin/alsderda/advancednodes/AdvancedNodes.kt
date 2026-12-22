@@ -6,7 +6,9 @@ import alsderda.advancednodes.config.AnClientConfig
 import alsderda.advancednodes.config.AnConfig
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.item.AdvancedUpgradeItem
+import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.network.AnNetwork
+import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.policy.CardClaims
 import alsderda.advancednodes.policy.CpuOrder
@@ -30,7 +32,9 @@ import net.neoforged.fml.event.config.ModConfigEvent
 import net.neoforged.fml.loading.FMLEnvironment
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent
+import net.neoforged.neoforge.event.entity.player.PlayerEvent
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent
 import net.neoforged.neoforge.event.server.ServerStartedEvent
 import net.neoforged.neoforge.event.server.ServerStoppingEvent
 import net.neoforged.neoforge.event.tick.ServerTickEvent
@@ -52,12 +56,15 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         modBus.addListener(::onConfig)
         modBus.addListener(::onRegister)
         modBus.addListener(AnNetwork::register)
+        modBus.addListener(OldSets::onWorldOpened)
 
         NeoForge.EVENT_BUS.addListener(::onServerTick)
+        NeoForge.EVENT_BUS.addListener(::onServerAboutToStart)
         NeoForge.EVENT_BUS.addListener(::onServerStarted)
         NeoForge.EVENT_BUS.addListener(::onServerStopping)
         NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
         NeoForge.EVENT_BUS.addListener(::onContainerOpen)
+        NeoForge.EVENT_BUS.addListener(::onLogin)
 
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
             AnClient.register(modBus)
@@ -83,6 +90,13 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
             return
         }
         CpuOrder.apply(AnConfig.SMALLEST_CPU_FIRST.get())
+    }
+
+    /** Before any chunk with sets in it loads. */
+    private fun onServerAboutToStart(event: ServerAboutToStartEvent) = OldSets.onServerStarting(event.server)
+
+    private fun onLogin(event: PlayerEvent.PlayerLoggedInEvent) {
+        (event.entity as? ServerPlayer)?.connection?.send(OldSetsPayload(OldSets.inWorld))
     }
 
     private fun onServerStarted(event: ServerStartedEvent) {

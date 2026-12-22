@@ -114,6 +114,18 @@ data class RecipeTagsPayload(val containerId: Int, val recipeTag: String, val su
     override fun type() = TYPE
 }
 
+/** S2C on login: what the world's undecided Processing Sets are, for their tooltips. See [alsderda.advancednodes.item.OldSets]. */
+data class OldSetsPayload(val older: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<OldSetsPayload> = type("old_sets")
+        val CODEC: StreamCodec<FriendlyByteBuf, OldSetsPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeBoolean(p.older) },
+            { buf -> OldSetsPayload(buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 // ---- Advanced Terminal -------------------------------------------------------
 
 /** S2C: the Inventory Terminal menu [containerId] belongs to an Advanced Terminal (or not). */

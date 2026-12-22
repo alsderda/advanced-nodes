@@ -6,7 +6,7 @@ Subject: [PATCH] Keep client types out of ProcessingSet
 A dedicated server may recompute the class's stack frames, which failed on them.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
-index 172cc2b76980569fe344a744425e1ccfd62ce142..cf76915d87ad1976f193bd5d6a377ccbf75f1268 100644
+index 827b77b637799293b183818db47ce000ce3760d8..4d979a6e454ec16ec41b00ec30299716c01a2ce8 100644
 --- a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 @@ -106,13 +106,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
@@ -24,7 +24,7 @@ index 172cc2b76980569fe344a744425e1ccfd62ce142..cf76915d87ad1976f193bd5d6a377ccb
          val rawInputs = getInputs(stack, registries)
          val inputSlots = getInputPositions(stack)
          // Place each input at its configured grid slot so the tooltip
-@@ -423,3 +417,11 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+@@ -422,3 +416,11 @@ class ProcessingSet(properties: Properties) : Item(properties) {
              RecipeId.of(getInputs(stack, registries), getOutputs(stack, registries), isFuzzy(stack), registries)
      }
  }

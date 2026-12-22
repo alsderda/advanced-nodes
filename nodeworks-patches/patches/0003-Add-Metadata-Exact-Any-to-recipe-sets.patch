@@ -3,9 +3,9 @@ From: alsderda <52890033+alsderda@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 22:20:21 +0100
 Subject: [PATCH] Add Metadata: Exact/Any to recipe sets
 
-Recipe sets choose whether ingredients have to match their data. New sets use Exact: a plain
-ingredient takes plain or worn copies, never enchanted or renamed ones. Processing Sets saved
-before the setting existed took any copy when they had substitutions on, so those read as Any.
+Recipe sets choose whether ingredients have to match their data. Exact is the default: a plain
+ingredient takes plain or worn copies, never enchanted or renamed ones. A Processing Set always
+saves which of the two it uses, so one from before the setting existed can be told apart.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
 index a9e17499f2a7622b65ca3e5aa94d247a2362a55d..7993b584b3051fc8c04ef8be45c93baa6d7887c3 100644
@@ -145,7 +145,7 @@ index 715c1f6fa9668f65f3fdab2e6d61e01d6c1a3253..00a51e10ab5c10a2d261d190bd348cf4
              // The previous recipe's result no longer applies.
              stack.remove(damien.nodeworks.registry.ModDataComponents.INSTRUCTION_SET_OUTPUT)
 diff --git a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
-index 9845d8d253b0ee660d62622620d3dc7d9138721f..172cc2b76980569fe344a744425e1ccfd62ce142 100644
+index 9845d8d253b0ee660d62622620d3dc7d9138721f..827b77b637799293b183818db47ce000ce3760d8 100644
 --- a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 @@ -59,6 +59,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
@@ -186,24 +186,23 @@ index 9845d8d253b0ee660d62622620d3dc7d9138721f..172cc2b76980569fe344a744425e1ccf
           *  the editor, kept under the fuzzy key so existing recipe ids don't change.
           *  Default false = exact matching. */
          fun isFuzzy(stack: ItemStack): Boolean {
-@@ -232,6 +237,16 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+@@ -232,6 +237,15 @@ class ProcessingSet(properties: Properties) : Item(properties) {
              return customData.copyTag().getBooleanOr(FUZZY_KEY, false)
          }
  
 +        /** "Metadata: Any": every input matches by item alone, whatever data a copy
 +         *  carries (seed stats, enchantments, names). Off ("Metadata: Exact") each input
-+         *  matches its data exactly. Off for a new set. One saved before the setting
-+         *  existed took any copy when it had substitutions on, so it still does. Not
-+         *  part of the recipe id, the recipe is the same either way. */
++         *  matches its data exactly. Defaults to false. Not part of the recipe id, the
++         *  recipe is the same either way. */
 +        fun isMetadataAny(stack: ItemStack): Boolean {
 +            val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return false
-+            return customData.copyTag().getBoolean(METADATA_ANY_KEY).orElseGet { isFuzzy(stack) }
++            return customData.copyTag().getBooleanOr(METADATA_ANY_KEY, false)
 +        }
 +
          /**
           * Convert an item id into a camelCase Lua identifier:
           * `minecraft:copper_ingot` → `copperIngot`. Delegates to
-@@ -274,6 +289,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+@@ -274,6 +288,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
              inputPositions: IntArray? = null,
              outputPositions: IntArray? = null,
              registryAccess: net.minecraft.core.HolderLookup.Provider,
@@ -211,7 +210,7 @@ index 9845d8d253b0ee660d62622620d3dc7d9138721f..172cc2b76980569fe344a744425e1ccf
          ) {
              val ops = RegistryOps.create(NbtOps.INSTANCE, registryAccess)
              val tag = CompoundTag()
-@@ -285,6 +301,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+@@ -285,6 +300,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
              tag.putInt(TIMEOUT_KEY, timeout)
              tag.putBoolean(SERIAL_KEY, serial)
              tag.putBoolean(FUZZY_KEY, fuzzy)
@@ -1834,7 +1833,7 @@ index fed97a40b03cc97039394d47cfb65a9148efe604..5f5832c7ad538637fab474fd943b189f
      fun batchSurplusStaysInTheBuffer() {
          // 22 coal blocks make 198 coal, the torches use 192. The 6 spare coal stay.
 diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index e6a342425499078c004d2294471aaa3e7816777e..d5272617c9593e58de212b9b0ecc304eb98ee4d7 100644
+index e6a342425499078c004d2294471aaa3e7816777e..957e01fe22580f4a0747df62011a6182474de398 100644
 --- a/guidebook/items-blocks/recipe_sets.md
 +++ b/guidebook/items-blocks/recipe_sets.md
 @@ -46,6 +46,13 @@ the recipe accepts any item from the same tag as the pinned ingredient,
@@ -1851,7 +1850,7 @@ index e6a342425499078c004d2294471aaa3e7816777e..d5272617c9593e58de212b9b0ecc304e
  > **Tip:** JEI's **(+)** recipe-transfer button works on this GUI so you can pick any crafting
  > recipe in JEI and hit (+) to fill the grid in one step
  
-@@ -75,10 +82,12 @@ Right-click to open. The GUI has:
+@@ -75,10 +82,11 @@ Right-click to open. The GUI has:
  - **Timeout field**: 0–999 ticks (0 = no timeout). `+` and `-` buttons step by 20, shift-click steps by 100.
  - **Serial toggle**: when on, the CPU won't run this recipe in parallel with
    itself.
@@ -1863,8 +1862,7 @@ index e6a342425499078c004d2294471aaa3e7816777e..d5272617c9593e58de212b9b0ecc304e
 +  to require the item shown.
 +- **Metadata: Exact** matches the input's data too. **Any** lets the machine
 +  use any variant, including named or enchanted items. Neither setting uses
-+  worn items. New sets use Exact. An older set with Substitutions on uses Any
-+  until you change it.
++  worn items.
  - **Clear All**: resets everything.
  
  Per-slot counts are adjusted by scrolling over a filled slot (scroll up +1,

@@ -35,6 +35,7 @@ object AnNetwork {
 
     private fun toClient(registrar: PayloadRegistrar) {
         registrar.playToClient(AdvancedHandlerStateSyncPayload.TYPE, AdvancedHandlerStateSyncPayload.CODEC)
+        registrar.playToClient(OldSetsPayload.TYPE, OldSetsPayload.CODEC)
         registrar.playToClient(RecipeTagsPayload.TYPE, RecipeTagsPayload.CODEC)
         registrar.playToClient(AdvancedTerminalStatePayload.TYPE, AdvancedTerminalStatePayload.CODEC)
         registrar.playToClient(TerminalTagsPayload.TYPE, TerminalTagsPayload.CODEC)
