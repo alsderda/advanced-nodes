@@ -1,6 +1,7 @@
 package alsderda.advancednodes.handler
 
 import alsderda.advancednodes.bridge.AdvancedStateHolder
+import alsderda.advancednodes.mixin.MultiProcessingHandlerAccessor
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.tag.RecipeTags
 import alsderda.advancednodes.tag.TagResolution
@@ -82,16 +83,18 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     override val activeTag: String get() = if (tagMode) boundTag else ""
     override fun ownerLabel(): String = tr("owner.handler", blockPos.x, blockPos.y, blockPos.z)
 
-    fun savedSetNames(): List<String> = entity.savedSetNames()
+    fun savedSetNames(): List<String> = ticked.toList()
+
+    private val ticked: Set<String> get() = (entity as MultiProcessingHandlerAccessor).advancedNodesBoundSets()
 
     fun unbindSet(name: String): Boolean = entity.unbindSet(name)
 
     /** What Nodeworks' `boundSetNames` answers: name bindings, none in Tags mode. */
-    fun boundSetNames(): List<String> = if (tagMode) emptyList() else entity.savedSetNames()
+    fun boundSetNames(): List<String> = if (tagMode) emptyList() else savedSetNames()
 
     /** What Nodeworks' `handles` answers. */
     fun handles(apiName: String): Boolean =
-        if (tagMode) apiName.isNotEmpty() && apiName in derivedSet else apiName in entity.savedSetNames()
+        if (tagMode) apiName.isNotEmpty() && apiName in derivedSet else apiName in ticked
 
     /** The rule-picked sets registered in [AnTagRegistry]. */
     override fun derivedSetNames(): Collection<String> = if (tagMode) derived else emptyList()
@@ -184,10 +187,9 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     }
 
     companion object {
-        /** Nodeworks declares these keys and reads them too, see the Mixin on its Handler. */
-        const val KEY_TAG_MODE = MultiProcessingHandlerBlockEntity.KEY_TAG_MODE
-        const val KEY_RECIPE_TAG = MultiProcessingHandlerBlockEntity.KEY_RECIPE_TAG
-        const val KEY_DISTRIBUTED = MultiProcessingHandlerBlockEntity.KEY_DISTRIBUTED
+        const val KEY_TAG_MODE = "tagMode"
+        const val KEY_RECIPE_TAG = "recipeTag"
+        const val KEY_DISTRIBUTED = "distributed"
 
         /** Advanced Nodes' own, absent in saves from before Parallel had three settings. */
         const val KEY_PARALLEL_MODE = "parallelMode"

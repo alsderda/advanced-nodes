@@ -12,6 +12,7 @@ import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.storage.AdvancedStorage
+import alsderda.advancednodes.tag.RecipeTags
 import alsderda.advancednodes.tag.TagResolution
 import alsderda.advancednodes.upgrade.BlockUpgrade
 import alsderda.advancednodes.upgrade.UpgradeTarget
@@ -23,6 +24,7 @@ import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.MultiProcessingHandlerOpenData
 import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
@@ -340,6 +342,9 @@ object SmokeScenarios {
         now!!
         check("facing kept", level.getBlockState(pos).getValue(ProcessingHandlerBlock.FACING) == Direction.EAST)
         check("ticked recipes kept", now.savedSetNames().contains("some_recipe")) { now.savedSetNames() }
+        now.setTagMode(true)
+        check("ticked recipes are kept in Tags mode", now.savedSetNames() == listOf("some_recipe") && now.entity.boundSetNames().isEmpty()) { now.savedSetNames() }
+        now.setTagMode(false)
     }
 
     private fun tagRouting(level: ServerLevel, origin: BlockPos) {
@@ -388,6 +393,18 @@ object SmokeScenarios {
         check("handlersOnNetwork lists tag claims", BlockHandlerRegistry.handlersOnNetwork(net)[ironId] == handlerPos)
         val claim = ProcessingHandlerServerLogic.claimedBy(level, named, ironId, NetworkDiscovery.discoverNetwork(level, namedPos.relative(named.backFace)))
         check("claim label names the tag", claim == "a handler at ${handlerPos.x}, ${handlerPos.y}, ${handlerPos.z} (tag smelting)") { claim }
+
+        fun tagCopper(tag: String) {
+            storage.setItem(2, copper.copy().also { AdvancedProcessingSet.setRecipeTag(it, tag) })
+            storage.setChanged()
+        }
+        val longTag = "a".repeat(RecipeTags.MAX_LENGTH)
+        tagCopper(longTag)
+        handler.setBoundTag(longTag)
+        val longClaim = ProcessingHandlerServerLogic.claimedBy(level, named, copperId, NetworkDiscovery.discoverNetwork(level, namedPos.relative(named.backFace)))
+        check("a long tag's claim label fits Nodeworks' packets", longClaim != null && "(tag aaa" in longClaim && longClaim.length <= MultiProcessingHandlerOpenData.MAX_CLAIM) { longClaim }
+        tagCopper("blasting")
+        handler.setBoundTag("smelting")
 
         val diagnosticNames = alsderda.advancednodes.AnHooks.diagnosticNames(handler.entity, handler.entity.boundSetNames())
         val diagnosticLine = alsderda.advancednodes.AnHooks.diagnosticDetail("Not bound")

@@ -882,18 +882,16 @@ index 95604331ff08dc2e66f6a98279b2a91e0f7bd95d..e36606644c99e43fa58adb1399d6f32d
          assertEquals(202, plan.ops.size)
      }
 diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
-index b16ce70c6918dd6521fdebe89be95b00d0ce026a..88dca9735e12355ef012ce8cbb1a010ad4594275 100644
+index b16ce70c6918dd6521fdebe89be95b00d0ce026a..f0b19a5a33024b80ac0eefc32e7e2e2988c71c08 100644
 --- a/guidebook/lua-api/stocker.md
 +++ b/guidebook/lua-api/stocker.md
-@@ -44,6 +44,11 @@ stocker:from(network):filter("$item:arrow"):to("dispenser"):keep(64):start()
+@@ -81,6 +81,9 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
  ```
  </LuaCode>
  
-+For `:ensure` and `:craft`, select a variant from autocomplete when several
-+outputs share an item id. The editor inserts the components in brackets after
-+the id. The stocker counts, moves and crafts that variant. A bare id counts
-+all variants toward the target.
++> **Tip:** For `:ensure` and `:craft`, pick a variant from autocomplete to
++> stock just that variant. A plain item ID counts all variants toward the target.
 +
- ### ensure
+ ## Required methods
  
- <LuaCode>
+ ### to

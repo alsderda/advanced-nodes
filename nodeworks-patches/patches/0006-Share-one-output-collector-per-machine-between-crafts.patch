@@ -1756,25 +1756,26 @@ index f89f50faa5bce71cfdea47a53c9a30f130a7bfcc..00000000000000000000000000000000
 -    }
 -}
 diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index 9aac28245a861f85abe4b23b75673938fa9d6dd6..7ac9129261306a9a55fe2715a5d464aa50b3ad68 100644
+index 957e01fe22580f4a0747df62011a6182474de398..83803762e7932bdb96dca17252c9fda828b5832f 100644
 --- a/guidebook/items-blocks/recipe_sets.md
 +++ b/guidebook/items-blocks/recipe_sets.md
-@@ -105,11 +105,15 @@ scroll down -1, scroll down at 1 clears).
- Right-click a filled output slot with an empty cursor to mark it **optional**
- (shown by a `?` badge). Use it for chance by-products, like a sag mill's bonus
- dusts. A job only waits for the guaranteed outputs. Optional ones go straight
+@@ -92,13 +92,12 @@ Right-click to open. The GUI has:
+ Per-slot counts are adjusted by scrolling over a filled slot (scroll up +1,
+ scroll down -1, scroll down at 1 clears).
+ 
+-Right-click a filled output slot with an empty cursor to mark it **optional**
+-(shown by a `?` badge). Use it for chance by-products, like a sag mill's bonus
+-dusts. A job only waits for the guaranteed outputs. Optional ones go straight
 -to network storage whenever they show up, up to the set count. If the bonus is
 -an extra copy of the main output, the extra made in the same tick counts as
 -the bonus. The CPU never plans a craft for an optional output, so every set
-+to network storage whenever they show up. If the bonus is an extra copy of the
-+main output, every copy counts toward the guaranteed count first and the rest go
-+to storage. The CPU never plans a craft for an optional output, so every set
- keeps at least one guaranteed output. The editor won't mark the last one.
- 
-+Crafts whose outputs come out of the same block, from one CPU or several, never
-+take each other's outputs. Whatever comes out of that block is shared between them,
-+oldest craft first, and anything none of them needs goes to network storage.
+-keeps at least one guaranteed output. The editor won't mark the last one.
++Right-click an output with an empty cursor to mark it **optional** (?). Use
++this for bonuses like extra dust from a SAG mill. Keep at least one guaranteed
++output. The CPU only plans crafts for guaranteed outputs and never waits for a bonus.
 +
++If several crafts share an output chest, the oldest gets its items first.
++Extra items go to network storage.
+ 
  JEI's (+) marks chance outputs for you when the mod's recipe records a
  chance per output. Mods that don't record one need the mark set by hand.
- 

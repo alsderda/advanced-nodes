@@ -8,10 +8,10 @@ breaking one also unregistered a Handler at the same coordinates in another dime
 its recipes stopped being handled until it was loaded or rebound.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
-index 95d20cfa8d0b8989592428845378e1ebf258d823..9c695f6dff31c466007692cb3b81762c43e9749c 100644
+index 17cb97b397e0f96c9ee1886e602532a9ed021a9f..6716a46a070efd4e3e2f5acc52cdf3c724a6f40e 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
-@@ -354,7 +354,9 @@ open class ProcessingHandlerBlockEntity(
+@@ -353,7 +353,9 @@ open class ProcessingHandlerBlockEntity(
              // Drop the index entry by position so we don't leave a stale
              // mapping behind even if the BE's networkId was already cleared
              // mid-removal.

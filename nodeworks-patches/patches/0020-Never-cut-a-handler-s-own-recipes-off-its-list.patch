@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:12:39 +0100
+Subject: [PATCH] Never cut a handler's own recipes off its list
+
+The Multi-Processing Handler's screen gets at most 256 sets. On a bigger network its own could be
+missing from them and showed as gone.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerServerLogic.kt b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerServerLogic.kt
+index 71076dadaf9610b136034c7d6624db85c0072f88..38c441ec7d939e8b29fa4d68c7d87e3527b6a4e8 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerServerLogic.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerServerLogic.kt
+@@ -33,9 +33,14 @@ object MultiProcessingHandlerServerLogic {
+ 
+     fun buildOpenData(level: ServerLevel, entity: MultiProcessingHandlerBlockEntity): MultiProcessingHandlerOpenData {
+         val snapshot = ProcessingHandlerServerLogic.parentSnapshot(level, entity)
++        // The packet carries a capped number of sets. This Handler's own go first so a big
++        // network never cuts them off.
++        val bound = entity.boundSetNames()
++        val own = bound.toHashSet()
+         val onNetwork = snapshot.processingApis.asSequence()
+             .flatMap { it.apis.asSequence() }
+             .distinctBy { it.name }
++            .sortedBy { if (it.name in own) 0 else 1 }
+             .take(MultiProcessingHandlerOpenData.MAX_SETS_ON_WIRE)
+             .map { api ->
+                 MultiProcessingHandlerOpenData.SetEntry(
+@@ -47,14 +52,14 @@ object MultiProcessingHandlerServerLogic {
+         // A bound set that left the network still shows, with no recipe, so the player
+         // can see it is missing and uncheck it. It comes back to life when the set does.
+         val present = onNetwork.mapTo(HashSet()) { it.set.name }
+-        val missing = entity.boundSetNames().filter { it !in present }.map { name ->
++        val missing = bound.filter { it !in present }.map { name ->
+             MultiProcessingHandlerOpenData.SetEntry(ProcessingHandlerOpenData.AvailableSet(name, emptyList(), emptyList()), "")
+         }
+         val sets = onNetwork + missing
+         return MultiProcessingHandlerOpenData(
+             pos = entity.blockPos,
+             maxSets = ServerPolicy.current.multiHandlerMaxSets,
+-            bound = entity.boundSetNames(),
++            bound = bound,
+             inputChannelId = entity.inputChannel.id,
+             outputChannelId = entity.outputChannel.id,
+             sets = sets,

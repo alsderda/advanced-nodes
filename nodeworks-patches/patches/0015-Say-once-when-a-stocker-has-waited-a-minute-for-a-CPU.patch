@@ -218,17 +218,15 @@ index 12c8cfb0160aeb69f7d6582231a88c744f64811e..8bd366815a6ed9384ee742cb58850d1b
          private const val MAX_OUT_OF_MOVE_TIME_RUNS = 3
      }
 diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
-index de2a6dd427e124ce2a980727a205530d6666f5f4..4f18e7709388663fd1674bd4d547e972d829b6dc 100644
+index 36e04f705847b6a7ea9db8fb338e93767d005d27..d9e60bd574eb1e3f6b7b0a4a4b8c53aa1acb639a 100644
 --- a/guidebook/lua-api/stocker.md
 +++ b/guidebook/lua-api/stocker.md
-@@ -186,7 +186,9 @@ craft that finishes resets the wait, and so do `:every` and `:start`. Pulling
- from sources still runs every interval.
+@@ -178,6 +178,8 @@ After other failures, it retries less often, up to 30 seconds apart.
+ It still checks its sources every interval.
  
- Missing ingredients and busy CPUs are silent by default, since a stocker
--expects them. Add `:verbose()` to see them in the terminal log.
-+expects them. Add `:verbose()` to see them in the terminal log. A stocker that
-+has been waiting on busy CPUs for over 60 seconds says so once in the log, even
-+without `:verbose()`.
+ Use `:verbose()` to see missing ingredients and busy CPUs in the terminal.
++Even without it, the stocker logs a one-time notice after a minute of waiting
++for a CPU.
  
- ### Counting stock on big servers
- 
+ On servers that share stock counts, the stocker may notice a shortage
+ slightly later. It checks again before moving items or starting a craft.

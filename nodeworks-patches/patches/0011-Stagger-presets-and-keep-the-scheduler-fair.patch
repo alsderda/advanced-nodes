@@ -439,18 +439,15 @@ index 0000000000000000000000000000000000000000..b28928a177496ba7e37ac8c8e1841e55
 +    }
 +}
 diff --git a/guidebook/lua-api/presets.md b/guidebook/lua-api/presets.md
-index b33b7d19556f82d3507974cbc84869186a917bca..b9ef604819cdacf4396b8e892b0d951ff7e58782 100644
+index b33b7d19556f82d3507974cbc84869186a917bca..25b2344eba657d19920598de943b4d1f1f780ba6 100644
 --- a/guidebook/lua-api/presets.md
 +++ b/guidebook/lua-api/presets.md
-@@ -92,6 +92,12 @@ is already running, so calling it repeatedly is safe. `:stop()` stops ticking
+@@ -92,6 +92,9 @@ is already running, so calling it repeatedly is safe. `:stop()` stops ticking
  but keeps all configuration, so a later `:start()` resumes the same chain
  including any round robin cursor position.
  
-+Presets spread themselves out: a started preset makes its first run on whichever
-+of the next `:every` ticks the fewest other presets with the same interval run on.
-+A script that starts fifty stockers at once has them take turns across the
-+second instead of all running on the same tick, so there is no need to stagger
-+`:start()` calls by hand.
++You can call `:start()` on all your presets at once. Nodeworks spreads their
++first runs across the interval you set with `:every()`.
 +
  <LuaCode>
  ```lua

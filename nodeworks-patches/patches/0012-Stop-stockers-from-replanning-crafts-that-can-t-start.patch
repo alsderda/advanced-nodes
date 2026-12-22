@@ -442,27 +442,20 @@ index 0000000000000000000000000000000000000000..325bc830a4af4d52eb0b12ee803b73bd
 +    }
 +}
 diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
-index 88dca9735e12355ef012ce8cbb1a010ad4594275..4aa6ee9b71feaca62da4b07616e5d5d04548a575 100644
+index f0b19a5a33024b80ac0eefc32e7e2e2988c71c08..158be97077512eca5dea675db9acec6876bc92a2 100644
 --- a/guidebook/lua-api/stocker.md
 +++ b/guidebook/lua-api/stocker.md
-@@ -173,6 +173,21 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
+@@ -171,6 +171,14 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
  The target can temporarily exceed `:keep(n)` by the batch leftover, subsequent
  ticks do nothing until the stock drops below the watermark again.
  
-+### When a craft can't start
++## Why is my stocker waiting?
 +
-+Planning a craft walks the whole recipe tree, so a stocker that can't craft
-+doesn't keep paying for it. While every Crafting CPU is busy, or every CPU big
-+enough for the craft, it waits for one of them to free up before planning
-+again. After a plan fails for another reason (an ingredient is missing
-+somewhere down the chain, no CPU is big enough), or a craft fails while
-+running, it waits before planning again: one interval after the first failure,
-+then twice as long after each failure in a row, up to 30 seconds. The first
-+craft that finishes resets the wait, and so do `:every` and `:start`. Pulling
-+from sources still runs every interval.
++If all suitable CPUs are busy, the stocker waits for one to free up.
++After other failures, it retries less often, up to 30 seconds apart.
++It still checks its sources every interval.
 +
-+Missing ingredients and busy CPUs are silent by default, since a stocker
-+expects them. Add `:verbose()` to see them in the terminal log.
++Use `:verbose()` to see missing ingredients and busy CPUs in the terminal.
 +
  ## Example: arrow dispenser with fallback crafting
  

@@ -19,6 +19,7 @@ import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.screen.MultiProcessingHandlerOpenData
 import net.minecraft.core.BlockPos
 import net.minecraft.core.GlobalPos
 import net.minecraft.network.chat.Component
@@ -100,13 +101,9 @@ object AnHooks {
         AdvancedHandler.of(entity)?.save(output)
     }
 
-    /** True when [entity] is Advanced: its settings were read, the caller clears the
-     *  copies Nodeworks keeps as legacy settings so they aren't written twice. */
     @JvmStatic
-    fun loadHandler(entity: MultiProcessingHandlerBlockEntity, input: ValueInput): Boolean {
-        val advanced = AdvancedHandler.of(entity) ?: return false
-        advanced.load(input)
-        return true
+    fun loadHandler(entity: MultiProcessingHandlerBlockEntity, input: ValueInput) {
+        AdvancedHandler.of(entity)?.load(input)
     }
 
     /** Nodeworks' Multi-Processing Handler block opens its menu. True when Advanced Nodes
@@ -165,7 +162,9 @@ object AnHooks {
         return noted(label, note)
     }
 
-    private fun noted(label: String, note: String) = if (note.isEmpty()) label else tr("owner.noted", label, note)
+    /** Cut to what Nodeworks' packets take, a longer one would disconnect the player. */
+    private fun noted(label: String, note: String) =
+        (if (note.isEmpty()) label else tr("owner.noted", label, note)).take(MultiProcessingHandlerOpenData.MAX_CLAIM)
 
     // ---- Crafting Cards ------------------------------------------------------
 

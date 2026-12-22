@@ -70,7 +70,7 @@ object AdvancedHandlerServerLogic {
             base.sets.sortedBy { if (tagByName[it.set.name] == tag) 0 else 1 }
         }
         return AdvancedHandlerOpenData(
-            base = base.copy(sets = sets),
+            base = base.copy(sets = sets, bound = entity.savedSetNames()),
             setTags = sets.map { tagByName[it.set.name] ?: "" },
             tagMode = entity.tagMode,
             boundTag = tag,

@@ -29,7 +29,7 @@ index cc5a3686bda5c745588b7a8a17194841490a5745..d9c06be41509e1b1e338426ddf32c413
 +fun Player.hasOpen(pos: BlockPos): Boolean =
 +    !isSpectator && blockPosition().closerThan(pos, 8.0) && (containerMenu as? BlockBackedMenu)?.blockBackingPos == pos
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
-index 7c301fb2033c786a2c00f94c7b12e13e7430f792..0d4992f88ec9b5f9de8e02330d7358b2e7bc406d 100644
+index a33238990acf0d1f80096f26afb9cc2ea935ea50..773b0a83c9a21439abd3bdb56ed4305e816b408d 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
 @@ -736,8 +736,8 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {

@@ -2192,55 +2192,48 @@ index 0000000000000000000000000000000000000000..f9e9e04a3b82644035d51bd3138eab9d
 +    }
 +}
 diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index e6a342425499078c004d2294471aaa3e7816777e..9aac28245a861f85abe4b23b75673938fa9d6dd6 100644
+index e6a342425499078c004d2294471aaa3e7816777e..957e01fe22580f4a0747df62011a6182474de398 100644
 --- a/guidebook/items-blocks/recipe_sets.md
 +++ b/guidebook/items-blocks/recipe_sets.md
-@@ -46,6 +46,19 @@ the recipe accepts any item from the same tag as the pinned ingredient,
+@@ -46,6 +46,13 @@ the recipe accepts any item from the same tag as the pinned ingredient,
  so an oak plank slot will happily use birch, spruce, or anything else in
  `#minecraft:planks`. Turn it off to lock the recipe to exact item ids.
  
-+Below it sits the **Metadata** toggle:
++**Metadata: Exact** is the default. A plain ingredient can use a worn tool,
++but your renamed or enchanted tools stay safe.
 +
-+- **Metadata: Exact** (the default, and how older Sets read): an ingredient
-+  only takes copies whose data matches. A plain ingredient takes plain or worn
-+  copies, so enchanted, renamed or otherwise changed items stay in storage.
-+- **Metadata: Any**: an ingredient takes any copy of its item, whatever data it
-+  carries. Use it when a mod puts data on every item, like stats on seeds. Data
-+  the recipe itself needs, like a patterned banner, still has to match. Each
-+  copy keeps its data: the recipe gets the real item, a result the recipe gives
-+  data to keeps it, and a craft that fails hands every copy back unchanged. The
-+  CPU takes plain copies first. Each kind of copy with different data uses one of
-+  the CPU's buffer types, and the craft is checked against that before it starts.
++Choose **Metadata: Any** for items that vary, like seeds with different stats.
++This can use named or enchanted items too. The recipe still checks any data
++it needs, such as a banner pattern.
 +
  > **Tip:** JEI's **(+)** recipe-transfer button works on this GUI so you can pick any crafting
  > recipe in JEI and hit (+) to fill the grid in one step
  
-@@ -76,9 +89,14 @@ Right-click to open. The GUI has:
+@@ -75,10 +82,11 @@ Right-click to open. The GUI has:
+ - **Timeout field**: 0–999 ticks (0 = no timeout). `+` and `-` buttons step by 20, shift-click steps by 100.
  - **Serial toggle**: when on, the CPU won't run this recipe in parallel with
    itself.
- - **Substitutions toggle**: when on, an input filled from a tag recipe (its
+-- **Substitutions toggle**: when on, an input filled from a tag recipe (its
 -  slot cycles through the tag's members) accepts any item in that tag, and
 -  every input accepts any component variant of its item. Off locks the recipe
-+  slot cycles through the tag's members) accepts any item in that tag. Item
-+  data (enchantments, names) is left to the Metadata toggle. Off locks the recipe
-   to the exact items shown.
-+- **Metadata toggle**: **Exact** (the default, and how older Sets read) matches
-+  each input's data exactly. **Any** matches every input by item alone, whatever
-+  data a copy carries, and hands the machine the real items. Worn copies are
-+  never used. When the copies differ too much for one handler call to take each
-+  input from a single kind, the CPU runs the recipe one batch per call.
+-  to the exact items shown.
++- **Substitutions** lets a cycling slot use any item in its tag. Turn it off
++  to require the item shown.
++- **Metadata: Exact** matches the input's data too. **Any** lets the machine
++  use any variant, including named or enchanted items. Neither setting uses
++  worn items.
  - **Clear All**: resets everything.
  
  Per-slot counts are adjusted by scrolling over a filled slot (scroll up +1,
 diff --git a/guidebook/nodeworks-mechanics/autocrafting.md b/guidebook/nodeworks-mechanics/autocrafting.md
-index a3fe6c10169c166eefa9d67b8e06cc1a42a9bf50..b47ff6416d8b219e862ac769da893f96c138aa22 100644
+index a3fe6c10169c166eefa9d67b8e06cc1a42a9bf50..9e7e533437515496d27f272d59622da9a050d7a0 100644
 --- a/guidebook/nodeworks-mechanics/autocrafting.md
 +++ b/guidebook/nodeworks-mechanics/autocrafting.md
 @@ -160,3 +160,4 @@ The concrete messages the CPU reports:
  | No handler registered for: X. Add a `network:handle("recipe", ...)` call in a connected Terminal's script.     | X is a Processing Set recipe with no Lua handler to drive it. See [Processing Sets need a handler](./autocrafting.md#processing-sets-need-a-handler) above. |
  | Craft needs N unique item types, CPU only holds M. Add more Buffer blocks or upgrade tiers.                    | Your CPU's <ItemLink id="crafting_storage" /> count can't hold enough distinct item types for this craft's intermediates. Add buffers.                      |
  | Craft requires up to N items of one type in buffer, CPU only holds M. Upgrade Buffer tiers or add more blocks. | Same problem, different axis: one step of the craft would overflow a buffer's per type capacity.                                                            |
-+| Craft needs up to N items in buffer at once, CPU only holds M. Add more Buffer blocks or upgrade tiers.       | The CPU pulls every ingredient when the craft starts, so the buffer must hold all of them together, even when each branch fits on its own. Add buffers. |
++| Craft needs up to N items in buffer at once, CPU only holds M. Add more Buffer blocks or upgrade tiers.       | All the ingredients need to fit at once. Try a smaller order or add more Buffer blocks. |
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
 index 1001e030c867b743e67ae3d16fb8f4b584396a96..e124b62985df3b0e8a4ffbb4843d11b24a6b35bb 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
