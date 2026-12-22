@@ -57,6 +57,12 @@ repositories {
         name = "Central Snapshots"
         url = uri("https://central.sonatype.com/repository/maven-snapshots/")
     }
+    // AE2. Scoped so Gradle asks it for nothing else.
+    maven {
+        name = "Modrinth"
+        url = uri("https://api.modrinth.com/maven")
+        content { includeGroup("maven.modrinth") }
+    }
     mavenCentral()
 }
 
@@ -111,6 +117,15 @@ dependencies {
 
     // Nodeworks' own required client dependency, for dev runs.
     implementation("org.appliedenergistics:guideme:${providers.gradleProperty("guideme_version").get()}")
+
+    // JEI's API only, for the Mixins on Nodeworks' own JEI plugin. Players may run without JEI.
+    compileOnly("mezz.jei:jei-${providers.gradleProperty("minecraft_version").get()}-common-api:${providers.gradleProperty("jei_version").get()}")
+
+    // AE2, for the Advanced Broadcast Antenna's compatibility. Players may run without it. Dev
+    // and smoke runs load it with -Pae2.
+    val ae2 = "maven.modrinth:ae2:${providers.gradleProperty("ae2_version").get()}"
+    compileOnly(ae2)
+    if (providers.gradleProperty("ae2").isPresent) runtimeOnly(ae2)
 
     val junitVersion = providers.gradleProperty("junit_version").get()
     testImplementation("org.junit.jupiter:junit-jupiter-api:$junitVersion")

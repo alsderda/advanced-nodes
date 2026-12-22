@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "advanced_nodes:block/stock_manager"
+    },
+    "facing=south": {
+      "model": "advanced_nodes:block/stock_manager",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "advanced_nodes:block/stock_manager",
+      "y": 270
+    },
+    "facing=east": {
+      "model": "advanced_nodes:block/stock_manager",
+      "y": 90
+    }
+  }
+}

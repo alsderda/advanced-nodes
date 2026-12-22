@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "advanced_nodes:item/advanced_transfer_card",
+    "layer1": "nodeworks:item/channel_indicator"
+  }
+}

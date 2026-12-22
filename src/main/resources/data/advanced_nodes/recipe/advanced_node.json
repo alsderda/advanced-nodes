@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "nodeworks:node",
+    "advanced_nodes:advanced_upgrade"
+  ],
+  "result": {
+    "id": "advanced_nodes:advanced_node",
+    "count": 1
+  }
+}

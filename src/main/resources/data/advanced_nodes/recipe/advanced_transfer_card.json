@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "nodeworks:blank_card",
+    "nodeworks:import_chest",
+    "nodeworks:export_chest"
+  ],
+  "result": {
+    "id": "advanced_nodes:advanced_transfer_card",
+    "count": 1
+  }
+}

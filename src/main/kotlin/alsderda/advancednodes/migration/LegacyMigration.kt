@@ -6,7 +6,6 @@ import alsderda.advancednodes.registry.AnItems
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
-import damien.nodeworks.screen.ProcessingStorageScreenHandler
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
 import net.minecraft.world.item.ItemStack
@@ -39,14 +38,7 @@ object LegacyMigration {
             if (storage.isRemoved || !level.isLoaded(pos) || level.getBlockEntity(pos) !== storage ||
                 !containsLegacy(storage)) continue
             when (storage.blockState.block) {
-                ModBlocks.PROCESSING_STORAGE -> {
-                    // A menu still pointing at the removed container could swallow new items.
-                    for (player in level.players()) {
-                        if ((player.containerMenu as? ProcessingStorageScreenHandler)?.storagePos == pos)
-                            player.closeContainer()
-                    }
-                    BlockUpgrade.upgrade(level, pos)
-                }
+                ModBlocks.PROCESSING_STORAGE -> BlockUpgrade.upgrade(level, pos)
                 AnBlocks.ADVANCED_PROCESSING_STORAGE -> convertSets(storage)
             }
         }

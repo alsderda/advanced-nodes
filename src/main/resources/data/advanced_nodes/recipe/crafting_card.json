@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "nodeworks:blank_card",
+    "nodeworks:processing_handler"
+  ],
+  "result": {
+    "id": "advanced_nodes:crafting_card",
+    "count": 1
+  }
+}

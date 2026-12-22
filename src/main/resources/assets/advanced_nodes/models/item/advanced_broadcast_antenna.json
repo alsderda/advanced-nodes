@@ -1,0 +1,7 @@
+{
+  "parent": "nodeworks:item/broadcast_antenna",
+  "textures": {
+    "particle": "advanced_nodes:block/advanced_broadcast_antenna",
+    "all": "advanced_nodes:block/advanced_broadcast_antenna"
+  }
+}

@@ -1,5 +1,6 @@
 package alsderda.advancednodes
 
+import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.config.AnConfig
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
@@ -57,6 +58,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         ForkCheck.problem()?.let { throw IllegalStateException(it) }
 
         container.registerConfig(ModConfig.Type.SERVER, AnConfig.SPEC)
+        container.registerConfig(ModConfig.Type.CLIENT, alsderda.advancednodes.config.AnClientConfig.SPEC)
         modBus.addListener(::onConfig)
         modBus.addListener(::onRegister)
         modBus.addListener(::registerPayloads)
@@ -66,6 +68,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NeoForge.EVENT_BUS.addListener(::onServerStarted)
         NeoForge.EVENT_BUS.addListener(::onServerStopping)
         NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
+        NeoForge.EVENT_BUS.addListener(::onContainerOpen)
 
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
             alsderda.advancednodes.client.AnClient.register(modBus)
@@ -106,6 +109,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         LegacyMigration.clear()
         AdvancedHandlerTracker.reset()
         CardClaims.reset()
+        alsderda.advancednodes.node.NodeCardEdit.reset()
         CpuOrder.apply(false)
     }
 
@@ -115,8 +119,14 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         LegacyMigration.convertSets(player.enderChestInventory)
     }
 
+    private fun onContainerOpen(event: net.neoforged.neoforge.event.entity.player.PlayerContainerEvent.Open) {
+        val player = event.entity as? ServerPlayer ?: return
+        alsderda.advancednodes.terminal.AdvancedTerminal.menuOpened(player, event.container)
+    }
+
     private fun onServerTick(event: ServerTickEvent.Post) {
         LegacyMigration.tick()
+        alsderda.advancednodes.node.NodeCardEdit.tick()
         tick++
         AdvancedHandlerTracker.tick(tick)
     }
@@ -125,7 +135,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
      *  before the block does. */
     private fun onRightClickBlock(event: PlayerInteractEvent.RightClickBlock) {
         if (event.itemStack.item !is AdvancedUpgradeItem) return
-        val id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(event.level.getBlockState(event.pos).block).toString()
+        val id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(event.level.getBlockState(AdvancedAntenna.base(event.level, event.pos)).block).toString()
         if (MigrationRules.targetFor(id) == null) return
         val context = net.minecraft.world.item.context.UseOnContext(event.entity, event.hand, event.hitVec)
         val result = event.itemStack.useOn(context)
@@ -134,7 +144,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
     }
 
     private fun registerPayloads(event: RegisterPayloadHandlersEvent) {
-        val registrar = event.registrar("1")
+        val registrar = event.registrar("3")
 
         registrar.playToServer(ToggleTagPayload.TYPE, ToggleTagPayload.CODEC) { payload, context ->
             context.enqueueWork {
@@ -166,6 +176,57 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
             context.enqueueWork {
                 AdvancedProcessingSet.applyTag(context.player(), payload.containerId, payload.recipeTag)
             }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.RequestTerminalTagsPayload.TYPE, alsderda.advancednodes.network.RequestTerminalTagsPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val player = context.player() as? ServerPlayer ?: return@enqueueWork
+                val tags = alsderda.advancednodes.terminal.AdvancedTerminal.knownTags(player, payload.containerId) ?: return@enqueueWork
+                context.reply(alsderda.advancednodes.network.TerminalTagsPayload(payload.containerId, tags))
+            }
+        }
+        registrar.playToClient(alsderda.advancednodes.network.TerminalTagsPayload.TYPE, alsderda.advancednodes.network.TerminalTagsPayload.CODEC) { payload, context ->
+            context.enqueueWork { alsderda.advancednodes.client.AdvancedTerminalClient.showTags(payload) }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.EncodeCraftingPayload.TYPE, alsderda.advancednodes.network.EncodeCraftingPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val player = context.player() as? ServerPlayer ?: return@enqueueWork
+                alsderda.advancednodes.terminal.AdvancedTerminal.encodeCrafting(player, payload.containerId)
+            }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.EncodeProcessingPayload.TYPE, alsderda.advancednodes.network.EncodeProcessingPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val player = context.player() as? ServerPlayer ?: return@enqueueWork
+                alsderda.advancednodes.terminal.AdvancedTerminal.encodeProcessing(player, payload.containerId, payload.inputs, payload.outputs, payload.optional, payload.recipeTag)
+            }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.OpenNodeCardPayload.TYPE, alsderda.advancednodes.network.OpenNodeCardPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val player = context.player() as? ServerPlayer ?: return@enqueueWork
+                alsderda.advancednodes.node.NodeCardEdit.open(player, payload.containerId, payload.slot)
+            }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.StockActionPayload.TYPE, alsderda.advancednodes.network.StockActionPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                alsderda.advancednodes.stock.StockViewer.act(context.player(), payload)
+            }
+        }
+        registrar.playToClient(alsderda.advancednodes.network.StockViewPayload.TYPE, alsderda.advancednodes.network.StockViewPayload.CODEC) { payload, context ->
+            context.enqueueWork { alsderda.advancednodes.client.StockPanel.receive(payload) }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.SetCraftingCardPayload.TYPE, alsderda.advancednodes.network.SetCraftingCardPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val menu = context.player().containerMenu as? alsderda.advancednodes.card.CraftingCardMenu ?: return@enqueueWork
+                if (menu.containerId == payload.containerId) menu.apply(context.player(), payload.settings)
+            }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.SetTransferCardPayload.TYPE, alsderda.advancednodes.network.SetTransferCardPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val menu = context.player().containerMenu as? alsderda.advancednodes.card.AdvancedTransferCardMenu ?: return@enqueueWork
+                if (menu.containerId == payload.containerId) menu.apply(context.player(), payload.settings, payload.channel)
+            }
+        }
+        registrar.playToClient(alsderda.advancednodes.network.AdvancedTerminalStatePayload.TYPE, alsderda.advancednodes.network.AdvancedTerminalStatePayload.CODEC) { payload, context ->
+            context.enqueueWork { alsderda.advancednodes.client.AdvancedTerminalClient.applyState(payload) }
         }
         registrar.playToClient(RecipeTagsPayload.TYPE, RecipeTagsPayload.CODEC) { payload, context ->
             context.enqueueWork { alsderda.advancednodes.client.AnClient.showTags(payload) }

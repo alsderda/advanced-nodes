@@ -48,6 +48,30 @@ data class AdvancedHandlerOpenData(
         const val MAX_TAGS_ON_WIRE = 128
         const val MAX_TAG_ICONS = 6
 
+        fun encodeTags(buf: FriendlyByteBuf, entries: List<TagEntry>) {
+            val tags = entries.take(MAX_TAGS_ON_WIRE)
+            buf.writeVarInt(tags.size)
+            val regBuf = buf as RegistryFriendlyByteBuf
+            for (entry in tags) {
+                buf.writeUtf(entry.tag, RecipeTags.MAX_LENGTH)
+                buf.writeVarInt(entry.setCount)
+                val icons = entry.icons.take(MAX_TAG_ICONS)
+                buf.writeVarInt(icons.size)
+                for (icon in icons) ItemStack.OPTIONAL_STREAM_CODEC.encode(regBuf, icon)
+                buf.writeUtf(entry.claimedBy.take(MultiProcessingHandlerOpenData.MAX_CLAIM), MultiProcessingHandlerOpenData.MAX_CLAIM)
+            }
+        }
+
+        fun decodeTags(buf: FriendlyByteBuf): List<TagEntry> {
+            val regBuf = buf as RegistryFriendlyByteBuf
+            return List(buf.readVarInt().coerceIn(0, MAX_TAGS_ON_WIRE)) {
+                val tag = buf.readUtf(RecipeTags.MAX_LENGTH)
+                val setCount = buf.readVarInt()
+                val icons = List(buf.readVarInt().coerceIn(0, MAX_TAG_ICONS)) { ItemStack.OPTIONAL_STREAM_CODEC.decode(regBuf) }
+                TagEntry(tag, setCount, icons, buf.readUtf(MultiProcessingHandlerOpenData.MAX_CLAIM))
+            }
+        }
+
         val STREAM_CODEC: StreamCodec<FriendlyByteBuf, AdvancedHandlerOpenData> =
             object : StreamCodec<FriendlyByteBuf, AdvancedHandlerOpenData> {
                 override fun decode(buf: FriendlyByteBuf): AdvancedHandlerOpenData {
@@ -56,16 +80,7 @@ data class AdvancedHandlerOpenData(
                     val setTags = List(setTagCount) { buf.readUtf(RecipeTags.MAX_LENGTH) }
                     val tagMode = buf.readBoolean()
                     val boundTag = buf.readUtf(RecipeTags.MAX_LENGTH)
-                    val tagCount = buf.readVarInt().coerceIn(0, MAX_TAGS_ON_WIRE)
-                    val regBuf = buf as RegistryFriendlyByteBuf
-                    val tags = List(tagCount) {
-                        val tag = buf.readUtf(RecipeTags.MAX_LENGTH)
-                        val setCount = buf.readVarInt()
-                        val iconCount = buf.readVarInt().coerceIn(0, MAX_TAG_ICONS)
-                        val icons = List(iconCount) { ItemStack.OPTIONAL_STREAM_CODEC.decode(regBuf) }
-                        TagEntry(tag, setCount, icons, buf.readUtf(MultiProcessingHandlerOpenData.MAX_CLAIM))
-                    }
-                    return AdvancedHandlerOpenData(base, setTags, tagMode, boundTag, tags)
+                    return AdvancedHandlerOpenData(base, setTags, tagMode, boundTag, decodeTags(buf))
                 }
 
                 override fun encode(buf: FriendlyByteBuf, data: AdvancedHandlerOpenData) {
@@ -75,17 +90,7 @@ data class AdvancedHandlerOpenData(
                     for (i in 0 until shown) buf.writeUtf(data.setTags.getOrElse(i) { "" }, RecipeTags.MAX_LENGTH)
                     buf.writeBoolean(data.tagMode)
                     buf.writeUtf(data.boundTag, RecipeTags.MAX_LENGTH)
-                    val tags = data.tags.take(MAX_TAGS_ON_WIRE)
-                    buf.writeVarInt(tags.size)
-                    val regBuf = buf as RegistryFriendlyByteBuf
-                    for (entry in tags) {
-                        buf.writeUtf(entry.tag, RecipeTags.MAX_LENGTH)
-                        buf.writeVarInt(entry.setCount)
-                        val icons = entry.icons.take(MAX_TAG_ICONS)
-                        buf.writeVarInt(icons.size)
-                        for (icon in icons) ItemStack.OPTIONAL_STREAM_CODEC.encode(regBuf, icon)
-                        buf.writeUtf(entry.claimedBy.take(MultiProcessingHandlerOpenData.MAX_CLAIM), MultiProcessingHandlerOpenData.MAX_CLAIM)
-                    }
+                    encodeTags(buf, data.tags)
                 }
             }
     }

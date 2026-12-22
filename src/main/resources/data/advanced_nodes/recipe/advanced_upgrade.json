@@ -3,12 +3,12 @@
   "category": "misc",
   "pattern": [
     " G ",
-    "GSG",
+    "GNG",
     " G "
   ],
   "key": {
     "G": "nodeworks:celestine_shard",
-    "S": "minecraft:name_tag"
+    "N": "minecraft:netherite_ingot"
   },
   "result": { "id": "advanced_nodes:advanced_upgrade", "count": 1 }
 }

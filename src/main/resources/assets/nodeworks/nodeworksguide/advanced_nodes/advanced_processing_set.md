@@ -12,8 +12,9 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_processing_set" scale="2" />
 
-Craft a <ItemLink id="processing_set" /> with a name tag to keep its recipe and
-add a tag. Use the Set to edit its recipe as usual.
+Craft eight <ItemLink id="processing_set" /> around an
+[Advanced Upgrade Kit](./advanced_upgrade.md) to get eight blank Advanced Sets.
+Use a Set to edit its recipe as usual.
 
 <Recipe id="advanced_nodes:advanced_processing_set" />
 

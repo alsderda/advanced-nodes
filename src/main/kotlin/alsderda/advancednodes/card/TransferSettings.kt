@@ -1,0 +1,185 @@
+package alsderda.advancednodes.card
+
+import alsderda.advancednodes.AdvancedNodes
+import com.mojang.serialization.Codec
+import com.mojang.serialization.codecs.RecordCodecBuilder
+import damien.nodeworks.platform.ResourceKind
+import damien.nodeworks.screen.widget.RelDir
+import damien.nodeworks.script.FilterRule
+import damien.nodeworks.script.matches
+import java.util.regex.Pattern
+import net.minecraft.core.HolderLookup
+import net.minecraft.core.component.DataComponentType
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.core.Registry
+import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.chat.Component
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.resources.Identifier
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.ItemStackTemplate
+import java.util.Optional
+
+enum class TransferMode(val title: String) {
+    /** Network to block, as much as fits. */
+    INSERT("Insert"),
+    /** Block to network. */
+    EXTRACT("Extract"),
+    /** Network to block, up to an amount per item. */
+    STOCK("Stock"),
+}
+
+/** Insert and Stock: whether listed items are crafted. */
+enum class CraftMode(val title: String) {
+    NEVER("Don't craft"),
+    /** What the network's storage lacks. */
+    MISSING("Craft missing"),
+    /** All of it, what is in storage already stays there. */
+    ALWAYS("Always craft"),
+}
+
+/** What an Advanced Transfer Card does. Its channel is stored as every card's is. */
+data class TransferSettings(
+    val mode: TransferMode = TransferMode.INSERT,
+    val craft: CraftMode = CraftMode.NEVER,
+    val interval: Int = DEFAULT_INTERVAL,
+    /** The side of the block to use, null for the one the card touches. */
+    val face: RelDir? = null,
+    /** 0 ignored, 1 only without a signal, 2 only with one, as on Nodeworks' chests. */
+    val redstone: Int = 0,
+    /** Extract: spread each stack over the Storage Cards. */
+    val roundRobin: Boolean = false,
+    val entries: List<Entry> = emptyList(),
+) {
+    /** One line of the list, and the amount to stock or to craft at a time. Either one [item],
+     *  or a [rule] as Nodeworks' chests take them, such as `#minecraft:logs`. The amount of a
+     *  rule counts everything it matches together. */
+    data class Entry(val item: ItemStackTemplate?, val amount: Int, val rule: String = "") {
+        constructor(rule: String, amount: Int) : this(null, amount, rule)
+
+        fun matcher(registries: HolderLookup.Provider): (ItemStack) -> Boolean {
+            if (item != null) return { it.`is`(item.item()) && (item.components().isEmpty || it.componentsPatch == item.components()) }
+            val filter = FilterRule.parse(rule, registries)
+            val pattern = regexOf(filter) ?: return { filter.matches(it) }
+            // A pattern may try the same id in endless ways, so there is a limit, and each item is asked once.
+            val known = HashMap<Item, Boolean>()
+            return { stack -> !stack.isEmpty && known.getOrPut(stack.item) { PatternLimit.matches(pattern, BuiltInRegistries.ITEM.getKey(stack.item).toString()) } }
+        }
+
+        private fun regexOf(filter: FilterRule): Pattern? = when (filter) {
+            is FilterRule.Regex -> filter.pattern
+            is FilterRule.Kinded -> if (filter.kind == ResourceKind.ITEM) regexOf(filter.inner) else null
+            else -> null
+        }
+
+        /** The item's name, or the rule as typed. */
+        fun name(): Component = item?.create()?.hoverName ?: Component.literal(rule)
+
+        internal fun sane(): Entry? {
+            val amount = amount.coerceIn(1, MAX_AMOUNT)
+            if (item != null) return Entry(item.withCount(1), amount)
+            val rule = rule.trim()
+            return if (rule.isEmpty() || rule.length > MAX_RULE_LENGTH) null else Entry(rule, amount)
+        }
+    }
+
+    /** The settings with everything a client could have made up brought into range. */
+    fun sane(): TransferSettings = copy(
+        interval = interval.coerceIn(1, MAX_INTERVAL),
+        redstone = redstone.coerceIn(0, 2),
+        entries = entries.mapNotNull(Entry::sane).take(MAX_RULES),
+    )
+
+    companion object {
+        const val MAX_RULES = 32
+        const val MAX_AMOUNT = 9999
+        const val MAX_RULE_LENGTH = 256
+        const val DEFAULT_INTERVAL = 20
+        const val MAX_INTERVAL = 600
+
+        private val MODES = TransferMode.entries
+        private val CRAFTS = CraftMode.entries
+        private val FACES = RelDir.entries
+
+        private val ENTRY_CODEC: Codec<Entry> = RecordCodecBuilder.create { i ->
+            i.group(
+                ItemStackTemplate.CODEC.optionalFieldOf("item").forGetter { Optional.ofNullable(it.item) },
+                Codec.INT.fieldOf("amount").forGetter(Entry::amount),
+                Codec.STRING.optionalFieldOf("rule", "").forGetter(Entry::rule),
+            ).apply(i) { item, amount, rule -> Entry(item.orElse(null), amount, rule) }
+        }
+
+        /** It was only on or off at first. */
+        private val CRAFT_CODEC: Codec<CraftMode> = Codec.withAlternative(
+            Codec.STRING.xmap({ name -> CRAFTS.firstOrNull { it.name == name } ?: CraftMode.NEVER }, { it.name }),
+            Codec.BOOL.xmap({ if (it) CraftMode.MISSING else CraftMode.NEVER }, { it != CraftMode.NEVER }),
+        )
+
+        val CODEC: Codec<TransferSettings> = RecordCodecBuilder.create { i ->
+            i.group(
+                Codec.STRING.optionalFieldOf("mode", TransferMode.INSERT.name).forGetter { it.mode.name },
+                CRAFT_CODEC.optionalFieldOf("craft", CraftMode.NEVER).forGetter(TransferSettings::craft),
+                Codec.INT.optionalFieldOf("interval", DEFAULT_INTERVAL).forGetter(TransferSettings::interval),
+                Codec.STRING.optionalFieldOf("face", "").forGetter { it.face?.name.orEmpty() },
+                Codec.INT.optionalFieldOf("redstone", 0).forGetter(TransferSettings::redstone),
+                Codec.BOOL.optionalFieldOf("round_robin", false).forGetter(TransferSettings::roundRobin),
+                ENTRY_CODEC.listOf().optionalFieldOf("entries", emptyList()).forGetter(TransferSettings::entries),
+            ).apply(i) { mode, craft, interval, face, redstone, roundRobin, entries ->
+                TransferSettings(MODES.firstOrNull { it.name == mode } ?: TransferMode.INSERT, craft, interval,
+                    FACES.firstOrNull { it.name == face }, redstone, roundRobin, entries).sane()
+            }
+        }
+
+        val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, TransferSettings> = StreamCodec.of(
+            { buf, s ->
+                buf.writeVarInt(s.mode.ordinal)
+                buf.writeVarInt(s.craft.ordinal)
+                buf.writeVarInt(s.interval)
+                buf.writeVarInt((s.face?.ordinal ?: -1) + 1)
+                buf.writeVarInt(s.redstone)
+                buf.writeBoolean(s.roundRobin)
+                buf.writeVarInt(s.entries.size)
+                for (e in s.entries) {
+                    buf.writeBoolean(e.item != null)
+                    if (e.item != null) ItemStackTemplate.STREAM_CODEC.encode(buf, e.item) else buf.writeUtf(e.rule, MAX_RULE_LENGTH)
+                    buf.writeVarInt(e.amount)
+                }
+            },
+            { buf ->
+                val mode = MODES.getOrElse(buf.readVarInt()) { TransferMode.INSERT }
+                val craft = CRAFTS.getOrElse(buf.readVarInt()) { CraftMode.NEVER }
+                val interval = buf.readVarInt()
+                val face = FACES.getOrNull(buf.readVarInt() - 1)
+                val redstone = buf.readVarInt()
+                val roundRobin = buf.readBoolean()
+                val n = buf.readVarInt()
+                require(n in 0..MAX_RULES) { "too many rules: $n" }
+                TransferSettings(mode, craft, interval, face, redstone, roundRobin,
+                    List(n) {
+                        val item = if (buf.readBoolean()) ItemStackTemplate.STREAM_CODEC.decode(buf) else null
+                        val rule = if (item == null) buf.readUtf(MAX_RULE_LENGTH) else ""
+                        Entry(item, buf.readVarInt(), rule)
+                    }).sane()
+            },
+        )
+
+        private val DEFAULT = TransferSettings()
+
+        lateinit var COMPONENT: DataComponentType<TransferSettings>
+            private set
+
+        internal fun register() {
+            COMPONENT = Registry.register(
+                BuiltInRegistries.DATA_COMPONENT_TYPE, Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, "transfer_settings"),
+                DataComponentType.builder<TransferSettings>().persistent(CODEC).networkSynchronized(STREAM_CODEC).build(),
+            )
+        }
+
+        fun of(stack: ItemStack): TransferSettings = stack.get(COMPONENT) ?: DEFAULT
+
+        fun set(stack: ItemStack, settings: TransferSettings) {
+            if (settings == DEFAULT) stack.remove(COMPONENT) else stack.set(COMPONENT, settings)
+        }
+    }
+}

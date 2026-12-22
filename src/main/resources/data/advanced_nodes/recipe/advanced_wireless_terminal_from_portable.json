@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_transmute",
+  "category": "misc",
+  "input": "nodeworks:portable_inventory_terminal",
+  "material": "advanced_nodes:advanced_upgrade",
+  "result": {
+    "id": "advanced_nodes:advanced_wireless_terminal"
+  }
+}

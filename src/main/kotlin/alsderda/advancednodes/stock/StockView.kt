@@ -1,0 +1,144 @@
+package alsderda.advancednodes.stock
+
+import alsderda.advancednodes.network.StockActionPayload
+import alsderda.advancednodes.network.StockViewPayload
+import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.screen.InventoryTerminalMenu
+import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.ItemStackTemplate
+
+/** The groups as the screen shows them, with how each item is doing. */
+data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int, val cpus: Int) {
+    data class Group(val group: StockGroup, val items: List<Item>)
+    data class Item(val item: ItemStackTemplate, val state: StockState, val stored: Long, val problem: String)
+
+    companion object {
+        private const val MAX_PROBLEM = 400
+
+        val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, StockView> = StreamCodec.of(
+            { buf, v ->
+                buf.writeVarInt(v.maxCpus)
+                buf.writeVarInt(v.running)
+                buf.writeVarInt(v.cpus)
+                buf.writeVarInt(v.groups.size)
+                for ((g, items) in v.groups) {
+                    buf.writeVarInt(g.id)
+                    buf.writeUtf(g.name)
+                    buf.writeBoolean(g.enabled)
+                    buf.writeVarInt(g.stock)
+                    buf.writeVarInt(g.batch)
+                    buf.writeVarInt(items.size)
+                    for (i in items) {
+                        ItemStackTemplate.STREAM_CODEC.encode(buf, i.item)
+                        buf.writeEnum(i.state)
+                        buf.writeVarLong(i.stored)
+                        buf.writeUtf(i.problem.take(MAX_PROBLEM))
+                    }
+                }
+            },
+            { buf ->
+                val maxCpus = buf.readVarInt()
+                val running = buf.readVarInt()
+                val cpus = buf.readVarInt()
+                val groups = List(buf.readVarInt()) {
+                    val g = StockGroup(buf.readVarInt(), buf.readUtf(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt())
+                    val items = List(buf.readVarInt()) {
+                        Item(ItemStackTemplate.STREAM_CODEC.decode(buf), buf.readEnum(StockState::class.java), buf.readVarLong(), buf.readUtf())
+                    }
+                    Group(g.copy(items = items.map { it.item }), items)
+                }
+                StockView(groups, maxCpus, running, cpus)
+            },
+        )
+
+        fun of(entity: StockManagerBlockEntity, cpus: Int) = StockView(
+            entity.settings.groups.map { g ->
+                Group(g, g.items.map { item ->
+                    val s = entity.status(item)
+                    val state = s?.state ?: StockState.UNKNOWN
+                    Item(item, state, s?.stored ?: 0L, if (state == StockState.PROBLEM) s?.problem.orEmpty() else "")
+                })
+            },
+            entity.settings.maxCpus, entity.running, cpus,
+        )
+    }
+}
+
+/** What a player can do in the screen. [group] and the other fields matter where noted. */
+enum class StockAction {
+    NEW,
+    /** [StockActionPayload.group]. */
+    DELETE,
+    /** Name, stock and batch of the group. */
+    EDIT,
+    TOGGLE,
+    /** Items and group. */
+    ADD,
+    REMOVE,
+    /** [StockActionPayload.number] CPUs. */
+    CPUS,
+}
+
+/**
+ * Someone with a Stock Manager open. The menu is Nodeworks' own Inventory Terminal menu, which
+ * sends what is stored and what can be crafted. This sends the groups along with it.
+ */
+class StockViewer(private val entity: StockManagerBlockEntity, private val player: ServerPlayer, private val menu: InventoryTerminalMenu) {
+    private var ticks = 0
+    private var sentRevision = -1
+    private var sentView: StockView? = null
+
+    /** False once the screen is closed. */
+    fun tick(level: ServerLevel): Boolean {
+        if (player.containerMenu !== menu) return false
+        if (!entity.stillValid(player)) {
+            player.closeContainer()
+            return false
+        }
+        val second = ticks++ % REFRESH_TICKS == 0
+        if (!second && sentRevision == entity.revision) return true
+        sentRevision = entity.revision
+        val view = StockView.of(entity, NetworkDiscovery.discoverNetwork(level, entity.blockPos).cpus.size)
+        if (view != sentView) {
+            sentView = view
+            player.connection.send(ClientboundCustomPayloadPacket(StockViewPayload(menu.containerId, view)))
+        }
+        return true
+    }
+
+    companion object {
+        private const val REFRESH_TICKS = 20
+
+        /** Do what [player] did on the Stock Manager they have open. */
+        fun act(player: Player, action: StockActionPayload) {
+            val menu = player.containerMenu as? InventoryTerminalMenu ?: return
+            if (menu.containerId != action.containerId || menu.hasCrystalSlot) return
+            val entity = menu.terminalPos?.let { player.level().getBlockEntity(it) } as? StockManagerBlockEntity ?: return
+            if (!entity.stillValid(player) || player.isSpectator) return
+            val now = entity.settings
+            val group = now.group(action.group)
+            if (group == null && action.action != StockAction.NEW && action.action != StockAction.CPUS) return
+            val items = action.items.filter { !it.isEmpty }.map { StockSettings.key(it) }
+            entity.change(when (action.action) {
+                StockAction.NEW -> now.withNewGroup()
+                StockAction.DELETE -> now.without(action.group)
+                StockAction.EDIT -> now.edit(action.group) { it.copy(name = action.name, stock = action.number, batch = action.batch) }
+                StockAction.TOGGLE -> now.edit(action.group) { it.copy(enabled = !it.enabled) }
+                StockAction.ADD -> craftable(entity, items).fold(now) { to, item -> to.withItem(action.group, item) }
+                StockAction.REMOVE -> now.edit(action.group) { it.copy(items = it.items - items.toSet()) }
+                StockAction.CPUS -> now.copy(maxCpus = action.number.coerceIn(1, StockRules.MAX_CPUS))
+            })
+        }
+
+        private fun craftable(entity: StockManagerBlockEntity, items: List<ItemStackTemplate>): List<ItemStackTemplate> {
+            val level = entity.level as? ServerLevel ?: return emptyList()
+            val all = Craftables.on(level, NetworkDiscovery.discoverNetwork(level, entity.blockPos))
+            return items.filter { it in all }
+        }
+    }
+}

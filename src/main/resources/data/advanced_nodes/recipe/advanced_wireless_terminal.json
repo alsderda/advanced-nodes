@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " R ",
+    "ETE",
+    "DDD"
+  ],
+  "key": {
+    "R": "nodeworks:celestine_receiver_dish",
+    "E": "minecraft:ender_pearl",
+    "T": "advanced_nodes:advanced_terminal",
+    "D": "minecraft:deepslate"
+  },
+  "result": {
+    "id": "advanced_nodes:advanced_wireless_terminal",
+    "count": 1
+  }
+}

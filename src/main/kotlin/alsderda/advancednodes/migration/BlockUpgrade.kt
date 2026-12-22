@@ -1,5 +1,6 @@
 package alsderda.advancednodes.migration
 
+import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
@@ -19,8 +20,7 @@ import net.minecraft.world.level.storage.TagValueInput
 import org.slf4j.LoggerFactory
 
 /**
- * Swaps one Nodeworks Multi-Processing Handler or Processing Storage for its Advanced
- * counterpart in place, keeping everything it saved: links, network ids, bound sets,
+ * Swaps one Nodeworks block for its Advanced counterpart in place, keeping everything it saved: links, network ids, bound sets,
  * channels, Parallel, the old fork's Tags-mode and Distributed settings, and a storage's
  * sets. Sets carrying a tag from an earlier fork build become Advanced Processing Sets
  * (same data), see [MigrationRules.upgradesSet].
@@ -34,8 +34,27 @@ object BlockUpgrade {
         data object Failed : Result
     }
 
+    /** The block [state] becomes, null if it has no Advanced version. */
+    fun upgraded(state: BlockState): BlockState? =
+        MigrationRules.targetFor(BuiltInRegistries.BLOCK.getKey(state.block).toString())?.let { upgraded(state, it) }
+
+    private fun upgraded(state: BlockState, target: MigrationRules.Target): BlockState {
+        val block: Block = when (target) {
+            MigrationRules.Target.MULTI_PROCESSING_HANDLER -> AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER
+            MigrationRules.Target.PROCESSING_STORAGE -> AnBlocks.ADVANCED_PROCESSING_STORAGE
+            MigrationRules.Target.INSTRUCTION_STORAGE -> AnBlocks.ADVANCED_INSTRUCTION_STORAGE
+            MigrationRules.Target.INVENTORY_TERMINAL -> AnBlocks.ADVANCED_TERMINAL
+            MigrationRules.Target.NODE -> AnBlocks.ADVANCED_NODE
+            MigrationRules.Target.BROADCAST_ANTENNA -> AnBlocks.ADVANCED_BROADCAST_ANTENNA
+        }
+        return copyProperties(state, block.defaultBlockState())
+    }
+
     fun upgrade(level: ServerLevel, pos: BlockPos): Result =
-        replace(level, pos) { state -> level.setBlock(pos, state, Block.UPDATE_ALL) }
+        replace(level, pos) { state ->
+            if (AnBlocks.isAdvancedAntenna(state.block)) AdvancedAntenna.replaceBase(level, pos, state)
+            else level.setBlock(pos, state, Block.UPDATE_ALL)
+        }
 
     internal fun replace(level: ServerLevel, pos: BlockPos, place: (BlockState) -> Boolean): Result {
         val oldState = level.getBlockState(pos)
@@ -43,15 +62,12 @@ object BlockUpgrade {
         val target = MigrationRules.targetFor(id) ?: return Result.NotUpgradable
         val oldEntity = level.getBlockEntity(pos) ?: return Result.NotUpgradable
         val registries = level.registryAccess()
+        closeMenus(level, pos)
         val saved = oldEntity.saveWithoutMetadata(registries)
-        val newBlock: Block = when (target) {
-            MigrationRules.Target.MULTI_PROCESSING_HANDLER -> AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER
-            MigrationRules.Target.PROCESSING_STORAGE -> AnBlocks.ADVANCED_PROCESSING_STORAGE
-        }
-        // The sets move with the saved data. Emptied first, or removing the old block
+        // The contents move with the saved data. Emptied first, or removing the old block
         // would drop them too.
-        (oldEntity as? ProcessingStorageBlockEntity)?.clearContent()
-        val newState = copyProperties(oldState, newBlock.defaultBlockState())
+        (oldEntity as? net.minecraft.world.Clearable)?.clearContent()
+        val newState = upgraded(oldState, target)
         val newEntity = if (place(newState)) level.getBlockEntity(pos) else null
         if (newEntity == null) {
             // A rejected placement leaves the emptied original in the world. If
@@ -103,8 +119,15 @@ object BlockUpgrade {
             BlockHandlerRegistry.syncFromBE(newEntity)
         }
         level.sendBlockUpdated(pos, newState, newState, Block.UPDATE_ALL)
-        logger.info("Advanced Upgrade at {}: {} -> {}, {} sets upgraded", pos, id, BuiltInRegistries.BLOCK.getKey(newBlock), setsUpgraded)
+        logger.info("Advanced Upgrade at {}: {} -> {}, {} sets upgraded", pos, id, BuiltInRegistries.BLOCK.getKey(newState.block), setsUpgraded)
         return Result.Upgraded(target, setsUpgraded)
+    }
+
+    /** An open screen would go on with the old block entity, and what is put in there is lost. Nodeworks'
+     *  menus don't all tell which block they are for, so every player near enough to use it is asked to look again. */
+    private fun closeMenus(level: ServerLevel, pos: BlockPos) {
+        for (player in level.players().toList())
+            if (player.containerMenu !== player.inventoryMenu && player.distanceToSqr(pos.center) < 16.0 * 16.0) player.closeContainer()
     }
 
     /** [to] with every property [from] shares with it (facing, waterlogged). */

@@ -1,7 +1,14 @@
 {
-  "type": "minecraft:crafting_transmute",
+  "type": "minecraft:crafting_shaped",
   "category": "misc",
-  "input": "nodeworks:processing_set",
-  "material": "minecraft:name_tag",
-  "result": { "id": "advanced_nodes:advanced_processing_set" }
+  "pattern": [
+    "PPP",
+    "PUP",
+    "PPP"
+  ],
+  "key": {
+    "P": "nodeworks:processing_set",
+    "U": "advanced_nodes:advanced_upgrade"
+  },
+  "result": { "id": "advanced_nodes:advanced_processing_set", "count": 8 }
 }

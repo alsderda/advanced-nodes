@@ -21,9 +21,9 @@ object AnTagRegistry {
     private val byNetwork: MutableMap<UUID, MutableMap<String, BlockPos>> = HashMap()
 
     /** After Nodeworks re-registered [handler]'s name bindings. */
-    fun sync(handler: AdvancedHandler) = synchronized(BlockHandlerRegistry) {
-        val netId = handler.networkId ?: return
-        register(netId, handler.derivedSetNames(), handler.blockPos)
+    fun sync(handler: TagHandler) = synchronized(BlockHandlerRegistry) {
+        val netId = handler.ownNetwork ?: return
+        register(netId, handler.derivedSetNames(), handler.registeredAt)
     }
 
     /** Record [names] for the Handler at [pos]. A name another Handler picked stays with it. */
@@ -55,6 +55,11 @@ object AnTagRegistry {
     fun findBound(networkId: UUID?, apiName: String): BlockPos? = synchronized(BlockHandlerRegistry) {
         if (networkId == null) return null
         BlockHandlerRegistryAccessor.advancedNodesByNetwork()[networkId]?.get(apiName)
+    }
+
+    /** Whether a Handler other than the one at [pos] has [apiName], by name or by its tag. */
+    fun heldElsewhere(networkId: UUID?, apiName: String, pos: BlockPos): Boolean = synchronized(BlockHandlerRegistry) {
+        (findBound(networkId, apiName) ?: findDerived(networkId, apiName)).let { it != null && it != pos }
     }
 
     /** [bound] (Nodeworks' entries for [networkId]) with the tag claims under them. */

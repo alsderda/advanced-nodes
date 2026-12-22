@@ -1,0 +1,392 @@
+package alsderda.advancednodes.card
+
+import alsderda.advancednodes.craft.CraftOrder
+import alsderda.advancednodes.craft.CraftProblems
+import alsderda.advancednodes.craft.PlanWatch
+import alsderda.advancednodes.node.AddonCard
+import alsderda.advancednodes.node.AdvancedNodeBlockEntity
+import alsderda.advancednodes.node.CardRuntime
+import alsderda.advancednodes.node.NodeCardEdit
+import alsderda.advancednodes.node.distinctInventories
+import alsderda.advancednodes.node.sameInventory
+import alsderda.advancednodes.registry.AnMenus
+import alsderda.advancednodes.stock.StockRules
+import damien.nodeworks.block.entity.ImportChestBlockEntity
+import damien.nodeworks.card.CardChannel
+import damien.nodeworks.card.StorageSideCapability
+import damien.nodeworks.card.TransferCard
+import damien.nodeworks.network.CardSnapshot
+import damien.nodeworks.network.ChannelFilter
+import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NetworkSnapshot
+import damien.nodeworks.platform.ItemStorageHandle
+import damien.nodeworks.platform.MoveDeadline
+import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.platform.RoundRobinTarget
+import damien.nodeworks.platform.ScanCursor
+import damien.nodeworks.script.BlockCraftSubmitter
+import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.cpu.CraftPlan
+import damien.nodeworks.script.NetworkInventoryCache
+import damien.nodeworks.script.NetworkRateLimits
+import damien.nodeworks.script.NetworkStorageHelper
+import damien.nodeworks.script.NetworkTransfer
+import net.minecraft.ChatFormatting
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponentPatch
+import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.DyeColor
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.ItemStackTemplate
+import net.minecraft.world.item.TooltipFlag
+import net.minecraft.world.item.component.TooltipDisplay
+import net.minecraft.world.level.Level
+import net.neoforged.neoforge.capabilities.Capabilities
+import net.neoforged.neoforge.transfer.item.ItemResource
+import net.neoforged.neoforge.transfer.transaction.Transaction
+import java.util.function.Consumer
+
+/**
+ * Moves items between the block an Advanced Node's side faces and the network, see
+ * [TransferMode]. Insert and Stock can also have the network craft what storage lacks.
+ */
+class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
+    override val cardType: String = "advanced_transfer"
+
+    override fun createRuntime(node: AdvancedNodeBlockEntity, side: Direction, slot: Int): CardRuntime = TransferRuntime(node, side)
+
+    override fun openInNode(player: ServerPlayer, session: NodeCardEdit.Session) =
+        open(player, InteractionHand.MAIN_HAND, session.working, session.node()?.runtime(session.side, session.slot)?.problem())
+
+    override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
+        if (level.isClientSide) return InteractionResult.SUCCESS
+        val stack = player.getItemInHand(hand)
+        if (player.isShiftKeyDown) {
+            if (stack.get(TransferSettings.COMPONENT) == null && !CardChannel.isSet(stack)) return InteractionResult.PASS
+            stack.remove(TransferSettings.COMPONENT)
+            stack.remove(DataComponents.CUSTOM_DATA)
+            (player as ServerPlayer).sendSystemMessage(Component.translatable("message.nodeworks.card_reset"), true)
+            return InteractionResult.CONSUME
+        }
+        open(player as ServerPlayer, hand, stack, null)
+        return InteractionResult.CONSUME
+    }
+
+    private fun open(player: ServerPlayer, hand: InteractionHand, stack: ItemStack, problem: Component?) {
+        val data = TransferCardOpenData(TransferSettings.of(stack), TransferCard.getChannelFilter(stack).toNbtInt(), problem)
+        PlatformServices.menu.openExtendedMenu(
+            player, Component.translatable("container.advanced_nodes.advanced_transfer_card"), data, TransferCardOpenData.STREAM_CODEC,
+            { id, inv, _ -> AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, id, inv, hand, data) },
+        )
+    }
+
+    override fun appendHoverText(stack: ItemStack, context: TooltipContext, display: TooltipDisplay, tooltip: Consumer<Component>, flag: TooltipFlag) {
+        super.appendHoverText(stack, context, display, tooltip, flag)
+        val s = TransferSettings.of(stack)
+        tooltip.accept(Component.translatable("tooltip.advanced_nodes.advanced_node_only").withStyle(ChatFormatting.DARK_AQUA))
+        val crafts = if (s.craft != CraftMode.NEVER && s.mode != TransferMode.EXTRACT) ", ${s.craft.title.lowercase()}" else ""
+        tooltip.accept(Component.literal("Mode: ${s.mode.title}$crafts").withStyle(ChatFormatting.GRAY))
+        for (e in s.entries.take(4)) {
+            val amount = if (s.mode == TransferMode.STOCK) "${e.amount} × " else ""
+            tooltip.accept(Component.literal("    $amount").append(e.name()).withStyle(ChatFormatting.DARK_GRAY))
+        }
+        if (s.entries.size > 4) tooltip.accept(Component.literal("    ...").withStyle(ChatFormatting.DARK_GRAY))
+    }
+}
+
+/** One Advanced Transfer Card at work. Craft orders under way are only remembered while
+ *  loaded, after a reload they are found on the CPUs. */
+private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private val side: Direction) : CardRuntime {
+
+    private class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: String? = null) {
+        /** Always craft: made for this card and not brought over yet. */
+        var made = 0L
+        /** The data of what is made, once such an item was in storage. */
+        var data: DataComponentPatch? = null
+        /** Whether [job] counts for [made]. One from another mode may have been brought over already. */
+        var counts = false
+        /** An order from before a reload, and the CPU it is on, while it runs. */
+        var earlier: Pair<BlockPos, PlanWatch>? = null
+    }
+
+    private var settings = TransferSettings()
+    private var channel: ChannelFilter = ChannelFilter.All
+    private var countdown = 0
+    /** Runs in a row that moved nothing, each doubles the wait up to four times the interval. */
+    private var idle = 0
+    private val orders = HashMap<ItemStackTemplate, Order>()
+    private val cursors = HashMap<Pair<Int, BlockPos>, ScanCursor>()
+    /** What each entry matches, read from its rule once. */
+    private var matchers: List<(ItemStack) -> Boolean>? = null
+    /** Round robin: the Storage Card the next run starts at. */
+    private var nextCard = 0
+    /** The line the next run starts at, past the first if the last run ran out of time. */
+    private var nextEntry = 0
+
+    override fun configure(stack: ItemStack) {
+        settings = TransferSettings.of(stack)
+        channel = TransferCard.getChannelFilter(stack)
+        countdown = 0
+        idle = 0
+        cursors.clear()
+        matchers = null
+        nextEntry = 0
+        val wanted = if (settings.craft != CraftMode.NEVER && settings.mode != TransferMode.EXTRACT) settings.entries.mapNotNull { it.item }.toSet() else emptySet()
+        orders.keys.retainAll(wanted)
+        orders.values.forEach {
+            it.retryAt = 0L
+            it.problem = null
+            if (settings.craft != CraftMode.ALWAYS) {
+                it.made = 0L
+                it.counts = false
+            }
+        }
+    }
+
+    override fun suspend() {
+        countdown = 0
+        idle = 0
+    }
+
+    override fun ordered(plan: CraftPlan): Boolean {
+        val level = node.level as? ServerLevel ?: return false
+        return orders.values.any { it.job?.owns(plan, level) == true || it.earlier?.second?.plan === plan }
+    }
+
+    override fun problem(): Component? = orders.entries.firstOrNull { it.value.problem != null }
+        ?.let { (item, order) -> item.create().hoverName.copy().append(": ${order.problem}") }
+
+    override fun tick(level: ServerLevel) {
+        if (countdown-- > 0) return
+        if (!ImportChestBlockEntity.shouldRunForRedstone(settings.redstone, level.hasNeighborSignal(node.blockPos))) {
+            // Runs right away once the signal changes.
+            suspend()
+            return
+        }
+        val moved = node.networkId != null && run(level)
+        idle = if (moved) 0 else (idle + 1).coerceAtMost(2)
+        countdown = (settings.interval shl idle).coerceAtMost(TransferSettings.MAX_INTERVAL) - 1
+    }
+
+    /** The storage the run may trade with, and what it needs to report moves. */
+    private class Run(
+        val level: ServerLevel,
+        val network: NetworkSnapshot,
+        val target: ItemStorageHandle,
+        val pos: BlockPos,
+        val face: Direction,
+        val cards: List<Pair<CardSnapshot, ItemStorageHandle>>,
+        val cache: NetworkInventoryCache?,
+        /** The channel of a Storage Card on the same block: its items count as stored already. */
+        val counterpart: DyeColor?,
+        var left: Long,
+    )
+
+    private fun run(level: ServerLevel): Boolean {
+        val pos = node.blockPos.relative(side)
+        val face = settings.face?.resolve(side) ?: side.opposite
+        val target = PlatformServices.storage.getItemStorage(level, pos, face) ?: return false
+        val snapshot = NetworkDiscovery.discoverNetwork(level, node.blockPos, TransferCard.SNAPSHOT_MAX_AGE_TICKS)
+        val tick = PlatformServices.modState.tickCount
+        val itemCap = NetworkRateLimits.forNetwork(node.networkId)
+        val cap = minOf(itemCap.availableItems(tick), TransferCard.MAX_ITEMS_PER_RUN)
+        if (cap <= 0L) return true
+
+        // A Storage Card on the same block is no source or target, the card would only
+        // move the block's items in circles.
+        val excluded = sameInventory(level, pos)
+        val run = Run(
+            level, snapshot, target, pos, face,
+            NetworkTransfer.destinationCards(snapshot, channel, excluded)
+                .mapNotNull { card -> NetworkStorageHelper.getStorage(level, card)?.let { card to it } },
+            NetworkInventoryCache.existing(snapshot.networkId),
+            snapshot.storageCards.firstOrNull { (it.capability as? StorageSideCapability)?.adjacentPos in excluded }?.channel,
+            cap,
+        )
+        val matchers = matchers ?: settings.entries.map { it.matcher(level.registryAccess()) }.also { matchers = it }
+        NetworkRateLimits.forTransferCards(node.networkId).timedMove(tick, atomic = false) {
+            if (settings.mode == TransferMode.EXTRACT) extract(run, matchers)
+            else {
+                val from = nextEntry
+                nextEntry = 0
+                for (i in from until settings.entries.size) {
+                    if (i > from && MoveDeadline.expired()) {
+                        nextEntry = i
+                        break
+                    }
+                    bring(run, i, settings.entries[i], matchers[i])
+                }
+            }
+        }
+        val moved = cap - run.left
+        if (moved > 0L) itemCap.noteItemsMoved(tick, moved)
+        return moved > 0L
+    }
+
+    private fun cursor(entry: Int, pos: BlockPos) = cursors.getOrPut(entry to pos) { ScanCursor() }
+
+    private fun extract(run: Run, matchers: List<(ItemStack) -> Boolean>) {
+        val registries = run.level.registryAccess()
+        val wanted: (ItemStack) -> Boolean = { stack -> matchers.isEmpty() || matchers.any { it(stack) } }
+        if (settings.roundRobin) {
+            val result = PlatformServices.storage.moveItemsRoundRobin(
+                run.target, run.cards.size,
+                { i ->
+                    val (card, storage) = run.cards[i]
+                    val cap = card.capability as? StorageSideCapability
+                    RoundRobinTarget({ storage }, cap?.let { c -> { stack: ItemStack -> c.acceptsItem(stack, registries) } }, card)
+                },
+                wanted, run.left, cursor(-1, run.pos), nextCard, TransferCard.ROUND_ROBIN_WINDOW,
+            ) { to, stack, n -> note(run, stack, n, (to.tag as CardSnapshot).channel, intoNetwork = true) }
+            nextCard = result.nextIndex
+            run.left -= result.moved
+            return
+        }
+        for ((card, storage) in run.cards) {
+            if (run.left <= 0L || MoveDeadline.expired()) return
+            val cap = card.capability as? StorageSideCapability ?: continue
+            run.left -= PlatformServices.storage.moveItems(
+                run.target, storage, { true }, run.left, cursor(-1, cap.adjacentPos),
+                { stack -> wanted(stack) && cap.acceptsItem(stack, registries) },
+            ) { stack, n -> note(run, stack, n, card.channel, intoNetwork = true) }
+        }
+    }
+
+    private fun bring(run: Run, index: Int, entry: TransferSettings.Entry, matches: (ItemStack) -> Boolean) {
+        val storage = PlatformServices.storage
+        val inBlock = if (settings.mode == TransferMode.STOCK) storage.countStacksByPredicate(run.target, matches) else 0L
+        // A rule doesn't say which of its items to craft, so it only uses storage.
+        val order = if (settings.craft != CraftMode.NEVER && entry.item != null) orders.getOrPut(entry.item) { Order() } else null
+        order?.let { settle(run, it) }
+        val always = order != null && settings.craft == CraftMode.ALWAYS
+        var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
+        if (always) wanted = minOf(wanted, order.made)
+        val takes = if (always && order.made > 0) crafted(run, order, entry.item!!, matches) else matches
+        val id = entry.item?.let { BuiltInRegistries.ITEM.getKey(it.item().value()).toString() }
+        var moved = 0L
+        for ((card, source) in run.cards) {
+            if (moved >= wanted || MoveDeadline.expired()) break
+            val cap = card.capability as? StorageSideCapability ?: continue
+            moved += storage.moveItems(
+                source, run.target, { id == null || it == id }, wanted - moved, cursor(index, cap.adjacentPos), takes,
+            ) { stack, n -> note(run, stack, n, card.channel, intoNetwork = false) }
+        }
+        run.left -= moved
+        if (always) order.made -= moved
+        if (order != null) order(run, order, entry.item!!, matches, takes, (entry.amount - inBlock).coerceAtLeast(0L), moved)
+    }
+
+    /** What was made for this card, not an item of the same kind with a name or enchantments. A recipe
+     *  may not know its item's data, or not get it right, so it is only trusted once storage had such an item. */
+    private fun crafted(run: Run, order: Order, template: ItemStackTemplate, matches: (ItemStack) -> Boolean): (ItemStack) -> Boolean {
+        if (!template.components().isEmpty) return matches
+        val id = BuiltInRegistries.ITEM.getKey(template.item().value()).toString()
+        val set = run.network.findInstructionSet(id)?.instructionSet
+        val data = (if (set != null) set.outputComponents // none from an old version, which is mostly right
+            else run.network.findProcessingApi(id)?.api?.outputs?.firstOrNull { !it.optional && it.itemId == id }?.stack?.componentsPatch) ?: return matches
+        val exact = { stack: ItemStack -> stack.`is`(template.item()) && stack.componentsPatch == data }
+        if (order.data != data) {
+            if (stored(run, template, exact) == 0L) return matches
+            order.data = data
+        }
+        return exact
+    }
+
+    private fun stored(run: Run, template: ItemStackTemplate, matches: (ItemStack) -> Boolean): Long =
+        distinctInventories(run.level, run.cards).sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(template.item().value()), matches) }
+
+    /** Takes note of an order that ended. */
+    private fun settle(run: Run, order: Order) {
+        val job = order.job ?: return
+        val gone = job.cpuIsGone(run.level)
+        // A CPU that loaded anew finishes the craft but tells nobody, so it is done once the CPU no longer has it.
+        val reloaded = !job.isComplete && !gone && job.isLost(run.level)
+        if (!job.isComplete && !gone && (!reloaded || job.goesOn(run.level))) return
+        order.job = null
+        if (job.success || reloaded) {
+            order.failures = 0
+            // One nobody saw finish may have been cancelled, and what is in storage isn't this card's then.
+            if (order.counts && (job.success || job.finishedLater)) order.made += job.makes
+        } else fail(order, run.level.gameTime, if (gone) CraftProblems.CPU_REMOVED else job.problem)
+    }
+
+    /** Craft what is still missing, one order per item at a time. */
+    private fun order(run: Run, order: Order, template: ItemStackTemplate, matches: (ItemStack) -> Boolean, takes: (ItemStack) -> Boolean, amount: Long, moved: Long) {
+        val now = run.level.gameTime
+        if (order.job != null || amount <= moved || !node.settled) return
+        val item = template.create()
+        // After a reload only the CPU knows of an order.
+        val id = BuiltInRegistries.ITEM.getKey(item.item).toString()
+        val plans = CraftOrder.plansByCpu(run.level, NetworkDiscovery.discoverNetwork(run.level, node.blockPos, TransferCard.SNAPSHOT_MAX_AGE_TICKS), node.blockPos)
+        order.earlier?.let { (cpu, watch) ->
+            if (!run.level.isLoaded(cpu) || plans.any { it.second === watch.plan }) return
+            order.earlier = null
+            if (watch.succeeded && settings.craft == CraftMode.ALWAYS) order.made += watch.makes
+        }
+        // Each is waited for by one card only, or two would take what one craft made.
+        plans.firstOrNull { (_, plan) -> plan.rootItemId == id && !node.ordered(plan) }?.let { (cpu, plan) ->
+            order.earlier = cpu to PlanWatch.on(plan)
+            return
+        }
+        if (now < order.retryAt) return
+        val room = room(run, item, (amount - moved).toInt())
+        if (room < amount - moved) return
+        // What was made may have been taken by someone else.
+        if (order.made > 0) order.made = minOf(order.made, stored(run, template, takes))
+        val inStorage = if (settings.craft == CraftMode.ALWAYS) order.made else stored(run, template, matches)
+        val count = TransferRules.toCraft(amount, moved, inStorage, room)
+        if (count <= 0) return
+        when (val result = BlockCraftSubmitter.submit(run.level, node.blockPos, item, count, channel)) {
+            is BlockCraftSubmitter.Result.Submitted -> {
+                order.job = CraftOrder(run.level, result)
+                order.counts = settings.craft == CraftMode.ALWAYS
+                order.problem = null
+            }
+            BlockCraftSubmitter.Result.NoNetwork -> fail(order, now, CraftProblems.NO_CONTROLLER)
+            BlockCraftSubmitter.Result.NoCpu -> fail(order, now, CraftProblems.NO_CPU)
+            is BlockCraftSubmitter.Result.Failed -> {
+                val reason = CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf)
+                if (result.reason == CraftingHelper.ALL_CPUS_BUSY) {
+                    // Nothing is wrong, others are first.
+                    order.problem = reason
+                    order.retryAt = now + StockRules.BUSY_TICKS
+                } else fail(order, now, reason)
+            }
+        }
+    }
+
+    private fun fail(order: Order, now: Long, reason: String) {
+        order.failures++
+        order.problem = reason
+        order.retryAt = now + TransferRules.retryDelay(order.failures)
+    }
+
+    /** How many of [item] the block would still take, up to [max]. Nothing is moved. */
+    private fun room(run: Run, item: ItemStack, max: Int): Long {
+        val handler = run.level.getCapability(Capabilities.Item.BLOCK, run.pos, run.face) ?: return 0L
+        return Transaction.openRoot().use { handler.insert(ItemResource.of(item), max, it) }.toLong()
+    }
+
+    /** Keeps an open terminal's counts in step, as Nodeworks' Transfer Card does. */
+    private fun note(run: Run, stack: ItemStack, count: Long, channel: DyeColor, intoNetwork: Boolean) {
+        val cache = run.cache ?: return
+        val id = BuiltInRegistries.ITEM.getKey(stack.item).toString()
+        val patch = stack.componentsPatch
+        val signed = if (intoNetwork) count else -count
+        if (run.counterpart != null) {
+            // The block is network storage too: the totals stand, only the channels shift.
+            if (run.counterpart == channel) return
+            cache.onChannelDelta(run.counterpart, id, patch, -signed)
+        } else if (intoNetwork) cache.onInserted(id, !patch.isEmpty, count, patch)
+        else cache.onExtracted(id, !patch.isEmpty, count, patch)
+        cache.onChannelDelta(channel, id, patch, signed)
+    }
+}

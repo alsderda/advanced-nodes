@@ -1,22 +1,31 @@
 package alsderda.advancednodes
 
+import alsderda.advancednodes.antenna.AdvancedAntenna
+import alsderda.advancednodes.antenna.AntennaLinks
+import alsderda.advancednodes.card.CardHandlerPos
+import alsderda.advancednodes.card.CraftingCardHandler
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.handler.AnTagRegistry
+import alsderda.advancednodes.handler.TagHandler
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
 import damien.nodeworks.platform.PlatformServices
 import net.minecraft.core.BlockPos
+import net.minecraft.core.GlobalPos
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
@@ -41,6 +50,38 @@ object AnHooks {
     @JvmStatic
     fun storageType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
         if (AnBlocks.isAdvancedStorage(state.block)) AnBlockEntities.ADVANCED_PROCESSING_STORAGE else type
+
+    /** As [handlerType], for the Instruction Storage block entity. */
+    @JvmStatic
+    fun instructionStorageType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
+        if (AnBlocks.isAdvancedInstructionStorage(state.block)) AnBlockEntities.ADVANCED_INSTRUCTION_STORAGE else type
+
+    /** As [handlerType], for the Inventory Terminal block entity. */
+    @JvmStatic
+    fun terminalType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
+        if (AnBlocks.isAdvancedTerminal(state.block)) AnBlockEntities.ADVANCED_TERMINAL else type
+
+    /** As [handlerType], for the Broadcast Antenna block entity. */
+    @JvmStatic
+    fun antennaType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
+        if (AnBlocks.isAdvancedAntenna(state.block)) AnBlockEntities.ADVANCED_BROADCAST_ANTENNA else type
+
+    /** An item put into an Advanced Broadcast Antenna's crystal slot is linked to it, if it can be. */
+    @JvmStatic
+    fun linkToAntenna(antenna: BroadcastAntennaBlockEntity, slot: Int, stack: ItemStack) {
+        val level = antenna.level as? ServerLevel ?: return
+        if (slot == BroadcastAntennaBlockEntity.SLOT_CHIP && AdvancedAntenna.isAdvanced(antenna))
+            AntennaLinks.link(stack, GlobalPos.of(level.dimension(), antenna.blockPos))
+    }
+
+    /** Opens the Advanced Broadcast Antenna's screen, false for an ordinary antenna. */
+    @JvmStatic
+    fun openAntennaMenu(level: Level, pos: BlockPos, player: Player): Boolean {
+        val antenna = level.getBlockEntity(pos) as? BroadcastAntennaBlockEntity ?: return false
+        if (player !is ServerPlayer || !AdvancedAntenna.isAdvanced(antenna)) return false
+        AdvancedAntenna.openMenu(player, antenna)
+        return true
+    }
 
     // ---- Handler block entity ------------------------------------------------
 
@@ -86,9 +127,9 @@ object AnHooks {
     /** Nodeworks re-registered [handler]'s name bindings. */
     @JvmStatic
     fun afterRegistrySync(handler: ProcessingHandlerBlockEntity) {
-        val advanced = AdvancedHandler.of(handler) ?: return
+        val advanced: TagHandler = AdvancedHandler.of(handler) ?: handler as? CraftingCardHandler ?: return
         AnTagRegistry.sync(advanced)
-        if (handler.level is ServerLevel) AdvancedHandlerTracker.add(advanced)
+        if (handler.level is ServerLevel && !advanced.gone) AdvancedHandlerTracker.add(advanced)
     }
 
     @JvmStatic
@@ -107,11 +148,31 @@ object AnHooks {
     /** Nodeworks' claim label for [apiName], with the tag added when a tag holds the set. */
     @JvmStatic
     fun claimLabel(level: ServerLevel, networkId: UUID?, apiName: String, label: String?): String? {
-        if (label == null || AnTagRegistry.findBound(networkId, apiName) != null) return label
-        val owner = AnTagRegistry.findDerived(networkId, apiName) ?: return label
+        if (label == null) return null
+        val bound = AnTagRegistry.findBound(networkId, apiName)
+        val owner = bound ?: AnTagRegistry.findDerived(networkId, apiName) ?: return label
+        // Nodeworks names a card by the made-up position it is registered under.
+        if (owner is CardHandlerPos && label.startsWith("a handler")) {
+            return owner.handler.ownerLabel() + (owner.handler.activeTag.takeIf { bound == null && it.isNotEmpty() }?.let { " (tag $it)" } ?: "")
+        }
+        if (bound != null) return label
         val note = AdvancedHandler.of(level.getBlockEntity(owner))?.claimNote().orEmpty()
         return if (note.isEmpty()) label else "$label ($note)"
     }
+
+    // ---- Crafting Cards ------------------------------------------------------
+
+    /** What handles recipes at [pos]: a Crafting Card isn't a block, its handler comes with its position. */
+    @JvmStatic
+    fun handlerAt(pos: BlockPos): net.minecraft.world.level.block.entity.BlockEntity? = (pos as? CardHandlerPos)?.handler
+
+    /** The one-block network a Crafting Card works on, null for every other position. */
+    @JvmStatic
+    fun cardNetwork(pos: BlockPos): damien.nodeworks.network.NetworkSnapshot? = (pos as? CardHandlerPos)?.handler?.cardNetwork()
+
+    /** Cards on one machine share its reservation, which is saved under the machine's position. */
+    @JvmStatic
+    fun reservationPos(pos: BlockPos): BlockPos = (pos as? CardHandlerPos)?.machine ?: pos
 
     // ---- Diagnostic Tool -----------------------------------------------------
 

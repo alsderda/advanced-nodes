@@ -21,12 +21,9 @@ import net.minecraft.server.level.ServerPlayer
 object AdvancedHandlerServerLogic {
 
     /** Who else owns [tag] on [self]'s parent network, or null. */
-    fun tagClaimedBy(self: AdvancedHandler, tag: String, snapshot: NetworkSnapshot): String? {
-        val owner = AdvancedHandlerTracker.tagOwners(snapshot.networkId ?: self.networkId, tag)
-            .firstOrNull { it.blockPos != self.blockPos } ?: return null
-        val pos = owner.blockPos
-        return "a handler at ${pos.x}, ${pos.y}, ${pos.z}"
-    }
+    fun tagClaimedBy(self: TagHandler, tag: String, snapshot: NetworkSnapshot): String? =
+        AdvancedHandlerTracker.tagOwners(snapshot.networkId ?: self.ownNetwork, tag)
+            .firstOrNull { it.registeredAt != self.registeredAt }?.ownerLabel()
 
     /** Bind the tag in place of the current one, or unbind it. A bind must find the tag
      *  on a set in the parent network's own storage and see no other Handler owning it. */
@@ -71,11 +68,22 @@ object AdvancedHandlerServerLogic {
         val sets = if (!entity.tagMode || tag.isEmpty()) base.sets else {
             base.sets.sortedBy { if (tagByName[it.set.name] == tag) 0 else 1 }
         }
+        return AdvancedHandlerOpenData(
+            base = base.copy(sets = sets),
+            setTags = sets.map { tagByName[it.set.name] ?: "" },
+            tagMode = entity.tagMode,
+            boundTag = tag,
+            tags = tagEntries(entity, tag, tagByName, snapshot),
+        )
+    }
+
+    /** The recipe tags on [snapshot], and [tag] even when no recipe has it any more. */
+    fun tagEntries(self: TagHandler, tag: String, tagByName: Map<String, String>, snapshot: NetworkSnapshot): List<AdvancedHandlerOpenData.TagEntry> {
         val counts = TagResolution.counts(tagByName)
         val local = snapshot.processingApis.filter(NetworkTags::isLocal).flatMap { it.apis }.distinctBy { it.name }
         val tagNames = (counts.keys + listOfNotNull(tag.takeIf { it.isNotEmpty() })).distinct().sorted()
             .take(AdvancedHandlerOpenData.MAX_TAGS_ON_WIRE)
-        val tags = tagNames.map { name ->
+        return tagNames.map { name ->
             AdvancedHandlerOpenData.TagEntry(
                 tag = name,
                 setCount = counts[name] ?: 0,
@@ -86,16 +94,9 @@ object AdvancedHandlerServerLogic {
                     .take(AdvancedHandlerOpenData.MAX_TAG_ICONS)
                     .map { it.copyWithCount(1) }
                     .toList(),
-                claimedBy = tagClaimedBy(entity, name, snapshot) ?: "",
+                claimedBy = tagClaimedBy(self, name, snapshot) ?: "",
             )
         }
-        return AdvancedHandlerOpenData(
-            base = base.copy(sets = sets),
-            setTags = sets.map { tagByName[it.set.name] ?: "" },
-            tagMode = entity.tagMode,
-            boundTag = tag,
-            tags = tags,
-        )
     }
 
     /** Refreshes the open menu after a change so the lists follow without a reopen. */
