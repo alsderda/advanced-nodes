@@ -129,17 +129,31 @@ object SmokeScenarios {
     }
 
     private fun mixinsApplied() {
-        // Load every class Advanced Nodes' Mixins target: a Mixin that can't apply stops
-        // the game here (defaultRequire = 1) instead of on the first craft.
-        for (owner in alsderda.advancednodes.ForkCheck.REQUIRED.keys) {
-            val name = owner.replace('/', '.')
-            check("loaded $name", runCatching { Class.forName(name, false, javaClass.classLoader) }.isSuccess)
-        }
+        // Load every class the Mixins target: one that can't apply stops the game here
+        // (defaultRequire = 1) instead of on the first craft.
+        check("every Mixin target loads", runCatching { org.spongepowered.asm.mixin.MixinEnvironment.getCurrentEnvironment().audit() }.isSuccess)
+        patchesApplied()
         check("handler block entity carries Advanced state", AdvancedStateHolder::class.java.isAssignableFrom(MultiProcessingHandlerBlockEntity::class.java))
         check("storage block entity carries Advanced state", AdvancedStateHolder::class.java.isAssignableFrom(ProcessingStorageBlockEntity::class.java))
         check("Advanced blocks are Nodeworks' classes", AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER is damien.nodeworks.block.MultiProcessingHandlerBlock &&
             AnBlocks.ADVANCED_PROCESSING_STORAGE is damien.nodeworks.block.ProcessingStorageBlock && AnItems.ADVANCED_PROCESSING_SET is ProcessingSet)
     }
+
+    /** Every class of the nested nodeworks-patches jar loads and passes the JVM's checks. */
+    private fun patchesApplied() {
+        val index = Class.forName("alsderda.advancednodes.patches.NodeworksPatches").getResourceAsStream("/nodeworks-patches/index.txt")!!
+        val names = index.bufferedReader().readLines().map { it.substringAfter(' ') }
+        var verified = 0
+        val broken = names.mapNotNull { name ->
+            // Reading the methods links the class. Screens can't link on a server.
+            val problem = runCatching { Class.forName(name, false, javaClass.classLoader).declaredMethods; verified++ }.exceptionOrNull()
+            if (problem == null || absentHere.any { it in problem.toString() }) null else "$name: $problem"
+        }
+        check("$verified of ${names.size} patched Nodeworks classes load here", broken.isEmpty() && verified > names.size / 2) { broken }
+    }
+
+    /** Packages a dedicated server, or a run without the optional mods, doesn't have. */
+    private val absentHere = listOf("net/minecraft/client", "com/mojang/blaze3d", "mezz/jei", "appeng", "top/theillusivec4")
 
     private fun cpu(name: String, buffer: Long, throttle: Float = 1.0f, pos: Long = 0L, accepting: Boolean = true, ticking: Boolean = true) =
         CpuSelection.Candidate(name, CpuSelection.Stats(buffer, throttle, 1, pos), 64, 0L, 0, accepting, ticking)
@@ -168,7 +182,7 @@ object SmokeScenarios {
 
     private fun setEditKeepsTag(level: ServerLevel) {
         val stack = recipe(level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT, "smelting")
-        // Re-save through the fork's editor path: the tag must survive.
+        // Re-save through Nodeworks' editor path: the tag must survive.
         ProcessingSet.setRecipe(
             stack, "", listOf(RecipeIngredient(ItemStack(Items.RAW_GOLD), 1)), listOf(RecipeIngredient(ItemStack(Items.GOLD_INGOT), 1)),
             0, registryAccess = level.registryAccess(),

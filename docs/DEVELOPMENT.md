@@ -1,10 +1,6 @@
 # Development
 
-The build needs a Nodeworks fork jar (the full one, not `-slim`), built from the revision in
-`nodeworks_fork_revision` in `gradle.properties`:
-
 ```sh
-export NODEWORKS_FORK_JAR=/path/to/nodeworks-0.11.3.jar
 ./gradlew build            # jar in build/libs, runs the unit tests
 ./gradlew runClient        # play it
 
@@ -14,4 +10,32 @@ rm -rf run/smoke/world
 ```
 
 The smoke server stops by itself and prints `SMOKE RESULT: <n> passed, 0 failed`. Add `-Pae2` to
-include the AE2 checks.
+include the AE2 checks. The build needs git, and downloads Nodeworks the first time.
+
+## Two kinds of changes to Nodeworks
+
+| | Where | How it works |
+|---|---|---|
+| Fixes and performance | `nodeworks-patches/patches`, one patch per fix | Patched classes replace Nodeworks' own at startup |
+| The add-on's features | `src/main/java/.../mixin` | Mixins, applied on top of the patched classes |
+
+The build applies the patches to Nodeworks' source, runs its build and unit tests, and packs the
+classes that differ from the official jar into a small jar nested in ours. Players still install the
+official Nodeworks. Any other build of it is refused, since the replaced classes have to match.
+
+## Changing a patch
+
+```sh
+scripts/nodeworks-patches.sh edit   # Nodeworks in nodeworks-patches/workspace, one commit per patch
+# change, add, reorder or drop commits there
+scripts/nodeworks-patches.sh save   # writes the commits back as patches
+rm -rf nodeworks-patches/workspace
+```
+
+## Moving to a new Nodeworks release
+
+1. Set `nodeworks_version` and `nodeworks_commit` (the "bump version" commit of the release) in
+   `gradle.properties`, and the version in the README.
+2. Delete the patches the release already contains.
+3. Run `edit`, solve conflicts as in a rebase (`git am --continue`), then `save`.
+4. Build, and fix Mixins that no longer apply.

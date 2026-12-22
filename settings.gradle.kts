@@ -18,3 +18,4 @@ plugins {
 }
 
 rootProject.name = "advanced-nodes"
+include("nodeworks-patches")

@@ -1,7 +1,7 @@
 # Advanced Nodes
 
-A NeoForge add-on for Nodeworks (Minecraft 26.1.2). It needs the
-[alsderda fork](https://github.com/alsderda/nodeworks) of Nodeworks; the original doesn't work.
+A NeoForge add-on for [Nodeworks](https://modrinth.com/mod/nodeworks) (Minecraft 26.1.2). It needs
+the official Nodeworks **0.11.3**, exactly that version.
 
 **Still experimental: back up your world first.**
 
@@ -16,6 +16,9 @@ A NeoForge add-on for Nodeworks (Minecraft 26.1.2). It needs the
 - **Smarter crafting**: jobs go to the smallest CPU that fits, and you choose how handlers share
   work across machines.
 - **Advanced Upgrade Kit**: turns placed blocks into their Advanced versions.
+- **Fixes for Nodeworks itself**: crafts that got stuck or lost items, less lag from stockers and
+  Export Chests, and ordering missing ingredients from JEI. The full list is in
+  [nodeworks-patches/patches](nodeworks-patches/patches).
 
 Details are in the in-game Nodeworks guide, under *Advanced Nodes*.
 
