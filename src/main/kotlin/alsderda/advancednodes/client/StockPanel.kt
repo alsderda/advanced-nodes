@@ -1,5 +1,6 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.config.AnClientConfig
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.network.StockActionPayload
 import alsderda.advancednodes.network.StockViewPayload
@@ -92,10 +93,9 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         private const val GREEN = 0xFF7BD88F.toInt()
         private const val BLUE = 0xFF8CA6FF.toInt()
 
-        /** Kept for the session, as the terminal keeps its own settings. */
-        private var searchGroups = false
-        private var byStatus = false
-        private var only: StockState? = null
+        private var searchGroups by AnClientConfig::stockSearchGroups
+        private var byStatus by AnClientConfig::stockByStatus
+        private var only by AnClientConfig::stockFilter
 
         /** What the filter button goes through, null for everything. */
         private val FILTERS = listOf(null, StockState.PROBLEM, StockState.WAITING, StockState.CRAFTING, StockState.STOCKED)

@@ -180,6 +180,8 @@ Advanced Nodes changes the fork with NeoForge Mixins declared in
   Two Stock Managers on one network don't know about each other's items. It opens Nodeworks'
   own Inventory Terminal menu and screen. Mixins limit the grid to craftable items without a
   group, give it the room of the crafting grid and player inventory, and add the groups at its right.
+  An order waits while a running craft has yet to take stored items that both need, as the plan
+  would count them twice. The Advanced Transfer Card waits the same way.
 
 No access transformers are used. Item movement, execution and recovery stay in Nodeworks.
 

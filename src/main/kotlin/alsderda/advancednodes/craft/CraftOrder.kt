@@ -17,6 +17,10 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
     var problem = CraftProblems.explain(null)
         private set
 
+    /** Something else took ingredients it was planned with. A new plan can do without them. */
+    var wasRobbed = false
+        private set
+
     val isComplete get() = pending.isComplete
     val success get() = pending.success
 
@@ -27,6 +31,7 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
     private fun ask(): String {
         val scheduler = cpu?.scheduler ?: return problem
         val reason = scheduler.currentFailureReason
+        wasRobbed = reason?.startsWith("Pulled ") == true
         val step = scheduler.currentPlan?.ops?.filterIsInstance<Operation.Process>()
             ?.firstOrNull { it.processingApiName.isNotEmpty() && reason?.contains(it.processingApiName) == true }
         return CraftProblems.explain(reason, step?.processingApiName, step?.outputs?.firstOrNull()?.let { nameOf(it.first) }, ::nameOf)

@@ -25,6 +25,7 @@ import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
@@ -156,6 +157,8 @@ internal object StockChecks {
         check("no more CPUs are used than allowed", most == 1 && waited) { "$most at once, waited $waited" }
 
         problems(net)
+        shared(net)
+        entity.change(StockSettings(listOf(wood.copy(enabled = true, stock = 12))))
 
         (net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity).setItem(0, ItemStack.EMPTY)
         net.storage.clearContent()
@@ -188,6 +191,47 @@ internal object StockChecks {
         net.level.removeBlock(cpu, false)
         check("a CPU broken during a craft is reported", net.runUntil(100) { title() == CraftProblems.title(CraftProblems.CPU_REMOVED) }) { told() }
         net.placeCpu()
+    }
+
+    /** Two orders at once want the same planks, of which there are only enough for one. More can be crafted. */
+    private fun shared(net: LiveNetwork) {
+        val entity = manager(net)
+        val instructions = net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity
+        val set = ItemStack(ModItems.INSTRUCTION_SET)
+        val plank = "minecraft:oak_planks"
+        InstructionSet.setRecipe(set, listOf(plank, plank, "", plank, plank) + List(4) { "" }, "minecraft:crafting_table", outputCount = 1)
+        instructions.setItem(2, set)
+        val cpu = net.origin.below()
+        SmokeScenarios.place(net.level, cpu.west(), ModBlocks.CRAFTING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(net.level, cpu, ModBlocks.CRAFTING_CORE.defaultBlockState())
+        net.run(40)
+        check("there are two CPUs", NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus.size == 2)
+        val failed = ArrayList<String>()
+        repeat(5) {
+            val orders = HashSet<Any>()
+            entity.change(StockSettings())
+            net.runUntil(1000) { plans(net).all { it.isEmpty() } }
+            net.storage.clearContent()
+            net.storage.setItem(0, ItemStack(LOG, 16))
+            net.storage.setItem(1, ItemStack(PLANKS, 4))
+            val items = listOf(Items.STICK, Items.CRAFTING_TABLE)
+            entity.change(StockSettings(items.mapIndexed { i, item -> StockGroup(i + 1, "$item", stock = 1, batch = 1, items = listOf(key(item))) }, 2))
+            net.runUntil(1500) {
+                for (item in items) entity.status(key(item))?.let { if (it.state == StockState.PROBLEM) failed += "$item: ${it.problem}" }
+                for (info in NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus) {
+                    (net.level.getBlockEntity(info.pos) as CraftingCoreBlockEntity).scheduler.currentPlan?.let { orders += System.identityHashCode(it) }
+                }
+                items.all { net.storage.count(it) > 0 }
+            }
+            // One that fails would be ordered again.
+            if (orders.size != 2) failed += "${orders.size} orders"
+        }
+        check("orders at once don't plan with the same items", failed.isEmpty()) { failed.distinct() }
+        entity.change(StockSettings())
+        net.runUntil(1000) { plans(net).all { it.isEmpty() } }
+        net.level.removeBlock(cpu, false)
+        net.level.removeBlock(cpu.west(), false)
+        instructions.setItem(2, ItemStack.EMPTY)
     }
 
     private fun plans(net: LiveNetwork) = NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus.map { info ->

@@ -57,6 +57,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         ForkCheck.problem()?.let { throw IllegalStateException(it) }
 
         container.registerConfig(ModConfig.Type.SERVER, AnConfig.SPEC)
+        container.registerConfig(ModConfig.Type.CLIENT, alsderda.advancednodes.config.AnClientConfig.SPEC)
         modBus.addListener(::onConfig)
         modBus.addListener(::onRegister)
         modBus.addListener(::registerPayloads)

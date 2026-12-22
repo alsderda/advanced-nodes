@@ -2,6 +2,7 @@ package alsderda.advancednodes.card
 
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
+import alsderda.advancednodes.craft.IngredientWait
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
@@ -13,6 +14,7 @@ import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.PlatformServices
@@ -137,6 +139,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     /** The storage the run may trade with, and what it needs to report moves. */
     private class Run(
         val level: ServerLevel,
+        val snapshot: NetworkSnapshot,
         val target: ItemStorageHandle,
         val pos: BlockPos,
         val face: Direction,
@@ -161,7 +164,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         // move the block's items in circles.
         val excluded = sameInventory(level, pos)
         val run = Run(
-            level, target, pos, face,
+            level, snapshot, target, pos, face,
             NetworkTransfer.destinationCards(snapshot, channel, excluded)
                 .mapNotNull { card -> NetworkStorageHelper.getStorage(level, card)?.let { card to it } },
             NetworkInventoryCache.existing(snapshot.networkId),
@@ -222,7 +225,9 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             val gone = job.cpuIsGone(run.level)
             if (!job.isComplete && !gone) return
             order.job = null
-            if (job.success) order.failures = 0 else fail(order, now, if (gone) CraftProblems.CPU_REMOVED else job.problem)
+            if (job.success) order.failures = 0
+            else if (job.wasRobbed && order.failures == 0) order.failures = 1
+            else fail(order, now, if (gone) CraftProblems.CPU_REMOVED else job.problem)
         }
         if (amount <= moved || now < order.retryAt) return
         val item = entry.item.create()
@@ -231,6 +236,10 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val inStorage = run.cards.sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(item.item), entry::matches) }
         val count = TransferRules.toCraft(amount, moved, inStorage, room)
         if (count <= 0) return
+        if (IngredientWait.mustWait(run.level, run.snapshot, item, count)) {
+            order.retryAt = now + IngredientWait.TICKS
+            return
+        }
         when (val result = BlockCraftSubmitter.submit(run.level, node.blockPos, item, count, channel)) {
             is BlockCraftSubmitter.Result.Submitted -> {
                 order.job = CraftOrder(run.level, result)
