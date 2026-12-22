@@ -17,7 +17,8 @@ Energistics 2 Wireless Access Point. Items that link to an AE2 network, like Bui
 Gadgets or the Logistics Networks wrench, then use your Nodeworks network instead.
 
 1. Place it next to a block of a network with a <ItemLink id="network_controller" />.
-2. Put the item in the **AE2 Link** slot. It is linked at once, take it out again.
+2. Put the item in the slot for the <ItemLink id="link_crystal" />. It is linked at once,
+   so you can take it straight out again.
 
 Linked items can take items and fluids from the network's Storage Cards and put them
 back. Items that can request crafts use the network's Crafting CPUs.

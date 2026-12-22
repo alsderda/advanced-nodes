@@ -1,6 +1,7 @@
 package alsderda.advancednodes
 
 import alsderda.advancednodes.antenna.AdvancedAntenna
+import alsderda.advancednodes.antenna.AntennaLinks
 import alsderda.advancednodes.card.CardHandlerPos
 import alsderda.advancednodes.card.CraftingCardHandler
 import alsderda.advancednodes.handler.AdvancedHandler
@@ -18,6 +19,7 @@ import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
 import damien.nodeworks.platform.PlatformServices
 import net.minecraft.core.BlockPos
+import net.minecraft.core.GlobalPos
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
@@ -63,6 +65,14 @@ object AnHooks {
     @JvmStatic
     fun antennaType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
         if (AnBlocks.isAdvancedAntenna(state.block)) AnBlockEntities.ADVANCED_BROADCAST_ANTENNA else type
+
+    /** An item put into an Advanced Broadcast Antenna's crystal slot is linked to it, if it can be. */
+    @JvmStatic
+    fun linkToAntenna(antenna: BroadcastAntennaBlockEntity, slot: Int, stack: ItemStack) {
+        val level = antenna.level as? ServerLevel ?: return
+        if (slot == BroadcastAntennaBlockEntity.SLOT_CHIP && AdvancedAntenna.isAdvanced(antenna))
+            AntennaLinks.link(stack, GlobalPos.of(level.dimension(), antenna.blockPos))
+    }
 
     /** Opens the Advanced Broadcast Antenna's screen, false for an ordinary antenna. */
     @JvmStatic

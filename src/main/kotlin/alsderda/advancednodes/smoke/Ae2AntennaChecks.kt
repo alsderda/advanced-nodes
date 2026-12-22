@@ -88,12 +88,14 @@ internal object Ae2AntennaChecks {
         val terminal = BuiltInRegistries.ITEM.getValue(Identifier.parse("ae2:wireless_terminal"))
         player.inventory.setItem(10, ItemStack(terminal))
         val menu = AdvancedAntennaMenu.createServer(92, player.inventory, antenna)
-        menu.quickMoveStack(player, AdvancedAntennaMenu.LINK + 2)
-        check("ae2: AE2's own terminal is refused", terminal !== Items.AIR && !menu.linked && player.inventory.getItem(10).item === terminal)
-        menu.quickMoveStack(player, AdvancedAntennaMenu.LINK + 1)
-        check("ae2: an item is linked, over its older link", menu.linked && Handler.at == GlobalPos.of(net.level.dimension(), antenna.blockPos)) { Handler.at }
+        menu.quickMoveStack(player, AdvancedAntennaMenu.UPGRADE + 2)
+        check("ae2: AE2's own terminal is refused", terminal !== Items.AIR && antenna.getItem(0).isEmpty && player.inventory.getItem(10).item === terminal)
+        menu.quickMoveStack(player, AdvancedAntennaMenu.UPGRADE + 1)
+        check("ae2: an item is linked, over its older link", antenna.getItem(0).item === Items.SPYGLASS && Handler.at == GlobalPos.of(net.level.dimension(), antenna.blockPos)) { Handler.at }
         menu.removed(player)
-        check("ae2: the item comes back when the screen closes", player.inventory.countItem(Items.SPYGLASS) == 1)
+        check("ae2: it stays in the slot like a crystal", antenna.getItem(0).item === Items.SPYGLASS)
+        menu.quickMoveStack(player, AdvancedAntennaMenu.CRYSTAL)
+        check("ae2: it can be taken out", antenna.getItem(0).isEmpty && player.inventory.countItem(Items.SPYGLASS) == 1)
         player.inventory.clearContent()
     }
 

@@ -44,7 +44,7 @@ object ForkCheck {
         "damien/nodeworks/item/DiagnosticToolItem" to listOf("useOn()"),
         "damien/nodeworks/block/entity/InstructionStorageBlockEntity" to listOf("<init>()"),
         "damien/nodeworks/block/entity/InventoryTerminalBlockEntity" to listOf("<init>()"),
-        "damien/nodeworks/block/entity/BroadcastAntennaBlockEntity" to listOf("<init>()"),
+        "damien/nodeworks/block/entity/BroadcastAntennaBlockEntity" to listOf("<init>()", "setItem()"),
         "damien/nodeworks/block/BroadcastAntennaBlock" to listOf("useWithoutItem()"),
         "damien/nodeworks/block/AntennaSegmentBlock" to listOf("getCloneItemStack()"),
         "damien/nodeworks/screen/InventoryTerminalMenu" to listOf("source", "crystalHolderProvider", "craftingContainer"),
