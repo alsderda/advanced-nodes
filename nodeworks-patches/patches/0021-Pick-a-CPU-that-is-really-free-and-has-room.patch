@@ -1,13 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
-Date: Tue, 22 Dec 2026 20:33:28 +0100
+Date: Tue, 22 Dec 2026 22:20:26 +0100
 Subject: [PATCH] Pick a CPU that is really free and has room
 
 Counts byproducts and leftovers in the buffer, and skips CPUs in chunks that don't tick or
 with a scripted craft still open. Moves the choice into CpuSelection.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index 016f1bb29ad1005ad2c76a99bfec456fa02b453a..19e337859210ee9bebafc67a575bdd4a3e4215b5 100644
+index 9bd28f73b48294da2b0f3f1f86ff6c3929705d46..5b900d82963dd608cacc5ffaa1e3d3a9e50c77c1 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -51,6 +51,12 @@ object CraftTreeBuilder {
@@ -23,23 +23,7 @@ index 016f1bb29ad1005ad2c76a99bfec456fa02b453a..19e337859210ee9bebafc67a575bdd4a
          /** Component patch identifying the requested variant. Empty for
           *  plain items (the common case). Carries through to the planner so
           *  Pull ops can filter storage by component, e.g. asking specifically
-@@ -259,7 +265,14 @@ object CraftTreeBuilder {
- 
-             // Processing APIs can yield >1 per batch (e.g. a smelting handler that produces
-             // 9 nuggets per ingot). Round request up to a whole batch, same as Instruction Sets.
--            val matchingOutput = api.outputs.firstOrNull { !it.optional && it.itemId == itemId }
-+            // A set can make two variants of one item (Strength and Healing potions), so a
-+            // request with components matches the output with the same components. Any
-+            // other guaranteed output, the other variant included, is a byproduct below.
-+            val requestedHash = if (componentsPatch.size() > 0) damien.nodeworks.script.BufferKey.componentsHash(componentsPatch) else null
-+            val matchingOutput =
-+                requestedHash?.let { h ->
-+                    api.outputs.firstOrNull { !it.optional && it.itemId == itemId && damien.nodeworks.script.BufferKey.componentsHash(it.stack) == h }
-+                } ?: api.outputs.firstOrNull { !it.optional && it.itemId == itemId }
-             val perBatch = matchingOutput?.count?.coerceAtLeast(1) ?: 1
-             val batches = (count + perBatch - 1) / perBatch
-             val actualCount = batches * perBatch
-@@ -292,12 +305,21 @@ object CraftTreeBuilder {
+@@ -298,12 +304,21 @@ object CraftTreeBuilder {
                  else matchingOutput?.stack?.componentsPatch ?: net.minecraft.core.component.DataComponentPatch.EMPTY
              val rootName = if (componentsPatch.size() > 0) itemName else getItemName(itemId, rootPatch)
              val source = if (hasHandler) "process_template" else "process_no_handler"
@@ -62,7 +46,7 @@ index 016f1bb29ad1005ad2c76a99bfec456fa02b453a..19e337859210ee9bebafc67a575bdd4a
          }
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
-index 8aac85e35b908290a418427b5eae456eebf1cc88..c1fe19bd5527654ba26fcf619a7312f86e2f9903 100644
+index 8aac85e35b908290a418427b5eae456eebf1cc88..de8244720f3432b047595d8b2ca668c9efa8149a 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
 @@ -3,6 +3,7 @@ package damien.nodeworks.script
@@ -100,7 +84,7 @@ index 8aac85e35b908290a418427b5eae456eebf1cc88..c1fe19bd5527654ba26fcf619a7312f8
          }
          return if (anyFormed) CpuAvailability.ALL_BUSY else CpuAvailability.NONE_FORMED
      }
-@@ -317,14 +318,12 @@ object CraftingHelper {
+@@ -317,14 +318,13 @@ object CraftingHelper {
      // =====================================================================
  
      /**
@@ -110,8 +94,9 @@ index 8aac85e35b908290a418427b5eae456eebf1cc88..c1fe19bd5527654ba26fcf619a7312f8
 -     *     checked against live state, not the snapshot's stale `isBusy` flag)
 -     *   - feasible for the given craft tree (passes [CpuFeasibility.check])
 +     * Return the CPU [CpuSelection.select] picks among the network's formed CPUs: the
-+     * first in [CpuSelection.ORDER] (largest buffer first) that fits the craft and is free right now. All values are read live from the block entities, the snapshot's
-+     * capacity and `isBusy` flag may be stale.
++     * first in [CpuSelection.ORDER] (largest buffer first) that fits the craft and is free
++     * right now. All values are read live from the block entities, the snapshot's capacity
++     * and `isBusy` flag may be stale.
       *
 -     * If no CPU satisfies all three, sets [lastFailReason] with the best available
 -     * diagnostic and returns null.
@@ -120,7 +105,7 @@ index 8aac85e35b908290a418427b5eae456eebf1cc88..c1fe19bd5527654ba26fcf619a7312f8
       */
      private fun selectFeasibleCpu(
          level: ServerLevel,
-@@ -337,37 +336,34 @@ object CraftingHelper {
+@@ -337,37 +337,34 @@ object CraftingHelper {
              return null
          }
  
@@ -207,7 +192,7 @@ index d0a3eb392deb744bc4a4a2b45b41c6c740b72ffd..8326c8f2710f8ce4e3bc79c0a7d9d6fa
              }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuSelection.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuSelection.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..39c5dfdee9e41acba83141a6e0ec36342e860d56
+index 0000000000000000000000000000000000000000..53e4e507f9659b1a53839e757dec996a53300acc
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuSelection.kt
 @@ -0,0 +1,115 @@
@@ -269,8 +254,8 @@ index 0000000000000000000000000000000000000000..39c5dfdee9e41acba83141a6e0ec3634
 +     *
 +     * A CPU whose chunk isn't ticking is skipped. When nothing is chosen, the reason is
 +     * [ALL_BUSY] if a busy CPU could fit the craft, [NOT_TICKING] if only CPUs in
-+     * non-ticking chunks could, otherwise the rejection of the largest CPU (count capacity, then types capacity),
-+     * the most useful upgrade advice for the player.
++     * non-ticking chunks could, otherwise the rejection of the largest CPU (count capacity,
++     * then types capacity), the most useful upgrade advice for the player.
 +     */
 +    fun <T> select(
 +        candidates: List<Candidate<T>>,

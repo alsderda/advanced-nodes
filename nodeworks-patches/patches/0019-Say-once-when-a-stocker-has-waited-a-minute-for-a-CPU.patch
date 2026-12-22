@@ -1,11 +1,11 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
-Date: Sat, 19 Dec 2026 20:41:07 +0100
+Date: Tue, 22 Dec 2026 22:20:26 +0100
 Subject: [PATCH] Say once when a stocker has waited a minute for a CPU
 
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
-index bca51d637e9221b56a3258ea6d90092594d17bb5..2052ed1ad6c4fb69c25e97a68d2a24923eab16e7 100644
+index 69dcd3fc22674cb7d97e83e697d072959769af0d..4dc45b755158d9e0dffbe585c90b63ee08c38b61 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
 @@ -49,17 +49,22 @@ class ScriptEngine(

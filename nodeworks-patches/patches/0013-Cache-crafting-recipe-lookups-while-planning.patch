@@ -1,11 +1,11 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
-Date: Sat, 19 Dec 2026 14:49:30 +0100
+Date: Tue, 22 Dec 2026 22:20:24 +0100
 Subject: [PATCH] Cache crafting recipe lookups while planning
 
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index f36e57a4d200311e96e9ef9595b943604d118b7a..d4eaea2bf3df8707698efd802e025bdc1ed846c7 100644
+index 16c43c3429b042462b2e755242095a39da399a83..ac20f44c1116dd1c00fac06d92a93c6aa97d05b7 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -8,7 +8,6 @@ import net.minecraft.resources.Identifier
@@ -16,7 +16,7 @@ index f36e57a4d200311e96e9ef9595b943604d118b7a..d4eaea2bf3df8707698efd802e025bdc
  
  /**
   * Builds a craft dependency tree without actually crafting.
-@@ -560,10 +559,7 @@ object CraftTreeBuilder {
+@@ -566,10 +565,7 @@ object CraftTreeBuilder {
      ): Pair<List<ItemStack>, Boolean> {
          if (!allowSubstitutions) return recipe to false
  
@@ -28,7 +28,7 @@ index f36e57a4d200311e96e9ef9595b943604d118b7a..d4eaea2bf3df8707698efd802e025bdc
          val placement = holder.value().placementInfo()
          val candidatesPerIngredient: List<List<String>> = placement.ingredients().map { ing ->
              @Suppress("DEPRECATION")
-@@ -805,10 +801,8 @@ object CraftTreeBuilder {
+@@ -811,10 +807,8 @@ object CraftTreeBuilder {
       *  output count. Returns 1 if no matching recipe (safe default, planner will still fail
       *  downstream with a clearer error). */
      private fun resolveRecipeOutputCount(recipe: List<ItemStack>, level: ServerLevel): Int {

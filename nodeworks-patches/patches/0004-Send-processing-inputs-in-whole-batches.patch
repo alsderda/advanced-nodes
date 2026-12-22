@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
-Date: Mon, 14 Dec 2026 18:24:04 +0100
+Date: Tue, 22 Dec 2026 22:20:21 +0100
 Subject: [PATCH] Send processing inputs in whole batches
 
 A full machine could take one input of a recipe and refuse the next, which stranded the first
@@ -283,53 +283,10 @@ index f1c356905b5b63838c90a44e13b4fdf9035e4c74..ecd39290310940e4e0e8c165a9b6c8ae
          api: ProcessingStorageBlockEntity.ProcessingApiInfo,
          handlerBE: ProcessingHandlerBlockEntity,
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
-index 02ee993ab3b4ed88a6baf49a3ae69801a288a6d4..2ed26fae6c79b8ee270b41578fd73d8566adb6cb 100644
+index 02ee993ab3b4ed88a6baf49a3ae69801a288a6d4..7fe2c13b5f6422f92894678df77449eccbc55ec2 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
-@@ -1033,6 +1033,8 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
-         // rest into one-batch calls.
-         val split = apiMatch.api.metadataAny && !apiMatch.api.serial && run {
-             val chunkNow = cpu.opChunkProgress[op.id]
-+            // A chunk still in the machine is counted by the chunked path, switch after it.
-+            if (chunkNow != null && chunkNow.inFlight > 0L) return@run false
-             val left = if (chunkNow != null) {
-                 val l = (chunkNow.total - chunkNow.done).coerceAtLeast(1L)
-                 if (chunkNow.fit > 0L) minOf(l, chunkNow.fit) else l
-@@ -1043,7 +1045,14 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
-             // Serial: one handler invocation per batch. Each invocation receives the
-             // api's per-slot inputs exactly as declared (preserves order + duplicates).
-             val perBatchInputs = inputs.map { it.itemId to it.count.toLong() }
--            BatchProgress(batches, 0L, perBatchInputs, outputItemId, outputPerBatch, batches, split = split)
-+            // Progress lives in the saved chunk record, one batch in flight per call, so a
-+            // reload carries on with the batches left, and a chunked op that turns split
-+            // runs only the batches its chunks haven't done.
-+            val chunk = cpu.opChunkProgress[op.id]
-+                ?: damien.nodeworks.block.entity.CraftingCoreBlockEntity.ChunkProgress(batches, 0L, 0L)
-+                    .also { cpu.setChunkProgress(op.id, it) }
-+            val left = (chunk.total - chunk.done).coerceAtLeast(1L)
-+            BatchProgress(left, 0L, perBatchInputs, outputItemId, outputPerBatch, left, split = split)
-         } else {
-             // Parallel: one handler invocation handles the whole demand. Scale each
-             // slot's declared count by the number of batches needed to satisfy the
-@@ -1105,6 +1114,17 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
-         // poll the persisted target coords on the global ResumeScheduler (always ticking).
-         cpu.opResumeInfo[op.id]?.let { return startResumePoll(op, it, lvl, snapshot, outputItemId) }
- 
-+        // A chunk saved as in flight with no resume record had its pull finish before the
-+        // save: both handler kinds record the resume as they start an async pull, and no
-+        // call is waiting here (that returned above). So it is done, not to be sent again.
-+        cpu.opChunkProgress[op.id]?.takeIf { it.inFlight > 0L }?.let {
-+            if (finishBatch(op, null)) {
-+                processRetries.remove(op.id)
-+                processBatchProgress.remove(op.id)
-+                return CraftScheduler.OpResult.Completed
-+            }
-+        }
-+
-         // FRESH PATH, needs the handler resolved. Look up by the recipe name
-         // (hash) the planner picked, NOT by output itemId. When multiple
-         // recipes produce the same item (different ingredient paths to the
-@@ -1140,7 +1160,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+@@ -1140,7 +1140,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
                  // gets handed straight to [ProcessingJob] which uses it for
                  // cpu-side network re-discovery on stale-job recovery. The
                  // handler's own dimension is recovered inside
@@ -338,19 +295,7 @@ index 02ee993ab3b4ed88a6baf49a3ae69801a288a6d4..2ed26fae6c79b8ee270b41578fd73d85
                  return executeBlockHandler(op, lvl, apiMatch, handlerBE, outputItemId)
              }
              return scheduleHandlerWaitRetry(op, "no handler for '${apiMatch.api.name}'")
-@@ -1271,6 +1291,11 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
-         // A split "Metadata: Any" op runs one batch per call, the way a serial one does.
-         if (apiMatch.api.serial || progress.split) {
-             val result = invokeHandlerAndAnalyze(op, state, perBatchInputMap, apiMatch.api.name, apiMatch.api.outputsAsPairs)
-+            // A retry also answers InProgress but leaves no job registered, nothing was sent.
-+            val sent = result is CraftScheduler.OpResult.Completed ||
-+                (result is CraftScheduler.OpResult.InProgress && processState[op.id] === state)
-+            if (sent) markOneInFlight(op)
-+            else if (apiMatch.api.serial && !state.pending.isComplete) CraftingHelper.removeActiveSerialJob(apiMatch.api.name)
-             reserveWhileInFlight(exclusiveRule, op, state)
-             // Outputs already waiting finish the batch on the spot, that is one batch, not the op.
-             if (result !is CraftScheduler.OpResult.Completed) return result
-@@ -1501,20 +1526,21 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+@@ -1501,20 +1501,19 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
  
          // Serial runs one batch per call. Parallel runs chunks sized to what the machine takes.
          val invokeResult = if (apiMatch.api.serial || progress.split) {
@@ -370,13 +315,11 @@ index 02ee993ab3b4ed88a6baf49a3ae69801a288a6d4..2ed26fae6c79b8ee270b41578fd73d85
                      ),
                  channelKeys = apiMatch.api.inputs.map { handlerBE.channelKeyFor(it) },
 -            )
-+            ).result.also {
-+                if (it is BlockProcessingHandler.InvokeResult.InProgress || it is BlockProcessingHandler.InvokeResult.CompletedSync) markOneInFlight(op)
-+            }
++            ).result
          } else {
              invokeChunk(op, lvl, apiMatch, handlerBE, progress)
          }
-@@ -1588,6 +1614,8 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+@@ -1588,6 +1587,8 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
          val probeInputs = if (apiMatch.api.metadataAny)
              pickInputKinds(inputs, inputs.map { it.count.toLong() }) ?: inputs
          else inputs
@@ -385,7 +328,7 @@ index 02ee993ab3b4ed88a6baf49a3ae69801a288a6d4..2ed26fae6c79b8ee270b41578fd73d85
          val batches = BlockProcessingHandler.fittingBatches(apiMatch.api, handlerBE, remaining, probeInputs, channelKeys)
          if (batches <= 0L) {
              return BlockProcessingHandler.InvokeResult.Retry("the machine has no room for even one batch of '${apiMatch.api.name}'")
-@@ -1595,26 +1623,28 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+@@ -1595,22 +1596,19 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
          // "Metadata: Any" moves the kinds of copy in the buffer, data and all.
          val callInputs = dispatchInputs(op, apiMatch.api, inputs.map { it.count.toLong() * batches })
              ?: return BlockProcessingHandler.InvokeResult.Retry("the buffer can't cover '${apiMatch.api.name}' from one kind of each input")
@@ -412,28 +355,6 @@ index 02ee993ab3b4ed88a6baf49a3ae69801a288a6d4..2ed26fae6c79b8ee270b41578fd73d85
          }
          return result
      }
- 
-+    /** A one-batch-per-call op just sent its batch: record it in flight on the saved chunk. */
-+    private fun markOneInFlight(op: Operation.Process) {
-+        cpu.opChunkProgress[op.id]?.let { cpu.setChunkProgress(op.id, it.copy(inFlight = 1L)) }
-+    }
-+
-     /** Count a handler call that just finished, true when the op is done. A chunked op adds
-      *  its in-flight chunk and is done once every batch has run, otherwise its progress is
-      *  dropped so the next dispatch rebuilds it and sends the next chunk. */
-@@ -1687,6 +1717,12 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
-         }
-         val scheduler = damien.nodeworks.script.ResumeScheduler.scheduler
-         val pending = CraftingHelper.PendingHandlerJob()
-+        // A serial recipe's batch still in the machine holds the recipe's serial gate again,
-+        // as it did before the reload, so no other call starts beside it.
-+        snapshot.findProcessingApiByName(info.processingApiName)?.api?.takeIf { it.serial }?.let { api ->
-+            CraftingHelper.addActiveSerialJob(api.name)
-+            pending.onCompleteCallback = { CraftingHelper.removeActiveSerialJob(api.name) }
-+        }
-         // The machine still holds this op's items, so its handler stays this op's until
-         // they are out, the same as it would have been had the world not reloaded.
-         exclusiveHandlerFor(op, lvl, snapshot)?.let { (handlerLevel, handler) ->
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
 index 4360c1449d6aa498daf1eeb8c80221ff16c34391..bab61811f9f291fa2fb4859e27295f11ba326ea3 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt

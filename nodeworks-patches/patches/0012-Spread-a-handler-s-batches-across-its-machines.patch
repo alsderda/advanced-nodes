@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
-Date: Fri, 18 Dec 2026 17:36:21 +0100
+Date: Tue, 22 Dec 2026 22:20:24 +0100
 Subject: [PATCH] Spread a handler's batches across its machines
 
 Batches are shared evenly by the room each machine has, instead of filling the first one.

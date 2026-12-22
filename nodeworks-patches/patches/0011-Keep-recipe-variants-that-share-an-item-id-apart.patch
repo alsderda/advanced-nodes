@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
-Date: Thu, 17 Dec 2026 21:05:45 +0100
+Date: Tue, 22 Dec 2026 22:20:23 +0100
 Subject: [PATCH] Keep recipe variants that share an item id apart
 
 Potions and other items that differ only in their data were mixed up while crafting and in
@@ -208,7 +208,7 @@ index 0a1b7c2639af1a132ad98d5632809fb75f862956..0f7b8816d393ea8130d7abac98a4194b
  
      private fun suggestResourceFilter(partial: String): List<Suggestion> {
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index 83e0c12320502035e57f5eef96a300074a95a012..f36e57a4d200311e96e9ef9595b943604d118b7a 100644
+index 83e0c12320502035e57f5eef96a300074a95a012..16c43c3429b042462b2e755242095a39da399a83 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -25,11 +25,8 @@ object CraftTreeBuilder {
@@ -234,6 +234,21 @@ index 83e0c12320502035e57f5eef96a300074a95a012..f36e57a4d200311e96e9ef9595b94360
                  resolvedStacks = if (anyComponents) concreteStacks else null,
                  componentsPatch = componentsPatch,
                  metadataAny = info.metadataAny,
+@@ -263,7 +260,13 @@ object CraftTreeBuilder {
+ 
+             // Processing APIs can yield >1 per batch (e.g. a smelting handler that produces
+             // 9 nuggets per ingot). Round request up to a whole batch, same as Instruction Sets.
+-            val matchingOutput = api.outputs.firstOrNull { !it.optional && it.itemId == itemId }
++            // A set can make two variants of one item (Strength and Healing potions), so a
++            // request with components matches the output with the same components.
++            val requestedHash = if (componentsPatch.size() > 0) damien.nodeworks.script.BufferKey.componentsHash(componentsPatch) else null
++            val matchingOutput =
++                requestedHash?.let { h ->
++                    api.outputs.firstOrNull { !it.optional && it.itemId == itemId && damien.nodeworks.script.BufferKey.componentsHash(it.stack) == h }
++                } ?: api.outputs.firstOrNull { !it.optional && it.itemId == itemId }
+             val perBatch = matchingOutput?.count?.coerceAtLeast(1) ?: 1
+             val batches = (count + perBatch - 1) / perBatch
+             val actualCount = batches * perBatch
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
 index c66cdb3fe84b0c2649d3ca508f0d16f2294c99e2..1684830f4782b3e8cba0d5cc48e54f7080154cb6 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
@@ -301,7 +316,7 @@ index b5ecfa4ad7cdbffed707e57a5e2200fc2ca19008..1961f74a33b13d6f45203ba82d708b0e
          private fun parseItemArg(filter: String, registries: HolderLookup.Provider): FilterRule {
              val parser = ItemParser(registries)
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
-index a64215c4a5d47276d6a7b6c625e58babdb7bf908..bca51d637e9221b56a3258ea6d90092594d17bb5 100644
+index 6c64ceaa26175ca63ed6ceef0d8c4c09bfe48ac1..69dcd3fc22674cb7d97e83e697d072959769af0d 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
 @@ -2110,16 +2110,9 @@ class ScriptEngine(

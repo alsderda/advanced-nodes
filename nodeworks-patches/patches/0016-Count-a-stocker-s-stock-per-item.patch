@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
-Date: Sat, 19 Dec 2026 14:49:44 +0100
+Date: Tue, 22 Dec 2026 22:20:25 +0100
 Subject: [PATCH] Count a stocker's stock per item
 
 Counting looks at the wanted items only, not at everything the storage holds.
@@ -70,10 +70,10 @@ index afecc44a7046a2fe0e2c35a6a97f626602092968..1eb696d2c2ad0c96b056f644e690830a
           *  `[components]` portion so the surviving shape (id / tag / regex /
           *  namespace / sigil) still works for legacy id-only callers. */
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index d4eaea2bf3df8707698efd802e025bdc1ed846c7..016f1bb29ad1005ad2c76a99bfec456fa02b453a 100644
+index ac20f44c1116dd1c00fac06d92a93c6aa97d05b7..9bd28f73b48294da2b0f3f1f86ff6c3929705d46 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-@@ -728,7 +728,7 @@ object CraftTreeBuilder {
+@@ -734,7 +734,7 @@ object CraftTreeBuilder {
           *  million slots cost a million reference compares and no id strings. Shared storage
           *  reached through several cards counts once. */
          private fun countPlain(itemId: String): Long {
@@ -82,7 +82,7 @@ index d4eaea2bf3df8707698efd802e025bdc1ed846c7..016f1bb29ad1005ad2c76a99bfec456f
              var total = 0L
              val seen = HashSet<net.minecraft.core.BlockPos>()
              for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
-@@ -736,8 +736,8 @@ object CraftTreeBuilder {
+@@ -742,8 +742,8 @@ object CraftTreeBuilder {
                  if (!seen.add(cap.adjacentPos)) continue
                  val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
                  total += try {
@@ -93,7 +93,7 @@ index d4eaea2bf3df8707698efd802e025bdc1ed846c7..016f1bb29ad1005ad2c76a99bfec456f
                      }
                  } catch (_: Exception) { 0L }
              }
-@@ -753,18 +753,23 @@ object CraftTreeBuilder {
+@@ -759,18 +759,23 @@ object CraftTreeBuilder {
          itemId: String,
      ): Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>> {
          val byHash = LinkedHashMap<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>>()
@@ -122,42 +122,6 @@ index d4eaea2bf3df8707698efd802e025bdc1ed846c7..016f1bb29ad1005ad2c76a99bfec456f
              }
          }
          return byHash
-diff --git a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
-index 1961f74a33b13d6f45203ba82d708b0e7b1dfc86..5939b599df400c36c82ac127c59b4869fc1fbf46 100644
---- a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
-+++ b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
-@@ -81,15 +81,25 @@ sealed class FilterRule {
-         /** Parse a filter string. [registries] is required to resolve the
-          *  component patch when the string contains `[...]`. Pass a vanilla
-          *  registry access from the level (`level.registryAccess()`). */
--        fun parse(filter: String, registries: HolderLookup.Provider): FilterRule {
-+        fun parse(filter: String, registries: HolderLookup.Provider): FilterRule = parse(filter, registries, 0)
-+
-+        /** Kind sigils nest at most this deep. Deeper is never meaningful, and unbounded
-+         *  recursion on a crafted string would overflow the server thread's stack. */
-+        private const val MAX_SIGIL_DEPTH = 4
-+
-+        private fun parse(filter: String, registries: HolderLookup.Provider, depth: Int): FilterRule {
-             if (filter.isEmpty()) return Any
- 
-             // Kind sigil. Strips and recurses on the inner string.
--            when {
--                filter.startsWith("\$item:") ->
--                    return Kinded(ResourceKind.ITEM, parse(filter.removePrefix("\$item:"), registries))
--                filter.startsWith("\$fluid:") ->
--                    return Kinded(ResourceKind.FLUID, parse(filter.removePrefix("\$fluid:"), registries))
-+            val sigilKind = when {
-+                filter.startsWith("\$item:") -> ResourceKind.ITEM
-+                filter.startsWith("\$fluid:") -> ResourceKind.FLUID
-+                else -> null
-+            }
-+            if (sigilKind != null) {
-+                if (depth >= MAX_SIGIL_DEPTH) return Invalid(filter, "too many kind prefixes")
-+                val prefix = if (sigilKind == ResourceKind.ITEM) "\$item:" else "\$fluid:"
-+                return Kinded(sigilKind, parse(filter.removePrefix(prefix), registries, depth + 1))
-             }
- 
-             if (filter == "*") return Any
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
 index 72d4382b8cf1cceeb2c89b3c1a6d266d9d3f345d..91105fd1142cf8a876fb31a6233c19b1ee66748c 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
@@ -323,10 +287,10 @@ index a1d55f33ecd74846ab29d0a6c38d5d28bc5c277e..d0c89c0d87b0a085c35391cf1e3be49b
          }
 diff --git a/common/src/test/kotlin/damien/nodeworks/script/preset/RuleSetExactItemsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/preset/RuleSetExactItemsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..be5050c80a53e2be9cf50da21f03d848bce7b853
+index 0000000000000000000000000000000000000000..a93f5ea1b8e9e295dd24c44fd0a6cea39ba42b79
 --- /dev/null
 +++ b/common/src/test/kotlin/damien/nodeworks/script/preset/RuleSetExactItemsTest.kt
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,131 @@
 +package damien.nodeworks.script.preset
 +
 +import damien.nodeworks.platform.ResourceKind
@@ -417,20 +381,13 @@ index 0000000000000000000000000000000000000000..be5050c80a53e2be9cf50da21f03d848
 +    }
 +
 +    @Test
-+    fun plainIdsAndSigilsUpToTheLimit() {
++    fun plainIdsAndNestedSigils() {
 +        assertEquals(setOf("minecraft:cobblestone"), ids("minecraft:cobblestone"))
 +        // Not resolved here: matching compares the full registry key, so exactItems drops it.
 +        assertEquals(setOf("cobblestone"), ids("cobblestone"))
 +        for (depth in 1..4) {
 +            assertEquals(setOf("minecraft:cobblestone"), ids("\$item:".repeat(depth) + "minecraft:cobblestone"), "depth $depth")
 +        }
-+    }
-+
-+    @Test
-+    fun pastTheSigilLimitTheRuleMatchesNothing() {
-+        val rule = parse("\$item:".repeat(5) + "minecraft:cobblestone")
-+        assertEquals(emptySet<String>(), RuleSet.exactItemIds(listOf(rule)))
-+        assertEquals(setOf("minecraft:dirt"), ids("\$item:".repeat(9) + "minecraft:cobblestone", "minecraft:dirt"))
 +    }
 +
 +    @Test

@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
-Date: Wed, 16 Dec 2026 13:04:34 +0100
+Date: Tue, 22 Dec 2026 22:20:23 +0100
 Subject: [PATCH] Make idle Export Chests nearly free
 
 A chest whose rules match nothing asks the network's inventory cache instead of scanning all
@@ -361,77 +361,6 @@ index af933ea2cfbee34211ded127fa38a1445193b06a..626fdc4d8df2390ed90366f52e07929c
          openersCounter.recheckOpeners(lvl, worldPosition, blockState)
      }
  
-diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
-index f06e338df9333d602f7ae32e55c8e19e89fe1d8b..986f8baecab9cf47c8f8cbf5f155c267e6883ae5 100644
---- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
-+++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
-@@ -64,25 +64,51 @@ class ProcessingStorageBlockEntity(
-         for (i in 0 until TOTAL_SLOTS) {
-             val stack = items[i]
-             if (stack.isEmpty || stack.item !is ProcessingSet) continue
--            val metadataAny = ProcessingSet.isMetadataAny(stack)
--            // Metadata: Any keys every input on its plain item, so the planner counts any
--            // copy. The CPU pulls copies with their data and the handler gets the real ones.
--            val inputs = ProcessingSet.getInputs(stack, registries).let { list ->
--                if (!metadataAny) list
--                else list.map { if (it.stack.componentsPatch.size() == 0) it else it.copy(stack = ItemStack(it.stack.item)) }
--            }
--            val outputs = ProcessingSet.getOutputs(stack, registries)
--            val timeout = ProcessingSet.getTimeout(stack)
--            val serial = ProcessingSet.isSerial(stack)
--            val fuzzy = ProcessingSet.isFuzzy(stack)
--            // A set with no guaranteed output can't be counted on, so it isn't a recipe.
--            if (outputs.none { !it.optional }) continue
--            val name = ProcessingSet.computeRecipeId(stack, registries)
--            result.add(ProcessingApiInfo(name, inputs, outputs, timeout, serial, fuzzy, metadataAny))
-+            decodedApi(i, stack, registries)?.let { result.add(it) }
-         }
-         return result
-     }
- 
-+    /** One slot's decoded recipe, and what it was decoded from. Every network walk asks
-+     *  for every set, and decoding one copies its data, runs the codecs and hashes its
-+     *  recipe id, so the result is kept until the slot holds a different stack or the
-+     *  stack's data is replaced. Components are immutable, an edit sets a new value. */
-+    private class DecodedSlot(
-+        val stack: ItemStack,
-+        val data: net.minecraft.world.item.component.CustomData?,
-+        val registries: HolderLookup.Provider,
-+        val api: ProcessingApiInfo?,
-+    )
-+
-+    private val decoded = arrayOfNulls<DecodedSlot>(TOTAL_SLOTS)
-+
-+    private fun decodedApi(slot: Int, stack: ItemStack, registries: HolderLookup.Provider): ProcessingApiInfo? {
-+        val data = stack.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA)
-+        val hit = decoded[slot]
-+        if (hit != null && hit.stack === stack && hit.data === data && hit.registries === registries) return hit.api
-+        val api = decodeApi(stack, registries)
-+        decoded[slot] = DecodedSlot(stack, data, registries, api)
-+        return api
-+    }
-+
-+    private fun decodeApi(stack: ItemStack, registries: HolderLookup.Provider): ProcessingApiInfo? {
-+        val metadataAny = ProcessingSet.isMetadataAny(stack)
-+        // Metadata: Any keys every input on its plain item, so the planner counts any
-+        // copy. The CPU pulls copies with their data and the handler gets the real ones.
-+        val inputs = ProcessingSet.getInputs(stack, registries).let { list ->
-+            if (!metadataAny) list
-+            else list.map { if (it.stack.componentsPatch.size() == 0) it else it.copy(stack = ItemStack(it.stack.item)) }
-+        }
-+        val outputs = ProcessingSet.getOutputs(stack, registries)
-+        val timeout = ProcessingSet.getTimeout(stack)
-+        val serial = ProcessingSet.isSerial(stack)
-+        val fuzzy = ProcessingSet.isFuzzy(stack)
-+        // A set with no guaranteed output can't be counted on, so it isn't a recipe.
-+        if (outputs.none { !it.optional }) return null
-+        val name = ProcessingSet.computeRecipeId(stack, registries)
-+        return ProcessingApiInfo(name, inputs, outputs, timeout, serial, fuzzy, metadataAny)
-+    }
-+
-     /** All Processing Sets from this block plus every face-adjacent ProcessingStorage in the cluster. */
-     fun getAllProcessingApis(): List<ProcessingApiInfo> {
-         val lvl = level ?: return getProcessingApis()
 diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
 index d6a3ca41aa087a10da35c92dba3d8f3a893f2aff..e2db52832da046436a9a28b6680a01d4fa15bf4e 100644
 --- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt

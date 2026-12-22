@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
-Date: Wed, 16 Dec 2026 08:26:26 +0100
+Date: Tue, 22 Dec 2026 22:20:23 +0100
 Subject: [PATCH] Share one output collector per machine between crafts
 
 Each job used to pull its own outputs and guess which were bonus ones, so crafts on one
@@ -1485,7 +1485,7 @@ index 31280b35c3dc011f061531fd0ad18aba194182b5..841077b7d740dd21c5f955bada25f4a2
      /** Back off and retry when neither a Lua nor a block handler is yet
 diff --git a/common/src/test/kotlin/damien/nodeworks/script/OutputAllocationTest.kt b/common/src/test/kotlin/damien/nodeworks/script/OutputAllocationTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..98f8d862b9fb5c9a5df6da7384e57d971571070d
+index 0000000000000000000000000000000000000000..642c8434fe0de3b0cb47f1318898b24a8487d122
 --- /dev/null
 +++ b/common/src/test/kotlin/damien/nodeworks/script/OutputAllocationTest.kt
 @@ -0,0 +1,96 @@
@@ -1519,7 +1519,7 @@ index 0000000000000000000000000000000000000000..98f8d862b9fb5c9a5df6da7384e57d97
 +
 +    @Test
 +    fun `two operations finishing together are never filed as one with a bonus`() {
-+        // The case the old per-poll split got wrong: 2 dust found, 4 still owed.
++        // 2 dust found, 4 still owed.
 +        val plan = OutputAllocation.allocate(2, listOf(live(4, 4)))
 +        assertEquals(listOf(Share(2, 0)), plan.shares)
 +    }

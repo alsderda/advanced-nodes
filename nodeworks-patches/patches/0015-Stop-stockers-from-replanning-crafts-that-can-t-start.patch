@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
-Date: Sat, 19 Dec 2026 14:49:36 +0100
+Date: Tue, 22 Dec 2026 22:20:25 +0100
 Subject: [PATCH] Stop stockers from replanning crafts that can't start
 
 A stocker backs off after a failed craft and skips planning while every CPU is busy.
