@@ -31,10 +31,15 @@ item without special data also matches ones that have some, such as damaged tool
 In Stock each rule has its amount. A tag counts all its items together, so 64 of
 `#minecraft:logs` can be any mix of logs.
 
-For Insert and Stock, **Craft missing** also orders what storage lacks from a Crafting CPU.
-Insert orders the set amount at a time, Stock orders what it lacks. The result goes into storage
-first, and the card brings it over on its next run. Tags and patterns are never crafted, only
-taken from storage.
+For Insert and Stock, the button right of the modes sets whether items are crafted:
+
+- **Don't craft** only uses what is in storage.
+- **Craft missing** uses storage, and orders what it lacks from a Crafting CPU.
+- **Always craft** orders everything. What is in storage already stays there.
+
+Insert orders the set amount at a time, Stock orders what the block lacks, both only when the
+block has room for all of it. The result goes into storage first, and the card brings it over on
+its next run. Tags and patterns are never crafted, only taken from storage.
 
 The strip above the list has, from the left:
 

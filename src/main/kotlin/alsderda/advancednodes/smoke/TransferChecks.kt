@@ -1,6 +1,7 @@
 package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
+import alsderda.advancednodes.card.CraftMode
 import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
@@ -81,13 +82,13 @@ internal object TransferChecks {
         player.containerMenu = NodeSideScreenHandler(91, player.inventory, net.node, Direction.UP, net.nodePos, ContainerLevelAccess.create(level, net.nodePos))
         check("an Advanced Transfer Card opens in place", NodeCardEdit.begin(player, 91, UP_SLOT) != null)
         val menu = AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, 92, player.inventory, InteractionHand.MAIN_HAND, TransferCardOpenData(TransferSettings(), -1, null))
-        val wild = TransferSettings(TransferMode.STOCK, true, 999_999, null, redstone = 9, entries = listOf(entry(PLANKS, 50_000), entry(LOG, -5)) + List(40) { entry(LOG, 1) })
+        val wild = TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, 999_999, null, redstone = 9, entries = listOf(entry(PLANKS, 50_000), entry(LOG, -5)) + List(40) { entry(LOG, 1) })
         menu.apply(player, wild, DyeColor.RED.id)
         menu.removed(player)
         player.containerMenu = player.inventoryMenu
         val saved = net.node.getStack(Direction.UP, 0)
         check("its settings are saved in range", TransferSettings.of(saved) ==
-            TransferSettings(TransferMode.STOCK, true, TransferSettings.MAX_INTERVAL, null, redstone = 2, entries = listOf(entry(PLANKS, TransferSettings.MAX_AMOUNT)) + List(TransferSettings.MAX_RULES - 1) { entry(LOG, 1) }) &&
+            TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, TransferSettings.MAX_INTERVAL, null, redstone = 2, entries = listOf(entry(PLANKS, TransferSettings.MAX_AMOUNT)) + List(TransferSettings.MAX_RULES - 1) { entry(LOG, 1) }) &&
             CardChannel.get(saved) == DyeColor.RED) { TransferSettings.of(saved) }
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val reread = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, saved).getOrThrow()).getOrThrow()
@@ -189,9 +190,9 @@ internal object TransferChecks {
         net.level.removeBlock(second, false)
 
         val ops = net.level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
-        val old = TagParser.parseCompoundFully("{mode:STOCK,entries:[{slot:4,item:{id:\"minecraft:oak_log\"},amount:7}]}")
+        val old = TagParser.parseCompoundFully("{mode:STOCK,craft:1b,entries:[{slot:4,item:{id:\"minecraft:oak_log\"},amount:7}]}")
         check("a card saved with item slots keeps its items", TransferSettings.CODEC.parse(ops, old).getOrThrow() ==
-            TransferSettings(TransferMode.STOCK, entries = listOf(entry(Items.OAK_LOG, 7))))
+            TransferSettings(TransferMode.STOCK, CraftMode.MISSING, entries = listOf(entry(Items.OAK_LOG, 7))))
         val mixed = TransferSettings(redstone = 1, roundRobin = true, entries = listOf(entry(LOG, 5), rule("#minecraft:logs", 7)))
         val saved = TransferSettings.CODEC.parse(ops, TransferSettings.CODEC.encodeStart(ops, mixed).getOrThrow()).getOrThrow()
         val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), net.level.registryAccess())
@@ -208,7 +209,7 @@ internal object TransferChecks {
         net.node.setStack(Direction.UP, 0, card(stock))
         net.run(30)
         check("without crafting nothing is ordered", net.storage.count(LOG) == 16 && net.node.runtime(Direction.UP, 0)?.problem() == null)
-        net.node.setStack(Direction.UP, 0, card(stock.copy(craft = true)))
+        net.node.setStack(Direction.UP, 0, card(stock.copy(craft = CraftMode.MISSING)))
         net.run(10)
         check("a missing CPU is reported", net.node.runtime(Direction.UP, 0)?.problem() != null)
         net.placeCpu()
@@ -220,5 +221,37 @@ internal object TransferChecks {
             "${net.storage.count(LOG)} logs, ${net.storage.count(PLANKS)} planks left"
         }
         check("no problem is left", net.node.runtime(Direction.UP, 0)?.problem() == null)
+
+        fun state() = "${net.storage.count(LOG)} logs, ${net.storage.count(PLANKS)} planks, ${net.target.count(PLANKS)} brought"
+        fun reset(logs: Int) {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            net.storage.clearContent()
+            net.target.clearContent()
+            net.storage.setItem(0, ItemStack(LOG, logs))
+            net.storage.setItem(1, ItemStack(PLANKS, 20))
+        }
+        // Right after the last order, whose CPU isn't done yet.
+        reset(16)
+        net.node.setStack(Direction.UP, 0, card(stock.copy(craft = CraftMode.ALWAYS)))
+        check("always craft makes what storage has", net.runUntil(4000) { net.target.count(PLANKS) == 10 }, ::state)
+        net.run(100)
+        check("and leaves that in storage", net.storage.count(LOG) == 13 && net.storage.count(PLANKS) == 22, ::state)
+        // Three of the four planks a log makes are left each time, they are used up before the next craft.
+        reset(3)
+        net.run(1)
+        val one = TransferSettings(TransferMode.INSERT, CraftMode.ALWAYS, interval = 1, entries = listOf(entry(PLANKS, 1)))
+        net.node.setStack(Direction.UP, 0, card(one))
+        check("always craft brings all a recipe makes", net.runUntil(6000) { net.target.count(PLANKS) == 12 } && net.storage.count(PLANKS) == 20, ::state)
+
+        for (always in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
+            reset(16)
+            net.storage.setItem(1, ItemStack.EMPTY)
+            for (i in 0 until net.target.containerSize) net.target.setItem(i, if (i == 0) ItemStack(PLANKS, 57) else ItemStack(Items.DIRT, 64))
+            net.node.setStack(Direction.UP, 0, card(one.copy(craft = always, entries = listOf(entry(PLANKS, 8)))))
+            net.run(300)
+            check("$always waits for room for a full batch", net.storage.count(LOG) == 16, ::state)
+            net.target.setItem(0, ItemStack(PLANKS, 56))
+            check("$always orders once it fits", net.runUntil(4000) { net.target.count(PLANKS) == 64 } && net.storage.count(LOG) == 14, ::state)
+        }
     }
 }

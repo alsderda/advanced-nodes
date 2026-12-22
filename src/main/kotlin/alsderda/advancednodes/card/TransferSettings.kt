@@ -27,11 +27,19 @@ enum class TransferMode(val title: String) {
     STOCK("Stock"),
 }
 
+/** Insert and Stock: whether listed items are crafted. */
+enum class CraftMode(val title: String) {
+    NEVER("Don't craft"),
+    /** What the network's storage lacks. */
+    MISSING("Craft missing"),
+    /** All of it, what is in storage already stays there. */
+    ALWAYS("Always craft"),
+}
+
 /** What an Advanced Transfer Card does. Its channel is stored as every card's is. */
 data class TransferSettings(
     val mode: TransferMode = TransferMode.INSERT,
-    /** Insert and Stock: also craft what the network's storage lacks. */
-    val craft: Boolean = false,
+    val craft: CraftMode = CraftMode.NEVER,
     val interval: Int = DEFAULT_INTERVAL,
     /** The side of the block to use, null for the one the card touches. */
     val face: RelDir? = null,
@@ -79,6 +87,7 @@ data class TransferSettings(
         const val MAX_INTERVAL = 600
 
         private val MODES = TransferMode.entries
+        private val CRAFTS = CraftMode.entries
         private val FACES = RelDir.entries
 
         private val ENTRY_CODEC: Codec<Entry> = RecordCodecBuilder.create { i ->
@@ -89,10 +98,16 @@ data class TransferSettings(
             ).apply(i) { item, amount, rule -> Entry(item.orElse(null), amount, rule) }
         }
 
+        /** It was only on or off at first. */
+        private val CRAFT_CODEC: Codec<CraftMode> = Codec.withAlternative(
+            Codec.STRING.xmap({ name -> CRAFTS.firstOrNull { it.name == name } ?: CraftMode.NEVER }, { it.name }),
+            Codec.BOOL.xmap({ if (it) CraftMode.MISSING else CraftMode.NEVER }, { it != CraftMode.NEVER }),
+        )
+
         val CODEC: Codec<TransferSettings> = RecordCodecBuilder.create { i ->
             i.group(
                 Codec.STRING.optionalFieldOf("mode", TransferMode.INSERT.name).forGetter { it.mode.name },
-                Codec.BOOL.optionalFieldOf("craft", false).forGetter(TransferSettings::craft),
+                CRAFT_CODEC.optionalFieldOf("craft", CraftMode.NEVER).forGetter(TransferSettings::craft),
                 Codec.INT.optionalFieldOf("interval", DEFAULT_INTERVAL).forGetter(TransferSettings::interval),
                 Codec.STRING.optionalFieldOf("face", "").forGetter { it.face?.name.orEmpty() },
                 Codec.INT.optionalFieldOf("redstone", 0).forGetter(TransferSettings::redstone),
@@ -107,7 +122,7 @@ data class TransferSettings(
         val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, TransferSettings> = StreamCodec.of(
             { buf, s ->
                 buf.writeVarInt(s.mode.ordinal)
-                buf.writeBoolean(s.craft)
+                buf.writeVarInt(s.craft.ordinal)
                 buf.writeVarInt(s.interval)
                 buf.writeVarInt((s.face?.ordinal ?: -1) + 1)
                 buf.writeVarInt(s.redstone)
@@ -121,7 +136,7 @@ data class TransferSettings(
             },
             { buf ->
                 val mode = MODES.getOrElse(buf.readVarInt()) { TransferMode.INSERT }
-                val craft = buf.readBoolean()
+                val craft = CRAFTS.getOrElse(buf.readVarInt()) { CraftMode.NEVER }
                 val interval = buf.readVarInt()
                 val face = FACES.getOrNull(buf.readVarInt() - 1)
                 val redstone = buf.readVarInt()

@@ -15,13 +15,15 @@ class TransferRulesTest {
     }
 
     @Test
-    fun craftsOnlyWhatStorageLacksAndTheBlockCanHold() {
+    fun craftsOnlyWhatStorageLacksAndOnlyFullBatches() {
         assertEquals(64, TransferRules.toCraft(64, 0, 0, 1000))
         assertEquals(14, TransferRules.toCraft(64, 20, 30, 1000))
         // Storage has it, it just wasn't moved yet.
         assertEquals(0, TransferRules.toCraft(64, 0, 64, 1000))
-        assertEquals(8, TransferRules.toCraft(64, 0, 0, 8))
-        assertEquals(0, TransferRules.toCraft(64, 0, 8, 8))
+        // The block must hold all of it.
+        assertEquals(0, TransferRules.toCraft(64, 0, 0, 63))
+        assertEquals(64, TransferRules.toCraft(64, 0, 0, 64))
+        assertEquals(44, TransferRules.toCraft(64, 20, 0, 44))
     }
 
     @Test

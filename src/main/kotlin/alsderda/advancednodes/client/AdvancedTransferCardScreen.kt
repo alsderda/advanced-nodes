@@ -1,6 +1,7 @@
 package alsderda.advancednodes.client
 
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
+import alsderda.advancednodes.card.CraftMode
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.craft.CraftProblems
@@ -76,6 +77,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         /** The amount a typed rule starts with. */
         private const val TYPED_AMOUNT = 64
         private const val ON = 0xFF80FF80.toInt()
+        private const val ALWAYS = 0xFFFFD060.toInt()
         private const val DIMMED = 0x80000000.toInt()
     }
 
@@ -135,7 +137,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     /** Stock keeps an amount of everything. A craft needs one for items, a tag or pattern doesn't say what to craft. */
     private fun showsAmount(text: String) =
-        settings.mode == TransferMode.STOCK || (settings.mode == TransferMode.INSERT && settings.craft && itemOf(text) != null)
+        settings.mode == TransferMode.STOCK || (settings.mode == TransferMode.INSERT && settings.craft != CraftMode.NEVER && itemOf(text) != null)
 
     // ---- Suggestions ----
 
@@ -234,12 +236,16 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
                 rebuildWidgets()
             }) { listOf("Round-robin: ${if (settings.roundRobin) "On" else "Off"}", "Spreads items across Storage Cards.", "Click to toggle.") }
         } else {
-            add(ChoiceButton(leftPos + OPTION_X, topPos + MODE_Y, optionW, 16, "Craft missing", settings.craft, ON) {
-                change(settings.copy(craft = !settings.craft))
+            val color = if (settings.craft == CraftMode.ALWAYS) ALWAYS else ON
+            add(ChoiceButton(leftPos + OPTION_X, topPos + MODE_Y, optionW, 16, settings.craft.title, settings.craft != CraftMode.NEVER, color) {
+                change(settings.copy(craft = CraftMode.entries[(settings.craft.ordinal + 1) % CraftMode.entries.size]))
                 rebuildWidgets()
             }) {
-                if (settings.craft) listOf("Craft missing: On", "Items missing in storage are ordered", "from the network's Crafting CPUs.", "Tags and patterns only use storage.", "Click to toggle.")
-                else listOf("Craft missing: Off", "Only uses items from storage.", "Click to toggle.")
+                listOf(settings.craft.title) + when (settings.craft) {
+                    CraftMode.NEVER -> listOf("Only uses items from storage.")
+                    CraftMode.MISSING -> listOf("Uses items from storage, and orders", "from the Crafting CPUs what it lacks.")
+                    CraftMode.ALWAYS -> listOf("Orders everything from the Crafting CPUs.", "Items already in storage stay there.")
+                } + (if (settings.craft == CraftMode.NEVER) emptyList() else listOf("Only orders when the block has room for all of it.", "Tags and patterns only use storage.")) + "Click to change."
             }
         }
 

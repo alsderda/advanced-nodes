@@ -86,7 +86,7 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
         super.appendHoverText(stack, context, display, tooltip, flag)
         val s = TransferSettings.of(stack)
         tooltip.accept(Component.translatable("tooltip.advanced_nodes.advanced_node_only").withStyle(ChatFormatting.DARK_AQUA))
-        val crafts = if (s.craft && s.mode != TransferMode.EXTRACT) ", crafts what is missing" else ""
+        val crafts = if (s.craft != CraftMode.NEVER && s.mode != TransferMode.EXTRACT) ", ${s.craft.title.lowercase()}" else ""
         tooltip.accept(Component.literal("Mode: ${s.mode.title}$crafts").withStyle(ChatFormatting.GRAY))
         for (e in s.entries.take(4)) {
             val amount = if (s.mode == TransferMode.STOCK) "${e.amount} × " else ""
@@ -100,7 +100,12 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
  *  while loaded: after a reload a finished order's items are in storage and get used. */
 private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private val side: Direction) : CardRuntime {
 
-    private class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: String? = null)
+    private class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: String? = null) {
+        /** Always craft: made for this card and not brought over yet. */
+        var made = 0L
+        /** Whether [job] counts for [made]. One from another mode may have been brought over already. */
+        var counts = false
+    }
 
     private var settings = TransferSettings()
     private var channel: ChannelFilter = ChannelFilter.All
@@ -124,9 +129,16 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         cursors.clear()
         matchers = null
         nextEntry = 0
-        val wanted = if (settings.craft && settings.mode != TransferMode.EXTRACT) settings.entries.mapNotNull { it.item }.toSet() else emptySet()
+        val wanted = if (settings.craft != CraftMode.NEVER && settings.mode != TransferMode.EXTRACT) settings.entries.mapNotNull { it.item }.toSet() else emptySet()
         orders.keys.retainAll(wanted)
-        orders.values.forEach { it.retryAt = 0L; it.problem = null }
+        orders.values.forEach {
+            it.retryAt = 0L
+            it.problem = null
+            if (settings.craft != CraftMode.ALWAYS) {
+                it.made = 0L
+                it.counts = false
+            }
+        }
     }
 
     override fun suspend() {
@@ -241,7 +253,12 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private fun bring(run: Run, index: Int, entry: TransferSettings.Entry, matches: (ItemStack) -> Boolean) {
         val storage = PlatformServices.storage
         val inBlock = if (settings.mode == TransferMode.STOCK) storage.countStacksByPredicate(run.target, matches) else 0L
-        val wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
+        // A rule doesn't say which of its items to craft, so it only uses storage.
+        val order = if (settings.craft != CraftMode.NEVER && entry.item != null) orders.getOrPut(entry.item) { Order() } else null
+        order?.let { settle(run, it) }
+        val always = order != null && settings.craft == CraftMode.ALWAYS
+        var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
+        if (always) wanted = minOf(wanted, order.made)
         val id = entry.item?.let { BuiltInRegistries.ITEM.getKey(it.item().value()).toString() }
         var moved = 0L
         for ((card, source) in run.cards) {
@@ -252,30 +269,39 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             ) { stack, n -> note(run, stack, n, card.channel, intoNetwork = false) }
         }
         run.left -= moved
-        // A rule doesn't say which of its items to craft.
-        if (settings.craft && entry.item != null) order(run, entry.item, matches, (entry.amount - inBlock).coerceAtLeast(0L), moved)
+        if (always) order.made -= moved
+        if (order != null) order(run, order, entry.item!!, matches, (entry.amount - inBlock).coerceAtLeast(0L), moved)
+    }
+
+    /** Takes note of an order that ended. */
+    private fun settle(run: Run, order: Order) {
+        val job = order.job ?: return
+        val gone = job.cpuIsGone(run.level)
+        if (!job.isComplete && !gone) return
+        order.job = null
+        if (job.success) {
+            order.failures = 0
+            if (order.counts) order.made += job.makes
+        } else fail(order, run.level.gameTime, if (gone) CraftProblems.CPU_REMOVED else job.problem)
     }
 
     /** Craft what is still missing, one order per item at a time. */
-    private fun order(run: Run, template: ItemStackTemplate, matches: (ItemStack) -> Boolean, amount: Long, moved: Long) {
-        val order = orders.getOrPut(template) { Order() }
+    private fun order(run: Run, order: Order, template: ItemStackTemplate, matches: (ItemStack) -> Boolean, amount: Long, moved: Long) {
         val now = run.level.gameTime
-        order.job?.let { job ->
-            val gone = job.cpuIsGone(run.level)
-            if (!job.isComplete && !gone) return
-            order.job = null
-            if (job.success) order.failures = 0 else fail(order, now, if (gone) CraftProblems.CPU_REMOVED else job.problem)
-        }
-        if (amount <= moved || now < order.retryAt) return
+        if (order.job != null || amount <= moved || now < order.retryAt) return
         val item = template.create()
         val room = room(run, item, (amount - moved).toInt())
-        if (room <= 0L) return
-        val inStorage = run.cards.sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(item.item), matches) }
+        if (room < amount - moved) return
+        val stored = run.cards.sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(item.item), matches) }
+        // What was made may have been taken by someone else.
+        order.made = minOf(order.made, stored)
+        val inStorage = if (settings.craft == CraftMode.ALWAYS) order.made else stored
         val count = TransferRules.toCraft(amount, moved, inStorage, room)
         if (count <= 0) return
         when (val result = BlockCraftSubmitter.submit(run.level, node.blockPos, item, count, channel)) {
             is BlockCraftSubmitter.Result.Submitted -> {
                 order.job = CraftOrder(run.level, result)
+                order.counts = settings.craft == CraftMode.ALWAYS
                 order.problem = null
             }
             BlockCraftSubmitter.Result.NoNetwork -> fail(order, now, CraftProblems.NO_CONTROLLER)

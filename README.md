@@ -21,7 +21,7 @@ that used to be built into the fork:
   tag, and use a different side for each direction.
 - **Advanced Transfer Card**: Insert, Extract or Stock between a block and the network, with the
   rule list, redstone and round-robin of the Export and Import Chests. Insert and Stock can also
-  order crafts for listed items storage lacks.
+  order crafts for listed items, only what storage lacks or always.
 - **Stock Manager**: keeps craftable items in stock, in groups with their own amount, batch
   size and on/off switch. It uses no more Crafting CPUs at once than you allow. Its screen is
   the Inventory Terminal, with its layouts and sorting, and the groups right of the grid.

@@ -2,6 +2,7 @@ package alsderda.advancednodes.craft
 
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.script.BlockCraftSubmitter
+import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.cpu.Operation
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
@@ -12,6 +13,9 @@ import net.minecraft.world.item.ItemStack
 class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submitted) {
     private val pending = submitted.pending
     private val cpu = submitted.cpuPos?.let { level.getBlockEntity(it) as? CraftingCoreBlockEntity }
+
+    /** How many it makes: a recipe only runs whole, so it can be more than was asked for. */
+    val makes: Long = CraftingHelper.currentPlan?.rootCount ?: 0L
 
     /** Why it failed. Only the CPU knows, and only until its next craft, so it is asked right then. */
     var problem = CraftProblems.explain(null)
