@@ -26,11 +26,10 @@ import java.util.function.Consumer
  * retagging keeps every binding. Only an Advanced Processing Storage indexes the tag for
  * Tags mode.
  *
- * The tag lives in the set's custom data under `recipeTag`, the key earlier fork builds
- * used on ordinary sets, so an upgraded set keeps its tag.
+ * The tag lives in the set's custom data under `recipeTag`.
  */
 object AdvancedProcessingSet {
-    /** Custom data key of the tag, shared with earlier fork builds' ordinary sets. */
+    /** Custom data key of the tag. */
     const val RECIPE_TAG_KEY = "recipeTag"
 
     /** Is [stack] an Advanced Processing Set? */
@@ -54,24 +53,19 @@ object AdvancedProcessingSet {
         RecipeMenuTag::class.java.cast(menu).advancedNodesEditTag(player, RecipeTags.normalize(raw))
     }
 
-    /** The tag line under Nodeworks' own tooltip: the tag of an Advanced set, or the
-     *  kept-but-unused tag an earlier fork build put on an ordinary set. */
+    /** An Advanced set's tag line under Nodeworks' own tooltip. */
     @JvmStatic
     fun appendTooltip(stack: ItemStack, tooltip: Consumer<Component>) {
+        if (!isAdvanced(stack)) return
         val tag = getRecipeTag(stack)
-        if (isAdvanced(stack)) {
-            tooltip.accept(
-                if (tag.isEmpty()) Component.translatable("tooltip.advanced_nodes.no_tag").withStyle(ChatFormatting.DARK_GRAY)
-                else Component.translatable("tooltip.advanced_nodes.tag", tag).withStyle(ChatFormatting.GRAY)
-            )
-            tooltip.accept(Component.translatable("tooltip.advanced_nodes.reset_hint").withStyle(ChatFormatting.DARK_GRAY))
-        } else if (tag.isNotEmpty()) {
-            tooltip.accept(Component.translatable("tooltip.advanced_nodes.legacy_tag", tag).withStyle(ChatFormatting.GOLD))
-        }
+        tooltip.accept(
+            if (tag.isEmpty()) Component.translatable("tooltip.advanced_nodes.no_tag").withStyle(ChatFormatting.DARK_GRAY)
+            else Component.translatable("tooltip.advanced_nodes.tag", tag).withStyle(ChatFormatting.GRAY)
+        )
+        tooltip.accept(Component.translatable("tooltip.advanced_nodes.reset_hint").withStyle(ChatFormatting.DARK_GRAY))
     }
 
-    /** The set's tag, or empty for none. Reads any Processing Set, so an ordinary set
-     *  carrying a tag from an earlier fork build answers too. */
+    /** The set's tag, or empty for none. */
     @JvmStatic
     fun getRecipeTag(stack: ItemStack): String {
         val data = stack.get(DataComponents.CUSTOM_DATA) ?: return ""

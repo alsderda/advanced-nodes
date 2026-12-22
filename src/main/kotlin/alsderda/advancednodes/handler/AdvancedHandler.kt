@@ -36,8 +36,7 @@ import net.minecraft.world.level.storage.ValueOutput
  * card, see [ParallelMode] and [alsderda.advancednodes.policy.PerCardDispatch]. Nodeworks'
  * own switch is on for it, so its one-job-per-Handler rule stands aside.
  *
- * Its settings live under the keys earlier fork builds used on the Multi-Processing
- * Handler (`tagMode`, `recipeTag`, `distributed`), so an upgraded block keeps them.
+ * Its settings are saved as `tagMode`, `recipeTag` and `distributed`.
  */
 class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBlockEntity) : TagHandler {
 
@@ -180,8 +179,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     }
 
     companion object {
-        /** The keys earlier fork builds saved these settings under, and Nodeworks still
-         *  keeps on its own Handler. */
+        /** Nodeworks declares these keys and reads them too, see the Mixin on its Handler. */
         const val KEY_TAG_MODE = MultiProcessingHandlerBlockEntity.KEY_TAG_MODE
         const val KEY_RECIPE_TAG = MultiProcessingHandlerBlockEntity.KEY_RECIPE_TAG
         const val KEY_DISTRIBUTED = MultiProcessingHandlerBlockEntity.KEY_DISTRIBUTED
