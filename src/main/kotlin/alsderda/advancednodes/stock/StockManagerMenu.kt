@@ -100,6 +100,9 @@ class StockManagerMenu(type: MenuType<*>, id: Int, private val inventory: Invent
     // ---- Client: what the server sent last, with a count to notice news by.
     var view = StockView(emptyList(), 1, 0, 0)
         private set
+    /** Whether [view] is the server's. It arrives after the screen opened. */
+    var loaded = false
+        private set
     var craftables: List<Craftable> = emptyList()
         private set
     var news = 0
@@ -107,6 +110,7 @@ class StockManagerMenu(type: MenuType<*>, id: Int, private val inventory: Invent
 
     fun receive(view: StockView) {
         this.view = view
+        loaded = true
         news++
     }
 

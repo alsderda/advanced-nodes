@@ -7,6 +7,7 @@ import alsderda.advancednodes.stock.StockManagerMenu
 import alsderda.advancednodes.stock.StockRules
 import alsderda.advancednodes.stock.StockState
 import alsderda.advancednodes.stock.StockView
+import damien.nodeworks.compat.AcsCompat
 import damien.nodeworks.compat.buttonNum
 import damien.nodeworks.compat.drawString
 import damien.nodeworks.compat.mouseX
@@ -32,29 +33,20 @@ import org.lwjgl.glfw.GLFW
  * a group opens its page, with its name, numbers and items, and a field that suggests items to add.
  */
 class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Component) :
-    AnScreen<StockManagerMenu>(menu, inventory, title, WIDTH, HEIGHT) {
+    AnScreen<StockManagerMenu>(menu, inventory, title, StockLayout.SMALLEST.width, StockLayout.SMALLEST.height) {
 
     companion object {
-        private const val PAD = 7
-        private const val COLUMNS = 9
-        private const val INNER = COLUMNS * 18 + ScrollPane.BAR_W + ScrollPane.GAP
-        private const val WIDTH = INNER + 2 * PAD
+        private const val PAD = StockLayout.PAD
+        private const val CELL = StockLayout.CELL
         private const val SEARCH_Y = 24
-        private const val GRID_Y = 42
-        private const val GRID_ROWS = 4
-        private const val BAR_Y = GRID_Y + GRID_ROWS * 18 + 4
-        private const val GROUPS_Y = BAR_Y + 19
-        private const val GROUP_H = 22
-        private const val GROUP_ROWS = 4
-        private const val HEIGHT = GROUPS_Y + GROUP_ROWS * GROUP_H + PAD
+        private const val GRID_Y = StockLayout.GRID_Y
+        private const val GROUP_H = StockLayout.GROUP_H
 
         private const val NAME_Y = 24
         private const val NUMBERS_Y = 43
         private const val ADD_Y = 62
-        private const val ITEMS_Y = 80
-        private const val ITEM_H = 20
-        private const val ITEM_ROWS = 6
-        private const val BUTTONS_Y = ITEMS_Y + ITEM_ROWS * ITEM_H + 5
+        private const val ITEMS_Y = StockLayout.ITEMS_Y
+        private const val ITEM_H = StockLayout.ITEM_H
         private const val SUGGESTIONS = 6
         private const val SUGGESTION_H = 18
 
@@ -74,7 +66,8 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
     private val names = HashMap<ItemStackTemplate, Pair<ItemStack, String>>()
     private fun shown(item: ItemStackTemplate) = names.getOrPut(item) { item.create().let { it to it.hoverName.string } }
 
-    private val grid = ScrollPane(18)
+    private var layout = StockLayout.SMALLEST
+    private val grid = ScrollPane(CELL)
     private val groupList = ScrollPane(GROUP_H)
     private val itemList = ScrollPane(ITEM_H)
     override val panes get() = if (page == null) listOf(grid, groupList) else listOf(itemList)
@@ -93,6 +86,9 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
     private var deleteAsked = false
     private var dragged: Entry? = null
 
+    private val maxCpus = SyncedNumber()
+    private var cpuField: ScrollableCountField? = null
+
     private var addField: EditBox? = null
     private var addText = ""
     private var suggestOpen = false
@@ -106,8 +102,18 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
 
     // ---- Layout -------------------------------------------------------------
 
+    override fun init() {
+        val topItem = grid.first * layout.columns
+        layout = StockLayout.of(width, height)
+        AcsCompat.setImageSize(this, layout.width, layout.height)
+        super.init()
+        // Another number of columns moves the items to other rows.
+        grid.first = topItem / layout.columns
+    }
+
     override fun build() {
         addField = null
+        cpuField = null
         val group = group(page)
         if (group == null) {
             page = null
@@ -117,29 +123,33 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
     }
 
     private fun buildMain() {
-        textField(PAD, SEARCH_Y, INNER - 18, "Search", search) {
+        textField(PAD, SEARCH_Y, layout.inner - 18, "Search", search) {
             search = it
             grid.first = 0
             groupList.first = 0
             filter()
         }
-        add(ChoiceButton(leftPos + PAD + INNER - 16, topPos + SEARCH_Y - 1, 16, 16, "G", searchGroups) {
+        add(ChoiceButton(leftPos + PAD + layout.inner - 16, topPos + SEARCH_Y - 1, 16, 16, "G", searchGroups) {
             searchGroups = !searchGroups
             rebuildWidgets()
         }) {
             if (searchGroups) listOf("Searches groups too", "Shows the groups with a matching name or item") else listOf("Searches only the items above", "Click to search the groups too")
         }
-        grid.place(leftPos + PAD, topPos + GRID_Y, INNER, GRID_ROWS)
-        add(ScrollableCountField(font, leftPos + PAD + 58, topPos + BAR_Y + 1, 24, 14, menu.view.maxCpus) {
-            if (it != menu.view.maxCpus) send(StockAction.CPUS, number = it)
-        }.also { it.setValueBounds(1, StockRules.MAX_CPUS) }) {
+        grid.place(leftPos + PAD, topPos + GRID_Y, layout.inner, layout.gridRows)
+        // Hidden until the server sent the number, which is after the screen opened.
+        cpuField = add(ScrollableCountField(font, leftPos + PAD + 58, topPos + layout.barY + 1, 24, 14, maxCpus.value ?: 1) {
+            if (maxCpus.edit(it)) send(StockAction.CPUS, number = it)
+        }.also {
+            it.setValueBounds(1, StockRules.MAX_CPUS)
+            it.visible = maxCpus.value != null
+        }) {
             listOf("CPUs it may use at once", "Orders running: ${menu.view.running}", "Crafting CPUs on the network: ${menu.view.cpus}")
         }
-        add(ChoiceButton(leftPos + PAD + INNER - 60, topPos + BAR_Y, 60, 16, "+ Group") {
+        add(ChoiceButton(leftPos + PAD + layout.inner - 60, topPos + layout.barY, 60, 16, "+ Group") {
             awaitingNewer = menu.view.groups.maxOfOrNull { it.group.id } ?: 0
             send(StockAction.NEW)
         }.also { it.active = menu.view.groups.size < StockRules.MAX_GROUPS }) { listOf("Add a group") }
-        groupList.place(leftPos + PAD, topPos + GROUPS_Y, INNER, GROUP_ROWS)
+        groupList.place(leftPos + PAD, topPos + layout.groupsY, layout.inner, layout.groupRows)
     }
 
     private fun buildGroup(group: StockView.Group) {
@@ -148,25 +158,25 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
         var stock = g.stock
         var batch = g.batch
         fun edit() = send(StockAction.EDIT, g.id, name, stock, batch)
-        textField(PAD, NAME_Y, INNER - 42, "Name", name, StockRules.MAX_NAME) { if (it != name) { name = it; edit() } }
-        add(ChoiceButton(leftPos + PAD + INNER - 40, topPos + NAME_Y - 1, 40, 16, if (g.enabled) "On" else "Off", g.enabled) {
+        textField(PAD, NAME_Y, layout.inner - 42, "Name", name, StockRules.MAX_NAME) { if (it != name) { name = it; edit() } }
+        add(ChoiceButton(leftPos + PAD + layout.inner - 40, topPos + NAME_Y - 1, 40, 16, if (g.enabled) "On" else "Off", g.enabled) {
             send(StockAction.TOGGLE, g.id)
         }) { listOf(if (g.enabled) "On" else "Off", "Click to turn this group ${if (g.enabled) "off" else "on"}") }
         add(ScrollableCountField(font, leftPos + PAD + 30, topPos + NUMBERS_Y, 50, 14, stock) { if (it != stock) { stock = it; edit() } }.also {
             it.setValueBounds(1, StockRules.MAX_STOCK)
         }) { listOf("Keep this many of each item", "Scroll to change it") }
-        add(ScrollableCountField(font, leftPos + PAD + INNER - 50, topPos + NUMBERS_Y, 50, 14, batch) { if (it != batch) { batch = it; edit() } }.also {
+        add(ScrollableCountField(font, leftPos + PAD + layout.inner - 50, topPos + NUMBERS_Y, 50, 14, batch) { if (it != batch) { batch = it; edit() } }.also {
             it.setValueBounds(1, StockRules.MAX_BATCH)
         }) { listOf("Craft this many at a time", "One batch is ordered whenever there are fewer than to keep") }
-        addField = textField(PAD, ADD_Y, INNER, "Add an item", addText) {
+        addField = textField(PAD, ADD_Y, layout.inner, "Add an item", addText) {
             addText = it
             suggested = 0
             suggestOpen = true
             suggest()
         }
-        itemList.place(leftPos + PAD, topPos + ITEMS_Y, INNER, ITEM_ROWS)
-        add(ChoiceButton(leftPos + PAD, topPos + BUTTONS_Y, 60, 16, "Back") { open(null) })
-        add(ChoiceButton(leftPos + PAD + INNER - 80, topPos + BUTTONS_Y, 80, 16, if (deleteAsked) "Really delete?" else "Delete group", deleteAsked) {
+        itemList.place(leftPos + PAD, topPos + ITEMS_Y, layout.inner, layout.itemRows)
+        add(ChoiceButton(leftPos + PAD, topPos + layout.buttonsY, 60, 16, "Back") { open(null) })
+        add(ChoiceButton(leftPos + PAD + layout.inner - 80, topPos + layout.buttonsY, 80, 16, if (deleteAsked) "Really delete?" else "Delete group", deleteAsked) {
             if (deleteAsked) {
                 send(StockAction.DELETE, g.id)
                 open(null)
@@ -190,6 +200,7 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
 
     override fun containerTick() {
         super.containerTick()
+        syncCpus()
         if (seenNews == menu.news) return
         val newer = awaitingNewer?.let { before -> menu.view.groups.firstOrNull { it.group.id > before } }
         when {
@@ -203,6 +214,16 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
             page != null && group(page)?.group?.enabled != shownEnabled && focused !is EditBox -> rebuildWidgets()
             else -> refresh()
         }
+    }
+
+    private fun syncCpus() {
+        if (!menu.loaded) return
+        maxCpus.tick(menu.view.maxCpus)
+        val field = cpuField ?: return
+        // Someone may be typing in it.
+        if (field.isFocused) return
+        maxCpus.value?.let { field.setCurrentValue(it) }
+        field.visible = true
     }
 
     private var shownEnabled: Boolean? = null
@@ -220,7 +241,7 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
     private fun filter() {
         val query = search.lowercase().trim()
         gridItems = if (query.isEmpty()) free else free.filter { StockRules.matches(it.search, query) }
-        grid.rows = (gridItems.size + COLUMNS - 1) / COLUMNS
+        grid.rows = (gridItems.size + layout.columns - 1) / layout.columns
         groups = if (query.isEmpty() || !searchGroups) menu.view.groups else menu.view.groups.filter { g ->
             StockRules.matches(g.group.name.lowercase(), query) || g.items.any { found(it, query) }
         }
@@ -261,11 +282,11 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
     }
 
     private fun drawMain(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
-        NineSlice.drawSlotGrid(graphics, grid.x, grid.y, COLUMNS, GRID_ROWS)
+        NineSlice.drawSlotGrid(graphics, grid.x, grid.y, layout.columns, layout.gridRows)
         grid.forEachShown { row, y ->
-            for (column in 0 until COLUMNS) {
-                val entry = gridItems.getOrNull(row * COLUMNS + column) ?: break
-                val x = grid.x + column * 18 + 1
+            for (column in 0 until layout.columns) {
+                val entry = gridItems.getOrNull(row * layout.columns + column) ?: break
+                val x = grid.x + column * CELL + 1
                 if (entry.craftable.item == dragged?.craftable?.item) continue
                 graphics.renderItem(entry.stack, x, y + 1)
             }
@@ -283,7 +304,7 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
             if (dragged == null) tooltip(listOf(entry.name, "In storage: ${entry.craftable.stored}", "Drag onto a group to keep it in stock"))
         }
 
-        label(graphics, "Max CPUs", PAD + 1, BAR_Y + 5)
+        label(graphics, "Max CPUs", PAD + 1, layout.barY + 5)
 
         NineSlice.PANEL_INSET.draw(graphics, groupList.x - 1, groupList.y - 1, groupList.w + 2, groupList.h + 2)
         val hovered = groupList.rowAt(mouseX, mouseY)
@@ -302,7 +323,7 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
         if (g.group.enabled) Icons.CHECKMARK.draw(graphics, x + 4, y + 6, 10)
         val query = search.lowercase().trim()
         val items = if (query.isEmpty() || !searchGroups) g.items else g.items.sortedBy { if (found(it, query)) 0 else 1 }
-        val icons = items.take(4)
+        val icons = items.take(layout.columns - 5)
         val iconsX = x + groupList.w - 2 - icons.size * 17
         icons.forEachIndexed { n, item -> graphics.renderItem(shown(item.item).first, iconsX + n * 17, y + 3) }
         val width = iconsX - x - 22
@@ -327,7 +348,7 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
 
     private fun drawGroup(graphics: GuiGraphicsExtractor, g: StockView.Group, mouseX: Int, mouseY: Int) {
         label(graphics, "Keep", PAD + 1, NUMBERS_Y + 4)
-        label(graphics, "Batch", PAD + INNER - 82, NUMBERS_Y + 4)
+        label(graphics, "Batch", PAD + layout.inner - 82, NUMBERS_Y + 4)
         NineSlice.PANEL_INSET.draw(graphics, itemList.x - 1, itemList.y - 1, itemList.w + 2, itemList.h + 2)
         val hovered = if (dropdownRow(mouseX, mouseY) == null) itemList.rowAt(mouseX, mouseY) else null
         itemList.forEachShown { i, y ->
@@ -367,9 +388,9 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
         if (page == null) {
             // Over the item icons.
             grid.forEachShown { row, y ->
-                for (column in 0 until COLUMNS) {
-                    val entry = gridItems.getOrNull(row * COLUMNS + column) ?: break
-                    if (entry.craftable.item != dragged?.craftable?.item && entry.craftable.stored > 0) count(graphics, entry.craftable.stored, grid.x + column * 18 + 1, y + 1)
+                for (column in 0 until layout.columns) {
+                    val entry = gridItems.getOrNull(row * layout.columns + column) ?: break
+                    if (entry.craftable.item != dragged?.craftable?.item && entry.craftable.stored > 0) count(graphics, entry.craftable.stored, grid.x + column * CELL + 1, y + 1)
                 }
             }
             dragged?.let { graphics.renderItem(it.stack, mouseX - 8, mouseY - 8) }
@@ -398,7 +419,7 @@ class StockManagerScreen(menu: StockManagerMenu, inventory: Inventory, title: Co
 
     private fun gridAt(mx: Int, my: Int): Entry? {
         val row = grid.rowAt(mx, my) ?: return null
-        return gridItems.getOrNull(row * COLUMNS + (mx - grid.x) / 18)
+        return gridItems.getOrNull(row * layout.columns + (mx - grid.x) / CELL)
     }
 
     /** The line of the open suggestion list at the mouse. */
