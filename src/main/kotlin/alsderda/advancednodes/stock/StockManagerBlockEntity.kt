@@ -3,7 +3,6 @@ package alsderda.advancednodes.stock
 import alsderda.advancednodes.card.TransferRules
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
-import alsderda.advancednodes.craft.IngredientWait
 import alsderda.advancednodes.registry.AnBlockEntities
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.compat.getBlockPosList
@@ -46,7 +45,7 @@ enum class StockState(val text: String) {
     UNKNOWN("Not counted yet"),
     STOCKED("In stock"),
     CRAFTING("Crafting"),
-    WAITING("Waiting to craft"),
+    WAITING("Waiting for a CPU"),
     PROBLEM("Problem");
 
     companion object {
@@ -164,7 +163,6 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
                 // The CPU loaded anew and goes on with it, its plan is found below.
                 !job.isComplete -> {}
                 job.success -> status.failures = 0
-                job.wasRobbed && status.failures == 0 -> status.failures = 1
                 else -> fail(status, now, job.problem)
             }
         }
@@ -189,11 +187,6 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         // [plans] can be from a slightly older look at the network than the order will use.
         if (plans(level, NetworkDiscovery.discoverNetwork(level, worldPosition)).any { it.rootItemId == id }) {
             status.state = StockState.CRAFTING
-            return
-        }
-        if (IngredientWait.mustWait(level, snapshot, item.create(), amount)) {
-            status.state = StockState.WAITING
-            status.retryAt = now + IngredientWait.TICKS
             return
         }
         when (val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), amount, ChannelFilter.All)) {

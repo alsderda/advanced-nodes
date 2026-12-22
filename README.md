@@ -105,6 +105,8 @@ in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They c
 - in a running network: real crafts through a Crafting Card, and through an Advanced one by
   tag in a furnace, using two sides
 - in a running network: the Stock Manager's groups, its CPU limit and the problems it reports
+- in a running network: crafts taking their ingredients at the start, and giving them back when
+  cancelled or when their CPU breaks
 - storage, terminal, node and legacy-handler upgrades, the block entity type switch, and settings saved
   under the old keys
 - tag routing: resolution, duplicate claims, name bindings outranking tags, retag,
@@ -180,8 +182,11 @@ Advanced Nodes changes the fork with NeoForge Mixins declared in
   Two Stock Managers on one network don't know about each other's items. It opens Nodeworks'
   own Inventory Terminal menu and screen. Mixins limit the grid to craftable items without a
   group, give it the room of the crafting grid and player inventory, and add the groups at its right.
-  An order waits while a running craft has yet to take stored items that both need, as the plan
-  would count them twice. The Advanced Transfer Card waits the same way.
+- **Ingredients.** Nodeworks plans a craft with stored items but takes them only after the
+  pull's delay, up to 16 seconds on a CPU without cooling, so two crafts could count on the
+  same items and one failed. A Mixin on `CpuOpExecutor` collects them when the craft starts.
+  The delay stays the same. This holds for every craft on the network, and a pull saves that it
+  is collected, so a reload doesn't take its items twice.
 
 No access transformers are used. Item movement, execution and recovery stay in Nodeworks.
 

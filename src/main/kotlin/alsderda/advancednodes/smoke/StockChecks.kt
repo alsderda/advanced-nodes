@@ -1,5 +1,6 @@
 package alsderda.advancednodes.smoke
 
+import alsderda.advancednodes.bridge.EarlyPull
 import alsderda.advancednodes.card.CraftingCardRuntime
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.craft.CraftProblems
@@ -23,25 +24,34 @@ import alsderda.advancednodes.stock.StockViewer
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.card.InstructionSet
+import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
+import damien.nodeworks.script.BlockCraftSubmitter
+import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.cpu.CpuRules
+import damien.nodeworks.script.cpu.Operation
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.registries.Registries
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.FakePlayerFactory
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent
 import net.neoforged.neoforge.network.connection.ConnectionType
 
 /** The Stock Manager in a running network, and one left for the reload run. */
@@ -182,8 +192,9 @@ internal object StockChecks {
         check("a CPU with too little storage is reported", net.runUntil(100) { title() == "CPU storage too small" }) { told() }
         keep(4)
         check("an order starts again", net.runUntil(100) { entity.running == 1 }) { told() }
+        (net.level.getBlockEntity(NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus.single().pos) as CraftingCoreBlockEntity).clearBufferComponentAware()
+        check("a craft that fails on the CPU says why", net.runUntil(1500) { title() == "Ingredients ran out" }) { told() }
         net.storage.clearContent()
-        check("a craft that fails on the CPU says why", net.runUntil(400) { title() == "Missing 1× Oak Log" }) { told() }
         net.storage.setItem(0, ItemStack(LOG, 16))
         keep(4)
         net.runUntil(100) { entity.running == 1 }
@@ -210,13 +221,13 @@ internal object StockChecks {
         repeat(5) {
             val orders = HashSet<Any>()
             entity.change(StockSettings())
-            net.runUntil(1000) { plans(net).all { it.isEmpty() } }
+            net.runUntil(4000) { plans(net).all { it.isEmpty() } }
             net.storage.clearContent()
             net.storage.setItem(0, ItemStack(LOG, 16))
             net.storage.setItem(1, ItemStack(PLANKS, 4))
             val items = listOf(Items.STICK, Items.CRAFTING_TABLE)
             entity.change(StockSettings(items.mapIndexed { i, item -> StockGroup(i + 1, "$item", stock = 1, batch = 1, items = listOf(key(item))) }, 2))
-            net.runUntil(1500) {
+            net.runUntil(4000) {
                 for (item in items) entity.status(key(item))?.let { if (it.state == StockState.PROBLEM) failed += "$item: ${it.problem}" }
                 for (info in NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus) {
                     (net.level.getBlockEntity(info.pos) as CraftingCoreBlockEntity).scheduler.currentPlan?.let { orders += System.identityHashCode(it) }
@@ -228,10 +239,75 @@ internal object StockChecks {
         }
         check("orders at once don't plan with the same items", failed.isEmpty()) { failed.distinct() }
         entity.change(StockSettings())
-        net.runUntil(1000) { plans(net).all { it.isEmpty() } }
+        net.runUntil(4000) { plans(net).all { it.isEmpty() } }
+        early(net)
         net.level.removeBlock(cpu, false)
         net.level.removeBlock(cpu.west(), false)
         instructions.setItem(2, ItemStack.EMPTY)
+    }
+
+    /** Nodeworks' own crafts, without a Stock Manager: a CPU holds its ingredients from the start. */
+    private fun early(net: LiveNetwork) {
+        fun fill() {
+            net.storage.clearContent()
+            net.storage.setItem(0, ItemStack(LOG, 16))
+            net.storage.setItem(1, ItemStack(PLANKS, 4))
+        }
+        fun submit(item: Item) = BlockCraftSubmitter.submit(net.level, net.freePos, ItemStack(item), 1, ChannelFilter.All) as BlockCraftSubmitter.Result.Submitted
+        fun cpu(job: BlockCraftSubmitter.Result.Submitted) = net.level.getBlockEntity(job.cpuPos!!) as CraftingCoreBlockEntity
+        fun left() = "${net.storage.count(PLANKS)} planks, ${net.storage.count(LOG)} logs, plans ${plans(net)}"
+        fun idle() = net.runUntil(4000) { plans(net).all { it.isEmpty() } }
+
+        fill()
+        val sticks = submit(Items.STICK)
+        check("a craft takes its ingredients at once", net.storage.count(PLANKS) == 2 && cpu(sticks).getBufferCount("minecraft:oak_planks") == 2L) { left() }
+        val table = submit(Items.CRAFTING_TABLE)
+        check("a craft in the same tick makes what is missing", net.storage.count(PLANKS) == 0 && net.storage.count(LOG) == 15) { left() }
+        val saved = cpu(sticks).scheduler.currentPlan!!.ops.map { op ->
+            val tag = CompoundTag().also { op.saveToNBT(it, net.level.registryAccess()) }
+            (Operation.loadFromNBT(tag, net.level.registryAccess()) as Any) as EarlyPull
+        }
+        check("collected pulls are saved, other steps aren't", saved.map { it.advancedNodesCollected } == listOf(true, false, false))
+        val delay = CpuRules.opCost(cpu(sticks).throttle, CpuRules.PULL_BASE_COST)
+        net.run(delay - 5)
+        val before = cpu(sticks).scheduler.completedOpIds.size
+        net.run(10)
+        check("the pull still takes its time", before == 0 && cpu(sticks).scheduler.completedOpIds.size == 1) { "$delay ticks, $before steps before, ${cpu(sticks).scheduler.completedOpIds.size} after" }
+        check("both crafts finish", idle() && sticks.pending.success && table.pending.success) { left() }
+        check("nothing is lost or doubled", net.storage.count(Items.STICK) == 4 && net.storage.count(Items.CRAFTING_TABLE) == 1 &&
+            net.storage.count(PLANKS) == 2 && net.storage.count(LOG) == 15) { left() }
+
+        fill()
+        cpu(submit(Items.CRAFTING_TABLE)).cancelJob()
+        check("a cancelled craft gives its ingredients back", net.storage.count(PLANKS) == 4 && net.storage.count(LOG) == 16 && idle()) { left() }
+
+        // A second craft on a busy CPU takes nothing until it is its turn.
+        fill()
+        val first = submit(Items.STICK)
+        val second = CraftingHelper.craft("minecraft:stick", 1, net.level, NetworkDiscovery.discoverNetwork(net.level, net.freePos), cpuPos = first.cpuPos)
+        check("a queued craft waits for its turn", second != null && net.storage.count(PLANKS) == 2 && cpu(first).scheduler.queuedPlans.size == 1) { left() }
+        check("a queued craft finishes", idle() && first.pending.success && second?.pendingJob?.success == true &&
+            net.storage.count(Items.STICK) == 8 && net.storage.count(PLANKS) == 0) { left() }
+
+        // Its plan is older than its start, so what it counted on can be gone.
+        fill()
+        val running = submit(Items.STICK)
+        val stale = CraftingHelper.craft("minecraft:crafting_table", 1, net.level, NetworkDiscovery.discoverNetwork(net.level, net.freePos), cpuPos = running.cpuPos)
+        net.storage.setItem(1, ItemStack(PLANKS, 1))
+        check("a craft that comes up short fails and gives back what it took", idle() && running.pending.success && stale?.pendingJob?.success == false &&
+            net.storage.count(PLANKS) == 1) { left() }
+
+        fill()
+        val broken = submit(Items.STICK).cpuPos!!
+        val dropped = ArrayList<ItemStack>()
+        val listener = java.util.function.Consumer<EntityJoinLevelEvent> { e -> (e.entity as? ItemEntity)?.let { dropped += it.item.copy() } }
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent::class.java, listener)
+        net.level.destroyBlock(broken, false)
+        NeoForge.EVENT_BUS.unregister(listener)
+        check("a broken CPU drops what it took", dropped.filter { it.item === PLANKS }.sumOf { it.count } == 2 && net.storage.count(PLANKS) == 2) { "$dropped, ${left()}" }
+        SmokeScenarios.place(net.level, broken, ModBlocks.CRAFTING_CORE.defaultBlockState())
+        net.run(40)
+        net.storage.clearContent()
     }
 
     private fun plans(net: LiveNetwork) = NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus.map { info ->
@@ -248,7 +324,7 @@ internal object StockChecks {
         net.node.setStack(Direction.UP, 0, ItemStack(AnItems.CRAFTING_CARD).also { CraftingCardSettings.set(it, CraftingCardSettings(listOf("kept"))) })
         net.storage.setItem(0, ItemStack(LOG, 16))
         manager(net).change(StockSettings(listOf(StockGroup(1, "Wood", stock = 1, batch = 4, items = listOf(key(PLANKS)))), 2))
-        check("an order runs when the server stops", net.runUntil(100) { manager(net).running == 1 } && net.storage.count(PLANKS) == 0)
+        check("an order runs when the server stops", net.runUntil(100) { manager(net).running == 1 } && net.storage.count(PLANKS) == 0 && net.storage.count(LOG) == 15)
     }
 
     fun reloaded(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
@@ -260,7 +336,10 @@ internal object StockChecks {
         check("reload: the Crafting Card keeps its recipes", net.runUntil(20) { net.node.runtime(Direction.UP, 0) is CraftingCardRuntime } &&
             CraftingCardSettings.of(net.node.getStack(Direction.UP, 0)).recipes == listOf("kept"))
         // On a third run the order is long done and the counts are the same.
-        check("reload: the running order finishes", net.runUntil(4000) { net.storage.count(PLANKS) == 4 }) { "${net.storage.count(PLANKS)} planks, ${net.storage.count(LOG)} logs" }
+        var fewest = net.storage.count(LOG)
+        val finished = net.runUntil(4000) { fewest = minOf(fewest, net.storage.count(LOG)); net.storage.count(PLANKS) == 4 }
+        check("reload: ingredients aren't taken twice", fewest == 15) { "$fewest logs" }
+        check("reload: the running order finishes", finished) { "${net.storage.count(PLANKS)} planks, ${net.storage.count(LOG)} logs" }
         check("reload: the CPU is done with it", net.runUntil(4000) { entity.running == 0 }) { plans(net) }
         net.run(100)
         check("reload: nothing is ordered twice", net.storage.count(PLANKS) == 4 && net.storage.count(LOG) == 15 && entity.running == 0) {

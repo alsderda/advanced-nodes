@@ -29,7 +29,10 @@ object ForkCheck {
         "damien/nodeworks/script/cpu/BlockProcessingHandler\$Machine" to listOf("slots", "topPriority"),
         "damien/nodeworks/script/cpu/BlockProcessingHandler\$StepSlot" to listOf("cards", "key", "ingredient", "perBatch"),
         "damien/nodeworks/script/cpu/StepOutcome" to listOf("getSent()", "getFull()", "getLost()", "getRetryAfter()"),
-        "damien/nodeworks/script/cpu/CpuOpExecutor" to listOf("executeProcess()", "exclusiveHandlerFor()"),
+        "damien/nodeworks/script/cpu/CpuOpExecutor" to listOf("executeProcess()", "exclusiveHandlerFor()",
+            "onPlanStarted()", "execute()", "executePull()", "cachedSnapshot", "insideTick"),
+        "damien/nodeworks/script/cpu/Operation" to listOf("saveToNBT()"),
+        "damien/nodeworks/script/cpu/Operation\$Companion" to listOf("loadFromNBT()"),
         "damien/nodeworks/network/NetworkDiscovery" to listOf("discoverNetwork()"),
         "damien/nodeworks/script/cpu/HandlerReservations" to listOf("holder()", "reserve()"),
         "damien/nodeworks/block/entity/CraftingCoreBlockEntity" to

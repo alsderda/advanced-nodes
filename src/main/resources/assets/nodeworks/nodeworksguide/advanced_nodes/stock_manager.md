@@ -38,9 +38,8 @@ groups too.
 - A group with a problem says so in red. Open it to see what's wrong with which item, and point at
   the item for what to do about it.
 - The buttons at the right of an open group sort its items by name or by status, and show only
-  the items with a problem, waiting to craft, being crafted or in stock.
+  the items with a problem, waiting for a CPU, being crafted or in stock.
 - **Back**, Escape or the back button of the mouse over an open group leads back to the list.
-- An order waits while another craft has yet to take stored items that both need.
 - An item can be in one group.
 
 <Recipe id="advanced_nodes:stock_manager" />
