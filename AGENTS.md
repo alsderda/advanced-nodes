@@ -1,13 +1,15 @@
 # Notes for AI agents
 
-Advanced Nodes is a NeoForge add-on for the alsderda fork of Nodeworks. Build and test commands:
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Advanced Nodes is a NeoForge add-on for the official Nodeworks, one exact version of it. Build and test commands, and
+how the Nodeworks patches work: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Nodeworks
 
-- **Only the add-on is developed here.** Change Nodeworks' behaviour through Mixins in this repo, and list every class
-  and member they target in `ForkCheck.kt`. Never bundle Nodeworks.
-- **New fork revision:** update `nodeworks_fork_revision` in `gradle.properties` and `FORK_REVISION` in `BuildInfo.kt`.
+- **Keep the two kinds of changes apart.** A fix or performance improvement to Nodeworks itself is a patch in
+  `nodeworks-patches/patches`, one per fix. What the add-on's own features need is a Mixin in `src/main/java`.
+- **Patches stand alone:** they never mention the add-on, so each could go to the original project as it is.
+- **Don't bundle Nodeworks:** our jar holds only the classes the patches change. Players install Nodeworks themselves.
+- **New Nodeworks release:** follow the steps in docs/DEVELOPMENT.md.
 - **Original Nodeworks:** never open or touch a PR or issue there unless the owner says so.
 
 ## Code and docs

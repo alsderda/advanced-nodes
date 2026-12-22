@@ -16,3 +16,6 @@ hs_err_*.log
 
 # Local Claude Code settings
 .claude/
+
+# Nodeworks checked out to edit its patches
+nodeworks-patches/workspace/

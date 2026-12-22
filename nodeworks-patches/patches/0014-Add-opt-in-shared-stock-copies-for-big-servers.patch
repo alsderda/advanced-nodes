@@ -1,0 +1,984 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 14:49:52 +0100
+Subject: [PATCH] Add opt-in shared stock copies for big servers
+
+Stockers can count from a copy of a storage that they share. Off by default.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index c1257490d8d07c14bdc1adc93b7955a3cb2434df..7d868a2e130b075b2906e0e9f739ad7e55812403 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -313,12 +313,31 @@ interface StorageService {
+     /** [countStacksByPredicate] for stacks of one of [items] only. A caller that knows
+      *  which items it counts (a stocker keeping one item) passes them, and a backend
+      *  with an index by item (AE2) looks at those items' entries alone instead of
+-     *  testing every type the storage holds. [filter] still decides each stack. */
++     *  testing every type the storage holds. [filter] still decides each stack. Live. */
+     fun countStacksOfItems(
+         storage: ItemStorageHandle,
+         items: Set<net.minecraft.world.item.Item>,
+         filter: (ItemStack) -> Boolean,
+-    ): Long = countStacksByPredicate(storage) { it.item in items && filter(it) }
++    ): Long = countStock(storage, items, null, filter).count
++
++    /** [countStacksOfItems], but a non-null [maxAgeTicks] lets a backend answer from a
++     *  shared copy of the storage's contents up to that many ticks old, 0 meaning a copy
++     *  made this tick (see [damien.nodeworks.script.ServerSafetySettings.exactStockerCounts]).
++     *  null counts live. The AE2 backend keeps such a copy when exactStockerCounts is off,
++     *  the NeoForge one when exactStockerCountsOtherStorages is off. The answer says
++     *  whether it came from such a copy, so the caller knows to count live before acting. */
++    fun countStock(
++        storage: ItemStorageHandle,
++        items: Set<net.minecraft.world.item.Item>,
++        maxAgeTicks: Long?,
++        filter: (ItemStack) -> Boolean,
++    ): StockCount = StockCount(countStacksByPredicate(storage) { it.item in items && filter(it) }, fromCopy = false)
++
++    /** Once per server tick: drop shared stock copies nobody read within their age. */
++    fun tickAgedCopies() {}
++
++    /** Drop every shared stock copy (server stopping). */
++    fun clearAgedCopies() {}
+ 
+     /** Each component variant of [item] the storage holds, with its count. Like
+      *  [findAllItemInfo] for one id, but a backend indexed by item (AE2) visits only
+@@ -822,3 +841,8 @@ interface ModStateService {
+     /** Get the ScriptEngine at a specific terminal position, or null. */
+     fun getScriptEngine(level: ServerLevel, pos: BlockPos): Any? = null
+ }
++
++/** A [StorageService.countStock] answer. [fromCopy] is true when it was read from a shared
++ *  copy that may miss changes since the copy was made (Nodeworks' own moves included for
++ *  non-AE2 storage), false when it was counted live. */
++class StockCount(val count: Long, val fromCopy: Boolean)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 91105fd1142cf8a876fb31a6233c19b1ee66748c..5b0dc57879d4598a052613f0420728ba7876c732 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -73,6 +73,12 @@ object NetworkStorageHelper {
+         /** When set, only stacks of these items can pass [predicate], so storage
+          *  indexed by item counts just their entries. */
+         items: Set<net.minecraft.world.item.Item>? = null,
++        /** With [items]: how old a copy of a storage's contents may answer, see
++         *  [PlatformServices.storage]'s countStacksOfItems. */
++        maxAgeTicks: Long? = null,
++        /** When set, each storage that answered from a copy made on an earlier tick is
++         *  added here with its answer (see StorageService.countStock). */
++        agedParts: MutableList<Pair<ItemStorageHandle, Long>>? = null,
+     ): Long {
+         var total = 0L
+         val visited = HashSet<BlockPos>()
+@@ -81,8 +87,11 @@ object NetworkStorageHelper {
+             val cap = card.capability as? StorageSideCapability ?: continue
+             if (!visited.add(cap.adjacentPos)) continue
+             val storage = getStorage(level, card) ?: continue
+-            total += if (items != null) PlatformServices.storage.countStacksOfItems(storage, items, predicate)
+-                else PlatformServices.storage.countStacksByPredicate(storage, predicate)
++            total += if (items != null) {
++                val answer = PlatformServices.storage.countStock(storage, items, maxAgeTicks, predicate)
++                if (agedParts != null && answer.fromCopy) agedParts.add(storage to answer.count)
++                answer.count
++            } else PlatformServices.storage.countStacksByPredicate(storage, predicate)
+         }
+         return total
+     }
+@@ -93,7 +102,8 @@ object NetworkStorageHelper {
+         predicate: (net.minecraft.world.item.ItemStack) -> Boolean,
+         channel: ChannelFilter = ChannelFilter.All,
+         items: Set<net.minecraft.world.item.Item>? = null,
+-    ): Int = countItems(level, snapshot, predicate, channel, items)
++        maxAgeTicks: Long? = null,
++    ): Int = countItems(level, snapshot, predicate, channel, items, maxAgeTicks)
+         .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+ 
+     /** Int-saturating [countItems]. Modded storage can report counts past
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
+index 34750465bda4b4a2294550c5a3910e61306429c9..dac19f4a9d993eaefd9d1581585d7ade5a96a8ed 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
+@@ -127,6 +127,29 @@ data class ServerSafetySettings(
+      *  slow enough that even [maxItemsMovedPerTickPerNetwork] items take too long. */
+     val maxItemMoveMsPerTickPerNetwork: Long = 10,
+ 
++    /** Only affects AE2 (ME) storage: every other storage is always counted live.
++     *
++     *  Whether stockers count their stock live on every run. When false, a stocker
++     *  keeping exact items (every `:ensure` and `:craft`) in an ME network reads a
++     *  copy of that network's inventory up to [stockerCountMaxAgeTicks] old, shared
++     *  by every stocker on it, so the ME system rebuilds its inventory view once per
++     *  that many ticks instead of on every tick a stocker runs. Nodeworks' own moves
++     *  and crafts update the copy at once, only outside changes (players, other mods)
++     *  show up late. Other storages are always counted live. */
++    val exactStockerCounts: Boolean = true,
++
++    /** How old, in ticks, a shared inventory copy may get when [exactStockerCounts]
++     *  (AE2) or [exactStockerCountsOtherStorages] (everything else) is off. */
++    val stockerCountMaxAgeTicks: Int = 20,
++
++    /** Like [exactStockerCounts], for every storage that is not AE2: chests, drawers,
++     *  storage controllers. When false, stockers keeping exact items share a copy of each
++     *  such storage's contents up to [stockerCountMaxAgeTicks] old instead of each walking
++     *  every slot on every run. Unlike the AE2 copy, Nodeworks' own moves show up only
++     *  when the copy is next made. A stocker counts live again before it moves or crafts
++     *  anything, so this only delays when it notices a change. */
++    val exactStockerCountsOtherStorages: Boolean = true,
++
+     /** Max simultaneously-registered callbacks per kind, per engine. Each kind
+      *  (scheduler tasks, redstone handlers, observer handlers, processing
+      *  handlers, presets) has its own counter. The 257th `scheduler:tick(...)`
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt
+index dd6ae107e22abf91979aa265cf245c35f8bed282..280f25981ae5cbac746cabf1b90e34035bb85e06 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt
+@@ -66,6 +66,16 @@ abstract class PresetBuilder<TSelf : PresetBuilder<TSelf>>(
+         return moved
+     }
+ 
++    /** Give this run its full move time from now. A preset calls it after work that is not
++     *  moving (counting stock), so a slow count doesn't leave its moves no time. */
++    protected fun restartMoveClock() {
++        runDeadline = System.nanoTime() +
++            damien.nodeworks.script.ServerPolicy.current.maxItemMoveMsPerTickPerNetwork.coerceAtLeast(1L) * 1_000_000L
++    }
++
++    /** Whether this run still has time to move, see [capped]. */
++    protected fun moveTimeLeft(): Boolean = runDeadline - System.nanoTime() > 0L
++
+     /** [capped] for fluids, in millibuckets. Shares the run's deadline with the items. */
+     protected fun cappedFluid(maxMb: Long, move: (Long) -> Long): Long {
+         val allowed = minOf(maxMb, runFluidLeft)
+@@ -165,8 +175,7 @@ abstract class PresetBuilder<TSelf : PresetBuilder<TSelf>>(
+         }
+         runItemsLeft = damien.nodeworks.script.NetworkBudget.presetRunCap()
+         runFluidLeft = MAX_FLUID_MB_PER_RUN
+-        runDeadline = System.nanoTime() +
+-            damien.nodeworks.script.ServerPolicy.current.maxItemMoveMsPerTickPerNetwork.coerceAtLeast(1L) * 1_000_000L
++        restartMoveClock()
+         try {
+             tickOnce()
+         } catch (e: LuaError) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index d0c89c0d87b0a085c35391cf1e3be49b3408a6d6..12c8cfb0160aeb69f7d6582231a88c744f64811e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -112,6 +112,18 @@ class StockerBuilder(
+      *  from "need" so we don't spam the CPU with redundant plans while one is in flight. */
+     private var pendingCraftCount: Int = 0
+ 
++    /** Set when a craft finishes, so the next count is live even with exact stocker
++     *  counts off: the finished batch leaves [pendingCraftCount] at once, and an aged
++     *  count that doesn't show its output yet would order the same batch again. */
++    private var countLiveNext: Boolean = false
++
++    /** Runs in a row whose move time ran out before their pulls or drains, see tickOnce. */
++    private var outOfMoveTimeRuns: Int = 0
++
++    /** Whether the last run was one of those. Any other run, also one that returns early
++     *  because stock is fine, breaks the row. */
++    private var lastRunOutOfMoveTime: Boolean = false
++
+     /** Last planning-failure reason logged in verbose mode and the game tick
+      *  it was logged on, so a stuck stocker logs the same reason only on
+      *  change or after a quiet period instead of every tick. */
+@@ -219,6 +231,9 @@ class StockerBuilder(
+     }
+ 
+     override fun tickOnce() {
++        // A row of out-of-move-time runs only counts while unbroken.
++        if (!lastRunOutOfMoveTime) outOfMoveTimeRuns = 0
++        lastRunOutOfMoveTime = false
+         val snapshot = lastSnapshotSeen ?: return
+         val level = engine.level
+         stackPred = rules.stackPredicate(level.registryAccess())
+@@ -229,25 +244,86 @@ class StockerBuilder(
+         //    rule counts only its variant. When the filter names exact items (always the
+         //    case for `:ensure` and `:craft`), only those items' entries are counted, so a
+         //    big ME network isn't walked type by type for every stocker on every run.
++        //    With exact stocker counts off (server config: exactStockerCounts for AE2,
++        //    exactStockerCountsOtherStorages for everything else), a storage may answer
++        //    from a shared copy a few ticks old. Each backend checks its own setting.
+         val countItems = rules.exactItems(level.registryAccess())
+-        val current = when (targetRef) {
+-            is CardRef.Pool -> NetworkStorageHelper.countItemsInt(level, snapshot, stackPred, items = countItems)
+-            is CardRef.Channel -> NetworkStorageHelper.countItemsInt(
+-                level, snapshot, stackPred, damien.nodeworks.network.ChannelFilter.Color(targetRef.color), countItems,
++        val policy = damien.nodeworks.script.ServerPolicy.current
++        //    null counts live, 0 asks for a copy made this tick (after one of our crafts
++        //    finished, so the copy shows its output).
++        val countAge: Long? = when {
++            policy.exactStockerCounts && policy.exactStockerCountsOtherStorages -> null
++            countLiveNext -> 0L
++            else -> policy.stockerCountMaxAgeTicks.toLong().coerceAtLeast(1L)
++        }
++        countLiveNext = false
++        val pred = stackPred
++        val namedStorage = if (targetRef is CardRef.Named) {
++            val card = resolvedTarget as? ResolvedRef.Card ?: return
++            CardStorage.forCard(level, card.snapshot, card.faceOverride) ?: return
++        } else null
++        // Storages that answered from an older copy, with what they answered, so the
++        // live recount reads only those again and keeps the rest of the first count.
++        val agedParts = ArrayList<Pair<damien.nodeworks.platform.ItemStorageHandle, Long>>()
++        val total = when (targetRef) {
++            is CardRef.Pool -> NetworkStorageHelper.countItems(
++                level, snapshot, pred, items = countItems, maxAgeTicks = countAge, agedParts = agedParts,
++            )
++            is CardRef.Channel -> NetworkStorageHelper.countItems(
++                level, snapshot, pred, damien.nodeworks.network.ChannelFilter.Color(targetRef.color), countItems,
++                countAge, agedParts,
+             )
+             is CardRef.Named -> {
+-                val card = resolvedTarget as? ResolvedRef.Card ?: return
+-                val storage = CardStorage.forCard(level, card.snapshot, card.faceOverride) ?: return
+-                val pred = stackPred
+-                (if (countItems != null) PlatformServices.storage.countStacksOfItems(storage, countItems, pred)
+-                    else PlatformServices.storage.countStacksByPredicate(storage, pred))
+-                    .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
++                val storage = namedStorage!!
++                if (countItems != null) {
++                    val answer = PlatformServices.storage.countStock(storage, countItems, countAge, pred)
++                    if (answer.fromCopy) agedParts.add(storage to answer.count)
++                    answer.count
++                } else PlatformServices.storage.countStacksByPredicate(storage, pred)
++            }
++        }
++        fun clampInt(n: Long): Int = n.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
++        val current = clampInt(total)
++        // Live unless some storage really answered from an older copy (only AE2 keeps one).
++        val countWasLive = agedParts.isEmpty()
++        /** The count with every aged answer replaced by a live one. Only valid before
++         *  anything moves, the other storages' answers are from the first count. */
++        fun liveStock(): Int {
++            var live = total
++            for ((storage, aged) in agedParts) {
++                live += PlatformServices.storage.countStacksOfItems(storage, countItems!!, pred) - aged
+             }
++            return clampInt(live)
+         }
+ 
+-        var need = keepAmount - current - pendingCraftCount
++        val stock = StockNeed(keepAmount, pendingCraftCount, current, countWasLive, ::liveStock)
++        var need = stock.staleNeed
+         if (need <= 0) return
+ 
++        // A shortage seen in an aged copy is counted again live before anything is
++        // moved or crafted for it, so stock a player or machine added meanwhile isn't
++        // pulled (into a full grid that may overflow into a condenser) or crafted again.
++        // Only a stocker that is about to act pays for the live count: the craft-only
++        // path confirms inside issueCraft, after the cheap reasons not to craft.
++        // Pool into the pool, or a channel into itself, moves nothing (see movePoolToTarget),
++        // so `ensure(...):to(network)` doesn't count as pulling.
++        val pulls = mode != StockerMode.CRAFT_ONLY && resolvedSources.any { source ->
++            when (source) {
++                is ResolvedRef.Pool -> targetRef !is CardRef.Pool
++                is ResolvedRef.ChannelPool -> !(targetRef is CardRef.Channel && targetRef.color == source.color)
++                is ResolvedRef.Card -> true
++            }
++        }
++        val drains = mode == StockerMode.CRAFT_ONLY && (targetRef is CardRef.Named || targetRef is CardRef.Channel)
++        if (pulls || drains) {
++            need = stock.liveNeed()
++            if (need <= 0) return
++        }
++
++        // Counting isn't moving: the moves below get their full time however long the
++        // count took (a big storage, a shared copy being made).
++        restartMoveClock()
++
+         // 2. Pulling phase (PULL_ONLY / POOL_ONLY / POOL_OR_CRAFT).
+         if (mode != StockerMode.CRAFT_ONLY) {
+             need = pullIntoTarget(snapshot, level, targetRef, filterPred, need)
+@@ -266,9 +342,20 @@ class StockerBuilder(
+             if (need <= 0) return
+         }
+ 
++        // 2c. Out of move time (the moves themselves were slow): the pulls or drains
++        //     above may have been cut short, so the shortage may be stock that's still to be
++        //     moved. Don't craft for it this run. After a few such runs in a row craft anyway,
++        //     so a stocker whose moves are always that slow isn't stuck for good.
++        if ((pulls || drains) && !moveTimeLeft()) {
++            lastRunOutOfMoveTime = true
++            if (++outOfMoveTimeRuns < MAX_OUT_OF_MOVE_TIME_RUNS) return
++            outOfMoveTimeRuns = 0
++        }
++
+         // 3. Crafting phase (POOL_OR_CRAFT / CRAFT_ONLY).
++        //    Unconfirmed here means nothing moved yet (pulls and drains confirm first).
+         if (mode == StockerMode.POOL_OR_CRAFT || mode == StockerMode.CRAFT_ONLY) {
+-            issueCraft(need)
++            issueCraft(need, if (stock.confirmed) null else stock::liveNeed)
+         }
+     }
+ 
+@@ -422,11 +509,13 @@ class StockerBuilder(
+      *  Planning builds the whole craft tree, which is costly in a big modpack, so a
+      *  stocker that can't craft doesn't pay for it on every run: with every CPU busy it
+      *  skips planning, and after a failed plan it waits out [craftBackoff]. */
+-    private fun issueCraft(need: Int) {
++    private fun issueCraft(staleNeed: Int, liveNeed: (() -> Int)? = null) {
++        var confirmed: Int? = null
++        /** The shortage counted live (once) if the stale count came from an older copy. */
++        fun confirmNeed(): Int = confirmed ?: (liveNeed?.invoke() ?: staleNeed).also { confirmed = it }
+         val snapshot = lastSnapshotSeen ?: return
+         val output = craftTarget ?: return
+-        val batch = if (batchSize > 0) batchSize else need
+-        if (batch <= 0) return
++        if ((if (batchSize > 0) batchSize else staleNeed) <= 0) return
+ 
+         val level = engine.level
+         val now = level.gameTime
+@@ -446,12 +535,19 @@ class StockerBuilder(
+                 return
+             }
+             CraftingHelper.CpuAvailability.NONE_FORMED -> {
++                // Only a real shortage counts as a failed craft: one seen in an older copy
++                // could otherwise hold the stocker back after a CPU forms.
++                if (confirmNeed() <= 0) return
+                 craftBackoff.onFailure(now, intervalTicks)
+                 reportCraftFailure(CraftingHelper.noFormedCpuReason(snapshot), now)
+                 return
+             }
+         }
+ 
++        // Checked last, after the cheap reasons not to craft, so a stocker that can't
++        // craft anyway doesn't pay for a live count on every run.
++        val batch = StockNeed.craftBatch(confirmNeed(), batchSize) ?: return
++
+         CraftingHelper.currentPendingJob = null
+         val result = try {
+             CraftingHelper.craft(
+@@ -492,6 +588,7 @@ class StockerBuilder(
+         // failed plan, or the stocker would submit it again on every run.
+         val decrement: (Boolean) -> Unit = { success ->
+             pendingCraftCount = (pendingCraftCount - batch).coerceAtLeast(0)
++            countLiveNext = true
+             if (success) craftBackoff.reset()
+             else craftBackoff.onFailure(engine.level.gameTime, intervalTicks)
+         }
+@@ -568,5 +665,38 @@ class StockerBuilder(
+         /** How long a stocker waits on the CPUs that fit its craft before planning again
+          *  regardless, 30 s at 20 tps. */
+         private const val BUSY_REPLAN_TICKS = 600L
++
++        /** Runs in a row that may skip crafting because move time ran out, see tickOnce. */
++        private const val MAX_OUT_OF_MOVE_TIME_RUNS = 3
++    }
++}
++
++/** The shortage a stocker acts on. [staleCount] may come partly from shared copies a few
++ *  ticks old (unless [countWasLive]); [liveCount] counts again live. Nothing may be pulled,
++ *  drained or crafted for a shortage only the copies show: the stocker asks [liveNeed]
++ *  first. Kept apart from the stocker so that rule can be tested without a world. */
++internal class StockNeed(
++    private val keep: Int,
++    private val pending: Int,
++    staleCount: Int,
++    countWasLive: Boolean,
++    private val liveCount: () -> Int,
++) {
++    /** The shortage the first count shows. Nothing to do when it is 0 or less. */
++    val staleNeed: Int = keep - staleCount - pending
++
++    private var live: Int? = if (countWasLive) staleNeed else null
++
++    /** True once the shortage is known from a live count. */
++    val confirmed: Boolean get() = live != null
++
++    /** The shortage from a live count, counted at most once. Only valid before anything
++     *  moved this run. */
++    fun liveNeed(): Int = live ?: (keep - liveCount() - pending).also { live = it }
++
++    companion object {
++        /** How many to craft for a live-confirmed [need], or null for none. */
++        fun craftBatch(need: Int, batchSize: Int): Int? =
++            if (need <= 0) null else if (batchSize > 0) batchSize else need
+     }
+ }
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/preset/StockNeedTest.kt b/common/src/test/kotlin/damien/nodeworks/script/preset/StockNeedTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..cf0930e7c883cf362f5732f684d1fdb4d243e23e
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/preset/StockNeedTest.kt
+@@ -0,0 +1,101 @@
++package damien.nodeworks.script.preset
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertNull
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++/** With shared stock copies on, a shortage only an older copy shows is never acted on:
++ *  the stocker counts live first, on both the pull path and the craft-only path. */
++class StockNeedTest {
++
++    private class LiveStorage(var count: Int) {
++        var reads = 0
++        fun read(): Int { reads++; return count }
++    }
++
++    /** The pull / drain path of StockerBuilder.tickOnce: what it would move, or null for
++     *  nothing (it returns before moving). */
++    private fun pullAmount(stock: StockNeed): Int? {
++        if (stock.staleNeed <= 0) return null
++        val need = stock.liveNeed()
++        return if (need <= 0) null else need
++    }
++
++    /** The craft-only path: tickOnce hands issueCraft the stale need and, unless the count
++     *  was live, the live check; issueCraft submits only [StockNeed.craftBatch]. */
++    private fun craftAmount(stock: StockNeed, batchSize: Int): Int? {
++        if (stock.staleNeed <= 0) return null
++        val liveNeed: (() -> Int)? = if (stock.confirmed) null else stock::liveNeed
++        val need = liveNeed?.invoke() ?: stock.staleNeed
++        return StockNeed.craftBatch(need, batchSize)
++    }
++
++    @Test
++    fun staleShortageWithFullStorageIsNotPulled() {
++        val storage = LiveStorage(64)
++        // The copy still shows 0 of the 64 kept, the storage was filled since.
++        val stock = StockNeed(keep = 64, pending = 0, staleCount = 0, countWasLive = false, liveCount = storage::read)
++        assertTrue(stock.staleNeed > 0)
++        assertNull(pullAmount(stock))
++        assertEquals(1, storage.reads)
++    }
++
++    @Test
++    fun staleShortageWithFullStorageIsNotCrafted() {
++        for (batchSize in listOf(0, 16)) {
++            val storage = LiveStorage(64)
++            val stock = StockNeed(keep = 64, pending = 0, staleCount = 10, countWasLive = false, liveCount = storage::read)
++            assertNull(craftAmount(stock, batchSize), "batch $batchSize")
++            assertEquals(1, storage.reads)
++        }
++    }
++
++    @Test
++    fun pendingCraftsCountInTheLiveCheck() {
++        val storage = LiveStorage(40)
++        val stock = StockNeed(keep = 64, pending = 24, staleCount = 0, countWasLive = false, liveCount = storage::read)
++        assertNull(pullAmount(stock))
++        assertNull(craftAmount(StockNeed(64, 24, 0, false, storage::read), 0))
++    }
++
++    @Test
++    fun realShortageIsActedOnWithTheLiveAmount() {
++        val storage = LiveStorage(50)
++        val stock = StockNeed(keep = 64, pending = 0, staleCount = 0, countWasLive = false, liveCount = storage::read)
++        assertEquals(14, pullAmount(stock))
++        assertEquals(14, craftAmount(StockNeed(64, 0, 0, false, storage::read), 0))
++        assertEquals(8, craftAmount(StockNeed(64, 0, 0, false, storage::read), 8))
++    }
++
++    @Test
++    fun liveCountIsReadOnceAndThenConfirmed() {
++        val storage = LiveStorage(50)
++        val stock = StockNeed(keep = 64, pending = 0, staleCount = 0, countWasLive = false, liveCount = storage::read)
++        assertFalse(stock.confirmed)
++        stock.liveNeed()
++        stock.liveNeed()
++        assertEquals(1, storage.reads)
++        assertTrue(stock.confirmed)
++    }
++
++    @Test
++    fun aLiveFirstCountIsNotCountedAgain() {
++        val storage = LiveStorage(0)
++        val stock = StockNeed(keep = 64, pending = 0, staleCount = 30, countWasLive = true, liveCount = storage::read)
++        assertTrue(stock.confirmed)
++        assertEquals(34, pullAmount(stock))
++        assertEquals(34, craftAmount(stock, 0))
++        assertEquals(0, storage.reads)
++    }
++
++    @Test
++    fun noShortageInTheCopyReadsNothingLive() {
++        val storage = LiveStorage(0)
++        val stock = StockNeed(keep = 64, pending = 0, staleCount = 64, countWasLive = false, liveCount = storage::read)
++        assertNull(pullAmount(stock))
++        assertNull(craftAmount(stock, 0))
++        assertEquals(0, storage.reads)
++    }
++}
+diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
+index 4aa6ee9b71feaca62da4b07616e5d5d04548a575..de2a6dd427e124ce2a980727a205530d6666f5f4 100644
+--- a/guidebook/lua-api/stocker.md
++++ b/guidebook/lua-api/stocker.md
+@@ -188,6 +188,32 @@ from sources still runs every interval.
+ Missing ingredients and busy CPUs are silent by default, since a stocker
+ expects them. Add `:verbose()` to see them in the terminal log.
+ 
++### Counting stock on big servers
++
++A stocker counts its stock live on every run. With many stockers that adds up: on
++a big ME network AE2 rebuilds its view of the whole inventory on every tick some
++stocker runs, and a big chest, drawer or storage controller has every slot read
++by every stocker. Server owners can turn this off in the Nodeworks server config,
++separately for the two kinds of storage:
++
++- `exactStockerCounts` covers Applied Energistics 2 (ME) storage. What Nodeworks
++  itself moves into or out of the network shows in the copy at once.
++- `exactStockerCountsOtherStorages` covers every other storage (chests, drawers,
++  Sophisticated Storage and so on). Here Nodeworks' own moves show up when the
++  copy is next made.
++
++When off, stockers that keep exact items (no tags, wildcards or regex in
++`:filter`) share a copy of each storage's contents that is up to
++`stockerCountMaxAgeTicks` old (default 20, one second), so a stocker may notice a
++drop up to that long late. Before it pulls from its sources or submits a craft,
++the stock is counted again live, so nothing is moved or crafted for stock that
++has meanwhile arrived. An ME Chest is always counted live, since AE2 hands out a
++new view of it on every lookup and a copy of it could never be found again.
++
++Counting doesn't use up a stocker's move time (`maxItemMoveMsPerTickPerNetwork`):
++after a slow count, its moves still get their full time. A run on a very big
++storage can therefore take the count time plus the move time.
++
+ ## Example: arrow dispenser with fallback crafting
+ 
+ <LuaCode>
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+index 8cef6afb69b524791630c24a127f5bc907b7d4ee..a33238990acf0d1f80096f26afb9cc2ea935ea50 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+@@ -1204,6 +1204,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+             cache.tick()
+         }
+         damien.nodeworks.script.NetworkInventoryCache.evictOrphans(tickCount.toLong())
++        damien.nodeworks.platform.PlatformServices.storage.tickAgedCopies()
+         damien.nodeworks.script.NetworkRateLimits.evictIdle(tickCount.toLong())
+         // One slice of the variant hash memo's sweep, so it progresses on a quiet network
+         // and never has to walk the whole memo in one go.
+@@ -1277,6 +1278,8 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+         damien.nodeworks.script.cpu.BlockHandlerRegistry.reset()
+         damien.nodeworks.script.cpu.HandlerReservations.reset()
+         damien.nodeworks.script.CraftingHelper.clearActiveSerialJobs()
++        // Shared stock copies belong to this world's storages.
++        damien.nodeworks.platform.PlatformServices.storage.clearAgedCopies()
+         // Drop cached SavedData handles, a restart in the same JVM (integrated server quit+rejoin)
+         // must re-resolve them against the freshly loaded level.dataStorage.
+         damien.nodeworks.network.NodeConnectionHelper.clearServerCaches()
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+index 4d9a654ea5b5272ffc550ba6aef644f502f14b9b..ac4a812eca2bd6bf4877abbbfe2eb92833c280e6 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+@@ -33,7 +33,14 @@ import java.util.IdentityHashMap
+  *  unconfigured ME Interface exposes. AE2 keeps counts aggregated per key, so every
+  *  operation here is O(distinct types) with no slot iteration at all. [grid] is the
+  *  owning network when the block is a grid node, used to read its inventory cache. */
+-class Ae2ItemStorageHandle(val me: MEStorage, val grid: IStorageService?) : ItemStorageHandle
++class Ae2ItemStorageHandle(
++    val me: MEStorage,
++    val grid: IStorageService?,
++    /** Where the handle was resolved, read only when a shared stock copy is used. */
++    val level: ServerLevel? = null,
++    val pos: BlockPos? = null,
++    val face: Direction? = null,
++) : ItemStorageHandle
+ 
+ /** Fluid view of the same network. One [MEStorage] holds both, keys are filtered by type. */
+ class Ae2FluidStorageHandle(val me: MEStorage, val grid: IStorageService?) : FluidStorageHandle
+@@ -49,7 +56,7 @@ object Ae2Storage {
+ 
+     fun getItemStorage(level: ServerLevel, pos: BlockPos, face: Direction): ItemStorageHandle? {
+         val me = level.getCapability(AECapabilities.ME_STORAGE, pos, face) ?: return null
+-        return Ae2ItemStorageHandle(me, gridStorage(level, pos, face))
++        return Ae2ItemStorageHandle(me, gridStorage(level, pos, face), level, pos.immutable(), face)
+     }
+ 
+     fun getFluidStorage(level: ServerLevel, pos: BlockPos, face: Direction): FluidStorageHandle? {
+@@ -100,6 +107,14 @@ object Ae2Storage {
+      *  counter is never disturbed by a rehash. */
+     private fun noteChange(me: MEStorage, key: AEKey, delta: Long) {
+         if (delta == 0L) return
++        // Our own moves show in the aged copy at once, so a stocker reading it sees what
++        // its crafts just delivered and doesn't order the same batch again.
++        aged[me]?.let { copy ->
++            // An expired copy is dropped rather than kept up, or a grid nobody reads aged
++            // any more would collect every key moved through it.
++            val age = PlatformServices.modState.tickCount - copy.tick
++            if (age in 0..copy.maxAge) copy.counter.add(key, delta) else aged.remove(me)
++        }
+         rollTick()
+         mutated.add(me)
+         val snap = snapshots[me] ?: return
+@@ -114,6 +129,100 @@ object Ae2Storage {
+         owned.add(me)
+     }
+ 
++    // ---- aged copies ----
++    // With exact stocker counts off, stockers read a copy of each ME inventory that may be
++    // a few ticks old, shared by all of them. AE2 marks its inventory view stale every
++    // tick and rebuilds it from every cell on the next read, so stockers spread over every
++    // tick would otherwise pay that rebuild on every tick. This copy is for AE2 storage
++    // only (exactStockerCounts); other storages have their own in NeoForgeStorageService
++    // (exactStockerCountsOtherStorages).
++
++    // The copy is kept per MEStorage object, which [noteChange] also sees. That object is
++    // stable for the blocks AE2 itself exposes it on (checked in AE2 26.1.13): an ME
++    // Interface (block or part) hands out its grid's NetworkStorage, or its own local
++    // inventory once configured, both fields, and a Condenser a field too. An ME Chest
++    // wraps its cell in a new SupplierStorage on every capability lookup, so a copy of it
++    // would never be found again and each count would copy the whole cell: it is always
++    // counted live. Other mods' blocks are checked as they are used, see [unstableAt].
++
++    /** [maxAge] is how long this copy is kept: the configured age, or more if a reader
++     *  asked for more while it lived. */
++    private class Aged(val counter: KeyCounter, val tick: Long, var maxAge: Long)
++
++    /** Weak keys, so the copy of a grid that is gone is dropped with it. */
++    private val aged = java.util.WeakHashMap<MEStorage, Aged>()
++
++    private data class Where(val dimension: net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, val pos: BlockPos, val face: Direction)
++
++    /** The storage object each position last made a copy for. */
++    private val lastCopiedAt = HashMap<Where, java.lang.ref.WeakReference<MEStorage>>()
++
++    /** Positions that handed out a different storage object while the copy of the last one
++     *  was still alive, a block that wraps its storage anew on each lookup, with the tick
++     *  that was seen. They are counted live for [UNSTABLE_TICKS], so a network that merely
++     *  changed (an interface moved to another grid) gets its copies back later. */
++    private val unstableAt = HashMap<Where, Long>()
++    private const val UNSTABLE_TICKS = 6000L
++
++    /** Drops copies past their age, even when nothing reads or writes the grid any more,
++     *  and the bookkeeping of positions whose copy is gone. */
++    fun tickAgedCopies() {
++        val now = PlatformServices.modState.tickCount
++        if (aged.isNotEmpty()) aged.values.removeIf { now - it.tick !in 0..it.maxAge }
++        if (lastCopiedAt.isNotEmpty()) lastCopiedAt.values.removeIf { ref -> ref.get()?.let { it !in aged } ?: true }
++        if (unstableAt.isNotEmpty()) unstableAt.values.removeIf { now - it !in 0 until UNSTABLE_TICKS }
++    }
++
++    fun clearAgedCopies() {
++        aged.clear()
++        lastCopiedAt.clear()
++        unstableAt.clear()
++    }
++
++    /** A copy of [h]'s storage at most [maxAgeTicks] old, and whether it was made on an
++     *  earlier tick, or null when [h]'s storage gets no copy and is counted live. The copy
++     *  is ours, private, and only read through lookups, so [noteChange] may add to it in
++     *  place: Nodeworks' own moves show in it, which is why one made this tick counts as
++     *  live. */
++    private fun agedSnapshot(h: Ae2ItemStorageHandle, maxAgeTicks: Long): Pair<KeyCounter, Boolean>? {
++        val me = h.me
++        if (me is appeng.api.storage.SupplierStorage) return null
++        val now = PlatformServices.modState.tickCount
++        val maxAge = maxAgeTicks.coerceAtLeast(0L)
++        aged[me]?.let {
++            if (now - it.tick in 0..maxAge) {
++                if (maxAge > it.maxAge) it.maxAge = maxAge
++                return it.counter to (it.tick != now)
++            }
++        }
++        // A storage reached through the grid's own inventory is the grid's NetworkStorage,
++        // stable as long as the grid. Anything else is checked against what its position
++        // handed out last time.
++        val level = h.level
++        val pos = h.pos
++        val face = h.face
++        if (!(h.grid != null && h.grid.inventory === me)) {
++            if (level == null || pos == null || face == null) return null
++            val where = Where(level.dimension(), pos, face)
++            if (where in unstableAt) return null
++            val last = lastCopiedAt[where]?.get()
++            if (last != null && last !== me && aged[last]?.let { now - it.tick in 0..it.maxAge } == true) {
++                aged.remove(last)
++                lastCopiedAt.remove(where)
++                unstableAt[where] = now
++                return null
++            }
++            lastCopiedAt[where] = java.lang.ref.WeakReference(me)
++        }
++        val copy = KeyCounter()
++        copy.addAll(snapshot(me, h.grid))
++        // A reader asking for a fresh answer (age 0, after its craft finished) still leaves
++        // a copy the others may use for the configured age.
++        val keep = maxOf(maxAge, damien.nodeworks.script.ServerPolicy.current.stockerCountMaxAgeTicks.toLong())
++        aged[me] = Aged(copy, now, keep)
++        return copy to false
++    }
++
+     private fun idOf(key: AEKey): String = key.id.toString()
+ 
+     // ---- items ----
+@@ -322,8 +431,12 @@ object Ae2Storage {
+ 
+     /** [countStacksByPredicate] over [items] only: AE2 indexes its counter by item, so
+      *  each item's variants are found without walking every other type. */
+-    fun countStacksOfItems(h: Ae2ItemStorageHandle, items: Set<Item>, filter: (ItemStack) -> Boolean): Long {
+-        val snap = snapshot(h.me, h.grid)
++    fun countStock(h: Ae2ItemStorageHandle, items: Set<Item>, maxAgeTicks: Long?, filter: (ItemStack) -> Boolean): damien.nodeworks.platform.StockCount {
++        // exactStockerCounts is the AE2 switch, the caller may pass an age for the sake of
++        // other storages (exactStockerCountsOtherStorages).
++        val agedCopy = if (maxAgeTicks != null && !damien.nodeworks.script.ServerPolicy.current.exactStockerCounts)
++            agedSnapshot(h, maxAgeTicks) else null
++        val snap = agedCopy?.first ?: snapshot(h.me, h.grid)
+         var total = 0L
+         // Items whose key can't be built from their default stack (a mod returning an
+         // empty or different stack there) are counted by a full walk instead.
+@@ -347,7 +460,7 @@ object Ae2Storage {
+                 if (entry.longValue > 0L && key.item in rest && filter(key.readOnlyStack)) total += entry.longValue
+             }
+         }
+-        return total
++        return damien.nodeworks.platform.StockCount(total, fromCopy = agedCopy?.second ?: false)
+     }
+ 
+     /** What an extract of [maxCount] matching items would return, one stack per key with
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt b/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
+index 6c9dafda62660217d71cf13c37152613bd08155a..e0a0b8931c36bbe2c8ccb5e22137c8d94afe6b3c 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
+@@ -31,6 +31,9 @@ object NodeworksServerConfig {
+     val MAX_ITEMS_MOVED_PER_TICK_PER_NETWORK: ModConfigSpec.IntValue
+     val MAX_ITEMS_PER_PRESET_RUN: ModConfigSpec.IntValue
+     val MAX_ITEM_MOVE_MS_PER_TICK_PER_NETWORK: ModConfigSpec.IntValue
++    val EXACT_STOCKER_COUNTS: ModConfigSpec.BooleanValue
++    val STOCKER_COUNT_MAX_AGE_TICKS: ModConfigSpec.IntValue
++    val EXACT_STOCKER_COUNTS_OTHER_STORAGES: ModConfigSpec.BooleanValue
+     val MAX_CALLBACKS_PER_KIND: ModConfigSpec.IntValue
+     val MULTI_HANDLER_MAX_SETS: ModConfigSpec.IntValue
+     val ENABLED_MODULES: ModConfigSpec.ConfigValue<List<String>>
+@@ -289,6 +292,51 @@ object NodeworksServerConfig {
+                 50,
+             )
+ 
++        EXACT_STOCKER_COUNTS = builder
++            .comment(
++                " Only affects Applied Energistics 2 (ME) storage. Whether stockers count the",
++                " items they keep in an ME network live on every run. Set to false on big servers",
++                " to let stockers keeping exact items (every ensure and craft) in an ME network",
++                " share a copy of its inventory up to stockerCountMaxAgeTicks old, so AE2 rebuilds",
++                " its inventory view once per that many ticks instead of on every tick a stocker",
++                " runs. Nodeworks' own moves and crafts update the copy at once, only outside",
++                " changes (players, other mods) show up late, and a stocker counts live again",
++                " before it moves or crafts anything. All other storages (chests, drawers,",
++                " Sophisticated Storage and so on) are covered by exactStockerCountsOtherStorages."
++            )
++            .define(
++                "exactStockerCounts",
++                ServerSafetySettings.Defaults.exactStockerCounts,
++            )
++
++        STOCKER_COUNT_MAX_AGE_TICKS = builder
++            .comment(
++                " How old, in ticks, a shared inventory copy may get when exactStockerCounts",
++                " (AE2) or exactStockerCountsOtherStorages (everything else) is false. 20 ticks",
++                " is one second."
++            )
++            .defineInRange(
++                "stockerCountMaxAgeTicks",
++                ServerSafetySettings.Defaults.stockerCountMaxAgeTicks,
++                1,
++                1200,
++            )
++
++        EXACT_STOCKER_COUNTS_OTHER_STORAGES = builder
++            .comment(
++                " Like exactStockerCounts, for every storage that is NOT Applied Energistics 2:",
++                " chests, drawers, Sophisticated Storage, storage controllers and so on. Set to",
++                " false to let stockers keeping exact items (every ensure and craft) share a copy",
++                " of each such storage's contents up to stockerCountMaxAgeTicks old, instead of",
++                " each one reading every slot on every run. Unlike the AE2 copy, Nodeworks' own",
++                " moves show up only when the copy is next made. A stocker counts live again",
++                " before it moves or crafts anything, so this only delays when it notices a change."
++            )
++            .define(
++                "exactStockerCountsOtherStorages",
++                ServerSafetySettings.Defaults.exactStockerCountsOtherStorages,
++            )
++
+         builder.pop()
+         builder.push("engine")
+ 
+@@ -472,6 +520,9 @@ object NodeworksServerConfig {
+         maxItemsMovedPerTickPerNetwork = MAX_ITEMS_MOVED_PER_TICK_PER_NETWORK.get().toLong(),
+         maxItemsPerPresetRun = MAX_ITEMS_PER_PRESET_RUN.get().toLong(),
+         maxItemMoveMsPerTickPerNetwork = MAX_ITEM_MOVE_MS_PER_TICK_PER_NETWORK.get().toLong(),
++        exactStockerCounts = EXACT_STOCKER_COUNTS.get(),
++        stockerCountMaxAgeTicks = STOCKER_COUNT_MAX_AGE_TICKS.get(),
++        exactStockerCountsOtherStorages = EXACT_STOCKER_COUNTS_OTHER_STORAGES.get(),
+         maxCallbacksPerKind = MAX_CALLBACKS_PER_KIND.get(),
+         multiHandlerMaxSets = MULTI_HANDLER_MAX_SETS.get(),
+         enabledModules = ENABLED_MODULES.get().toSet(),
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index deb1e8e0a0cc6c6010e0b0b0879cd0dde16c32bf..13f27ba39156a84a29c5a37e7e8ed8e5d594e7a0 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -141,15 +141,25 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         return if (a != null) Ae2Storage.countStacksByPredicate(a, filter) else base.countStacksByPredicate(storage, filter)
+     }
+ 
++    override fun tickAgedCopies() {
++        base.tickAgedCopies()
++        if (Ae2Compat.isLoaded) Ae2Storage.tickAgedCopies()
++    }
++
++    override fun clearAgedCopies() {
++        base.clearAgedCopies()
++        if (Ae2Compat.isLoaded) Ae2Storage.clearAgedCopies()
++    }
++
+     override fun forEachVariantOf(storage: ItemStorageHandle, item: Item, visit: (net.minecraft.core.component.DataComponentPatch, Long) -> Unit) {
+         val a = ae2(storage)
+         if (a != null) Ae2Storage.forEachVariantOf(a, item, visit) else base.forEachVariantOf(storage, item, visit)
+     }
+ 
+-    override fun countStacksOfItems(storage: ItemStorageHandle, items: Set<Item>, filter: (ItemStack) -> Boolean): Long {
++    override fun countStock(storage: ItemStorageHandle, items: Set<Item>, maxAgeTicks: Long?, filter: (ItemStack) -> Boolean): damien.nodeworks.platform.StockCount {
+         val a = ae2(storage)
+-        return if (a != null) Ae2Storage.countStacksOfItems(a, items, filter)
+-            else base.countStacksOfItems(storage, items, filter)
++        return if (a != null) Ae2Storage.countStock(a, items, maxAgeTicks, filter)
++            else base.countStock(storage, items, maxAgeTicks, filter)
+     }
+ 
+     override fun insertItemStack(storage: ItemStorageHandle, stack: ItemStack): Int {
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 2885b806dc4c8f90d54004968d4279591ff9c092..e675dfa750a699b8831055a99caf8116b6aef541 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -19,13 +19,122 @@ import net.neoforged.neoforge.transfer.transaction.TransactionContext
+ 
+ class NeoForgeStorageService : StorageService {
+ 
++    // ---- aged copies (non-AE2 storage) ----
++    // With exactStockerCountsOtherStorages off, stockers keeping exact items count a chest,
++    // drawer or storage controller from a copy of its contents up to stockerCountMaxAgeTicks
++    // old, shared by all of them, instead of each walking every slot on every run. Unlike
++    // the AE2 copy, Nodeworks' own moves don't update it: they show up when it is next
++    // made. A stocker counts live again before it moves or crafts anything, so a stale copy
++    // only delays when a stocker notices a change.
++
++    data class AgedKey(
++        val dimension: net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>,
++        val pos: BlockPos,
++        val face: Direction,
++    )
++
++    /** One storage's contents: per item, each distinct variant (a count-1 copy) with its total. */
++    private class AgedCopy(
++        val byItem: Map<net.minecraft.world.item.Item, List<Pair<ItemStack, Long>>>,
++        val tick: Long,
++        val blockEntity: java.lang.ref.WeakReference<net.minecraft.world.level.block.entity.BlockEntity>?,
++        var maxAge: Long,
++    )
++
++    private val agedCopies = HashMap<AgedKey, AgedCopy>()
++    private var agedSweepTick = Long.MIN_VALUE
++
++    override fun countStock(
++        storage: ItemStorageHandle,
++        items: Set<net.minecraft.world.item.Item>,
++        maxAgeTicks: Long?,
++        filter: (ItemStack) -> Boolean,
++    ): StockCount {
++        val handle = storage as NeoForgeItemStorageHandle
++        val origin = handle.origin
++        fun live() = StockCount(countStacksByPredicate(storage) { it.item in items && filter(it) }, fromCopy = false)
++        if (maxAgeTicks == null || origin == null ||
++            damien.nodeworks.script.ServerPolicy.current.exactStockerCountsOtherStorages) return live()
++        // Looked up only here, so handles made for moves don't pay for the feature. A
++        // storage with no block entity (a composter's output) can't be told apart from a
++        // block that replaced it, so it is always counted live.
++        val (level, pos, face) = origin
++        val blockEntity = level.getBlockEntity(pos) ?: return live()
++        val (copy, reused) = agedCopy(handle, AgedKey(level.dimension(), pos.immutable(), face), blockEntity,
++            maxAgeTicks.coerceAtLeast(0L))
++        var total = 0L
++        for (item in items) {
++            val variants = copy.byItem[item] ?: continue
++            for ((stack, count) in variants) if (filter(stack)) total += count
++        }
++        return StockCount(total, fromCopy = reused)
++    }
++
++    /** Drops copies nobody asked for within their own age, so storages that left the
++     *  network or stopped being read don't stay in memory. Once per tick. */
++    private fun sweepAgedCopies(now: Long) {
++        if (agedSweepTick == now) return
++        agedSweepTick = now
++        if (agedCopies.isNotEmpty()) agedCopies.values.removeIf { now - it.tick !in 0..it.maxAge }
++    }
++
++    override fun tickAgedCopies() = sweepAgedCopies(PlatformServices.modState.tickCount)
++
++    override fun clearAgedCopies() {
++        agedCopies.clear()
++        agedSweepTick = Long.MIN_VALUE
++    }
++
++    /** The copy of [handle]'s storage, and whether it was reused rather than made now. */
++    private fun agedCopy(
++        handle: NeoForgeItemStorageHandle,
++        key: AgedKey,
++        blockEntity: net.minecraft.world.level.block.entity.BlockEntity,
++        maxAge: Long,
++    ): Pair<AgedCopy, Boolean> {
++        val now = PlatformServices.modState.tickCount
++        sweepAgedCopies(now)
++        agedCopies[key]?.let { copy ->
++            val sameBlock = copy.blockEntity?.get() === blockEntity
++            if (sameBlock && now - copy.tick in 0..maxAge) {
++                if (maxAge > copy.maxAge) copy.maxAge = maxAge
++                // Every reuse counts as from a copy, also one made earlier this tick:
++                // Nodeworks' own moves since then (another stocker filling the same chest)
++                // aren't in it.
++                return copy to true
++            }
++        }
++        // Variants grouped by item and components through a hash map, so a storage with
++        // thousands of variants of one item isn't compared pair by pair.
++        val totals = LinkedHashMap<ItemResource, Long>()
++        val handler = handle.handler
++        for (slot in 0 until handler.slots) {
++            val stack = handler.getStackInSlot(slot)
++            if (stack.isEmpty) continue
++            totals.merge(ItemResource.of(stack), stack.count.toLong(), Long::plus)
++        }
++        val byItem = HashMap<net.minecraft.world.item.Item, MutableList<Pair<ItemStack, Long>>>()
++        for ((resource, count) in totals) {
++            byItem.getOrPut(resource.item) { ArrayList(1) }.add(resource.toStack(1) to count)
++        }
++        // A reader asking for a fresh answer (age 0, after its craft finished) still leaves
++        // a copy the others may use for the configured age.
++        val keep = maxOf(maxAge, damien.nodeworks.script.ServerPolicy.current.stockerCountMaxAgeTicks.toLong())
++        val copy = AgedCopy(byItem, now, java.lang.ref.WeakReference(blockEntity), keep)
++        agedCopies[key] = copy
++        return copy to false
++    }
++
+     override fun getItemStorage(level: ServerLevel, pos: BlockPos, face: Direction): ItemStorageHandle? {
+         // 26.1: Capabilities.ItemHandler.BLOCK (IItemHandler) was replaced by
+         //  Capabilities.Item.BLOCK (ResourceHandler<ItemResource>). The IItemHandler.of(...)
+         //  adapter is NeoForge's official migration ease path, keeps existing slot-based
+         //  logic intact while consuming the new resource-handler capability.
+         val resourceHandler = level.getCapability(Capabilities.Item.BLOCK, pos, face) ?: return null
+-        return NeoForgeItemStorageHandle(IItemHandler.of(resourceHandler), resourceHandler)
++        return NeoForgeItemStorageHandle(
++            IItemHandler.of(resourceHandler), resourceHandler,
++            origin = StorageOrigin(level, pos.immutable(), face),
++        )
+     }
+ 
+     override fun moveItems(
+@@ -870,8 +979,15 @@ class NeoForgeStorageService : StorageService {
+ class NeoForgeItemStorageHandle(
+     val handler: IItemHandler,
+     val routed: ResourceHandler<ItemResource>? = null,
++    /** Where the handle came from, so stockers may share a copy of its contents (see
++     *  [NeoForgeStorageService.countStock]). Null for handles that are only part of a
++     *  block (slot-filtered views), which are always counted live. */
++    val origin: StorageOrigin? = null,
+ ) : ItemStorageHandle
+ 
++/** The block and face a [NeoForgeItemStorageHandle] was resolved from. */
++data class StorageOrigin(val level: ServerLevel, val pos: BlockPos, val face: Direction)
++
+ class NeoForgeFluidStorageHandle(val handler: IFluidHandler) : FluidStorageHandle
+ 
+ class NeoForgeSlottedStorageHandle(

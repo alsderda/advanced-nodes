@@ -54,8 +54,6 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
     }
 
     init {
-        ForkCheck.problem()?.let { throw IllegalStateException(it) }
-
         container.registerConfig(ModConfig.Type.SERVER, AnConfig.SPEC)
         container.registerConfig(ModConfig.Type.CLIENT, alsderda.advancednodes.config.AnClientConfig.SPEC)
         modBus.addListener(::onConfig)
@@ -71,7 +69,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
             alsderda.advancednodes.client.AnClient.register(modBus)
         }
-        logger.info("Advanced Nodes initialized, Nodeworks fork checked")
+        logger.info("Advanced Nodes initialized")
     }
 
     private fun onRegister(event: RegisterEvent) {

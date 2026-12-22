@@ -20,7 +20,7 @@ interface InlineTagHost {
     fun showRecipeTags(data: RecipeTagsPayload)
 }
 
-/** The inline field and autocomplete from Nodeworks fork #20. The original screen
+/** The inline tag field and its autocomplete. The original screen
  * still owns all slots, recipe controls and JEI interactions. */
 class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayload) {
     private val font get() = Minecraft.getInstance().font

@@ -1,0 +1,395 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 20:33:28 +0100
+Subject: [PATCH] Keep settings saved by earlier fork builds
+
+Worlds from the alsderda fork can hold Tags mode, tags and the Distributed setting on the
+ordinary blocks and sets. They are kept as saved.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/MultiProcessingHandlerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/MultiProcessingHandlerBlockEntity.kt
+index 65031359c48da153ec6f6854b31d511c7fbcfec6..45449e14b14ae09359b3815a43139ed710a65d5a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/MultiProcessingHandlerBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/MultiProcessingHandlerBlockEntity.kt
+@@ -26,6 +26,23 @@ class MultiProcessingHandlerBlockEntity(
+ 
+     private val boundSets = LinkedHashSet<String>()
+ 
++    /**
++     * Settings an earlier build of this fork saved here and this build no longer reads
++     * (Tags mode, its tag, the Distributed toggle). Kept and written back untouched, so
++     * loading a world in this build never loses them.
++     *
++     * A Handler saved in Tags mode stays dormant here: its Recipes list was hidden while
++     * the tag ran, so it binds nothing until the player picks a set, which clears the
++     * old mode, see [bindSet].
++     */
++    private var legacyTagMode: Boolean? = null
++    private var legacyRecipeTag: String? = null
++    private var legacyDistributed: Boolean? = null
++
++    /** The tag of an old Tags-mode save this Handler is dormant for, empty when it isn't. */
++    val legacyTag: String
++        get() = if (legacyTagMode == true) legacyRecipeTag.orEmpty().ifEmpty { "?" } else ""
++
+     /** Every input of every bound set routes to Storage Cards on this channel. */
+     var inputChannel: DyeColor = DyeColor.BLUE
+         private set
+@@ -47,9 +64,21 @@ class MultiProcessingHandlerBlockEntity(
+         markDirtyAndSync()
+     }
+ 
+-    override fun boundSetNames(): List<String> = boundSets.toList()
++    override fun boundSetNames(): List<String> = if (legacyTagMode == true) emptyList() else boundSets.toList()
++
++    override fun handles(apiName: String): Boolean = legacyTagMode != true && apiName in boundSets
++
++    /** The Recipes list whatever else is active, for screens that show it. */
++    fun savedSetNames(): List<String> = boundSets.toList()
+ 
+-    override fun handles(apiName: String): Boolean = apiName in boundSets
++    /** Leave an old Tags-mode save, the Recipes list becomes live. The old tag itself is
++     *  still kept for an upgrade, as Tags mode kept the Recipes list. */
++    fun clearLegacyTagMode() {
++        if (legacyTagMode == null) return
++        legacyTagMode = null
++        markDirtyAndSync()
++        syncRegistry()
++    }
+ 
+     override fun getInputChannel(key: damien.nodeworks.script.BufferKey.Key): DyeColor = inputChannel
+ 
+@@ -59,7 +88,9 @@ class MultiProcessingHandlerBlockEntity(
+     /** True when the set was not bound before. The caller checks the cap and the
+      *  claim rule first, this only records the result. */
+     fun bindSet(name: String): Boolean {
+-        if (name.isEmpty() || !boundSets.add(name)) return false
++        if (name.isEmpty()) return false
++        if (legacyTagMode == true) clearLegacyTagMode()
++        if (!boundSets.add(name)) return false
+         markDirtyAndSync()
+         syncRegistry()
+         return true
+@@ -88,6 +119,9 @@ class MultiProcessingHandlerBlockEntity(
+         output.putBoolean("parallel", parallel)
+         output.putInt("boundCount", boundSets.size)
+         for ((index, name) in boundSets.withIndex()) output.putString("bound$index", name)
++        legacyTagMode?.let { output.putBoolean(KEY_TAG_MODE, it) }
++        legacyRecipeTag?.let { output.putString(KEY_RECIPE_TAG, it) }
++        legacyDistributed?.let { output.putBoolean(KEY_DISTRIBUTED, it) }
+     }
+ 
+     override fun loadAdditional(input: ValueInput) {
+@@ -103,9 +137,16 @@ class MultiProcessingHandlerBlockEntity(
+             val name = input.getStringOr("bound$index", "")
+             if (name.isNotEmpty()) boundSets.add(name)
+         }
++        legacyTagMode = input.getBooleanOr(KEY_TAG_MODE, false).takeIf { it }
++        legacyRecipeTag = input.getStringOr(KEY_RECIPE_TAG, "").takeIf { it.isNotEmpty() }
++        legacyDistributed = input.getBooleanOr(KEY_DISTRIBUTED, true).takeIf { !it }
+     }
+ 
+     companion object {
+         const val MAX_SAVED_SETS = 64
++        /** Keys of the settings in [legacyTagMode], [legacyRecipeTag] and [legacyDistributed]. */
++        const val KEY_TAG_MODE = "tagMode"
++        const val KEY_RECIPE_TAG = "recipeTag"
++        const val KEY_DISTRIBUTED = "distributed"
+     }
+ }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
+index 17cb97b397e0f96c9ee1886e602532a9ed021a9f..95d20cfa8d0b8989592428845378e1ebf258d823 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
+@@ -111,6 +111,7 @@ open class ProcessingHandlerBlockEntity(
+     open fun boundSetNames(): List<String> =
+         if (processingApiName.isEmpty()) emptyList() else listOf(processingApiName)
+ 
++    /** Whether this Handler runs the set [apiName]. */
+     open fun handles(apiName: String): Boolean = apiName.isNotEmpty() && apiName == processingApiName
+ 
+     /** False for a Handler whose binding is a list, so the single-set bind and
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
+index 3870b529ca47793aa7f23c059667cc96257a4a43..8805d0f36369ed74542aec5a9ac4a8f0a66e692d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
+@@ -153,6 +153,15 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+         private const val SERIAL_KEY = "serial"
+         private const val FUZZY_KEY = "fuzzy"
+         private const val METADATA_ANY_KEY = "metadataAny"
++
++        /** Every key the recipe itself is stored under. Anything else in a set's custom
++         *  data (such as the `recipeTag` an earlier build of this fork wrote) survives a
++         *  re-save in the editor. */
++        private val RECIPE_KEYS = setOf(
++            INPUTS_V2_KEY, OUTPUTS_V2_KEY, INPUTS_KEY, INPUT_COUNTS_KEY, INPUT_SLOTS_KEY,
++            OUTPUTS_KEY, OUTPUT_COUNTS_KEY, OUTPUT_SLOTS_KEY, NAME_KEY, TIMEOUT_KEY,
++            SERIAL_KEY, FUZZY_KEY, METADATA_ANY_KEY,
++        )
+         /** A set holds up to 27 inputs on a 3 wide by 9 tall grid and up to 9 outputs. Cards
+          *  saved before the grid grew use positions 0 to 8 and 0 to 2 and load unchanged. */
+         const val INPUT_COLS = 3
+@@ -286,7 +295,10 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+             metadataAny: Boolean = false,
+         ) {
+             val ops = RegistryOps.create(NbtOps.INSTANCE, registryAccess)
+-            val tag = CompoundTag()
++            // Keys the recipe doesn't own stay, so re-saving a set never drops a setting
++            // an older build or another mod wrote on it.
++            val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: CompoundTag()
++            for (key in RECIPE_KEYS) tag.remove(key)
+             tag.putString(NAME_KEY, name)
+ 
+             tag.put(INPUTS_V2_KEY, encodeIngredients(inputs, inputPositions, ops))
+diff --git a/common/src/main/kotlin/damien/nodeworks/item/DiagnosticToolItem.kt b/common/src/main/kotlin/damien/nodeworks/item/DiagnosticToolItem.kt
+index 71da41ef181f297f3acadce173fd5f4253044045..8a13197cbaa4559cc14fea973612320cc9058704 100644
+--- a/common/src/main/kotlin/damien/nodeworks/item/DiagnosticToolItem.kt
++++ b/common/src/main/kotlin/damien/nodeworks/item/DiagnosticToolItem.kt
+@@ -256,7 +256,11 @@ class DiagnosticToolItem(properties: Properties) : Item(properties) {
+                 }
+                 is damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity -> {
+                     val names = entity.boundSetNames()
+-                    details.add(if (names.isEmpty()) "Not bound" else "Recipes: ${names.size}")
++                    details.add(when {
++                        entity.legacyTag.isNotEmpty() -> "Idle: old Tags mode (tag ${entity.legacyTag})"
++                        names.isEmpty() -> "Not bound"
++                        else -> "Recipes: ${names.size}"
++                    })
+                     details.add(labelledChannelMarker("Inputs", damien.nodeworks.network.ChannelFilter.Color(entity.inputChannel)))
+                     details.add(labelledChannelMarker("Outputs", damien.nodeworks.network.ChannelFilter.Color(entity.outputChannel)))
+                     // The inspector draws each as a grid from the streamed Processing Sets.
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerMenu.kt
+index 7da4d83da4866700769b09e651f3f2b5f9a580d6..b9b4a8d2dea80f6e6af9f210392765f0b0403b59 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerMenu.kt
+@@ -30,6 +30,10 @@ class MultiProcessingHandlerMenu(
+     var bound: List<String> = emptyList()
+         private set
+ 
++    /** The tag of an old Tags-mode save the Handler sits dormant for, empty when not. */
++    var legacyTag: String = ""
++        private set
++
+     /** Bumped on every sync so the screen rebuilds its rows only then. */
+     var version: Int = 0
+         private set
+@@ -38,6 +42,7 @@ class MultiProcessingHandlerMenu(
+         sets = data.sets
+         maxSets = data.maxSets
+         bound = data.bound
++        legacyTag = data.legacyTag
+         version++
+     }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerOpenData.kt b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerOpenData.kt
+index 0de0666dbca333812f1df1a67b1dfb6e6aade596..52fb08ef3e5de06de0eb04163d17f9b84271e769 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerOpenData.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerOpenData.kt
+@@ -17,6 +17,9 @@ data class MultiProcessingHandlerOpenData(
+     val inputChannelId: Int,
+     val outputChannelId: Int,
+     val sets: List<SetEntry>,
++    /** The tag of an old Tags-mode save the Handler sits dormant for, empty when it
++     *  isn't, see [damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity.legacyTag]. */
++    val legacyTag: String = "",
+ ) {
+     /** One Processing Set on the parent network. [claimedBy] names what else handles
+      *  it, a script or another handler block, and is empty when it is free. */
+@@ -26,7 +29,8 @@ data class MultiProcessingHandlerOpenData(
+         /** Sets one open packet carries, each with up to twelve item stacks. A network
+          *  with more shows the first this many. */
+         const val MAX_SETS_ON_WIRE = 256
+-        const val MAX_CLAIM = 64
++        const val MAX_CLAIM = 96
++        const val MAX_LEGACY_TAG = 64
+ 
+         val STREAM_CODEC: StreamCodec<FriendlyByteBuf, MultiProcessingHandlerOpenData> =
+             object : StreamCodec<FriendlyByteBuf, MultiProcessingHandlerOpenData> {
+@@ -45,7 +49,8 @@ data class MultiProcessingHandlerOpenData(
+                         val claimedBy = buf.readUtf(MAX_CLAIM)
+                         sets.add(SetEntry(set, claimedBy))
+                     }
+-                    return MultiProcessingHandlerOpenData(pos, maxSets, bound, inputChannel, outputChannel, sets)
++                    val legacyTag = buf.readUtf(MAX_LEGACY_TAG)
++                    return MultiProcessingHandlerOpenData(pos, maxSets, bound, inputChannel, outputChannel, sets, legacyTag)
+                 }
+ 
+                 override fun encode(buf: FriendlyByteBuf, data: MultiProcessingHandlerOpenData) {
+@@ -58,8 +63,9 @@ data class MultiProcessingHandlerOpenData(
+                     buf.writeVarInt(data.sets.size.coerceAtMost(MAX_SETS_ON_WIRE))
+                     for (entry in data.sets.take(MAX_SETS_ON_WIRE)) {
+                         ProcessingHandlerOpenData.encodeSet(buf, entry.set)
+-                        buf.writeUtf(entry.claimedBy, MAX_CLAIM)
++                        buf.writeUtf(entry.claimedBy.take(MAX_CLAIM), MAX_CLAIM)
+                     }
++                    buf.writeUtf(data.legacyTag.take(MAX_LEGACY_TAG), MAX_LEGACY_TAG)
+                 }
+             }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerScreen.kt
+index bc5b07de02eb83d01ce1ac3e6dc21508b436d0ff..d8504df581ae768d8d58fdbac84b7a911ad48015 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerScreen.kt
+@@ -184,7 +184,7 @@ class MultiProcessingHandlerScreen(
+ 
+     /** The bound list the screen trusts: the block entity once it has synced,
+      *  otherwise what the server sent with the menu. */
+-    private fun boundNames(): List<String> = entity()?.boundSetNames() ?: menu.bound
++    private fun boundNames(): List<String> = entity()?.savedSetNames() ?: menu.bound
+ 
+     private fun syncFromState() {
+         if (menu.version != rowsVersion) {
+@@ -238,7 +238,7 @@ class MultiProcessingHandlerScreen(
+             damien.nodeworks.network.NetworkSettingsRegistry.getColor(it)
+         } ?: 0x888888
+         NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TOP_BAR_H, networkColor)
+-        drawCounter(graphics)
++        drawCounter(graphics, mouseX, mouseY)
+         drawList(graphics, mouseX, mouseY)
+         drawFooter(graphics, mouseX, mouseY)
+     }
+@@ -252,12 +252,22 @@ class MultiProcessingHandlerScreen(
+         }
+     }
+ 
+-    private fun drawCounter(graphics: GuiGraphicsExtractor) {
++    private fun drawCounter(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+         val cap = menu.maxSets
+-        val text = "${frameBound.size} / $cap"
++        val legacy = menu.legacyTag
++        // A Handler saved in the old Tags mode runs nothing until the player picks again.
++        val text = if (legacy.isNotEmpty()) "Idle" else "${frameBound.size} / $cap"
+         val x = leftPos + IMAGE_W - OUTER_PAD - font.width(text)
+         val y = topPos + SEARCH_Y + (SEARCH_H - font.lineHeight) / 2 + 1
+-        graphics.drawString(font, text, x, y, if (frameBound.size >= cap) ORANGE else WHITE)
++        graphics.drawString(font, text, x, y, if (legacy.isNotEmpty() || frameBound.size >= cap) ORANGE else WHITE)
++        if (legacy.isNotEmpty() && mouseX >= x && mouseX < x + font.width(text) && mouseY >= y - 2 && mouseY < y + font.lineHeight + 2) {
++            queueTooltip(
++                mouseX, mouseY,
++                "Saved in Tags mode (tag $legacy), which",
++                "this build doesn't run. Tick a set to",
++                "use this list. The old tag stays saved.",
++            )
++        }
+     }
+ 
+     private fun listInterior(): IntArray {
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerServerLogic.kt b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerServerLogic.kt
+index 71076dadaf9610b136034c7d6624db85c0072f88..49b8041cc04b7e9316928cdf4c87b46ce0ab0628 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerServerLogic.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerServerLogic.kt
+@@ -22,20 +22,27 @@ object MultiProcessingHandlerServerLogic {
+             self.unbindSet(apiName)
+             return
+         }
+-        if (self.handles(apiName)) return
+-        if (self.boundSetNames().size >= ServerPolicy.current.multiHandlerMaxSets) return
++        if (apiName in self.savedSetNames()) {
++            // Ticking a set of a dormant Tags-mode save takes the Handler out of it.
++            self.clearLegacyTagMode()
++            return
++        }
++        if (self.savedSetNames().size >= ServerPolicy.current.multiHandlerMaxSets) return
+         val snapshot = ProcessingHandlerServerLogic.parentSnapshot(level, self)
+-        val onNetwork = snapshot.processingApis.any { storage -> storage.apis.any { it.name == apiName } }
+-        if (!onNetwork) return
++        snapshot.findProcessingApiByName(apiName) ?: return
+         if (ProcessingHandlerServerLogic.claimedBy(level, self, apiName, snapshot) != null) return
+         self.bindSet(apiName)
+     }
+ 
+     fun buildOpenData(level: ServerLevel, entity: MultiProcessingHandlerBlockEntity): MultiProcessingHandlerOpenData {
+         val snapshot = ProcessingHandlerServerLogic.parentSnapshot(level, entity)
++        // The packet carries a capped number of sets. This Handler's own go first so a big
++        // network never cuts them off.
++        val saved = entity.savedSetNames().toHashSet()
+         val onNetwork = snapshot.processingApis.asSequence()
+             .flatMap { it.apis.asSequence() }
+             .distinctBy { it.name }
++            .sortedBy { if (it.name in saved) 0 else 1 }
+             .take(MultiProcessingHandlerOpenData.MAX_SETS_ON_WIRE)
+             .map { api ->
+                 MultiProcessingHandlerOpenData.SetEntry(
+@@ -47,17 +54,18 @@ object MultiProcessingHandlerServerLogic {
+         // A bound set that left the network still shows, with no recipe, so the player
+         // can see it is missing and uncheck it. It comes back to life when the set does.
+         val present = onNetwork.mapTo(HashSet()) { it.set.name }
+-        val missing = entity.boundSetNames().filter { it !in present }.map { name ->
++        val missing = entity.savedSetNames().filter { it !in present }.map { name ->
+             MultiProcessingHandlerOpenData.SetEntry(ProcessingHandlerOpenData.AvailableSet(name, emptyList(), emptyList()), "")
+         }
+         val sets = onNetwork + missing
+         return MultiProcessingHandlerOpenData(
+             pos = entity.blockPos,
+             maxSets = ServerPolicy.current.multiHandlerMaxSets,
+-            bound = entity.boundSetNames(),
++            bound = entity.savedSetNames(),
+             inputChannelId = entity.inputChannel.id,
+             outputChannelId = entity.outputChannel.id,
+             sets = sets,
++            legacyTag = entity.legacyTag,
+         )
+     }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerServerLogic.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerServerLogic.kt
+index b0b56f24edb869a0641e9d0e70808a1a63c6959c..17cd0e0e35f77ac6e8698f5880151b5c9824c5fe 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerServerLogic.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerServerLogic.kt
+@@ -50,9 +50,9 @@ object ProcessingHandlerServerLogic {
+         // Other handler blocks on the same parent network. Same-pos entries are this
+         // handler itself, re-binding to the same recipe is fine.
+         val networkId = parentSnapshot.networkId ?: return null
+-        val owner = damien.nodeworks.script.cpu.BlockHandlerRegistry.find(networkId, apiName) ?: return null
+-        if (owner == self.blockPos) return null
+-        return "a handler at ${owner.x}, ${owner.y}, ${owner.z}"
++        val registry = damien.nodeworks.script.cpu.BlockHandlerRegistry
++        val owner = registry.find(networkId, apiName) ?: return null
++        return if (owner == self.blockPos) null else "a handler at ${owner.x}, ${owner.y}, ${owner.z}"
+     }
+ 
+     /**
+@@ -78,7 +78,7 @@ object ProcessingHandlerServerLogic {
+         val match = parentSnapshot.processingApis
+             .flatMap { it.apis }
+             .firstOrNull { it.name == apiName } ?: return
+-        if (isSetClaimedByOther(level, self, apiName)) return
++        if (claimedBy(level, self, apiName, parentSnapshot) != null) return
+         self.bindToProcessingSet(apiName, match.inputs)
+     }
+ 
+@@ -96,7 +96,7 @@ object ProcessingHandlerServerLogic {
+         val allOnNetwork = parentSnapshot.processingApis.flatMap { it.apis }
+         val available = allOnNetwork
+             .filter { it.name != entity.processingApiName }
+-            .filter { !isSetClaimedByOther(level, entity, it.name) }
++            .filter { claimedBy(level, entity, it.name, parentSnapshot) == null }
+             .map { ProcessingHandlerOpenData.AvailableSet(it.name, it.inputs, it.outputs) }
+         val boundOnNetwork = allOnNetwork.firstOrNull { it.name == entity.processingApiName }
+         val boundSet = boundOnNetwork?.let {
+diff --git a/guidebook/items-blocks/multi_processing_handler.md b/guidebook/items-blocks/multi_processing_handler.md
+index 43e91aa300ae7370cdc33b3f68dbaa6016166d4c..e2143ccab1ba205baaf5631d807cabbfcb320c7a 100644
+--- a/guidebook/items-blocks/multi_processing_handler.md
++++ b/guidebook/items-blocks/multi_processing_handler.md
+@@ -79,6 +79,11 @@ If you want to change this you can press the **Parallel** toggle switch which le
+ 
+ ![](../assets/images/parallel_toggle.png)
+ 
++## Sharing batches
++
++Eight furnaces can smelt 40 batches in parallel, five each. The Handler
++keeps each batch together and fills higher-priority machines first.
++
+ ## Compared to the Processing Handler
+ 
+ Use a <ItemLink id="processing_handler" /> when one recipe wants its own
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+index a33238990acf0d1f80096f26afb9cc2ea935ea50..7c301fb2033c786a2c00f94c7b12e13e7430f792 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+@@ -843,7 +843,6 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+                 entity.setParallel(payload.enabled)
+             }
+         }
+-
+         registrar.playToServer(SetCardNamePayload.TYPE, SetCardNamePayload.CODEC) { payload, context ->
+             context.enqueueWork {
+                 val player = context.player()

@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Keep the fork's actual screen and menu so JEI transfers and ghost drops still target them. */
+/** Keep Nodeworks' actual screen and menu so JEI transfers and ghost drops still target them. */
 @Mixin(value = ProcessingSetScreen.class, remap = false)
 public abstract class ProcessingSetScreenMixin extends AbstractContainerScreen<ProcessingSetScreenHandler> implements InlineTagHost {
     @Unique private InlineTagRow advancedNodes$row;

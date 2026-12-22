@@ -1,0 +1,193 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 20:33:28 +0100
+Subject: [PATCH] Shorten the guide pages on recipe sets and stockers
+
+
+diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
+index 7ac9129261306a9a55fe2715a5d464aa50b3ad68..83803762e7932bdb96dca17252c9fda828b5832f 100644
+--- a/guidebook/items-blocks/recipe_sets.md
++++ b/guidebook/items-blocks/recipe_sets.md
+@@ -46,18 +46,12 @@ the recipe accepts any item from the same tag as the pinned ingredient,
+ so an oak plank slot will happily use birch, spruce, or anything else in
+ `#minecraft:planks`. Turn it off to lock the recipe to exact item ids.
+ 
+-Below it sits the **Metadata** toggle:
+-
+-- **Metadata: Exact** (the default, and how older Sets read): an ingredient
+-  only takes copies whose data matches. A plain ingredient takes plain or worn
+-  copies, so enchanted, renamed or otherwise changed items stay in storage.
+-- **Metadata: Any**: an ingredient takes any copy of its item, whatever data it
+-  carries. Use it when a mod puts data on every item, like stats on seeds. Data
+-  the recipe itself needs, like a patterned banner, still has to match. Each
+-  copy keeps its data: the recipe gets the real item, a result the recipe gives
+-  data to keeps it, and a craft that fails hands every copy back unchanged. The
+-  CPU takes plain copies first. Each kind of copy with different data uses one of
+-  the CPU's buffer types, and the craft is checked against that before it starts.
++**Metadata: Exact** is the default. A plain ingredient can use a worn tool,
++but your renamed or enchanted tools stay safe.
++
++Choose **Metadata: Any** for items that vary, like seeds with different stats.
++This can use named or enchanted items too. The recipe still checks any data
++it needs, such as a banner pattern.
+ 
+ > **Tip:** JEI's **(+)** recipe-transfer button works on this GUI so you can pick any crafting
+ > recipe in JEI and hit (+) to fill the grid in one step
+@@ -88,31 +82,22 @@ Right-click to open. The GUI has:
+ - **Timeout field**: 0–999 ticks (0 = no timeout). `+` and `-` buttons step by 20, shift-click steps by 100.
+ - **Serial toggle**: when on, the CPU won't run this recipe in parallel with
+   itself.
+-- **Substitutions toggle**: when on, an input filled from a tag recipe (its
+-  slot cycles through the tag's members) accepts any item in that tag. Item
+-  data (enchantments, names) is left to the Metadata toggle. Off locks the recipe
+-  to the exact items shown.
+-- **Metadata toggle**: **Exact** (the default, and how older Sets read) matches
+-  each input's data exactly. **Any** matches every input by item alone, whatever
+-  data a copy carries, and hands the machine the real items. Worn copies are
+-  never used. When the copies differ too much for one handler call to take each
+-  input from a single kind, the CPU runs the recipe one batch per call.
++- **Substitutions** lets a cycling slot use any item in its tag. Turn it off
++  to require the item shown.
++- **Metadata: Exact** matches the input's data too. **Any** lets the machine
++  use any variant, including named or enchanted items. Neither setting uses
++  worn items.
+ - **Clear All**: resets everything.
+ 
+ Per-slot counts are adjusted by scrolling over a filled slot (scroll up +1,
+ scroll down -1, scroll down at 1 clears).
+ 
+-Right-click a filled output slot with an empty cursor to mark it **optional**
+-(shown by a `?` badge). Use it for chance by-products, like a sag mill's bonus
+-dusts. A job only waits for the guaranteed outputs. Optional ones go straight
+-to network storage whenever they show up. If the bonus is an extra copy of the
+-main output, every copy counts toward the guaranteed count first and the rest go
+-to storage. The CPU never plans a craft for an optional output, so every set
+-keeps at least one guaranteed output. The editor won't mark the last one.
+-
+-Crafts whose outputs come out of the same block, from one CPU or several, never
+-take each other's outputs. Whatever comes out of that block is shared between them,
+-oldest craft first, and anything none of them needs goes to network storage.
++Right-click an output with an empty cursor to mark it **optional** (?). Use
++this for bonuses like extra dust from a SAG mill. Keep at least one guaranteed
++output. The CPU only plans crafts for guaranteed outputs and never waits for a bonus.
++
++If several crafts share an output chest, the oldest gets its items first.
++Extra items go to network storage.
+ 
+ JEI's (+) marks chance outputs for you when the mod's recipe records a
+ chance per output. Mods that don't record one need the mark set by hand.
+diff --git a/guidebook/lua-api/presets.md b/guidebook/lua-api/presets.md
+index b9ef604819cdacf4396b8e892b0d951ff7e58782..25b2344eba657d19920598de943b4d1f1f780ba6 100644
+--- a/guidebook/lua-api/presets.md
++++ b/guidebook/lua-api/presets.md
+@@ -92,11 +92,8 @@ is already running, so calling it repeatedly is safe. `:stop()` stops ticking
+ but keeps all configuration, so a later `:start()` resumes the same chain
+ including any round robin cursor position.
+ 
+-Presets spread themselves out: a started preset makes its first run on whichever
+-of the next `:every` ticks the fewest other presets with the same interval run on.
+-A script that starts fifty stockers at once has them take turns across the
+-second instead of all running on the same tick, so there is no need to stagger
+-`:start()` calls by hand.
++You can call `:start()` on all your presets at once. Nodeworks spreads their
++first runs across the interval you set with `:every()`.
+ 
+ <LuaCode>
+ ```lua
+diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
+index 4f18e7709388663fd1674bd4d547e972d829b6dc..d9e60bd574eb1e3f6b7b0a4a4b8c53aa1acb639a 100644
+--- a/guidebook/lua-api/stocker.md
++++ b/guidebook/lua-api/stocker.md
+@@ -44,11 +44,6 @@ stocker:from(network):filter("$item:arrow"):to("dispenser"):keep(64):start()
+ ```
+ </LuaCode>
+ 
+-For `:ensure` and `:craft`, select a variant from autocomplete when several
+-outputs share an item id. The editor inserts the components in brackets after
+-the id. The stocker counts, moves and crafts that variant. A bare id counts
+-all variants toward the target.
+-
+ ### ensure
+ 
+ <LuaCode>
+@@ -86,6 +81,9 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
+ ```
+ </LuaCode>
+ 
++> **Tip:** For `:ensure` and `:craft`, pick a variant from autocomplete to
++> stock just that variant. A plain item ID counts all variants toward the target.
++
+ ## Required methods
+ 
+ ### to
+@@ -173,48 +171,18 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
+ The target can temporarily exceed `:keep(n)` by the batch leftover, subsequent
+ ticks do nothing until the stock drops below the watermark again.
+ 
+-### When a craft can't start
+-
+-Planning a craft walks the whole recipe tree, so a stocker that can't craft
+-doesn't keep paying for it. While every Crafting CPU is busy, or every CPU big
+-enough for the craft, it waits for one of them to free up before planning
+-again. After a plan fails for another reason (an ingredient is missing
+-somewhere down the chain, no CPU is big enough), or a craft fails while
+-running, it waits before planning again: one interval after the first failure,
+-then twice as long after each failure in a row, up to 30 seconds. The first
+-craft that finishes resets the wait, and so do `:every` and `:start`. Pulling
+-from sources still runs every interval.
+-
+-Missing ingredients and busy CPUs are silent by default, since a stocker
+-expects them. Add `:verbose()` to see them in the terminal log. A stocker that
+-has been waiting on busy CPUs for over 60 seconds says so once in the log, even
+-without `:verbose()`.
+-
+-### Counting stock on big servers
+-
+-A stocker counts its stock live on every run. With many stockers that adds up: on
+-a big ME network AE2 rebuilds its view of the whole inventory on every tick some
+-stocker runs, and a big chest, drawer or storage controller has every slot read
+-by every stocker. Server owners can turn this off in the Nodeworks server config,
+-separately for the two kinds of storage:
+-
+-- `exactStockerCounts` covers Applied Energistics 2 (ME) storage. What Nodeworks
+-  itself moves into or out of the network shows in the copy at once.
+-- `exactStockerCountsOtherStorages` covers every other storage (chests, drawers,
+-  Sophisticated Storage and so on). Here Nodeworks' own moves show up when the
+-  copy is next made.
+-
+-When off, stockers that keep exact items (no tags, wildcards or regex in
+-`:filter`) share a copy of each storage's contents that is up to
+-`stockerCountMaxAgeTicks` old (default 20, one second), so a stocker may notice a
+-drop up to that long late. Before it pulls from its sources or submits a craft,
+-the stock is counted again live, so nothing is moved or crafted for stock that
+-has meanwhile arrived. An ME Chest is always counted live, since AE2 hands out a
+-new view of it on every lookup and a copy of it could never be found again.
+-
+-Counting doesn't use up a stocker's move time (`maxItemMoveMsPerTickPerNetwork`):
+-after a slow count, its moves still get their full time. A run on a very big
+-storage can therefore take the count time plus the move time.
++## Why is my stocker waiting?
++
++If all suitable CPUs are busy, the stocker waits for one to free up.
++After other failures, it retries less often, up to 30 seconds apart.
++It still checks its sources every interval.
++
++Use `:verbose()` to see missing ingredients and busy CPUs in the terminal.
++Even without it, the stocker logs a one-time notice after a minute of waiting
++for a CPU.
++
++On servers that share stock counts, the stocker may notice a shortage
++slightly later. It checks again before moving items or starting a craft.
+ 
+ ## Example: arrow dispenser with fallback crafting
+ 
+diff --git a/guidebook/nodeworks-mechanics/autocrafting.md b/guidebook/nodeworks-mechanics/autocrafting.md
+index b47ff6416d8b219e862ac769da893f96c138aa22..9e7e533437515496d27f272d59622da9a050d7a0 100644
+--- a/guidebook/nodeworks-mechanics/autocrafting.md
++++ b/guidebook/nodeworks-mechanics/autocrafting.md
+@@ -160,4 +160,4 @@ The concrete messages the CPU reports:
+ | No handler registered for: X. Add a `network:handle("recipe", ...)` call in a connected Terminal's script.     | X is a Processing Set recipe with no Lua handler to drive it. See [Processing Sets need a handler](./autocrafting.md#processing-sets-need-a-handler) above. |
+ | Craft needs N unique item types, CPU only holds M. Add more Buffer blocks or upgrade tiers.                    | Your CPU's <ItemLink id="crafting_storage" /> count can't hold enough distinct item types for this craft's intermediates. Add buffers.                      |
+ | Craft requires up to N items of one type in buffer, CPU only holds M. Upgrade Buffer tiers or add more blocks. | Same problem, different axis: one step of the craft would overflow a buffer's per type capacity.                                                            |
+-| Craft needs up to N items in buffer at once, CPU only holds M. Add more Buffer blocks or upgrade tiers.       | The CPU pulls every ingredient when the craft starts, so the buffer must hold all of them together, even when each branch fits on its own. Add buffers. |
++| Craft needs up to N items in buffer at once, CPU only holds M. Add more Buffer blocks or upgrade tiers.       | All the ingredients need to fit at once. Try a smaller order or add more Buffer blocks. |

@@ -1,0 +1,476 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:24:04 +0100
+Subject: [PATCH] Send processing inputs in whole batches
+
+A full machine could take one input of a recipe and refuse the next, which stranded the first
+one. All inputs of a step are now simulated together before anything moves.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index 84716a9368b6df5776eb95307db9ba1e30ef43d5..81b9eeb297ffb12351a203c6e164b9692540783c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -324,6 +324,11 @@ interface StorageService {
+     fun simulateInsertStack(dest: ItemStorageHandle, stack: ItemStack): Long =
+         simulateInsertItem(dest, stack.item, stack.count.toLong())
+ 
++    /** Run [block] with an [InsertSimulation] whose inserts are all simulated together and
++     *  discarded afterwards, so each one sees the room the earlier ones used, across every
++     *  destination, two handles onto one machine included. The default joins nothing. */
++    fun <T> simulateInserts(block: (InsertSimulation) -> T): T = block(InsertSimulation.NONE)
++
+     /**
+      * Spreads the source's stacks evenly over the targets, a stack at a time, so 32 logs
+      * over four furnaces land 8, 8, 8, 8 and 30 land 8, 8, 7, 7 with the extras going to
+@@ -670,6 +675,18 @@ data class FluidInfo(
+ /** Opaque handle to an item storage, platform-specific implementation. */
+ interface ItemStorageHandle
+ 
++/** Inserts simulated together, see [StorageService.simulateInserts]. Only valid inside
++ *  that call. */
++fun interface InsertSimulation {
++    /** How much of [stack] [dest] takes, inserted the way a real insert would, given every
++     *  earlier insert of this simulation. Null when [dest] can't join the simulation. */
++    fun insert(dest: ItemStorageHandle, stack: ItemStack): Long?
++
++    companion object {
++        val NONE = InsertSimulation { _, _ -> null }
++    }
++}
++
+ /** Opaque handle to a fluid storage, platform-specific implementation. */
+ interface FluidStorageHandle
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/BlockProcessingHandler.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/BlockProcessingHandler.kt
+index f1c356905b5b63838c90a44e13b4fdf9035e4c74..ecd39290310940e4e0e8c165a9b6c8ae0daeaa7b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/BlockProcessingHandler.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/BlockProcessingHandler.kt
+@@ -65,94 +65,16 @@ object BlockProcessingHandler {
+         data class Failed(val reason: String) : InvokeResult()
+     }
+ 
+-    /**
+-     * Run one handler invocation: route this batch's inputs from the CPU
+-     * buffer into the front micro-network's channel-filtered cards, then
+-     * register the output pull on the front micro-network's output cards.
+-     *
+-     * Atomicity contract: if **any** input slot can't be routed, **no** items
+-     * leave the buffer (each per-slot move is itself atomic, and the function
+-     * unwinds successful moves on a later failure by returning items to the
+-     * buffer). Mirrors the Lua handler's implicit "all or nothing" guarantee
+-     * the executor's conservation check enforces.
+-     */
+-    fun invoke(
++    /** Register the output pull for inputs that just went in. */
++    private fun startJob(
+         cpu: CraftingCoreBlockEntity,
+         level: ServerLevel,
+         api: ProcessingStorageBlockEntity.ProcessingApiInfo,
+-        handlerBE: ProcessingHandlerBlockEntity,
+-        perBatchInputs: List<Pair<String, Long>>,
++        handlerLevel: ServerLevel,
++        outputCards: List<CardSnapshot>,
+         bulkOutputOverride: List<Pair<damien.nodeworks.script.RecipeIngredient, Long>>?,
+         opId: Int,
+-        /** The item each slot moves, the planner's substitutions or the recipe's own. */
+-        inputs: List<damien.nodeworks.script.RecipeIngredient> = api.inputs,
+-        /** Per slot, the recipe's own input key, which is what the handler's channel map
+-         *  is bound to, so a substituted slot still routes to its authored channel. */
+-        channelKeys: List<damien.nodeworks.script.BufferKey.Key> = inputs.map { it.bufferKey() },
+     ): InvokeResult {
+-        // The cpu and the handler may live on different networks (and even
+-        // different dimensions when reached through a Broadcast / Receiver
+-        // antenna pair). [level] is the cpu's level, used for [ProcessingJob]'s
+-        // stale-recovery network discovery; everything that walks the
+-        // handler's micro-network and its storage cards has to use the
+-        // HANDLER's level instead.
+-        val handlerLevel = handlerBE.level as? ServerLevel ?: return InvokeResult.Failed(
+-            "handler block at ${handlerBE.blockPos} has no server level"
+-        )
+-
+-        // Discover the FRONT (micro) network from the handler's front-face
+-        // neighbor. The per-side BFS routes the walk into the micro
+-        // side because the handler's own [adjacencyFaceAllowed] gates entry.
+-        val frontPos = handlerBE.blockPos.relative(handlerBE.frontFace)
+-        val microSnapshot = NetworkDiscovery.discoverNetwork(handlerLevel, frontPos)
+-
+-        // Output cards FIRST so a recipe with no destination fails fast,
+-        // before we move any items.
+-        val outputChannelFilter = ChannelFilter.Color(handlerBE.outputChannel)
+-        val outputCards = NetworkStorageHelper.getStorageCards(microSnapshot)
+-            .filter { outputChannelFilter.matches(it.channel) }
+-        if (outputCards.isEmpty()) {
+-            return InvokeResult.Failed(
+-                "no output storage cards on micro-network with channel ${handlerBE.outputChannel.name.lowercase()}"
+-            )
+-        }
+-
+-        // Route inputs. Each slot is independently atomic; we accumulate
+-        // successful moves so we can roll back if a later slot fails to route.
+-        // Per-slot data is (itemId, batchCount) but we zip with api.inputs to
+-        // recover the component-bearing ingredient stack for buffer keying
+-        // and destination insert. Without that pairing, a recipe that wants
+-        // Potion of Strength would route from the generic potion bucket and
+-        // hand the handler bare uncraftable potions.
+-        val rolledBack = mutableListOf<Moved>()
+-        for ((idx, slotData) in perBatchInputs.withIndex()) {
+-            val (itemId, batchCount) = slotData
+-            if (batchCount <= 0L) continue
+-            val ingredient = inputs.getOrNull(idx)
+-            // Look up the channel by full variant key so a recipe that takes
+-            // Strength + Fire Resistance potion inputs can route each to its
+-            // own channel. Falls back to the itemId-only lookup for legacy
+-            // recipes that don't have variant-bearing inputs.
+-            val bufferKey = ingredient?.bufferKey() ?: damien.nodeworks.script.BufferKey.Key(itemId, "")
+-            val channelKey = channelKeys.getOrNull(idx) ?: bufferKey
+-            val color = handlerBE.getInputChannel(channelKey)
+-            val moveOk = routeInputAtomic(
+-                handlerLevel, microSnapshot, cpu, handlerBE,
+-                itemId, ingredient, batchCount, ChannelFilter.Color(color),
+-            )
+-            if (moveOk) {
+-                rolledBack += Moved(bufferKey, channelKey, batchCount)
+-                continue
+-            }
+-            // Couldn't route this input. Unwind anything already moved so the
+-            // buffer is bit-equal to its pre-invocation state, then retry.
+-            unwindRoutedInputs(handlerLevel, microSnapshot, cpu, handlerBE, rolledBack)
+-            return InvokeResult.Retry(
+-                "input ${itemId} (channel ${color.name.lowercase()}) couldn't route to a free destination"
+-            )
+-        }
+-
+-        // All inputs routed. Set up the pull on output channel.
+         val pending = CraftingHelper.PendingHandlerJob()
+         if (api.serial) {
+             CraftingHelper.addActiveSerialJob(api.name)
+@@ -179,6 +101,128 @@ object BlockProcessingHandler {
+         return InvokeResult.InProgress(pending, job)
+     }
+ 
++    /** A chunked call's outcome and how many whole batches it actually sent. */
++    data class BatchInvoke(val result: InvokeResult, val batches: Long)
++
++    /**
++     * Send up to [maxBatches] whole batches in one handler call, a step of batches at a
++     * time with every input of a step sent before the next step starts. A machine that has
++     * room for some batches but not all of them gets as many complete sets as fit, instead
++     * of the first input's whole order and none of the rest. Each step is at most one stack
++     * of each input, and is checked by simulating all of its inputs together first, so two
++     * inputs that would fight over one machine slot are caught before anything moves.
++     * [inputs] carry one batch's count per slot. Returns [InvokeResult.Retry] with 0
++     * batches when not even one fits.
++     */
++    fun invokeBatches(
++        cpu: CraftingCoreBlockEntity,
++        level: ServerLevel,
++        api: ProcessingStorageBlockEntity.ProcessingApiInfo,
++        handlerBE: ProcessingHandlerBlockEntity,
++        maxBatches: Long,
++        opId: Int,
++        inputs: List<damien.nodeworks.script.RecipeIngredient>,
++        channelKeys: List<damien.nodeworks.script.BufferKey.Key>,
++    ): BatchInvoke {
++        val handlerLevel = handlerBE.level as? ServerLevel ?: return BatchInvoke(
++            InvokeResult.Failed("handler block at ${handlerBE.blockPos} has no server level"), 0L,
++        )
++        val microSnapshot = NetworkDiscovery.discoverNetwork(handlerLevel, handlerBE.blockPos.relative(handlerBE.frontFace))
++        val outputChannelFilter = ChannelFilter.Color(handlerBE.outputChannel)
++        val outputCards = NetworkStorageHelper.getStorageCards(microSnapshot)
++            .filter { outputChannelFilter.matches(it.channel) }
++        if (outputCards.isEmpty()) {
++            return BatchInvoke(InvokeResult.Failed(
++                "no output storage cards on micro-network with channel ${handlerBE.outputChannel.name.lowercase()}"
++            ), 0L)
++        }
++
++        val slots = inputs.mapIndexedNotNull { idx, ingr ->
++            if (ingr.count <= 0) return@mapIndexedNotNull null
++            val key = ingr.bufferKey()
++            val channelKey = channelKeys.getOrNull(idx) ?: key
++            val color = handlerBE.getInputChannel(channelKey)
++            StepSlot(
++                ingr, key, channelKey, color, ingr.count.toLong(),
++                inputCards(handlerLevel, microSnapshot, key.itemId, ingr, ChannelFilter.Color(color)),
++            )
++        }
++
++        // At most one stack of each input per step, so the joint simulate stays close to
++        // what the slot-by-slot real inserts do.
++        val oneStackStep = slots.minOfOrNull { (it.ingredient.stack.maxStackSize.toLong() / it.perBatch).coerceAtLeast(1L) } ?: 1L
++        var step = oneStackStep
++        var sent = 0L
++        var reason: String? = null
++        while (sent < maxBatches) {
++            val n = minOf(step, maxBatches - sent)
++            if (!stepFits(handlerLevel, slots, n)) {
++                if (n > 1L) { step = 1L; continue }
++                reason = "the machine has no room for another batch of '${api.name}'"
++                break
++            }
++            val moved = mutableListOf<Moved>()
++            var failed: StepSlot? = null
++            for (slot in slots) {
++                val count = slot.perBatch * n
++                if (routeInputAtomic(
++                        handlerLevel, microSnapshot, cpu, handlerBE,
++                        slot.key.itemId, slot.ingredient, count, ChannelFilter.Color(slot.color),
++                    )
++                ) {
++                    moved += Moved(slot.key, slot.channelKey, count)
++                } else {
++                    failed = slot
++                    break
++                }
++            }
++            if (failed != null) {
++                unwindRoutedInputs(handlerLevel, microSnapshot, cpu, handlerBE, moved)
++                reason = "input ${failed.key.itemId} (channel ${failed.color.name.lowercase()}) couldn't route to a free destination"
++                break
++            }
++            sent += n
++        }
++        if (sent <= 0L) {
++            return BatchInvoke(InvokeResult.Retry(reason ?: "the machine has no room for even one batch of '${api.name}'"), 0L)
++        }
++        val outputs = api.outputs.map { it to it.count.toLong() * sent }
++        return BatchInvoke(startJob(cpu, level, api, handlerLevel, outputCards, outputs, opId), sent)
++    }
++
++    private class StepSlot(
++        val ingredient: damien.nodeworks.script.RecipeIngredient,
++        val key: damien.nodeworks.script.BufferKey.Key,
++        val channelKey: damien.nodeworks.script.BufferKey.Key,
++        val color: net.minecraft.world.item.DyeColor,
++        val perBatch: Long,
++        val cards: List<CardSnapshot>,
++    )
++
++    /** Whether [batches] batches of every slot fit at once. Slots are placed in route order,
++     *  each over its cards in priority order, all inside one simulation, so inputs competing
++     *  for one machine slot see each other even through two cards on the same machine. A
++     *  card that can't join the simulation is asked on its own, which can read high, the
++     *  real route still refuses cleanly then. */
++    private fun stepFits(level: ServerLevel, slots: List<StepSlot>, batches: Long): Boolean =
++        PlatformServices.storage.simulateInserts { sim ->
++            for (slot in slots) {
++                var need = slot.perBatch * batches
++                if (need > Int.MAX_VALUE) return@simulateInserts false
++                for (card in slot.cards) {
++                    if (need <= 0L) break
++                    val dest = NetworkStorageHelper.getStorage(level, card) ?: continue
++                    val stack = slot.ingredient.stack.copyWithCount(need.toInt())
++                    val took = try {
++                        sim.insert(dest, stack) ?: simulateInsert(dest, stack, need)
++                    } catch (_: Exception) { 0L }
++                    need -= took.coerceIn(0L, need)
++                }
++                if (need > 0L) return@simulateInserts false
++            }
++            true
++        }
++
+     /**
+      * Atomic single-item route: pull [count] items of [itemId] from the CPU
+      * buffer and insert them across the [snapshot]'s channel-filtered storage
+@@ -364,7 +408,7 @@ object BlockProcessingHandler {
+      *  cards have room for right now, 0 when not even one fits. Simulate only, nothing
+      *  moves. Inputs sharing one machine slot are checked separately, so this can read
+      *  high, in which case the real route still refuses cleanly. Without output cards it
+-     *  returns [maxBatches] so [invoke] reports that before moving anything. */
++     *  returns [maxBatches] so [invokeBatches] reports that before moving anything. */
+     fun fittingBatches(
+         api: ProcessingStorageBlockEntity.ProcessingApiInfo,
+         handlerBE: ProcessingHandlerBlockEntity,
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+index 02ee993ab3b4ed88a6baf49a3ae69801a288a6d4..2ed26fae6c79b8ee270b41578fd73d8566adb6cb 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+@@ -1033,6 +1033,8 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // rest into one-batch calls.
+         val split = apiMatch.api.metadataAny && !apiMatch.api.serial && run {
+             val chunkNow = cpu.opChunkProgress[op.id]
++            // A chunk still in the machine is counted by the chunked path, switch after it.
++            if (chunkNow != null && chunkNow.inFlight > 0L) return@run false
+             val left = if (chunkNow != null) {
+                 val l = (chunkNow.total - chunkNow.done).coerceAtLeast(1L)
+                 if (chunkNow.fit > 0L) minOf(l, chunkNow.fit) else l
+@@ -1043,7 +1045,14 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+             // Serial: one handler invocation per batch. Each invocation receives the
+             // api's per-slot inputs exactly as declared (preserves order + duplicates).
+             val perBatchInputs = inputs.map { it.itemId to it.count.toLong() }
+-            BatchProgress(batches, 0L, perBatchInputs, outputItemId, outputPerBatch, batches, split = split)
++            // Progress lives in the saved chunk record, one batch in flight per call, so a
++            // reload carries on with the batches left, and a chunked op that turns split
++            // runs only the batches its chunks haven't done.
++            val chunk = cpu.opChunkProgress[op.id]
++                ?: damien.nodeworks.block.entity.CraftingCoreBlockEntity.ChunkProgress(batches, 0L, 0L)
++                    .also { cpu.setChunkProgress(op.id, it) }
++            val left = (chunk.total - chunk.done).coerceAtLeast(1L)
++            BatchProgress(left, 0L, perBatchInputs, outputItemId, outputPerBatch, left, split = split)
+         } else {
+             // Parallel: one handler invocation handles the whole demand. Scale each
+             // slot's declared count by the number of batches needed to satisfy the
+@@ -1105,6 +1114,17 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // poll the persisted target coords on the global ResumeScheduler (always ticking).
+         cpu.opResumeInfo[op.id]?.let { return startResumePoll(op, it, lvl, snapshot, outputItemId) }
+ 
++        // A chunk saved as in flight with no resume record had its pull finish before the
++        // save: both handler kinds record the resume as they start an async pull, and no
++        // call is waiting here (that returned above). So it is done, not to be sent again.
++        cpu.opChunkProgress[op.id]?.takeIf { it.inFlight > 0L }?.let {
++            if (finishBatch(op, null)) {
++                processRetries.remove(op.id)
++                processBatchProgress.remove(op.id)
++                return CraftScheduler.OpResult.Completed
++            }
++        }
++
+         // FRESH PATH, needs the handler resolved. Look up by the recipe name
+         // (hash) the planner picked, NOT by output itemId. When multiple
+         // recipes produce the same item (different ingredient paths to the
+@@ -1140,7 +1160,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+                 // gets handed straight to [ProcessingJob] which uses it for
+                 // cpu-side network re-discovery on stale-job recovery. The
+                 // handler's own dimension is recovered inside
+-                // [BlockProcessingHandler.invoke] via [handlerBE.level].
++                // [BlockProcessingHandler.invokeBatches] via [handlerBE.level].
+                 return executeBlockHandler(op, lvl, apiMatch, handlerBE, outputItemId)
+             }
+             return scheduleHandlerWaitRetry(op, "no handler for '${apiMatch.api.name}'")
+@@ -1271,6 +1291,11 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // A split "Metadata: Any" op runs one batch per call, the way a serial one does.
+         if (apiMatch.api.serial || progress.split) {
+             val result = invokeHandlerAndAnalyze(op, state, perBatchInputMap, apiMatch.api.name, apiMatch.api.outputsAsPairs)
++            // A retry also answers InProgress but leaves no job registered, nothing was sent.
++            val sent = result is CraftScheduler.OpResult.Completed ||
++                (result is CraftScheduler.OpResult.InProgress && processState[op.id] === state)
++            if (sent) markOneInFlight(op)
++            else if (apiMatch.api.serial && !state.pending.isComplete) CraftingHelper.removeActiveSerialJob(apiMatch.api.name)
+             reserveWhileInFlight(exclusiveRule, op, state)
+             // Outputs already waiting finish the batch on the spot, that is one batch, not the op.
+             if (result !is CraftScheduler.OpResult.Completed) return result
+@@ -1501,20 +1526,21 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+ 
+         // Serial runs one batch per call. Parallel runs chunks sized to what the machine takes.
+         val invokeResult = if (apiMatch.api.serial || progress.split) {
+-            BlockProcessingHandler.invoke(
++            BlockProcessingHandler.invokeBatches(
+                 cpu = cpu,
+                 level = lvl,
+                 api = apiMatch.api,
+                 handlerBE = handlerBE,
+-                perBatchInputs = progress.perBatchInputs,
+-                bulkOutputOverride = null,
++                maxBatches = 1L,
+                 opId = op.id,
+                 inputs = dispatchInputs(op, apiMatch.api, progress.perBatchInputs.map { it.second })
+                     ?: return CraftScheduler.OpResult.Failed(
+                         "Process input for ${op.processingApiName}: one handler call needs more identical copies of an input than the buffer holds"
+                     ),
+                 channelKeys = apiMatch.api.inputs.map { handlerBE.channelKeyFor(it) },
+-            )
++            ).result.also {
++                if (it is BlockProcessingHandler.InvokeResult.InProgress || it is BlockProcessingHandler.InvokeResult.CompletedSync) markOneInFlight(op)
++            }
+         } else {
+             invokeChunk(op, lvl, apiMatch, handlerBE, progress)
+         }
+@@ -1588,6 +1614,8 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         val probeInputs = if (apiMatch.api.metadataAny)
+             pickInputKinds(inputs, inputs.map { it.count.toLong() }) ?: inputs
+         else inputs
++        // The probe is an upper bound, it checks each input on its own. The call itself
++        // sends whole batches a step at a time and stops at the first one that won't fit.
+         val batches = BlockProcessingHandler.fittingBatches(apiMatch.api, handlerBE, remaining, probeInputs, channelKeys)
+         if (batches <= 0L) {
+             return BlockProcessingHandler.InvokeResult.Retry("the machine has no room for even one batch of '${apiMatch.api.name}'")
+@@ -1595,26 +1623,28 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // "Metadata: Any" moves the kinds of copy in the buffer, data and all.
+         val callInputs = dispatchInputs(op, apiMatch.api, inputs.map { it.count.toLong() * batches })
+             ?: return BlockProcessingHandler.InvokeResult.Retry("the buffer can't cover '${apiMatch.api.name}' from one kind of each input")
+-        val result = BlockProcessingHandler.invoke(
++        val sent = BlockProcessingHandler.invokeBatches(
+             cpu = cpu,
+             level = lvl,
+             api = apiMatch.api,
+             handlerBE = handlerBE,
+-            perBatchInputs = callInputs.map { it.itemId to it.count.toLong() * batches },
+-            bulkOutputOverride = apiMatch.api.outputs.map { it to it.count.toLong() * batches },
++            maxBatches = batches,
+             opId = op.id,
+             inputs = callInputs,
+             channelKeys = channelKeys,
+         )
++        val result = sent.result
+         if (result is BlockProcessingHandler.InvokeResult.InProgress || result is BlockProcessingHandler.InvokeResult.CompletedSync) {
+-            cpu.setChunkProgress(op.id, chunk.copy(inFlight = batches))
+-        } else if (result is BlockProcessingHandler.InvokeResult.Retry && batches > 1L) {
+-            // The probe read high, e.g. two inputs sharing one inventory. Cap the next try lower.
+-            cpu.setChunkProgress(op.id, chunk.copy(fit = batches / 2L))
++            cpu.setChunkProgress(op.id, chunk.copy(inFlight = sent.batches))
+         }
+         return result
+     }
+ 
++    /** A one-batch-per-call op just sent its batch: record it in flight on the saved chunk. */
++    private fun markOneInFlight(op: Operation.Process) {
++        cpu.opChunkProgress[op.id]?.let { cpu.setChunkProgress(op.id, it.copy(inFlight = 1L)) }
++    }
++
+     /** Count a handler call that just finished, true when the op is done. A chunked op adds
+      *  its in-flight chunk and is done once every batch has run, otherwise its progress is
+      *  dropped so the next dispatch rebuilds it and sends the next chunk. */
+@@ -1687,6 +1717,12 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         }
+         val scheduler = damien.nodeworks.script.ResumeScheduler.scheduler
+         val pending = CraftingHelper.PendingHandlerJob()
++        // A serial recipe's batch still in the machine holds the recipe's serial gate again,
++        // as it did before the reload, so no other call starts beside it.
++        snapshot.findProcessingApiByName(info.processingApiName)?.api?.takeIf { it.serial }?.let { api ->
++            CraftingHelper.addActiveSerialJob(api.name)
++            pending.onCompleteCallback = { CraftingHelper.removeActiveSerialJob(api.name) }
++        }
+         // The machine still holds this op's items, so its handler stays this op's until
+         // they are out, the same as it would have been had the world not reloaded.
+         exclusiveHandlerFor(op, lvl, snapshot)?.let { (handlerLevel, handler) ->
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index 4360c1449d6aa498daf1eeb8c80221ff16c34391..bab61811f9f291fa2fb4859e27295f11ba326ea3 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -131,6 +131,11 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         return if (a != null) Ae2Storage.simulateInsertStacks(a, listOf(stack)) else base.simulateInsertStack(dest, stack)
+     }
+ 
++    override fun <T> simulateInserts(block: (InsertSimulation) -> T): T =
++        base.simulateInserts { sim ->
++            block(InsertSimulation { dest, stack -> if (ae2(dest) != null) null else sim.insert(dest, stack) })
++        }
++
+     override fun countStacksByPredicate(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean): Long {
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.countStacksByPredicate(a, filter) else base.countStacksByPredicate(storage, filter)
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index ebb59b7b9a45e2384d4379276bc3c30ad676f8c6..d996b4eb431f8f3de93b4d44f8813a99e8397e64 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -435,6 +435,19 @@ class NeoForgeStorageService : StorageService {
+         return total
+     }
+ 
++    /** One root transaction, never committed, for every insert of [block]. Each insert is
++     *  the single call [insertInto] makes, so the answer matches the real insert. */
++    override fun <T> simulateInserts(block: (InsertSimulation) -> T): T =
++        Transaction.openRoot().use { tx ->
++            block(InsertSimulation { dest, stack ->
++                val routed = (dest as? NeoForgeItemStorageHandle)?.routed ?: return@InsertSimulation null
++                if (stack.isEmpty) return@InsertSimulation 0L
++                val resource = ItemResource.of(stack)
++                if (routesInsert(routed)) routed.insert(resource, stack.count, tx).toLong()
++                else ResourceHandlerUtil.insertStacking(routed, resource, stack.count, tx).toLong()
++            })
++        }
++
+     override fun simulateInsertItem(dest: ItemStorageHandle, item: net.minecraft.world.item.Item, maxCount: Long): Long {
+         if (maxCount <= 0L) return 0L
+         val capped = minOf(maxCount, Int.MAX_VALUE.toLong()).toInt()

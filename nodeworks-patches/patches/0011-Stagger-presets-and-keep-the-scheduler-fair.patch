@@ -1,0 +1,457 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 14:49:33 +0100
+Subject: [PATCH] Stagger presets and keep the scheduler fair
+
+Presets no longer all run on the same tick, and one that hits the tick budget can't keep the
+others from their turn.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/SchedulerImpl.kt b/common/src/main/kotlin/damien/nodeworks/script/SchedulerImpl.kt
+index 6e1f32672af38f92c3b88a87e28c555478f271b1..132f005ae261246b54effed99fbced289eb6f15c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/SchedulerImpl.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/SchedulerImpl.kt
+@@ -25,6 +25,9 @@ class SchedulerImpl(
+      *  ScriptEngine to read from [ServerPolicy]; default is a no-op so
+      *  [ResumeScheduler] (which has no script-side caller) is unaffected. */
+     private val assertCanRegister: (currentSize: Int, kind: String) -> Unit = { _, _ -> },
++    /** Wall-clock source for the per-tick budget, in [System.nanoTime] units. Tests pass a
++     *  fake clock so the budget is exact instead of depending on how fast the machine is. */
++    private val nanoTime: () -> Long = System::nanoTime,
+ ) {
+ 
+     private data class ScheduledTask(
+@@ -32,7 +35,9 @@ class SchedulerImpl(
+         val callback: LuaFunction,
+         val interval: Int,
+         val nextRun: Long,
+-        val repeating: Boolean
++        val repeating: Boolean,
++        /** Registered by [addStaggered]: keeps its phase when it runs late. */
++        val anchored: Boolean = false,
+     )
+ 
+     data class PendingJob(
+@@ -48,21 +53,65 @@ class SchedulerImpl(
+     )
+ 
+     private val tasks = mutableListOf<ScheduledTask>()
++
++    private companion object {
++        /** How far ahead [addStaggered] looks for a quiet tick. */
++        const val MAX_STAGGER_TICKS = 1200
++    }
+     private val pendingJobs = mutableListOf<PendingJob>()
+     private var nextId = 1
+     var currentTick: Long = 0
+         private set
+ 
++    /** When a repeating [task] that ran on [tickCount] runs next. A staggered task keeps
++     *  its phase: if the per-tick budget deferred it, it still runs on its own ticks
++     *  afterwards rather than taking the late tick as its new phase, so deferrals don't
++     *  pile staggered tasks onto one tick. Other tasks (Lua `scheduler:tick` /
++     *  `scheduler:second`) run [ScheduledTask.interval] ticks after their last run. */
++    private fun nextRunAfter(task: ScheduledTask, tickCount: Long): Long {
++        val interval = task.interval.coerceAtLeast(1).toLong()
++        if (!task.anchored || task.nextRun > tickCount) return tickCount + interval
++        val behind = tickCount - task.nextRun
++        return task.nextRun + (behind / interval + 1) * interval
++    }
++
++    /** True while [tick] runs its tasks, so [leastLoadedOffset] knows a task that is due
++     *  now still runs on this tick. */
++    private var ticking = false
++
++    /** Tasks the per-tick budget skipped, with the tick they were first skipped on. */
++    private val skippedSince = HashMap<Int, Long>()
++
+     fun tick(tickCount: Long, tickDeadlineNs: Long = Long.MAX_VALUE) {
++        ticking = true
++        try {
++            tickInner(tickCount, tickDeadlineNs)
++        } finally {
++            ticking = false
++        }
++    }
++
++    private fun tickInner(tickCount: Long, tickDeadlineNs: Long) {
+         currentTick = tickCount
+ 
+-        val toRun = tasks.filter { tickCount >= it.nextRun }
++        // Tasks the per-tick budget skipped go first, longest waiting first, so they
++        // aren't starved by tasks registered before them that come due on every tick.
++        // The rest keep registration order, and without budget pressure nothing moves.
++        val due = tasks.filter { tickCount >= it.nextRun }
++        val toRun = if (skippedSince.isEmpty()) due
++            else due.sortedBy { skippedSince[it.id] ?: Long.MAX_VALUE }
+         val toRemove = mutableListOf<Int>()
+-        for (task in toRun) {
++        for ((index, task) in toRun.withIndex()) {
+             // Per-tick budget: if the engine's slice is gone, the remaining tasks
+             // sit untouched. Their nextRun is in the past so the next tick picks
+             // them up again, no execution is silently skipped, just deferred.
+-            if (System.nanoTime() >= tickDeadlineNs) break
++            if (nanoTime() >= tickDeadlineNs) {
++                for (rest in toRun.subList(index, toRun.size)) skippedSince.putIfAbsent(rest.id, tickCount)
++                break
++            }
++            skippedSince.remove(task.id)
++            // Cancelled by a task that ran earlier this tick (a preset stopped from a callback).
++            if (tasks.none { it.id == task.id }) continue
+             val outcome = runCallback("scheduler-task-${task.id}") { task.callback.call() }
+             // Eviction: a callback that hit the wall-clock soft-abort gets removed
+             // from [tasks] regardless of [repeating], so the bad task can't re-fire
+@@ -88,12 +137,16 @@ class SchedulerImpl(
+             }
+             if (task.repeating) {
+                 val index = tasks.indexOf(task)
+-                if (index >= 0) tasks[index] = task.copy(nextRun = tickCount + task.interval)
++                if (index >= 0) tasks[index] = task.copy(nextRun = nextRunAfter(task, tickCount))
+             } else {
+                 toRemove.add(task.id)
+             }
+         }
+         tasks.removeAll { it.id in toRemove }
++        if (skippedSince.isNotEmpty()) {
++            val live = tasks.mapTo(HashSet()) { it.id }
++            skippedSince.keys.retainAll(live)
++        }
+ 
+         val doneJobs = mutableListOf<PendingJob>()
+         for (job in pendingJobs.toList()) {
+@@ -143,6 +196,7 @@ class SchedulerImpl(
+ 
+     fun clear() {
+         tasks.clear()
++        skippedSince.clear()
+         pendingJobs.clear()
+         nextId = 1
+         currentTick = 0
+@@ -158,7 +212,14 @@ class SchedulerImpl(
+     // error handling path keeps working.
+     // =====================================================================
+ 
+-    private fun addTaskInternal(callback: () -> Unit, interval: Int, repeating: Boolean, firstRunDelay: Int = 0): Int {
++    private fun addTaskInternal(
++        callback: () -> Unit,
++        interval: Int,
++        repeating: Boolean,
++        firstRunDelay: Int = 0,
++        firstRunAt: Long? = null,
++        anchored: Boolean = false,
++    ): Int {
+         val id = nextId++
+         val fn = object : ZeroArgFunction() {
+             override fun call(): LuaValue {
+@@ -166,11 +227,52 @@ class SchedulerImpl(
+                 return LuaValue.NIL
+             }
+         }
+-        val nextRun = if (repeating) 0L else currentTick + firstRunDelay
+-        tasks.add(ScheduledTask(id, fn, interval, nextRun, repeating))
++        val nextRun = firstRunAt ?: if (repeating) 0L else currentTick + firstRunDelay
++        tasks.add(ScheduledTask(id, fn, interval, nextRun, repeating, anchored))
+         return id
+     }
+ 
++    /** Schedule a Kotlin callback every [intervalTicks] ticks, starting on whichever of the
++     *  next [intervalTicks] ticks the fewest repeating tasks of that interval already run on.
++     *  Tasks registered together (a script starting fifty stockers) then spread across the
++     *  interval instead of all landing on one tick every time. Tasks already spread by hand
++     *  keep their spread, since the soonest least-loaded tick wins. Returns the task id. */
++    fun addStaggered(intervalTicks: Int, callback: () -> Unit): Int {
++        require(intervalTicks >= 1) { "intervalTicks must be >= 1" }
++        val firstRun = currentTick + 1 + leastLoadedOffset(intervalTicks)
++        return addTaskInternal(callback, interval = intervalTicks, repeating = true, firstRunAt = firstRun, anchored = true)
++    }
++
++    /** How many ticks after the next one a new task of [interval] should first run, see
++     *  [addStaggered]. Looks at most [MAX_STAGGER_TICKS] ticks ahead, so a very long
++     *  interval still starts reasonably soon. */
++    internal fun leastLoadedOffset(interval: Int): Int {
++        if (interval <= 1) return 0
++        val period = interval.toLong()
++        val next = currentTick + 1
++        // A staggered task keeps its phase even when it runs late (see [nextRunAfter]), so
++        // its phase is its nextRun. Any other task that is due takes the tick it runs on:
++        // this one if a tick is under way (it may not have had its turn yet), else the next.
++        val dueTick = if (ticking) currentTick else next
++        val loads = HashMap<Long, Int>()
++        for (task in tasks) {
++            if (!task.repeating || task.interval != interval) continue
++            val runsAt = if (task.anchored || task.nextRun > currentTick) task.nextRun else dueTick
++            loads.merge(Math.floorMod(runsAt, period), 1, Int::plus)
++        }
++        var best = 0
++        var bestLoad = Int.MAX_VALUE
++        for (offset in 0 until minOf(interval, MAX_STAGGER_TICKS)) {
++            val load = loads[Math.floorMod(next + offset, period)] ?: 0
++            if (load < bestLoad) {
++                best = offset
++                bestLoad = load
++                if (load == 0) break
++            }
++        }
++        return best
++    }
++
+     /** Schedule a Kotlin callback every tick. Returns the task id for [cancelTaskById]. */
+     fun addTick(callback: () -> Unit): Int = addTaskInternal(callback, interval = 1, repeating = true)
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt
+index 58f94c6275058af6bfdbf78995c5bd3a4cbf4e44..01ecbf594fcee1dced798ba24812cbfee012df23 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt
+@@ -134,12 +134,10 @@ abstract class PresetBuilder<TSelf : PresetBuilder<TSelf>>(
+ 
+     fun isRunning(): Boolean = isRunningFlag
+ 
++    /** Starts on the quietest tick of the interval, so many presets started together
++     *  don't all run on the same tick and stack their cost into one lag spike. */
+     private fun scheduleTask() {
+-        taskId = when (intervalTicks) {
+-            1 -> engine.scheduler.addTick { safeTick() }
+-            20 -> engine.scheduler.addSecond { safeTick() }
+-            else -> engine.scheduler.addRepeating(intervalTicks) { safeTick() }
+-        }
++        taskId = engine.scheduler.addStaggered(intervalTicks) { safeTick() }
+     }
+ 
+     private fun cancelTask() {
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/SchedulerStaggerTest.kt b/common/src/test/kotlin/damien/nodeworks/script/SchedulerStaggerTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b28928a177496ba7e37ac8c8e1841e550aadc031
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/SchedulerStaggerTest.kt
+@@ -0,0 +1,215 @@
++package damien.nodeworks.script
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++import kotlin.math.abs
++
++/** Presets started together spread across their interval instead of sharing one tick. */
++class SchedulerStaggerTest {
++
++    /** Run [scheduler] from tick [from] to [to] and count how many tasks fire on each tick. */
++    private fun runsPerTick(scheduler: SchedulerImpl, counter: IntArray, from: Long, to: Long): Map<Long, Int> {
++        val out = LinkedHashMap<Long, Int>()
++        for (t in from..to) {
++            val before = counter[0]
++            scheduler.tick(t)
++            out[t] = counter[0] - before
++        }
++        return out
++    }
++
++    @Test
++    fun tasksAddedTogetherSpreadEvenly() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(1_000L)
++        val counter = intArrayOf(0)
++        repeat(40) { scheduler.addStaggered(20) { counter[0]++ } }
++        val runs = runsPerTick(scheduler, counter, 1_001L, 1_040L)
++        // Every tick of each 20-tick window runs exactly two of the forty tasks.
++        assertEquals(setOf(2), runs.values.toSet(), "runs per tick: $runs")
++        assertEquals(80, counter[0])
++    }
++
++    @Test
++    fun handSpreadTasksKeepTheirSpread() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(0L)
++        val counter = intArrayOf(0)
++        // A script that starts one task per tick, the way a player staggers by hand.
++        for (t in 1L..20L) {
++            scheduler.tick(t)
++            scheduler.addStaggered(20) { counter[0]++ }
++        }
++        val runs = runsPerTick(scheduler, counter, 21L, 60L)
++        assertEquals(setOf(1), runs.values.toSet(), "runs per tick: $runs")
++    }
++
++    @Test
++    fun firstRunIsWithinOneInterval() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(500L)
++        repeat(3) { scheduler.addStaggered(20) {} }
++        val counter = intArrayOf(0)
++        scheduler.addStaggered(20) { counter[0]++ }
++        for (t in 501L..520L) scheduler.tick(t)
++        assertEquals(1, counter[0])
++    }
++
++    @Test
++    fun everyTickTasksStartNextTick() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(0L)
++        val counter = intArrayOf(0)
++        scheduler.addStaggered(1) { counter[0]++ }
++        scheduler.tick(1L)
++        assertEquals(1, counter[0])
++    }
++
++    @Test
++    fun hugeIntervalStartsWithinTheLookahead() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(0L)
++        repeat(3) { scheduler.addStaggered(Int.MAX_VALUE) {} }
++        val offset = scheduler.leastLoadedOffset(Int.MAX_VALUE)
++        assertEquals(3, offset)
++    }
++
++    @Test
++    fun deferredTasksKeepTheirPhase() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(0L)
++        val counter = intArrayOf(0)
++        repeat(40) { scheduler.addStaggered(20) { counter[0]++ } }
++        // The per-tick budget is gone for ticks 1-3: nothing runs, the due tasks pile up.
++        for (t in 1L..3L) scheduler.tick(t, tickDeadlineNs = 0L)
++        // Tick 4 has time and runs everything that was deferred.
++        scheduler.tick(4L)
++        val runs = runsPerTick(scheduler, counter, 5L, 64L)
++        // From the next window on, every tick is back to two tasks.
++        assertEquals(setOf(2), runs.filterKeys { it >= 21L }.values.toSet(), "runs per tick: $runs")
++    }
++
++    @Test
++    fun startInsideATickCountsTasksStillDueThisTick() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(0L)
++        val aTicks = mutableListOf<Long>()
++        val bTicks = mutableListOf<Long>()
++        // A one-shot on tick 1 starts B, before A (registered after it) has had its turn.
++        scheduler.runOnce(1) { scheduler.addStaggered(2) { bTicks += scheduler.currentTick } }
++        scheduler.addStaggered(2) { aTicks += scheduler.currentTick }
++        for (t in 1L..8L) scheduler.tick(t)
++        assertEquals(listOf(1L, 3L, 5L, 7L), aTicks)
++        // A still runs on tick 1, so B takes the even ticks instead of sharing A's.
++        assertEquals(listOf(2L, 4L, 6L, 8L), bTicks)
++    }
++
++    @Test
++    fun startInsideATickAfterADeferralUsesTheOverdueTasksOwnPhase() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(0L)
++        val aTicks = mutableListOf<Long>()
++        val bTicks = mutableListOf<Long>()
++        scheduler.runOnce(2) { scheduler.addStaggered(2) { bTicks += scheduler.currentTick } }
++        scheduler.addStaggered(2) { aTicks += scheduler.currentTick }
++        // Tick 1 has no budget, A runs late on tick 2 and then back on its odd ticks.
++        scheduler.tick(1L, tickDeadlineNs = 0L)
++        for (t in 2L..9L) scheduler.tick(t)
++        assertEquals(listOf(2L, 3L, 5L, 7L, 9L), aTicks)
++        assertEquals(listOf(4L, 6L, 8L), bTicks)
++    }
++
++    @Test
++    fun taskCancelledEarlierInTheTickDoesNotRun() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(0L)
++        var bRuns = 0
++        var bId = -1
++        scheduler.runOnce(1) { scheduler.cancelTaskById(bId) }
++        bId = scheduler.addStaggered(20) { bRuns++ }
++        for (t in 1L..40L) scheduler.tick(t)
++        assertEquals(0, bRuns)
++    }
++
++    @Test
++    fun plainRepeatingTasksKeepTheirIntervalAfterADeferral() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(0L)
++        val ticks = mutableListOf<Long>()
++        scheduler.addRepeating(20) { ticks += scheduler.currentTick }
++        scheduler.tick(1L)
++        for (t in 21L..39L) scheduler.tick(t, tickDeadlineNs = 0L)
++        for (t in 40L..61L) scheduler.tick(t)
++        // Late on tick 40, then 20 ticks after that, not back on its old phase at 41.
++        assertEquals(listOf(1L, 40L, 60L), ticks)
++    }
++
++    @Test
++    fun deferredTasksAreNotStarvedByTasksRegisteredBeforeThem() {
++        var now = 0L
++        val scheduler = SchedulerImpl(nanoTime = { now })
++        scheduler.initialize(0L)
++        val budgetNs = 200_000L
++        val runs = IntArray(3)
++        // Each task uses up the whole tick budget (the fake clock moves to the deadline),
++        // so only one runs per tick.
++        fun hog(i: Int): () -> Unit = {
++            runs[i]++
++            now += budgetNs
++        }
++        scheduler.addStaggered(1, hog(0))
++        scheduler.addStaggered(1, hog(1))
++        scheduler.addStaggered(20, hog(2))
++        for (t in 1L..60L) {
++            scheduler.tick(t, tickDeadlineNs = now + budgetNs)
++        }
++        // The every-tick tasks are always due, so every tick runs exactly one task.
++        assertEquals(60, runs.sum(), "runs per task: ${runs.toList()}")
++        // The 20-tick task is due on ticks 1, 21 and 41, and runs once for each.
++        assertEquals(3, runs[2], "runs per task: ${runs.toList()}")
++        // The two every-tick tasks split the remaining 57 ticks between them.
++        assertEquals(57, runs[0] + runs[1], "runs per task: ${runs.toList()}")
++        assertTrue(abs(runs[0] - runs[1]) <= 1, "every-tick tasks unevenly served: ${runs.toList()}")
++    }
++
++    @Test
++    fun withoutBudgetPressureTasksRunInRegistrationOrder() {
++        val scheduler = SchedulerImpl()
++        scheduler.initialize(0L)
++        val order = mutableListOf<String>()
++        // Like a script doing scheduler:delay(1, init) before scheduler:tick(work).
++        scheduler.runOnce(1) { order += "init" }
++        scheduler.addTick { order += "work" }
++        scheduler.tick(1L)
++        assertEquals(listOf("init", "work"), order)
++    }
++
++    @Test
++    fun aTaskReRegisteringItselfDoesNotStarveOthers() {
++        var now = 0L
++        val scheduler = SchedulerImpl(nanoTime = { now })
++        scheduler.initialize(0L)
++        val budgetNs = 200_000L
++        var otherRuns = 0
++        var hogId = 0
++        lateinit var hog: () -> Unit
++        // Re-registers itself on every run and uses up the whole tick budget.
++        hog = {
++            scheduler.cancelTaskById(hogId)
++            hogId = scheduler.addTick(hog)
++            now += budgetNs
++        }
++        hogId = scheduler.addTick(hog)
++        scheduler.addTick {
++            otherRuns++
++            now += budgetNs
++        }
++        for (t in 1L..20L) {
++            scheduler.tick(t, tickDeadlineNs = now + budgetNs)
++        }
++        // Only one task fits in a tick. The re-registered hog is queued behind the other
++        // task once it has been deferred, so they alternate: the other runs on ticks 2, 4, ..., 20.
++        assertEquals(10, otherRuns, "other task ran $otherRuns times")
++    }
++}
+diff --git a/guidebook/lua-api/presets.md b/guidebook/lua-api/presets.md
+index b33b7d19556f82d3507974cbc84869186a917bca..b9ef604819cdacf4396b8e892b0d951ff7e58782 100644
+--- a/guidebook/lua-api/presets.md
++++ b/guidebook/lua-api/presets.md
+@@ -92,6 +92,12 @@ is already running, so calling it repeatedly is safe. `:stop()` stops ticking
+ but keeps all configuration, so a later `:start()` resumes the same chain
+ including any round robin cursor position.
+ 
++Presets spread themselves out: a started preset makes its first run on whichever
++of the next `:every` ticks the fewest other presets with the same interval run on.
++A script that starts fifty stockers at once has them take turns across the
++second instead of all running on the same tick, so there is no need to stagger
++`:start()` calls by hand.
++
+ <LuaCode>
+ ```lua
+ local imp = importer:from("src"):to("dst")
