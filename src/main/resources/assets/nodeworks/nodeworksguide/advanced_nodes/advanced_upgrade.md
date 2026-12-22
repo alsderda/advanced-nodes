@@ -15,6 +15,7 @@ item_ids:
 Use one kit on a placed <ItemLink id="processing_storage" /> or
 <ItemLink id="multi_processing_handler" />. It keeps its contents, links
 and settings. You can also craft the kit with an unplaced block.
+The kit takes a netherite ingot and four celestine shards.
 
 <Recipe id="advanced_nodes:advanced_upgrade" />
 

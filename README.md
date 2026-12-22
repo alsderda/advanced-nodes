@@ -18,7 +18,8 @@ that used to be built into the fork:
 - **Smallest-fitting CPU first**: crafts go to the smallest eligible Crafting CPU, the
   fastest among equal sizes. Set with `smallestCpuFirst` in
   `serverconfig/advanced_nodes-server.toml`; the default is on.
-- **Advanced Upgrade Kit**: turns placed blocks into the Advanced versions in place.
+- **Advanced Upgrade Kit** (netherite ingot and four celestine shards): turns placed blocks into the Advanced versions in place.
+  Eight Processing Sets around one kit craft eight blank Advanced Processing Sets.
 
 In-game docs are under *Advanced Nodes* in the Nodeworks guide.
 
@@ -118,7 +119,8 @@ blocks and items use Advanced Nodes IDs. Restore the backup to return to the old
    The server processes up to 32 queued blocks per tick and logs each upgrade.
 2. **Loose sets** in your inventory and Ender Chest convert on login. Other inventories
    are not scanned. For a tagged set in a chest, move it into your inventory and log
-   back in, or craft it with a name tag.
+   back in. Crafting new Advanced Sets (eight Processing Sets around an
+   Advanced Upgrade Kit) gives blank sets, so it does not carry a recipe over.
 3. **Handlers stay as they are.** Craft an Advanced Multi-Processing Handler and select
    the existing tag, or use an Advanced Upgrade Kit on the old handler to retain its
    links, channels, recipe selections, Parallel, Tags and Distributed settings.
