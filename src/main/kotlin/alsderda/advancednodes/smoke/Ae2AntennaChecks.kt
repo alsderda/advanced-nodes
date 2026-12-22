@@ -126,6 +126,20 @@ internal object Ae2AntennaChecks {
         check("ae2: an insert stops where storage is full", grid.insert(stone, 5000, Actionable.SIMULATE) == room && grid.insert(stone, 5000) == room &&
             net.storage.count(Items.STONE) == 27 * 64) { net.storage.count(Items.STONE) }
         net.storage.clearContent()
+
+        // From below, a furnace shows its fuel but only gives out its result.
+        val barrel = net.level.getBlockState(net.storagePos)
+        place(net.level, net.storagePos, Blocks.FURNACE.defaultBlockState())
+        net.storage.setItem(1, ItemStack(Items.COAL, 10))
+        net.storage.setItem(2, ItemStack(Items.IRON_INGOT, 5))
+        val coal = AEItemKey.of(Items.COAL)
+        val iron = AEItemKey.of(Items.IRON_INGOT)
+        check("ae2: what a storage won't give out isn't promised", grid.extract(coal, 4, Actionable.SIMULATE) == 0L && grid.extract(coal, 4) == 0L && net.storage.count(Items.COAL) == 10) {
+            grid.extract(coal, 4, Actionable.SIMULATE)
+        }
+        check("ae2: what it does give out is", grid.extract(iron, 9, Actionable.SIMULATE) == 5L && grid.extract(iron, 9) == 5L)
+        net.storage.clearContent()
+        place(net.level, net.storagePos, barrel)
     }
 
     private fun fluids(grid: IGrid) {

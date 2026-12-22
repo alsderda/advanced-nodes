@@ -85,7 +85,7 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
             if (left <= 0) break
             val from = NetworkStorageHelper.getStorage(level, card) ?: continue
             if (simulate) {
-                left -= storage.countStacksByPredicate(from, wanted).coerceIn(0, left)
+                left -= Takeable.items(from, what, left)
                 continue
             }
             val taken = storage.extractStacksByPredicate(from, wanted, left).sumOf { it.count.toLong() }
@@ -115,7 +115,7 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
             if (left <= 0) break
             val from = NetworkStorageHelper.getFluidStorage(level, card) ?: continue
             if (simulate) {
-                left -= storage.findAllFluidInfo(from) { it == id }.sumOf { it.amount }.coerceIn(0, left)
+                left -= Takeable.fluid(from, id, left)
                 continue
             }
             val taken = storage.extractFluid(from, { it == id }, left)

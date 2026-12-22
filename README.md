@@ -104,7 +104,8 @@ in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They c
 - CPU order, on and off
 - survival mining speed, tool tier and actual block drops for the advanced blocks
 - set tooltips and set edits keeping tags
-- the Advanced Terminal saving crafting and processing recipes, and refusing bad ones
+- the Advanced Terminal saving crafting and processing recipes, refusing bad ones, and ordering a
+  recipe saved while it is open
 - configuring cards inside an Advanced Node, and dropping the edit when the card is gone
 - in a running network: the Advanced Transfer Card's modes, and it ordering a real craft
 - in a running network: real crafts through a Crafting Card, and through an Advanced one by

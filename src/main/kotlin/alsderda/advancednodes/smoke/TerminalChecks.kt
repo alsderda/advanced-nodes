@@ -18,10 +18,12 @@ import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
 import net.minecraft.core.BlockPos
+import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.neoforged.neoforge.common.util.FakePlayerFactory
 
 /** The Advanced Terminal saving recipes into Advanced storage, in a small network:
  *  controller, terminal, Advanced Instruction Storage, Advanced Processing Storage. */
@@ -58,7 +60,7 @@ internal object TerminalChecks {
         check("instruction storage is Advanced", instructions.type === AnBlockEntities.ADVANCED_INSTRUCTION_STORAGE)
         check("terminal is Advanced", level.getBlockEntity(terminalPos)?.type === AnBlockEntities.ADVANCED_TERMINAL)
 
-        val player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level)
+        val player = FakePlayerFactory.getMinecraft(level)
         player.inventory.clearContent()
         val menu = open(player, 71, terminalPos)
 
@@ -110,6 +112,33 @@ internal object TerminalChecks {
         check("an ordinary handheld is not", !AdvancedTerminal.isAdvanced(player, plain))
         player.containerMenu = player.inventoryMenu
         player.inventory.clearContent()
+    }
+
+    /** A recipe saved while the terminal is open can be ordered from it right away. */
+    fun orderNewRecipe(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        this.level = level
+        val net = LiveNetwork(server, level, origin)
+        net.build()
+        place(level, net.freePos, AnBlocks.ADVANCED_TERMINAL.defaultBlockState())
+        place(level, net.freePos.below(), AnBlocks.ADVANCED_INSTRUCTION_STORAGE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        net.run(40)
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.OAK_PLANKS, 8))
+        val player = FakePlayerFactory.getMinecraft(level)
+        player.inventory.clearContent()
+        player.inventory.add(ItemStack(ModItems.INSTRUCTION_SET))
+        val menu = open(player, 74, net.freePos)
+        for (slot in listOf(0, 3)) menu.craftingContainer.setItem(slot, ItemStack(Items.OAK_PLANKS))
+        AdvancedTerminal.encodeCrafting(player, 74)
+        check("the recipe is saved while the terminal is open", countOf(player, ModItems.INSTRUCTION_SET) == 0)
+        menu.handleCraftRequest(player, "minecraft:stick", 4)
+        check("the same terminal can order it", net.runUntil(4000) { net.storage.countItem(Items.STICK) == 4 } && net.storage.countItem(Items.OAK_PLANKS) == 6) {
+            "${net.storage.countItem(Items.STICK)} sticks, ${damien.nodeworks.script.CraftingHelper.lastFailReason}"
+        }
+        player.containerMenu = player.inventoryMenu
+        player.inventory.clearContent()
+        net.clear()
     }
 
     fun reloaded(level: ServerLevel, origin: BlockPos) {
