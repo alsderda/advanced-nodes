@@ -27,7 +27,7 @@ kotlin {
     }
 }
 
-// The built Nodeworks fork jar this add-on compiles and runs against, see README.md.
+// The built Nodeworks fork jar this add-on compiles and runs against, see docs/DEVELOPMENT.md.
 // Set with -Pnodeworks_fork_jar=<path>, the NODEWORKS_FORK_JAR environment variable, or
 // nodeworks_fork_jar in gradle.properties. A relative path is relative to this project.
 val nodeworksForkJar: File = run {
@@ -38,7 +38,7 @@ val nodeworksForkJar: File = run {
         throw GradleException(
             "Nodeworks fork jar not found at $jar. Build the fork (`sh ./gradlew :neoforge:build` in the " +
                 "alsderda/nodeworks checkout) and point -Pnodeworks_fork_jar or NODEWORKS_FORK_JAR at " +
-                "neoforge/build/libs/nodeworks-<version>.jar, see README.md."
+                "neoforge/build/libs/nodeworks-<version>.jar, see docs/DEVELOPMENT.md."
         )
     }
     jar
@@ -81,7 +81,7 @@ neoForge {
             programArgument("--nogui")
         }
         // Boots a dedicated server, waits for it to finish loading and stops it. Used by
-        // the startup check in README.md, with and without Advanced Nodes on the classpath.
+        // the startup check in docs/DEVELOPMENT.md, with and without Advanced Nodes on the classpath.
         register("smokeServer") {
             server()
             programArgument("--nogui")

@@ -1,50 +1,18 @@
-# gradle
-
+# Gradle and Kotlin
 .gradle/
+.kotlin/
 build/
-out/
-classes/
 
-# eclipse
+# Dev and smoke runs, and the log unit tests write when they start vanilla
+run/
+logs/
+hs_err_*.log
 
-*.launch
-
-# idea
-
+# Editors and macOS
 .idea/
 *.iml
-*.ipr
-*.iws
-
-# vscode
-
-.settings/
 .vscode/
-bin/
-.classpath
-.project
-.kotlin
+.DS_Store
 
-# macos
-
-*.DS_Store
-
-# fabric
-
-run/
-
-# java
-
-hs_err_*.log
-replay_*.log
-*.hprof
-*.jfr
-
-# claude
-
+# Local Claude Code settings
 .claude/
-.claude.json
-CLAUDE.md
-
-# Minecraft log written by unit tests that bootstrap vanilla
-logs/
