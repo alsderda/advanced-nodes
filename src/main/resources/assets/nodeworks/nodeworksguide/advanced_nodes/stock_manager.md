@@ -31,6 +31,8 @@ groups too.
 - The box at the left of a group turns it on and off. Crafts that already run are finished.
 - **Max CPUs** is how many Crafting CPUs it may use at once. Each batch takes one.
 - A group with a problem says so in red. Open it to see what's wrong with which item.
+- The buttons at the left of an open group sort its items by name or by status, and show only
+  the items with a problem, waiting for a CPU, being crafted or in stock.
 - An item can be in one group.
 
 <Recipe id="advanced_nodes:stock_manager" />

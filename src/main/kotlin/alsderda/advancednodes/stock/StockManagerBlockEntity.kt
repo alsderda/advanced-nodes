@@ -44,7 +44,11 @@ enum class StockState(val text: String) {
     STOCKED("In stock"),
     CRAFTING("Crafting"),
     WAITING("Waiting for a CPU"),
-    PROBLEM("Problem"),
+    PROBLEM("Problem");
+
+    companion object {
+        val BY_URGENCY = listOf(PROBLEM, WAITING, CRAFTING, UNKNOWN, STOCKED)
+    }
 }
 
 /**

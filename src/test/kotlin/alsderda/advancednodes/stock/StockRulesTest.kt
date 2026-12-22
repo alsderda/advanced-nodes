@@ -33,4 +33,15 @@ class StockRulesTest {
         assertTrue(StockRules.matches("oak planks", "pla oak"))
         assertFalse(StockRules.matches("oak planks", "oak log"))
     }
+
+    @Test
+    fun `items of a group are listed by name or by status`() {
+        val items = listOf("Stone" to StockState.STOCKED, "glass" to StockState.PROBLEM, "Dirt" to StockState.CRAFTING, "Clay" to StockState.PROBLEM)
+        fun list(byStatus: Boolean, only: StockState?) = StockRules.arrange(items, byStatus, only, { it.first }, { it.second }).map { it.first }
+        assertEquals(listOf("Clay", "Dirt", "glass", "Stone"), list(false, null))
+        assertEquals(listOf("Clay", "glass", "Dirt", "Stone"), list(true, null))
+        assertEquals(listOf("Clay", "glass"), list(false, StockState.PROBLEM))
+        assertEquals(emptyList<String>(), list(true, StockState.WAITING))
+        assertEquals(StockState.entries.toSet(), StockState.BY_URGENCY.toSet())
+    }
 }

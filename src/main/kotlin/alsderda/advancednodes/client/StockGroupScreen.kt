@@ -12,6 +12,7 @@ import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.ScrollableCountField
+import damien.nodeworks.screen.widget.SlicedButton
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.input.KeyEvent
@@ -19,6 +20,7 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.ItemStackTemplate
 import org.lwjgl.glfw.GLFW
 
 /**
@@ -42,6 +44,13 @@ class StockGroupScreen(
 
         private const val GREEN = 0xFF7BD88F.toInt()
         private const val BLUE = 0xFF8CA6FF.toInt()
+
+        /** What the filter button goes through, null for everything. */
+        private val FILTERS = listOf(null, StockState.PROBLEM, StockState.WAITING, StockState.CRAFTING, StockState.STOCKED)
+
+        // Kept for the session, for all groups.
+        private var byStatus = false
+        private var only: StockState? = null
     }
 
     private val inner get() = imageWidth - 2 * PAD
@@ -50,6 +59,11 @@ class StockGroupScreen(
 
     private val itemList = ScrollPane(ITEM_H)
     override val panes get() = listOf(itemList)
+
+    /** The group's items in the order they are listed. */
+    private var rows: List<StockView.Item> = emptyList()
+    private var known: Set<ItemStackTemplate> = emptySet()
+    private var mouseOnList = false
 
     private var deleteAsked = false
     private var shownEnabled: Boolean? = null
@@ -89,6 +103,24 @@ class StockGroupScreen(
             suggestOpen = true
             suggest()
         }
+        // At the left like the terminal's own buttons.
+        sideButton(0, if (byStatus) Icons.CHECKMARK else Icons.SORT_ALPHA, { byStatus = !byStatus }) {
+            listOf("Sort: ${if (byStatus) "Status" else "Name"}")
+        }
+        val filterIcon = when (only) {
+            StockState.PROBLEM -> Icons.WARNING
+            StockState.WAITING -> Icons.CRAFTING_IN_PROGRESS
+            StockState.CRAFTING -> Icons.FILTER_RECIPES
+            StockState.STOCKED -> Icons.FILTER_STORAGE
+            else -> Icons.FILTER_BOTH
+        }
+        sideButton(1, filterIcon, { only = FILTERS[(FILTERS.indexOf(only) + 1) % FILTERS.size] }) {
+            val group = panel.group(id)
+            listOf("Filter: ${only?.text ?: "All"}", when {
+                group?.group?.enabled == false -> "The group is off, so all items are shown"
+                else -> "Showing ${rows.size} of ${group?.items?.size ?: 0} items"
+            })
+        }
         itemList.place(leftPos + PAD, topPos + ITEMS_Y, inner, itemRows)
         add(ChoiceButton(leftPos + PAD, topPos + buttonsY, 60, 16, "Back") { back() })
         add(ChoiceButton(leftPos + PAD + inner - 80, topPos + buttonsY, 80, 16, if (deleteAsked) "Really delete?" else "Delete group", deleteAsked) {
@@ -102,6 +134,27 @@ class StockGroupScreen(
         })
     }
 
+    private fun sideButton(index: Int, icon: Icons, change: () -> Unit, tip: () -> List<String>) {
+        add(SlicedButton.create(leftPos - 24, topPos + 24 + index * 22, 20, 20, "", icon) {
+            change()
+            itemList.first = 0
+            arrange()
+            rebuildWidgets()
+        }, tip)
+    }
+
+    /** List the items anew. An item's status can change at any moment, so while the mouse is on
+     *  the list the rows stay where they are, or a click would hit another item. */
+    private fun arrange(hold: Boolean = false) {
+        val group = panel.group(id)
+        val items = group?.items.orEmpty()
+        val now = items.associateBy { it.item }
+        rows = if (hold && now.keys == known) rows.mapNotNull { now[it.item] }
+        else StockRules.arrange(items, byStatus && group?.group?.enabled == true, only.takeIf { group?.group?.enabled == true }, { panel.shown(it.item).name }, { it.state })
+        known = now.keys
+        itemList.rows = rows.size
+    }
+
     override fun containerTick() {
         super.containerTick()
         val group = panel.group(id) ?: return back()
@@ -113,7 +166,7 @@ class StockGroupScreen(
     private fun refresh() {
         val group = panel.group(id)
         if (focused !is EditBox) shownEnabled = group?.group?.enabled
-        itemList.rows = group?.items?.size ?: 0
+        arrange(hold = mouseOnList)
         if (suggestOpen) suggest()
     }
 
@@ -132,9 +185,10 @@ class StockGroupScreen(
         label(graphics, "Keep", PAD + 1, NUMBERS_Y + 4)
         label(graphics, "Batch", PAD + inner - 82, NUMBERS_Y + 4)
         NineSlice.PANEL_INSET.draw(graphics, itemList.x - 1, itemList.y - 1, itemList.w + 2, itemList.h + 2)
+        mouseOnList = itemList.contains(mouseX, mouseY)
         val hovered = if (dropdownRow(mouseX, mouseY) == null) itemList.rowAt(mouseX, mouseY) else null
         itemList.forEachShown { i, y ->
-            val item = g.items.getOrNull(i) ?: return@forEachShown
+            val item = rows.getOrNull(i) ?: return@forEachShown
             val (stack, name) = panel.shown(item.item).let { it.stack to it.name }
             val x = itemList.x
             (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).draw(graphics, x, y, itemList.w, ITEM_H)
@@ -159,8 +213,8 @@ class StockGroupScreen(
                 else tooltip(listOf(name, "In storage: ${item.stored}") + if (item.state == StockState.PROBLEM) item.problem.chunked(60) else emptyList())
             }
         }
-        if (g.items.isEmpty()) {
-            val text = "Type an item's name above to add it"
+        if (rows.isEmpty()) {
+            val text = if (g.items.isEmpty()) "Type an item's name above to add it" else "No items with this status"
             graphics.drawString(font, fit(text, itemList.w - 4), itemList.x + 2, itemList.y + itemList.h / 2 - 4, LABEL_GRAY)
         }
         itemList.drawBar(graphics, mouseX, mouseY)
@@ -190,7 +244,7 @@ class StockGroupScreen(
 
     /** The line of the open suggestion list at the mouse. */
     private fun dropdownRow(mx: Int, my: Int): Int? {
-        if (!suggestOpen ) return null
+        if (!suggestOpen) return null
         val y = my - (topPos + ADD_Y + 16)
         if (mx !in leftPos + PAD until leftPos + PAD + itemList.w || y < 0) return null
         return (y / SUGGESTION_H).takeIf { it < suggestions.size.coerceAtLeast(1) }
@@ -216,7 +270,7 @@ class StockGroupScreen(
             suggestOpen = false
             return itemList.contains(mx, my)
         }
-        val item = itemList.rowAt(mx, my)?.let { panel.group(id)?.items?.getOrNull(it) } ?: return false
+        val item = itemList.rowAt(mx, my)?.let { rows.getOrNull(it) } ?: return false
         if (mx < itemList.x + itemList.w - 16) return false
         click()
         panel.send(StockAction.REMOVE, id, item = panel.shown(item.item).stack)

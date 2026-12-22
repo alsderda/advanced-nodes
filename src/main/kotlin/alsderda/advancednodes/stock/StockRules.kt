@@ -21,6 +21,13 @@ object StockRules {
 
     fun mayOrder(running: Int, maxCpus: Int): Boolean = running < maxCpus
 
+    /** [items] in the order a group shows them, by name or by status with the ones that need
+     *  attention first, and only those with the status [only] when there is one. */
+    fun <T> arrange(items: List<T>, byStatus: Boolean, only: StockState?, name: (T) -> String, state: (T) -> StockState): List<T> {
+        val sorted = items.filter { only == null || state(it) == only }.map { it to name(it).lowercase() }.sortedBy { it.second }
+        return (if (byStatus) sorted.sortedBy { StockState.BY_URGENCY.indexOf(state(it.first)) } else sorted).map { it.first }
+    }
+
     /** A name not used yet, for a group just made. */
     fun newName(taken: Collection<String>): String = generateSequence(1) { it + 1 }.map { "Group $it" }.first { it !in taken }
 
