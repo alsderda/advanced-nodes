@@ -75,6 +75,9 @@ internal object StockChecks {
         val player = FakePlayerFactory.getMinecraft(level)
         player.setPos(net.freePos.x + 0.5, net.freePos.y + 1.0, net.freePos.z + 0.5)
         val menu = StockManagerMenu(AnMenus.STOCK_MANAGER, 97, player.inventory, entity)
+        // What a client does with the plain open packet: no data comes with it.
+        val opened = runCatching { AnMenus.STOCK_MANAGER.create(98, player.inventory) }
+        check("a client can open the screen", opened.getOrNull()?.let { it.containerId == 98 && it.type === AnMenus.STOCK_MANAGER } == true) { opened }
         fun act(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, batch: Int = 0, item: Item = Items.AIR) =
             menu.act(player, StockActionPayload(97, action, group, name, number, batch, ItemStack(item, if (item === Items.AIR) 0 else 5)))
         fun groups() = entity.settings.groups

@@ -36,6 +36,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.flag.FeatureFlags
 import net.minecraft.world.inventory.MenuType
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.CreativeModeTab
@@ -217,7 +218,9 @@ object AnMenus {
         )
         STOCK_MANAGER = Registry.register(
             BuiltInRegistries.MENU, id("stock_manager"),
-            IMenuTypeExtension.create { syncId, inv, _ -> StockManagerMenu(STOCK_MANAGER, syncId, inv, null) },
+            // Opened without extra data, so an ordinary menu type: on a client, IMenuTypeExtension's
+            // factory gets a null buffer then, which a Kotlin lambda refuses even when unused.
+            MenuType({ syncId, inv -> StockManagerMenu(STOCK_MANAGER, syncId, inv, null) }, FeatureFlags.DEFAULT_FLAGS),
         )
         CRAFTING_CARD = Registry.register(
             BuiltInRegistries.MENU, id("crafting_card"),
