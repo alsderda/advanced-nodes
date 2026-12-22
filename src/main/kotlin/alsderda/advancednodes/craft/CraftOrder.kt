@@ -8,6 +8,7 @@ import damien.nodeworks.script.cpu.CraftPlan
 import damien.nodeworks.script.cpu.Operation
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
@@ -22,7 +23,7 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
     val makes: Long = plan?.rootCount ?: 0L
 
     /** Why it failed. Only the CPU knows, and only until its next craft, so it is asked right then. */
-    var problem = CraftProblems.explain(null)
+    var problem: Problem = CraftProblems.explain(null)
         private set
 
     val isComplete get() = pending.isComplete
@@ -32,7 +33,7 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
         pending.onCompleteCallback = { ok -> if (!ok) problem = ask() }
     }
 
-    private fun ask(): String {
+    private fun ask(): Problem {
         val scheduler = cpu?.scheduler ?: return problem
         val reason = scheduler.currentFailureReason
         val step = scheduler.currentPlan?.ops?.filterIsInstance<Operation.Process>()
@@ -76,7 +77,7 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
             (listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans).filter { it.requester == requester }.map { info.pos to it }
         }
 
-        fun nameOf(id: String): String =
-            Identifier.tryParse(id)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }?.let { ItemStack(it).hoverName.string } ?: id
+        fun nameOf(id: String): Component =
+            Identifier.tryParse(id)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }?.let { ItemStack(it).hoverName } ?: Component.literal(id)
     }
 }

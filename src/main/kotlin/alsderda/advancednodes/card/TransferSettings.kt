@@ -1,6 +1,7 @@
 package alsderda.advancednodes.card
 
 import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.text
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import damien.nodeworks.platform.ResourceKind
@@ -21,22 +22,26 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import java.util.Optional
 
-enum class TransferMode(val title: String) {
+enum class TransferMode {
     /** Network to block, as much as fits. */
-    INSERT("Insert"),
+    INSERT,
     /** Block to network. */
-    EXTRACT("Extract"),
+    EXTRACT,
     /** Network to block, up to an amount per item. */
-    STOCK("Stock"),
+    STOCK;
+
+    val title: Component get() = text("transfer_card.mode.${name.lowercase()}")
 }
 
 /** Insert and Stock: whether listed items are crafted. */
-enum class CraftMode(val title: String) {
-    NEVER("Don't craft"),
+enum class CraftMode {
+    NEVER,
     /** What the network's storage lacks. */
-    MISSING("Craft missing"),
+    MISSING,
     /** All of it, what is in storage already stays there. */
-    ALWAYS("Always craft"),
+    ALWAYS;
+
+    val title: Component get() = text("transfer_card.craft.${name.lowercase()}")
 }
 
 /** What an Advanced Transfer Card does. Its channel is stored as every card's is. */

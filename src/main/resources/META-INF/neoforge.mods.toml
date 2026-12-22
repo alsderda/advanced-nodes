@@ -1,6 +1,6 @@
 modLoader = "kotlinforforge"
 loaderVersion = "[6,)"
-license = "All Rights Reserved"
+license = "MIT"
 
 [[mods]]
 modId = "advanced_nodes"
@@ -44,6 +44,6 @@ side = "BOTH"
 [[dependencies.advanced_nodes]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.1.2,)"
+versionRange = "[26.1.2]"
 ordering = "NONE"
 side = "BOTH"

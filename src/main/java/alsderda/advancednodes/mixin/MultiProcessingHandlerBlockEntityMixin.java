@@ -9,7 +9,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -29,13 +28,6 @@ import java.util.List;
  */
 @Mixin(value = MultiProcessingHandlerBlockEntity.class, remap = false)
 public abstract class MultiProcessingHandlerBlockEntityMixin implements AdvancedStateHolder {
-
-    @Shadow
-    private Boolean legacyTagMode;
-    @Shadow
-    private String legacyRecipeTag;
-    @Shadow
-    private Boolean legacyDistributed;
 
     @Unique
     private Object advancedNodes$state;
@@ -78,11 +70,6 @@ public abstract class MultiProcessingHandlerBlockEntityMixin implements Advanced
 
     @Inject(method = "loadAdditional", at = @At("TAIL"))
     private void advancedNodes$load(ValueInput input, CallbackInfo ci) {
-        if (AnHooks.loadHandler((MultiProcessingHandlerBlockEntity) (Object) this, input)) {
-            // Nodeworks reads the same keys into fields of its own: on this block they are ours.
-            legacyTagMode = null;
-            legacyRecipeTag = null;
-            legacyDistributed = null;
-        }
+        AnHooks.loadHandler((MultiProcessingHandlerBlockEntity) (Object) this, input);
     }
 }

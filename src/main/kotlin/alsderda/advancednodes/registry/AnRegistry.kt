@@ -9,7 +9,9 @@ import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.card.CraftingCard
 import alsderda.advancednodes.card.CraftingCardMenu
 import alsderda.advancednodes.card.CraftingCardOpenData
+import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.card.TransferCardOpenData
+import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.node.AdvancedNodeBlock
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
@@ -44,7 +46,9 @@ import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.CreativeModeTab
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Rarity
 import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.block.state.BlockState
@@ -148,13 +152,13 @@ object AnItems {
     fun isAdvancedWirelessTerminal(item: Item): Boolean = ::ADVANCED_WIRELESS_TERMINAL.isInitialized && item === ADVANCED_WIRELESS_TERMINAL
 
     internal fun register() {
-        alsderda.advancednodes.card.TransferSettings.register()
-        alsderda.advancednodes.card.CraftingCardSettings.register()
+        TransferSettings.register()
+        CraftingCardSettings.register()
         ADVANCED_PROCESSING_SET = item("advanced_processing_set", ::ProcessingSet, Item.Properties().stacksTo(64))
         ADVANCED_UPGRADE = item("advanced_upgrade", ::AdvancedUpgradeItem, Item.Properties().stacksTo(64))
         ADVANCED_WIRELESS_TERMINAL = item(
             "advanced_wireless_terminal", ::PortableInventoryTerminalItem,
-            Item.Properties().stacksTo(1).rarity(net.minecraft.world.item.Rarity.EPIC),
+            Item.Properties().stacksTo(1).rarity(Rarity.EPIC),
         )
         ADVANCED_TRANSFER_CARD = item("advanced_transfer_card", ::AdvancedTransferCard, Item.Properties().stacksTo(64))
         CRAFTING_CARD = item("crafting_card", { CraftingCard(it, advanced = false) }, Item.Properties().stacksTo(64))
@@ -203,7 +207,7 @@ object AnBlockEntities {
         ADVANCED_BROADCAST_ANTENNA = type("advanced_broadcast_antenna", ::BroadcastAntennaBlockEntity, AnBlocks.ADVANCED_BROADCAST_ANTENNA)
     }
 
-    private fun <T : net.minecraft.world.level.block.entity.BlockEntity> type(
+    private fun <T : BlockEntity> type(
         path: String, factory: (BlockPos, BlockState) -> T, block: Block,
     ): BlockEntityType<T> {
         val supplier = BlockEntityType.BlockEntitySupplier<T> { pos, state -> factory(pos, state) }

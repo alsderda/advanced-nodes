@@ -1,0 +1,15 @@
+modLoader = "kotlinforforge"
+loaderVersion = "[6,)"
+license = "MIT"
+
+[[mods]]
+modId = "advanced_nodes_smoke"
+version = "1"
+displayName = "Advanced Nodes smoke checks"
+description = "In-game checks for development, never released."
+
+[[dependencies.advanced_nodes_smoke]]
+modId = "advanced_nodes"
+type = "required"
+ordering = "AFTER"
+side = "BOTH"

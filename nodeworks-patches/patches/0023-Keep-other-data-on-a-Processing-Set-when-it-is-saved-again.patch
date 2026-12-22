@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:20:27 +0100
+Subject: [PATCH] Keep other data on a Processing Set when it is saved again
+
+Saving a set in the editor threw away everything another mod or a datapack had stored on it.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
+index 3870b529ca47793aa7f23c059667cc96257a4a43..2b695cdb3e1760e3e25b992eee6bbe171340aaff 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
+@@ -153,6 +153,14 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+         private const val SERIAL_KEY = "serial"
+         private const val FUZZY_KEY = "fuzzy"
+         private const val METADATA_ANY_KEY = "metadataAny"
++
++        /** Every key the recipe itself is stored under. */
++        private val RECIPE_KEYS = setOf(
++            INPUTS_V2_KEY, OUTPUTS_V2_KEY, INPUTS_KEY, INPUT_COUNTS_KEY, INPUT_SLOTS_KEY,
++            OUTPUTS_KEY, OUTPUT_COUNTS_KEY, OUTPUT_SLOTS_KEY, NAME_KEY, TIMEOUT_KEY,
++            SERIAL_KEY, FUZZY_KEY, METADATA_ANY_KEY,
++        )
++
+         /** A set holds up to 27 inputs on a 3 wide by 9 tall grid and up to 9 outputs. Cards
+          *  saved before the grid grew use positions 0 to 8 and 0 to 2 and load unchanged. */
+         const val INPUT_COLS = 3
+@@ -286,7 +294,9 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+             metadataAny: Boolean = false,
+         ) {
+             val ops = RegistryOps.create(NbtOps.INSTANCE, registryAccess)
+-            val tag = CompoundTag()
++            // Other mods and datapacks may keep data of their own on a set.
++            val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: CompoundTag()
++            for (key in RECIPE_KEYS) tag.remove(key)
+             tag.putString(NAME_KEY, name)
+ 
+             tag.put(INPUTS_V2_KEY, encodeIngredients(inputs, inputPositions, ops))

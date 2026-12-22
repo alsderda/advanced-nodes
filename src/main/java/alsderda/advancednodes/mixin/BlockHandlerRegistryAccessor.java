@@ -1,7 +1,7 @@
 package alsderda.advancednodes.mixin;
 
 import damien.nodeworks.script.cpu.BlockHandlerRegistry;
-import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
@@ -13,7 +13,7 @@ import java.util.UUID;
 public interface BlockHandlerRegistryAccessor {
     /** Static: Nodeworks' registry is a Kotlin object, its state lives in static fields. */
     @Accessor("byNetwork")
-    static Map<UUID, Map<String, BlockPos>> advancedNodesByNetwork() {
+    static Map<UUID, Map<String, GlobalPos>> advancedNodesByNetwork() {
         throw new AssertionError();
     }
 }

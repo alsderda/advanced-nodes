@@ -23,8 +23,8 @@ class StockRulesTest {
 
     @Test
     fun `a new group gets the first free name`() {
-        assertEquals("Group 1", StockRules.newName(emptyList()))
-        assertEquals("Group 2", StockRules.newName(listOf("Group 1", "Group 3")))
+        assertEquals("Group 1", StockRules.newName(emptyList()) { "Group $it" })
+        assertEquals("Group 2", StockRules.newName(listOf("Group 1", "Group 3")) { "Group $it" })
     }
 
     @Test

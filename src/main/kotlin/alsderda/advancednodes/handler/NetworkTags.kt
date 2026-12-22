@@ -4,6 +4,8 @@ import alsderda.advancednodes.storage.AdvancedStorage
 import alsderda.advancednodes.tag.TagResolution
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.network.NetworkSnapshot
+import damien.nodeworks.network.ProcessingApiSnapshot
+import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 
 /**
@@ -15,7 +17,7 @@ import net.minecraft.server.level.ServerLevel
 object NetworkTags {
 
     /** Is [storage] one of the network's own, not a wireless import? */
-    fun isLocal(storage: damien.nodeworks.network.ProcessingApiSnapshot): Boolean =
+    fun isLocal(storage: ProcessingApiSnapshot): Boolean =
         storage.remoteNetworkId == null && storage.remoteDimension == null && storage.remoteTerminalPositions == null
 
     /** Recipe id -> tag for the network's own tagged sets, see [TagResolution.unify]. Only
@@ -26,7 +28,7 @@ object NetworkTags {
         if (local.isEmpty()) return emptyMap()
         val known = local.flatMapTo(HashSet()) { s -> s.apis.map { it.name } }
         val copies = ArrayList<TagResolution.Copy>()
-        val seen = HashSet<net.minecraft.core.BlockPos>()
+        val seen = HashSet<BlockPos>()
         for (storage in local) {
             if (!level.isLoaded(storage.pos)) continue
             val entry = level.getBlockEntity(storage.pos) as? ProcessingStorageBlockEntity ?: continue

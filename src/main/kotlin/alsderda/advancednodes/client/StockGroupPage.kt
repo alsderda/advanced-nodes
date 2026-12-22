@@ -1,0 +1,251 @@
+package alsderda.advancednodes.client
+
+import alsderda.advancednodes.client.StockPanel.Companion.BLUE
+import alsderda.advancednodes.client.StockPanel.Companion.DROP
+import alsderda.advancednodes.client.StockPanel.Companion.GRAY
+import alsderda.advancednodes.client.StockPanel.Companion.GREEN
+import alsderda.advancednodes.client.StockPanel.Companion.HOVERED
+import alsderda.advancednodes.client.StockPanel.Companion.RED
+import alsderda.advancednodes.client.StockPanel.Companion.W
+import alsderda.advancednodes.client.StockPanel.Companion.WHITE
+import alsderda.advancednodes.client.StockPanel.Companion.short
+import alsderda.advancednodes.config.AnClientConfig
+import alsderda.advancednodes.stock.StockAction
+import alsderda.advancednodes.stock.StockGroup
+import alsderda.advancednodes.stock.StockRules
+import alsderda.advancednodes.stock.StockState
+import alsderda.advancednodes.stock.StockView
+import alsderda.advancednodes.text
+import alsderda.advancednodes.tr
+import alsderda.advancednodes.trLines
+import damien.nodeworks.compat.drawString
+import damien.nodeworks.compat.renderItem
+import damien.nodeworks.screen.Icons
+import damien.nodeworks.screen.widget.ScrollableCountField
+import damien.nodeworks.screen.widget.SlicedButton
+import net.minecraft.ChatFormatting
+import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.world.item.ItemStackTemplate
+
+/** An open group: its name, numbers and items. */
+internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel) {
+    override val pane = ScrollPane(ROW_H)
+    /** The items in the order they are listed. */
+    private var rows: List<StockView.Item> = emptyList()
+    private var known: Set<ItemStackTemplate> = emptySet()
+    private var mouseOnList = false
+    private var deleteAsked = false
+    private var enabledButton: ChoiceButton? = null
+    private var addButton: ChoiceButton? = null
+
+    private val group get() = panel.group(id)
+    private val enabled get() = group?.group?.enabled == true
+
+    // ---- Items ----
+
+    override fun update() {
+        // The fields are left alone, someone may be typing in them.
+        enabledButton?.text = enabledText()
+        enabledButton?.selected = enabled
+        arrange(hold = mouseOnList)
+    }
+
+    override fun tick() {
+        if (!mouseOnList) arrange()
+    }
+
+    /** List the items anew. An item's status can change at any moment, so while the mouse is on
+     *  the list the rows stay where they are, or a click would hit another item. */
+    private fun arrange(hold: Boolean = false) {
+        val items = group?.items.orEmpty()
+        val now = items.associateBy { it.item }
+        rows = if (hold && now.keys == known) rows.mapNotNull { now[it.item] }
+        else StockRules.arrange(items, byStatus && enabled, only.takeIf { enabled }, { panel.shown(it.item).name }, { it.state })
+        known = now.keys
+        pane.rows = rows.size
+    }
+
+    /** How many more items the group takes. */
+    private fun room() = StockRules.MAX_ITEMS - (group?.items?.size ?: 0)
+
+    // ---- Layout ----
+
+    override fun build() {
+        val group = group?.group ?: return
+        val (x, y) = panel.x to panel.y
+        var name = group.name
+        var stock = group.stock
+        var batch = group.batch
+        fun edit() = panel.send(StockAction.EDIT, id, name, stock, batch)
+        panel.add(ChoiceButton(x, y, 34, 16, tr("stock.back")) { panel.open(null) }) { trLines("stock.back.tip") }
+        panel.add(EditBox(panel.font, x + 37, y + 1, W - 37 - 31, 14, text("stock.name")).also {
+            it.setMaxLength(StockRules.MAX_NAME)
+            it.setTextColor(WHITE)
+            it.setHint(text("stock.name").withStyle(ChatFormatting.DARK_GRAY))
+            it.value = name
+            it.setResponder { to -> if (to != name) { name = to; edit() } }
+        })
+        enabledButton = panel.add(ChoiceButton(x + W - 28, y, 28, 16, enabledText(), enabled) { panel.send(StockAction.TOGGLE, id) }) {
+            trLines(if (enabled) "stock.on.tip" else "stock.off.tip")
+        }
+        panel.add(ScrollableCountField(panel.font, x + 28, panel.gridY + 1, 50, 14, stock) { if (it != stock) { stock = it; edit() } }.also {
+            it.setValueBounds(1, StockRules.MAX_STOCK)
+        }) { trLines("stock.keep.tip") }
+        panel.add(ScrollableCountField(panel.font, x + W - 50, panel.gridY + 1, 50, 14, batch) { if (it != batch) { batch = it; edit() } }.also {
+            it.setValueBounds(1, StockRules.MAX_BATCH)
+        }) { trLines("stock.batch.tip") }
+        listButton(0, if (byStatus) Icons.CHECKMARK else Icons.SORT_ALPHA, { byStatus = !byStatus }) {
+            trLines(if (byStatus) "stock.sort.status" else "stock.sort.name")
+        }
+        listButton(1, filterIcon(), { only = FILTERS[(FILTERS.indexOf(only) + 1) % FILTERS.size] }) {
+            listOf(
+                tr("stock.filter", only?.let(::textOf) ?: tr("stock.filter.all")),
+                if (enabled) tr("stock.filter.shown", rows.size, known.size) else tr("stock.filter.off"),
+            )
+        }
+        val end = panel.bottom - 16
+        addButton = panel.add(ChoiceButton(x, end, W - DELETE_W - 3, 16, "") { addFound() }) { addTip() }
+        showAddButton()
+        panel.add(ChoiceButton(x + W - DELETE_W, end, DELETE_W, 16, tr(if (deleteAsked) "stock.delete.sure" else "stock.delete"), deleteAsked) { delete() })
+        place(pane, panel.gridY + 19, end - 3)
+        arrange()
+    }
+
+    private fun enabledText() = tr(if (enabled) "stock.on" else "stock.off")
+
+    private fun filterIcon() = when (only) {
+        StockState.PROBLEM -> Icons.WARNING
+        StockState.WAITING -> Icons.CRAFTING_IN_PROGRESS
+        StockState.CRAFTING -> Icons.FILTER_RECIPES
+        StockState.STOCKED -> Icons.FILTER_STORAGE
+        else -> Icons.FILTER_BOTH
+    }
+
+    /** Button [n] from the top at the right of the window, as large and as far out as the
+     *  terminal's at its left. */
+    private fun listButton(n: Int, icon: Icons, change: () -> Unit, tip: () -> List<String>) {
+        panel.add(SlicedButton.create(panel.sideX, panel.gridY - 22 + n * SIDE_STEP, SIDE, SIDE, "", icon) {
+            change()
+            pane.first = 0
+            panel.rebuild()
+        }, tip)
+    }
+
+    private fun delete() {
+        if (deleteAsked) {
+            panel.send(StockAction.DELETE, id)
+            panel.open(null)
+        } else {
+            deleteAsked = true
+            panel.rebuild()
+        }
+    }
+
+    // ---- Adding what the search finds ----
+
+    private fun addFound() {
+        val items = panel.foundInGrid().take(room())
+        if (items.isNotEmpty()) panel.send(StockAction.ADD, id, items = items)
+    }
+
+    private fun addTip(): List<String> {
+        val found = panel.foundInGrid().size
+        val room = room()
+        return listOf(tr("stock.add.tip"), when {
+            room == 0 -> tr("stock.add.full")
+            panel.repo.searchText.isBlank() -> tr("stock.add.no_search")
+            found == 0 -> tr("stock.add.none")
+            found > room -> tr("stock.add.some", room, found)
+            else -> tr("stock.items", found)
+        })
+    }
+
+    /** Greyed out while there is nothing to add. */
+    private fun showAddButton() {
+        val button = addButton ?: return
+        val repo = panel.repo
+        repo.ensureUpdated()
+        val count = if (repo.searchText.isBlank() || repo.isLoadingFullSync) 0 else minOf(repo.viewSize, room())
+        button.active = count > 0
+        button.text = when {
+            room() == 0 -> tr("stock.full")
+            count == 0 -> tr("stock.add_matches")
+            count == 1 -> tr("stock.add_match")
+            else -> tr("stock.add_n_matches", count)
+        }
+    }
+
+    // ---- Drawing ----
+
+    override fun draw(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        val g = group ?: return
+        val font = panel.font
+        showAddButton()
+        graphics.drawString(font, font.fit(tr("stock.keep"), 26), panel.x + 1, panel.gridY + 4, GRAY)
+        graphics.drawString(font, font.fit(tr("stock.batch"), 29), panel.x + W - 80, panel.gridY + 4, GRAY)
+        drawInset(graphics)
+        mouseOnList = pane.contains(mouseX, mouseY)
+        val hovered = if (panel.dragging) null else pane.rowAt(mouseX, mouseY)
+        pane.forEachShown { i, y ->
+            drawRow(graphics, i, y)
+            drawItem(graphics, g.group, rows[i], y)
+            if (i == hovered) {
+                graphics.fill(pane.x, y, pane.x + pane.w, y + ROW_H, HOVERED)
+                panel.tooltip = if (overRemove(mouseX)) trLines("stock.remove.tip")
+                else trLines("stock.item.tip", panel.shown(rows[i].item).name, rows[i].stored) + rows[i].problem?.lines().orEmpty()
+            }
+        }
+        if (rows.isEmpty()) panel.note(graphics, pane, trLines(if (g.items.isEmpty()) "stock.empty_group" else "stock.none_with_status"))
+        if (panel.dragging && panel.contains(mouseX, mouseY)) graphics.fill(pane.x, pane.y, pane.x + pane.w, pane.y + pane.h, DROP)
+        pane.drawBar(graphics, mouseX, mouseY)
+    }
+
+    private fun overRemove(mouseX: Int) = mouseX >= pane.x + pane.w - 16
+
+    private fun drawItem(graphics: GuiGraphicsExtractor, group: StockGroup, item: StockView.Item, y: Int) {
+        val x = pane.x
+        val font = panel.font
+        val shown = panel.shown(item.item)
+        graphics.renderItem(shown.stack, x + 2, y + 2)
+        val removeX = x + pane.w - 14
+        Icons.X.draw(graphics, removeX, y + 4, 12)
+        graphics.drawString(font, font.fit(shown.name, removeX - x - 26), x + 22, y + 2, WHITE)
+        val (text, color) = when {
+            !group.enabled -> tr("stock.off") to GRAY
+            item.state == StockState.PROBLEM -> (item.problem?.title?.string ?: textOf(item.state)) to RED
+            item.state == StockState.UNKNOWN -> textOf(item.state) to GRAY
+            else -> tr("stock.stored", short(item.stored), short(group.stock.toLong()), textOf(item.state)) to when (item.state) {
+                StockState.STOCKED -> GREEN
+                StockState.CRAFTING -> BLUE
+                else -> GRAY
+            }
+        }
+        graphics.drawString(font, font.fit(text, removeX - x - 26), x + 22, y + 11, color)
+    }
+
+    private fun textOf(state: StockState) = tr("stock.state.${state.name.lowercase()}")
+
+    // ---- Input ----
+
+    override fun clickedRow(row: Int, mouseX: Int) {
+        if (!overRemove(mouseX)) return
+        click()
+        panel.send(StockAction.REMOVE, id, items = listOf(panel.shown(rows[row].item).stack))
+    }
+
+    override fun dropTarget(mouseX: Int, mouseY: Int): Int? = id.takeIf { panel.contains(mouseX, mouseY) }
+
+    private companion object {
+        const val ROW_H = 20
+        const val SIDE = 20
+        const val SIDE_STEP = 22
+        const val DELETE_W = 80
+
+        /** What the filter button goes through, null for everything. */
+        val FILTERS = listOf(null, StockState.PROBLEM, StockState.WAITING, StockState.CRAFTING, StockState.STOCKED)
+
+        var byStatus by AnClientConfig::stockByStatus
+        var only by AnClientConfig::stockFilter
+    }
+}

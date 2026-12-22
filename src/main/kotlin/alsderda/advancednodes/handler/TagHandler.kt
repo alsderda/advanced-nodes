@@ -2,12 +2,15 @@ package alsderda.advancednodes.handler
 
 import net.minecraft.core.BlockPos
 import java.util.UUID
+import net.minecraft.resources.ResourceKey
+import net.minecraft.world.level.Level
 
 /** Something that handles recipes by their tag: an [AdvancedHandler], or an Advanced
  *  Crafting Card in an Advanced Node. [AdvancedHandlerTracker] keeps its resolution current. */
 interface TagHandler {
     /** Where Nodeworks' registry and [AnTagRegistry] know it. */
     val registeredAt: BlockPos
+    val dimension: ResourceKey<Level>?
     val ownNetwork: UUID?
     /** No longer at work: removed, or on no network. */
     val gone: Boolean

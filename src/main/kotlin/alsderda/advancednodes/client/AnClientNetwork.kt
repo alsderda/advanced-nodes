@@ -1,0 +1,32 @@
+package alsderda.advancednodes.client
+
+import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
+import alsderda.advancednodes.network.AdvancedTerminalStatePayload
+import alsderda.advancednodes.network.RecipeTagsPayload
+import alsderda.advancednodes.network.StockViewPayload
+import alsderda.advancednodes.network.TerminalTagsPayload
+import alsderda.advancednodes.screen.AdvancedHandlerMenu
+import damien.nodeworks.screen.ProcessingSetScreen
+import net.minecraft.client.Minecraft
+import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent
+
+/** What the client does with the server's packets, see [alsderda.advancednodes.network.AnNetwork]. */
+object AnClientNetwork {
+    fun register(event: RegisterClientPayloadHandlersEvent) {
+        event.register(AdvancedHandlerStateSyncPayload.TYPE) { payload, _ -> syncHandler(payload) }
+        event.register(RecipeTagsPayload.TYPE) { payload, _ -> showTags(payload) }
+        event.register(AdvancedTerminalStatePayload.TYPE) { payload, _ -> AdvancedTerminalClient.applyState(payload) }
+        event.register(TerminalTagsPayload.TYPE) { payload, _ -> AdvancedTerminalClient.showTags(payload) }
+        event.register(StockViewPayload.TYPE) { payload, _ -> StockPanel.receive(payload) }
+    }
+
+    private fun showTags(payload: RecipeTagsPayload) {
+        val screen = Minecraft.getInstance().screen as? ProcessingSetScreen ?: return
+        if (screen.menu.containerId == payload.containerId) InlineTagHost::class.java.cast(screen).showRecipeTags(payload)
+    }
+
+    private fun syncHandler(payload: AdvancedHandlerStateSyncPayload) {
+        val menu = Minecraft.getInstance().player?.containerMenu as? AdvancedHandlerMenu ?: return
+        if (menu.devicePos == payload.data.pos) menu.applyStateSync(payload.data)
+    }
+}

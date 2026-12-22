@@ -1,14 +1,19 @@
 package alsderda.advancednodes.handler
 
 import alsderda.advancednodes.bridge.AdvancedStateHolder
+import alsderda.advancednodes.mixin.MultiProcessingHandlerAccessor
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.tag.RecipeTags
 import alsderda.advancednodes.tag.TagResolution
+import alsderda.advancednodes.tr
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
+import java.util.UUID
 import net.minecraft.core.BlockPos
+import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.storage.ValueInput
@@ -70,35 +75,38 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     private var derivedSet: Set<String> = emptySet()
 
     val blockPos: BlockPos get() = entity.blockPos
-    val networkId: java.util.UUID? get() = entity.networkId
+    val networkId: UUID? get() = entity.networkId
     override val registeredAt: BlockPos get() = blockPos
-    override val ownNetwork: java.util.UUID? get() = networkId
+    override val dimension: ResourceKey<Level>? get() = entity.level?.dimension()
+    override val ownNetwork: UUID? get() = networkId
     override val gone: Boolean get() = entity.isRemoved
     override val activeTag: String get() = if (tagMode) boundTag else ""
-    override fun ownerLabel(): String = "a handler at ${blockPos.x}, ${blockPos.y}, ${blockPos.z}"
+    override fun ownerLabel(): String = tr("owner.handler", blockPos.x, blockPos.y, blockPos.z)
 
-    fun savedSetNames(): List<String> = entity.savedSetNames()
+    fun savedSetNames(): List<String> = ticked.toList()
+
+    private val ticked: Set<String> get() = (entity as MultiProcessingHandlerAccessor).advancedNodesBoundSets()
 
     fun unbindSet(name: String): Boolean = entity.unbindSet(name)
 
     /** What Nodeworks' `boundSetNames` answers: name bindings, none in Tags mode. */
-    fun boundSetNames(): List<String> = if (tagMode) emptyList() else entity.savedSetNames()
+    fun boundSetNames(): List<String> = if (tagMode) emptyList() else savedSetNames()
 
     /** What Nodeworks' `handles` answers. */
     fun handles(apiName: String): Boolean =
-        if (tagMode) apiName.isNotEmpty() && apiName in derivedSet else apiName in entity.savedSetNames()
+        if (tagMode) apiName.isNotEmpty() && apiName in derivedSet else apiName in ticked
 
     /** The rule-picked sets registered in [AnTagRegistry]. */
     override fun derivedSetNames(): Collection<String> = if (tagMode) derived else emptyList()
 
     /** Why this Handler holds a set by its rule, shown to players whose bind it refuses. */
-    fun claimNote(): String = if (tagMode && boundTag.isNotEmpty()) "tag $boundTag" else ""
+    fun claimNote(): String = if (tagMode && boundTag.isNotEmpty()) tr("owner.tag", boundTag) else ""
 
     /** The Diagnostic Tool's binding line, null for Nodeworks' own. */
     fun diagnosticLine(): String? = when {
         !tagMode -> null
-        boundTag.isEmpty() -> "Tags mode, no tag"
-        else -> "Tag: $boundTag (${derived.size} sets)"
+        boundTag.isEmpty() -> tr("diagnostic.no_tag")
+        else -> tr("diagnostic.tag", boundTag, derived.size)
     }
 
     fun setTagMode(enabled: Boolean) {
@@ -179,10 +187,9 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     }
 
     companion object {
-        /** Nodeworks declares these keys and reads them too, see the Mixin on its Handler. */
-        const val KEY_TAG_MODE = MultiProcessingHandlerBlockEntity.KEY_TAG_MODE
-        const val KEY_RECIPE_TAG = MultiProcessingHandlerBlockEntity.KEY_RECIPE_TAG
-        const val KEY_DISTRIBUTED = MultiProcessingHandlerBlockEntity.KEY_DISTRIBUTED
+        const val KEY_TAG_MODE = "tagMode"
+        const val KEY_RECIPE_TAG = "recipeTag"
+        const val KEY_DISTRIBUTED = "distributed"
 
         /** Advanced Nodes' own, absent in saves from before Parallel had three settings. */
         const val KEY_PARALLEL_MODE = "parallelMode"

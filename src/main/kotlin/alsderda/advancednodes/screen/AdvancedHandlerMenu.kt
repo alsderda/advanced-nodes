@@ -17,6 +17,8 @@ import net.minecraft.world.item.ItemStack
 class AdvancedHandlerMenu(
     syncId: Int,
     val devicePos: BlockPos,
+    /** The Handler this was opened for. Server only. */
+    private val handler: AdvancedHandler? = null,
 ) : AbstractContainerMenu(AnMenus.ADVANCED_MULTI_PROCESSING_HANDLER, syncId), BlockBackedMenu {
 
     override val blockBackingPos: BlockPos get() = devicePos
@@ -57,11 +59,15 @@ class AdvancedHandlerMenu(
         }
 
         fun createServer(syncId: Int, playerInventory: Inventory, entity: AdvancedHandler): AdvancedHandlerMenu =
-            AdvancedHandlerMenu(syncId, entity.blockPos)
+            AdvancedHandlerMenu(syncId, entity.blockPos, entity)
     }
 
     override fun quickMoveStack(player: Player, index: Int): ItemStack = ItemStack.EMPTY
 
     override fun stillValid(player: Player): Boolean =
-        player.blockPosition().closerThan(devicePos, 8.0)
+        player.blockPosition().closerThan(devicePos, 8.0) && (player.level().isClientSide || handlerFor(player) != null)
+
+    /** The Handler, null once it isn't there any more. */
+    fun handlerFor(player: Player): AdvancedHandler? =
+        handler?.takeIf { !it.entity.isRemoved && player.level().getBlockEntity(devicePos) === it.entity }
 }

@@ -1,5 +1,6 @@
 package alsderda.advancednodes.stock
 
+import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.network.StockActionPayload
 import alsderda.advancednodes.network.StockViewPayload
 import damien.nodeworks.network.NetworkDiscovery
@@ -15,11 +16,9 @@ import net.minecraft.world.item.ItemStackTemplate
 /** The groups as the screen shows them, with how each item is doing. */
 data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int, val cpus: Int) {
     data class Group(val group: StockGroup, val items: List<Item>)
-    data class Item(val item: ItemStackTemplate, val state: StockState, val stored: Long, val problem: String)
+    data class Item(val item: ItemStackTemplate, val state: StockState, val stored: Long, val problem: Problem?)
 
     companion object {
-        private const val MAX_PROBLEM = 400
-
         val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, StockView> = StreamCodec.of(
             { buf, v ->
                 buf.writeVarInt(v.maxCpus)
@@ -37,7 +36,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
                         ItemStackTemplate.STREAM_CODEC.encode(buf, i.item)
                         buf.writeEnum(i.state)
                         buf.writeVarLong(i.stored)
-                        buf.writeUtf(i.problem.take(MAX_PROBLEM))
+                        Problem.writeOptional(buf, i.problem)
                     }
                 }
             },
@@ -48,7 +47,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
                 val groups = List(buf.readVarInt()) {
                     val g = StockGroup(buf.readVarInt(), buf.readUtf(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt())
                     val items = List(buf.readVarInt()) {
-                        Item(ItemStackTemplate.STREAM_CODEC.decode(buf), buf.readEnum(StockState::class.java), buf.readVarLong(), buf.readUtf())
+                        Item(ItemStackTemplate.STREAM_CODEC.decode(buf), buf.readEnum(StockState::class.java), buf.readVarLong(), Problem.readOptional(buf))
                     }
                     Group(g.copy(items = items.map { it.item }), items)
                 }
@@ -61,7 +60,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
                 Group(g, g.items.map { item ->
                     val s = entity.status(item)
                     val state = s?.state ?: StockState.UNKNOWN
-                    Item(item, state, s?.stored ?: 0L, if (state == StockState.PROBLEM) s?.problem.orEmpty() else "")
+                    Item(item, state, s?.stored ?: 0L, if (state == StockState.PROBLEM) s?.problem else null)
                 })
             },
             entity.settings.maxCpus, entity.running, cpus,
@@ -71,6 +70,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
 
 /** What a player can do in the screen. [group] and the other fields matter where noted. */
 enum class StockAction {
+    /** Name. */
     NEW,
     /** [StockActionPayload.group]. */
     DELETE,
@@ -125,7 +125,7 @@ class StockViewer(private val entity: StockManagerBlockEntity, private val playe
             if (group == null && action.action != StockAction.NEW && action.action != StockAction.CPUS) return
             val items = action.items.filter { !it.isEmpty }.map { StockSettings.key(it) }
             entity.change(when (action.action) {
-                StockAction.NEW -> now.withNewGroup()
+                StockAction.NEW -> now.withNewGroup(action.name)
                 StockAction.DELETE -> now.without(action.group)
                 StockAction.EDIT -> now.edit(action.group) { it.copy(name = action.name, stock = action.number, batch = action.batch) }
                 StockAction.TOGGLE -> now.edit(action.group) { it.copy(enabled = !it.enabled) }

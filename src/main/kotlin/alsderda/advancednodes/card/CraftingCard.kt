@@ -7,12 +7,14 @@ import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.registry.AnMenus
+import alsderda.advancednodes.text
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.screen.ProcessingHandlerOpenData
 import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import net.minecraft.ChatFormatting
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
@@ -43,11 +45,11 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
         )
     }
 
-    internal fun openData(level: net.minecraft.server.level.ServerLevel, runtime: CraftingCardRuntime, stack: ItemStack): CraftingCardOpenData {
+    internal fun openData(level: ServerLevel, runtime: CraftingCardRuntime, stack: ItemStack): CraftingCardOpenData {
         val settings = CraftingCardSettings.of(stack)
         val handler = runtime.handler
         val snapshot = handler.network(0L)
-            ?: return CraftingCardOpenData(settings, advanced, emptyList(), emptyList(), runtime.problem()?.string.orEmpty())
+            ?: return CraftingCardOpenData(settings, advanced, emptyList(), emptyList(), runtime.problem())
         val tagByName = NetworkTags.tagByName(level, snapshot)
         // The packet holds a limited number, the chosen ones must be among them.
         val recipes = snapshot.processingApis.filter(NetworkTags::isLocal).flatMap { it.apis }.distinctBy { it.name }
@@ -59,7 +61,7 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
                 )
             }
         val tags = if (advanced) AdvancedHandlerServerLogic.tagEntries(handler, settings.tag, tagByName, snapshot) else emptyList()
-        return CraftingCardOpenData(settings, advanced, recipes, tags, runtime.problem()?.string.orEmpty())
+        return CraftingCardOpenData(settings, advanced, recipes, tags, runtime.problem())
     }
 
     override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
@@ -79,16 +81,16 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
         super.appendHoverText(stack, context, display, tooltip, flag)
         tooltip.accept(Component.translatable("tooltip.advanced_nodes.advanced_node_only").withStyle(ChatFormatting.DARK_AQUA))
         val s = CraftingCardSettings.of(stack)
-        val what = when {
-            s.tagMode -> if (s.tag.isEmpty()) "No tag set" else "Tag: ${s.tag}"
-            s.recipes.isEmpty() -> "No recipes set"
-            else -> "Recipes: ${s.recipes.size}"
-        }
-        tooltip.accept(Component.literal(what).withStyle(ChatFormatting.GRAY))
-        if (s.parallel) tooltip.accept(Component.literal("Parallel").withStyle(ChatFormatting.GRAY))
+        fun line(text: Component) = tooltip.accept(text.copy().withStyle(ChatFormatting.GRAY))
+        line(when {
+            s.tagMode -> if (s.tag.isEmpty()) text("crafting_card.item.no_tag") else text("crafting_card.item.tag", s.tag)
+            s.recipes.isEmpty() -> text("crafting_card.item.no_recipes")
+            else -> text("crafting_card.item.recipes", s.recipes.size)
+        })
+        if (s.parallel) line(text("parallel"))
         if (s.insertFace != null || s.extractFace != null) {
-            val touched = "the side it touches"
-            tooltip.accept(Component.literal("In: ${s.insertFace?.displayName ?: touched}, out: ${s.extractFace?.displayName ?: touched}").withStyle(ChatFormatting.GRAY))
+            val touched = text("crafting_card.item.touched_side")
+            line(text("crafting_card.item.sides", s.insertFace?.displayName ?: touched, s.extractFace?.displayName ?: touched))
         }
     }
 }

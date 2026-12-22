@@ -25,6 +25,6 @@ object TreeBudget {
     fun next(itemId: String, count: Int, components: DataComponentPatch): CraftTreeBuilder.CraftTreeNode? {
         if (++used <= MAX) return null
         if (used == MAX + 1) logger.warn("A craft that needs {} takes more than {} steps to plan and is refused", itemId, MAX)
-        return CraftTreeBuilder.CraftTreeNode(itemId, CraftOrder.nameOf(itemId), count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = components)
+        return CraftTreeBuilder.CraftTreeNode(itemId, CraftOrder.nameOf(itemId).string, count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = components)
     }
 }

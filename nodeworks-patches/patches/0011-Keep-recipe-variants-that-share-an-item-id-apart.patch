@@ -1,0 +1,912 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:20:23 +0100
+Subject: [PATCH] Keep recipe variants that share an item id apart
+
+Potions and other items that differ only in their data were mixed up while crafting and in
+stocker scripts.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
+index 86b987936fd60edd4c26842b69e894e0428cacaa..aea1bcc63aaa669f05c0783c695474852361d574 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
+@@ -534,9 +534,10 @@ class CraftingCoreBlockEntity(
+         return true
+     }
+ 
+-    /** Add a crafting result to [itemId]'s plain bucket, keeping [stack]'s components. */
+-    fun addCraftedToBuffer(itemId: String, stack: net.minecraft.world.item.ItemStack, count: Long): Boolean {
+-        if (!bufferState.insertCrafted(itemId, stack, count)) return false
++    fun addCraftedToBuffer(
++        itemId: String, stack: net.minecraft.world.item.ItemStack, count: Long, variantOutput: Boolean,
++    ): Boolean {
++        if (!bufferState.insertCrafted(itemId, stack, count, variantOutput)) return false
+         setChanged()
+         return true
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+index 9c2b212f670b6078c6092ea23bd6f578e317a01b..0b1e1ef8b0c1a9efab9e5cb40acb8e0795bef33a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+@@ -186,7 +186,7 @@ class TerminalScreen(
+     private val ambiguousNetworkNames: Set<String>
+     private val localApiNames: List<String>
+     private val localApis: List<damien.nodeworks.block.entity.ProcessingStorageBlockEntity.ProcessingApiInfo>
+-    private val craftableOutputs: List<String>
++    private val instructionOutputs: List<net.minecraft.world.item.ItemStack>
+     private val scriptRunning: Boolean get() = menu.isRunning()
+     private var cachedNetworkColor: Int? = null
+     private var autoRun: Boolean = menu.isAutoRun()
+@@ -571,8 +571,7 @@ class TerminalScreen(
+         val scannedLocal = mutableListOf<String>()
+         val scannedLocalApis =
+             mutableListOf<damien.nodeworks.block.entity.ProcessingStorageBlockEntity.ProcessingApiInfo>()
+-        val scannedProcessable = mutableListOf<String>()
+-        val scannedCraftable = mutableListOf<String>()
++        val scannedCraftable = mutableListOf<net.minecraft.world.item.ItemStack>()
+         // Cluster anchors so each multi-block storage's recipes get enumerated once
+         // even when the BFS visits multiple members, [getAllProcessingApis] /
+         // [getAllInstructionSets] each return the full cluster from any member.
+@@ -662,7 +661,10 @@ class TerminalScreen(
+                         is damien.nodeworks.block.entity.InstructionStorageBlockEntity -> {
+                             if (instructionClustersSeen.add(entity.getClusterAnchor())) {
+                                 for (info in entity.getAllInstructionSets()) {
+-                                    if (info.outputItemId.isNotEmpty()) scannedCraftable.add(info.outputItemId)
++                                    val stack = damien.nodeworks.card.InstructionSet.plainStack(info.outputItemId)
++                                    if (stack.isEmpty) continue
++                                    stack.applyComponents(info.outputComponents)
++                                    scannedCraftable.add(stack)
+                                 }
+                             }
+                         }
+@@ -672,7 +674,6 @@ class TerminalScreen(
+                                 for (api in entity.getAllProcessingApis()) {
+                                     scannedLocal.add(api.name)
+                                     scannedLocalApis.add(api)
+-                                    scannedProcessable.addAll(api.outputItemIds)
+                                 }
+                             }
+                         }
+@@ -703,7 +704,6 @@ class TerminalScreen(
+                                             for (api in broadcast.getAvailableApis()) {
+                                                 scannedLocal.add(api.name)
+                                                 scannedLocalApis.add(api)
+-                                                scannedProcessable.addAll(api.outputItemIds)
+                                             }
+                                         }
+                                     }
+@@ -727,7 +727,6 @@ class TerminalScreen(
+         for (api in menu.getRemoteApis()) {
+             scannedLocal.add(api.name)
+             scannedLocalApis.add(api)
+-            scannedProcessable.addAll(api.outputItemIds)
+         }
+ 
+         // Assign auto-aliases. Routes through the shared
+@@ -816,7 +815,7 @@ class TerminalScreen(
+         userEntries = scannedUserEntries
+         localApiNames = scannedLocal.distinct()
+         localApis = scannedLocalApis
+-        craftableOutputs = (scannedCraftable + scannedProcessable).distinct()
++        instructionOutputs = scannedCraftable
+ 
+         // Literal names that appear ≥2 times across the network's named cards,
+         // breakers and placers. Cards expose their literal name via
+@@ -982,7 +981,7 @@ class TerminalScreen(
+ 
+         autocomplete =
+             AutocompletePopup(
+-                font, cards, itemTags, variables, localApiNames, craftableOutputs, localApis,
++                font, cards, itemTags, variables, localApiNames, instructionOutputs, localApis,
+                 itemIds, fluidIds, fluidTags, blockIds,
+                 breakerAliases, placerAliases, userAliases,
+             ) { scripts }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/AutocompletePopup.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/AutocompletePopup.kt
+index 0a1b7c2639af1a132ad98d5632809fb75f862956..0f7b8816d393ea8130d7abac98a4194b22d9d4cf 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/AutocompletePopup.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/AutocompletePopup.kt
+@@ -25,7 +25,7 @@ class AutocompletePopup(
+     private val itemTags: List<String> = emptyList(),
+     private val variables: List<Pair<String, Int>> = emptyList(),
+     private val localApiNames: List<String> = emptyList(),
+-    private val craftableOutputs: List<String> = emptyList(),
++    private val instructionOutputs: List<net.minecraft.world.item.ItemStack> = emptyList(),
+     private val localApis: List<damien.nodeworks.block.entity.ProcessingStorageBlockEntity.ProcessingApiInfo> = emptyList(),
+     private val itemIds: List<String> = emptyList(),
+     private val fluidIds: List<String> = emptyList(),
+@@ -2576,72 +2576,32 @@ class AutocompletePopup(
+             .keySet().map { it.toString() }.sorted()
+     }
+ 
+-    /** Suggestions for the `network:craft` string arg, combining plain
+-     *  craftable itemIds with the canonical `id[components]` form for each
+-     *  variant-bearing output across all local recipes. Each suggestion
+-     *  carries an [itemIconStack] so the popup renders the actual visual
+-     *  (Potion of Strength, etc.) alongside its display name.
+-     *
+-     *  Inserted text is escaped for the Lua string-literal context that
+-     *  `network:craft("...")` runs in: inner `"` characters in the SNBT
+-     *  payload become `\"` so the surrounding quotes still bound the
+-     *  literal correctly. Lua unescapes back to canonical form before
+-     *  ItemParser sees it. */
++    /** Display and insert the same output variant for network and stocker calls.
++     *  Only older remote recipes lack stacks and need reconstruction from ids. */
++    private val craftableStacks by lazy {
++        buildList {
++            addAll(instructionOutputs)
++            for (api in localApis) {
++                if (api.outputs.isEmpty()) {
++                    for (id in api.outputItemIds) add(damien.nodeworks.card.InstructionSet.plainStack(id))
++                } else {
++                    for (output in api.outputs) if (!output.optional) add(output.stack)
++                }
++            }
++        }.filterNot { it.isEmpty }.distinctBy { damien.nodeworks.script.BufferKey.of(it) }
++    }
++
+     private fun craftableSuggestions(partial: String): List<Suggestion> {
+-        // Split api outputs into plain (no components patch) and variant
+-        // buckets so we can skip plain `craftableOutputs` entries whose only
+-        // recipes are variant-bearing (e.g. `minecraft:potion` showing as
+-        // an Uncraftable Potion suggestion when only strength /
+-        // fire-resistance recipes produce potions on this network).
+-        val plainItemIdsFromApis = mutableSetOf<String>()
+-        val variantItemIdsFromApis = mutableSetOf<String>()
+-        for (api in localApis) {
+-            for (ingr in api.outputs) {
+-                if (ingr.optional) continue
+-                if (ingr.stack.componentsPatch.size() > 0) variantItemIdsFromApis.add(ingr.itemId)
+-                else plainItemIdsFromApis.add(ingr.itemId)
+-            }
+-        }
+-
+-        val plain = craftableOutputs.mapNotNull { itemId ->
+-            if (itemId in variantItemIdsFromApis && itemId !in plainItemIdsFromApis) return@mapNotNull null
+-            val ident = net.minecraft.resources.Identifier.tryParse(itemId) ?: return@mapNotNull null
+-            val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(ident) ?: return@mapNotNull null
+-            val stack = net.minecraft.world.item.ItemStack(item)
++        val registries = net.minecraft.client.Minecraft.getInstance().level?.registryAccess() ?: return emptyList()
++        return FuzzyMatch.filter(partial, craftableStacks.map { stack ->
++            val canonical = damien.nodeworks.script.FilterRule.format(stack, registries)
+             Suggestion(
+-                insertText = itemId,
++                insertText = canonical.replace("\\", "\\\\").replace("\"", "\\\"").replace("'", "\\'"),
+                 displayText = stack.hoverName.string,
+                 kind = Kind.STRING,
+                 itemIconStack = stack,
+             )
+-        }
+-        val variants = craftableVariantStacks.map { stack ->
+-            val registries = net.minecraft.client.Minecraft.getInstance().level?.registryAccess()
+-            val canonical = if (registries != null) damien.nodeworks.script.FilterRule.format(stack, registries) else ""
+-            Suggestion(
+-                insertText = canonical.replace("\"", "\\\""),
+-                displayText = stack.hoverName.string,
+-                kind = Kind.STRING,
+-                itemIconStack = stack,
+-            )
+-        }
+-        return FuzzyMatch.filter(partial, plain + variants)
+-    }
+-
+-    /** Component-bearing output stacks from every local recipe, deduped on
+-     *  the (itemId, componentsHash) bucket key so the same variant doesn't
+-     *  appear in the popup more than once when several recipes produce it. */
+-    private val craftableVariantStacks: List<net.minecraft.world.item.ItemStack> by lazy {
+-        val seen = mutableSetOf<damien.nodeworks.script.BufferKey.Key>()
+-        val out = mutableListOf<net.minecraft.world.item.ItemStack>()
+-        for (api in localApis) {
+-            for (ingr in api.outputs) {
+-                if (ingr.optional || ingr.stack.componentsPatch.size() == 0) continue
+-                val key = ingr.bufferKey()
+-                if (seen.add(key)) out.add(ingr.stack.copy())
+-            }
+-        }
+-        out
++        })
+     }
+ 
+     private fun suggestResourceFilter(partial: String): List<Suggestion> {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index 83e0c12320502035e57f5eef96a300074a95a012..16c43c3429b042462b2e755242095a39da399a83 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -25,11 +25,8 @@ object CraftTreeBuilder {
+         val resolvedBy: String,   // "local", "subnet", "storage", ""
+         val inStorage: Int,       // how many are currently in network storage
+         val children: List<CraftTreeNode>,
+-        /** Concretized 9-slot recipe pattern for craft_template nodes when the
+-         *  source [InstructionSet] had substitutions enabled and an ingredient
+-         *  was swapped for an alternative the network actually has. Null means
+-         *  "use the Instruction Set's stored recipe verbatim", which is also
+-         *  the default for substitution-disabled patterns. */
++        /** The selected Instruction Set's nine slots after substitutions. Always present
++         *  for craft_template nodes, since different variants can share an output id. */
+         val resolvedRecipe: List<String>? = null,
+         /** For craft_template nodes whose grid keeps a slot with components: the nine
+          *  slots as stacks, parallel to the recipe pattern, so the Execute op lays out
+@@ -213,7 +210,7 @@ object CraftTreeBuilder {
+             visited.remove(variantKey)
+             return CraftTreeNode(
+                 itemId, itemName, actualCount, "craft_template", alias, "", availableFromStorage, children,
+-                resolvedRecipe = if (swapped) damien.nodeworks.card.InstructionSet.idsOf(concreteStacks) else null,
++                resolvedRecipe = if (swapped) damien.nodeworks.card.InstructionSet.idsOf(concreteStacks) else info.recipe,
+                 resolvedStacks = if (anyComponents) concreteStacks else null,
+                 componentsPatch = componentsPatch,
+                 metadataAny = info.metadataAny,
+@@ -263,7 +260,13 @@ object CraftTreeBuilder {
+ 
+             // Processing APIs can yield >1 per batch (e.g. a smelting handler that produces
+             // 9 nuggets per ingot). Round request up to a whole batch, same as Instruction Sets.
+-            val matchingOutput = api.outputs.firstOrNull { !it.optional && it.itemId == itemId }
++            // A set can make two variants of one item (Strength and Healing potions), so a
++            // request with components matches the output with the same components.
++            val requestedHash = if (componentsPatch.size() > 0) damien.nodeworks.script.BufferKey.componentsHash(componentsPatch) else null
++            val matchingOutput =
++                requestedHash?.let { h ->
++                    api.outputs.firstOrNull { !it.optional && it.itemId == itemId && damien.nodeworks.script.BufferKey.componentsHash(it.stack) == h }
++                } ?: api.outputs.firstOrNull { !it.optional && it.itemId == itemId }
+             val perBatch = matchingOutput?.count?.coerceAtLeast(1) ?: 1
+             val batches = (count + perBatch - 1) / perBatch
+             val actualCount = batches * perBatch
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
+index c66cdb3fe84b0c2649d3ca508f0d16f2294c99e2..1684830f4782b3e8cba0d5cc48e54f7080154cb6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
+@@ -6,10 +6,7 @@ import damien.nodeworks.script.cpu.CpuFeasibility
+ import damien.nodeworks.script.cpu.CraftPlan
+ import damien.nodeworks.script.cpu.CraftPlanner
+ import net.minecraft.core.BlockPos
+-import net.minecraft.core.registries.BuiltInRegistries
+-import net.minecraft.resources.Identifier
+ import net.minecraft.server.level.ServerLevel
+-import net.minecraft.world.item.ItemStack
+ import org.luaj.vm2.LuaFunction
+ import org.slf4j.LoggerFactory
+ 
+@@ -237,7 +234,7 @@ object CraftingHelper {
+         }
+ 
+         // 3. Plan the craft against the selected CPU.
+-        val planResult = CraftPlanner.plan(tree, snapshot, omitDeliver = omitDeliver, outputChannel = outputChannel)
++        val planResult = CraftPlanner.plan(tree, omitDeliver = omitDeliver, outputChannel = outputChannel)
+         val plan = planResult.plan ?: run {
+             lastFailReason = planResult.message ?: "Could not plan craft"
+             return null
+@@ -259,10 +256,9 @@ object CraftingHelper {
+         currentPendingJob = pending
+         currentPlan = planWithSubmitter
+ 
+-        val outputName = resolveItemName(identifier)
+         return CraftResult(
+             outputItemId = identifier,
+-            outputName = outputName,
++            outputName = tree.itemName,
+             count = tree.count,
+             cpu = cpu,
+             level = level,
+@@ -328,14 +324,4 @@ object CraftingHelper {
+         }
+         return null
+     }
+-
+-    // =====================================================================
+-    // Helpers
+-    // =====================================================================
+-
+-    private fun resolveItemName(itemId: String): String {
+-        val id = Identifier.tryParse(itemId) ?: return itemId
+-        val item = BuiltInRegistries.ITEM.getValue(id) ?: return itemId
+-        return ItemStack(item).hoverName.string
+-    }
+ }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
+index b5ecfa4ad7cdbffed707e57a5e2200fc2ca19008..1961f74a33b13d6f45203ba82d708b0e7b1dfc86 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
+@@ -135,6 +135,10 @@ sealed class FilterRule {
+             return Item(filter, componentsPatch = null)
+         }
+ 
++        /** Craft calls accept a concrete variant or a plain identifier (including aliases). */
++        fun craftTarget(raw: String, registries: HolderLookup.Provider): Item =
++            parse(raw, registries) as? Item ?: Item(raw)
++
+         /** Parse via vanilla [ItemParser] when the filter carries `[components]`. */
+         private fun parseItemArg(filter: String, registries: HolderLookup.Provider): FilterRule {
+             val parser = ItemParser(registries)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index 6c64ceaa26175ca63ed6ceef0d8c4c09bfe48ac1..69dcd3fc22674cb7d97e83e697d072959769af0d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -2110,16 +2110,9 @@ class ScriptEngine(
+                 val rawIdentifier = args.checkjstring(2)
+                 val count = if (args.narg() >= 3 && !args.arg(3).isnil()) args.checkint(3) else 1
+ 
+-                // Parse so `network:craft("minecraft:potion[minecraft:potion_contents={...}]")`
+-                // resolves to (itemId, componentsPatch) and the planner can target
+-                // the specific variant. Plain ids pass through unchanged.
+-                val registries = level.registryAccess()
+-                val parsedRule = FilterRule.parse(rawIdentifier, registries)
+-                val (identifier, requestedPatch) = when (parsedRule) {
+-                    is FilterRule.Item -> parsedRule.itemId to (parsedRule.componentsPatch
+-                        ?: net.minecraft.core.component.DataComponentPatch.EMPTY)
+-                    else -> rawIdentifier to net.minecraft.core.component.DataComponentPatch.EMPTY
+-                }
++                val target = FilterRule.craftTarget(rawIdentifier, level.registryAccess())
++                val identifier = target.itemId
++                val requestedPatch = target.componentsPatch ?: net.minecraft.core.component.DataComponentPatch.EMPTY
+ 
+                 CraftingHelper.currentPendingJob = null
+                 // omitDeliver = true: the CPU plan stops at the root output, leaving
+@@ -2155,7 +2148,9 @@ class ScriptEngine(
+                 val craftResult: CraftingHelper.CraftResult? = if (planFailed) null else result ?: run {
+                     val id = net.minecraft.resources.Identifier.tryParse(identifier)
+                     val item = if (id != null) net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id) else null
+-                    val name = if (item != null) net.minecraft.world.item.ItemStack(item).hoverName.string else identifier
++                    val name = if (item != null) net.minecraft.world.item.ItemStack(item).apply {
++                        applyComponents(requestedPatch)
++                    }.hoverName.string else identifier
+                     CraftingHelper.CraftResult(identifier, name, count,
+                         cpu = snapshot().cpus.firstOrNull()?.let { level.getBlockEntity(it.pos) as? damien.nodeworks.block.entity.CraftingCoreBlockEntity },
+                         level = level, snapshot = snapshot(), cache = inventoryCache)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/api/LuaStringTypes.kt b/common/src/main/kotlin/damien/nodeworks/script/api/LuaStringTypes.kt
+index 7c9e239ca985f488bab1144bfbbfd6a513a1a008..f1c5171ae8cbf6ef09608a9a8c04299fb22040a4 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/api/LuaStringTypes.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/api/LuaStringTypes.kt
+@@ -38,7 +38,7 @@ val ItemId: LuaType.StringDomain = LuaType.StringDomain(
+  *  Crafting CPU can actually produce. */
+ val Craftable: LuaType.StringDomain = LuaType.StringDomain(
+     name = "Craftable",
+-    description = "An item id the Crafting CPU can plan a recipe for. Subset of [ItemId] limited to outputs the network knows how to make.",
++    description = "A craftable item id, optionally followed by [components] to select a specific output variant.",
+     sourceKey = "craftable",
+ )
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/BufferState.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/BufferState.kt
+index 7c2508389256791a751d57a6ff25b2ce4f89df0c..c441d9ca197c0f84a6c22da43b41ed5da0efa79f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/BufferState.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/BufferState.kt
+@@ -151,10 +151,10 @@ class BufferState {
+         return true
+     }
+ 
+-    /** Insert a crafting result into [itemId]'s plain bucket with [template] as its
+-     *  template. Crafting ops address outputs by item id, the template keeps what the
+-     *  recipe produced. */
+-    fun insertCrafted(itemId: String, template: ItemStack, amount: Long): Boolean {
++    /** A component-specific request uses the same key as a storage pull. Plain
++     *  recipes may still produce incidental components, kept on the template. */
++    fun insertCrafted(itemId: String, template: ItemStack, amount: Long, variantOutput: Boolean): Boolean {
++        if (variantOutput) return insert(template, amount)
+         if (amount <= 0) return true
+         val key = BufferKey.Key(itemId, "")
+         if (!canAccept(key, amount)) return false
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+index 841077b7d740dd21c5f955bada25f4a29b6d316b..f89e5411fdf57541deb6b424b197dfcbc40a7320 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+@@ -535,6 +535,16 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+     // Execute, vanilla-style 3x3 crafting inside the buffer
+     // =====================================================================
+ 
++    /** Include the component selector when two tiers share a registry id. A mod's
++     *  display or codec failure must never interfere with returning ingredients. */
++    private fun describeStack(stack: ItemStack, lvl: ServerLevel): String {
++        val id = BuiltInRegistries.ITEM.getKey(stack.item).toString()
++        val name = runCatching { stack.hoverName.string }.getOrDefault(id)
++        val selector = runCatching { damien.nodeworks.script.FilterRule.format(stack, lvl.registryAccess()) }
++            .getOrDefault(id)
++        return "${name.take(96)} (${selector.take(256)})"
++    }
++
+     private fun executeExecute(
+         op: Operation.Execute,
+         lvl: ServerLevel
+@@ -612,14 +622,15 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+                 val standby = arrayOfNulls<ItemStack>(op.recipe.size)
+                 inHand = taken
+                 inStandby = standby
+-                fun underflow(ing: damien.nodeworks.script.BufferKey.Key): CraftScheduler.OpResult {
+-                    val had = taken.count { it != null && BuiltInRegistries.ITEM.getKey(it.item).toString() == ing.itemId }
++                fun underflow(slot: Int, ing: damien.nodeworks.script.BufferKey.Key): CraftScheduler.OpResult {
++                    val had = taken.indices.count { slotKeys[it] == ing && taken[it] != null }
+                     inHand = null
+                     inStandby = null
+                     for (s in taken) if (s != null) keepLeftover(s)
+                     for (s in standby) if (s != null) keepLeftover(s)
+                     return CraftScheduler.OpResult.Failed(
+-                        "Execute iteration underflow: ${ing.itemId} x${ingredientCounts[ing]} (had $had)"
++                        "Missing ingredient while crafting ${describeStack(expected, lvl)}. " +
++                            "Needed ${ingredientCounts[ing]} × ${describeStack(items[slot], lvl)}, had $had"
+                     )
+                 }
+                 for ((slot, ing) in slotKeys.withIndex()) {
+@@ -635,7 +646,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+                         continue
+                     }
+                     val (stack, fresh) = takeIngredient(ing, allowWorn = true, anyData = anyDataFor(ing.itemId))
+-                        ?: return underflow(ing)
++                        ?: return underflow(slot, ing)
+                     taken[slot] = stack
+                     worn[slot] = !fresh
+                 }
+@@ -648,7 +659,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+                         taken[slot] = null
+                         taken[slot] = standby[slot]?.also { standby[slot] = null }
+                             ?: takeIngredient(ing, allowWorn = false)?.first
+-                            ?: return underflow(ing)
++                            ?: return underflow(slot, ing)
+                     }
+                 }
+                 for (i in standby.indices) {
+@@ -679,11 +690,11 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+                     )
+                 }
+                 val output = actual.copyWithCount(expected.getCount())
+-                // A result the recipe gave its own data lands in that variant's bucket, a
+-                // result like the planned one keeps the recipe's components in the plain bucket.
+-                val landed = if (carriesData && !ItemStack.isSameItemSameComponents(actual, expected))
+-                    cpu.addToBuffer(output, output.getCount().toLong())
+-                else cpu.addCraftedToBuffer(expectedItemId, output, output.getCount().toLong())
++                // A variant requested by the next step must land under the same key as
++                // a storage pull, even if its own ingredients were all plain. A plain
++                // request still uses the plain bucket unless the inputs changed the result.
++                val changed = carriesData && !ItemStack.isSameItemSameComponents(actual, expected)
++                val landed = cpu.addCraftedToBuffer(expectedItemId, output, output.count.toLong(), op.variantOutput || changed)
+                 inHand = null
+                 if (!landed) {
+                     for (s in taken) if (s != null) keepLeftover(s)
+@@ -1963,7 +1974,9 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+ 
+     override fun onPlanFailed(plan: CraftPlan, reason: String) {
+         HandlerReservations.releaseAll(owner)
+-        logger.warn("CPU at {}: plan for {} failed: {}", cpu.blockPos, plan.rootItemId, reason)
++        val root = if (plan.rootItemName == plan.rootItemId) plan.rootItemId
++            else "${plan.rootItemName} (${plan.rootItemId})"
++        logger.warn("CPU at {}: plan for {} failed: {}", cpu.blockPos, root, reason)
+         val planOpIds = plan.ops.map { it.id }.toSet()
+         processState.keys.retainAll { it !in planOpIds }
+         processBatchProgress.keys.retainAll { it !in planOpIds }
+@@ -1976,8 +1989,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // Store the reason on the CPU BE so the GUI can surface it. Cancellation by the
+         // player isn't really a failure to debug, skip those.
+         if (!reason.startsWith("Cancelled")) {
+-            val itemName = plan.rootItemId.substringAfter(':').replace('_', ' ')
+-            cpu.lastFailureReason = "$itemName × ${plan.rootCount}: $reason"
++            cpu.lastFailureReason = "${plan.rootItemName} × ${plan.rootCount}: $reason"
+         }
+         // Chat-notify the submitter if known and still online.
+         val lvl = cpu.level
+@@ -1987,7 +1999,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+             val networkLabel = formatNetworkLabel(lvl)
+             player?.sendSystemMessage(
+                 net.minecraft.network.chat.Component.literal(
+-                    "[Crafting CPU $networkLabel] ${plan.rootItemId} × ${plan.rootCount} failed: $reason"
++                    "[Crafting CPU $networkLabel] $root × ${plan.rootCount} failed: $reason"
+                 ).withStyle(net.minecraft.ChatFormatting.RED)
+             )
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt
+index d0dca7d50baf017a4042328e06f61cfa27a2ccc8..847d3749b700a9700f74d3e3adaad83541950c65 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt
+@@ -31,6 +31,8 @@ data class CraftPlan(
+      *  null for players and scripts. Saved with the plan, so a block can find its job on
+      *  the CPU again after a reload instead of trusting a handle it no longer has. */
+     val requester: net.minecraft.core.BlockPos? = null,
++    /** Display name including the requested tier, also available after a reload. */
++    val rootItemName: String = rootItemId,
+ ) {
+     /** O(1) lookup by op id. Built once. */
+     private val byId: Map<Int, Operation> = ops.associateBy { it.id }
+@@ -39,6 +41,7 @@ data class CraftPlan(
+ 
+     fun saveToNBT(tag: CompoundTag, registries: net.minecraft.core.HolderLookup.Provider) {
+         tag.putString("rootItemId", rootItemId)
++        tag.putString("rootItemName", rootItemName)
+         tag.putLong("rootCount", rootCount)
+         val opsTag = ListTag()
+         for (op in ops) {
+@@ -74,7 +77,8 @@ data class CraftPlan(
+             }
+             val omitDeliver = tag.getBooleanOr("omitDeliver", false)
+             val requester = tag.getLong("requester").orElse(null)?.let { net.minecraft.core.BlockPos.of(it) }
+-            return CraftPlan(rootItemId, rootCount, ops, terms, submitter, omitDeliver, requester)
++            val rootItemName = tag.getStringOr("rootItemName", rootItemId)
++            return CraftPlan(rootItemId, rootCount, ops, terms, submitter, omitDeliver, requester, rootItemName)
+         }
+     }
+ }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt
+index cb2bc575d9a1601a402052b794524210c85ee349..4739439e3318edab5df9aba3f0dc04687b5416f1 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt
+@@ -1,6 +1,5 @@
+ package damien.nodeworks.script.cpu
+ 
+-import damien.nodeworks.network.NetworkSnapshot
+ import damien.nodeworks.script.CraftTreeBuilder.CraftTreeNode
+ 
+ /**
+@@ -23,27 +22,7 @@ object CraftPlanner {
+     data class PlanResult(val plan: CraftPlan?, val unresolvable: Boolean, val message: String?)
+ 
+     /**
+-     * Convenience overload that pulls Instruction Set recipe patterns out of a
+-     * [NetworkSnapshot]. Live callers in production go through this entry point.
+-     */
+-    fun plan(
+-        tree: CraftTreeNode,
+-        snapshot: NetworkSnapshot,
+-        omitDeliver: Boolean = false,
+-        outputChannel: damien.nodeworks.network.ChannelFilter = damien.nodeworks.network.ChannelFilter.All,
+-    ): PlanResult =
+-        plan(tree, omitDeliver, outputChannel) { itemId ->
+-            snapshot.findInstructionSet(itemId)?.instructionSet?.recipe
+-        }
+-
+-    /**
+-     * Plan a craft tree.
+-     *
+-     * [recipeLookup] resolves the 9-slot Instruction Set recipe pattern for a
+-     * craft_template node's output item id. Returning null means "no recipe known
+-     * for this item," which surfaces as an unresolvable plan. The hook is here
+-     * (rather than baking [NetworkSnapshot] in) so the planner stays unit-testable
+-     * without spinning up a Level or BlockEntity.
++     * Plan a craft tree using the grids selected when resolving its ingredients.
+      *
+      * When [omitDeliver] is true, the trailing [Operation.Deliver] is left out and
+      * the root output op becomes the plan's terminal op. The caller is then on the
+@@ -56,7 +35,6 @@ object CraftPlanner {
+         tree: CraftTreeNode,
+         omitDeliver: Boolean = false,
+         outputChannel: damien.nodeworks.network.ChannelFilter = damien.nodeworks.network.ChannelFilter.All,
+-        recipeLookup: (String) -> List<String>?,
+     ): PlanResult {
+         val ops = mutableListOf<Operation>()
+         var nextId = 0
+@@ -132,11 +110,9 @@ object CraftPlanner {
+                 }
+                 "craft_template" -> {
+                     val inputDeps = node.children.mapNotNull { outputOpOf[IdentityKey(it)] }
+-                    // Prefer the tree's pre-substituted recipe when the builder
+-                    // already resolved tag-based ingredients to concrete items.
+-                    // Otherwise fall back to the Instruction Set's stored
+-                    // pattern via [recipeLookup].
+-                    val recipe = node.resolvedRecipe ?: recipeLookup(node.itemId)
++                    // Looking up the output id again could select another tier's grid
++                    // and consume different ingredients from the ones we pulled.
++                    val recipe = node.resolvedRecipe
+                         ?: return PlanResult(
+                             null, true,
+                             "Could not resolve recipe pattern for ${node.itemId}"
+@@ -151,6 +127,7 @@ object CraftPlanner {
+                         outputCount = node.count.toLong(),
+                         executions = node.count.toLong(),
+                         recipeStacks = node.resolvedStacks ?: emptyList(),
++                        variantOutput = !node.bufferKey.isPlain,
+                         metadataAny = node.metadataAny,
+                     )
+                     op.outputNodeId = node.nodeId
+@@ -197,6 +174,7 @@ object CraftPlanner {
+         return PlanResult(
+             plan = CraftPlan(
+                 rootItemId = tree.itemId,
++                rootItemName = tree.itemName,
+                 rootCount = tree.count.toLong(),
+                 ops = ordered,
+                 terminalOpIds = setOf(terminalOpId),
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
+index 8c2f6c98db928a755f56f7564ecc933bcb52e796..c85a6c55783b0a9ef8505adae6cf98c334d03789 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
+@@ -118,6 +118,9 @@ sealed class Operation {
+         /** "Metadata: Any": each ingredient may be any copy of its item, data and all,
+          *  and the result keeps whatever data the recipe gives it. */
+         val metadataAny: Boolean = false,
++        /** The consumer requested a specific variant. Keep the crafted stack under
++         *  its own component key, just like a copy pulled from storage. */
++        val variantOutput: Boolean = false,
+     ) : Operation() {
+         override val baseCost: Int get() = CpuRules.EXECUTE_BASE_COST
+     }
+@@ -199,6 +202,7 @@ sealed class Operation {
+                 tag.putString("out", outputItemId)
+                 tag.putLong("outCount", outputCount)
+                 tag.putLong("executions", executions)
++                if (variantOutput) tag.putBoolean("variantOutput", true)
+                 if (metadataAny) tag.putBoolean("metaAny", true)
+                 if (recipeStacks.any { !it.isEmpty && it.componentsPatch.size() > 0 }) {
+                     val ops = net.minecraft.resources.RegistryOps.create(net.minecraft.nbt.NbtOps.INSTANCE, registries)
+@@ -280,6 +284,7 @@ sealed class Operation {
+                         tag.getLongOr("executions", 0L),
+                         readRecipeStacks(tag, registries, recipe.size),
+                         tag.getBooleanOr("metaAny", false),
++                        tag.getBooleanOr("variantOutput", false),
+                     )
+                 }
+                 "deliver" -> Deliver(
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index e62744aa30a608e0bcb8c8b05c3153214dd1ad85..5102439d9907fa8ab980b5381e99a69802eb18fb 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -5,6 +5,7 @@ import damien.nodeworks.platform.ItemStorageHandle
+ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.script.CardHandle
+ import damien.nodeworks.script.CraftingHelper
++import damien.nodeworks.script.FilterRule
+ import damien.nodeworks.script.NetworkStorageHelper
+ import damien.nodeworks.script.ScriptEngine
+ import org.luaj.vm2.LuaError
+@@ -48,7 +49,7 @@ object Stocker {
+                     engine,
+                     sources = listOf(CardRef.Pool),
+                     mode = StockerMode.POOL_OR_CRAFT,
+-                    craftItemId = id
++                    craftTarget = FilterRule.craftTarget(id, engine.level.registryAccess()),
+                 ).apply { rules.setAllow(listOf(id)); seededFilter = true } // ensure uses the concrete item id as the filter so target counts match
+                 engine.registerPreset(b)
+                 return b.toLuaTable()
+@@ -62,7 +63,7 @@ object Stocker {
+                     engine,
+                     sources = emptyList(),
+                     mode = StockerMode.CRAFT_ONLY,
+-                    craftItemId = id
++                    craftTarget = FilterRule.craftTarget(id, engine.level.registryAccess()),
+                 ).apply { rules.setAllow(listOf(id)); seededFilter = true }
+                 engine.registerPreset(b)
+                 return b.toLuaTable()
+@@ -91,7 +92,7 @@ class StockerBuilder(
+     engine: ScriptEngine,
+     internal val sources: List<CardRef>,
+     internal val mode: StockerMode,
+-    internal val craftItemId: String? = null,
++    internal val craftTarget: FilterRule.Item? = null,
+ ) : PresetBuilder<StockerBuilder>(engine) {
+ 
+     /** Match pattern for items against the target. Defaults to `"*"` (match anything,
+@@ -178,7 +179,7 @@ class StockerBuilder(
+         if (keepAmount < 0) {
+             throw LuaError("stocker: :keep(n) required before :start()")
+         }
+-        if ((mode == StockerMode.POOL_OR_CRAFT || mode == StockerMode.CRAFT_ONLY) && craftItemId == null) {
++        if ((mode == StockerMode.POOL_OR_CRAFT || mode == StockerMode.CRAFT_ONLY) && craftTarget == null) {
+             throw LuaError("stocker: craft modes require a concrete item id")
+         }
+     }
+@@ -391,13 +392,14 @@ class StockerBuilder(
+      *  reassesses current stock and queues another batch if one is still needed. */
+     private fun issueCraft(need: Int) {
+         val snapshot = lastSnapshotSeen ?: return
+-        val itemId = craftItemId ?: return
++        val output = craftTarget ?: return
+         val batch = if (batchSize > 0) batchSize else need
+         if (batch <= 0) return
+ 
+         CraftingHelper.currentPendingJob = null
+         val result = CraftingHelper.craft(
+-            itemId, batch, engine.level, snapshot,
++            output.itemId, batch, engine.level, snapshot,
++            componentsPatch = output.componentsPatch ?: net.minecraft.core.component.DataComponentPatch.EMPTY,
+             cache = engine.inventoryCache,
+             processingHandlers = engine.processingHandlers.takeIf { it.isNotEmpty() },
+             callerScheduler = engine.scheduler,
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/cpu/CraftPlannerTest.kt b/common/src/test/kotlin/damien/nodeworks/script/cpu/CraftPlannerTest.kt
+index 95604331ff08dc2e66f6a98279b2a91e0f7bd95d..e36606644c99e43fa58adb1399d6f32d8ee1f1c4 100644
+--- a/common/src/test/kotlin/damien/nodeworks/script/cpu/CraftPlannerTest.kt
++++ b/common/src/test/kotlin/damien/nodeworks/script/cpu/CraftPlannerTest.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.script.cpu
+ 
++import damien.nodeworks.script.BufferKey
+ import damien.nodeworks.script.CraftTreeBuilder
+ import damien.nodeworks.script.CraftTreeBuilder.CraftTreeNode
+ import org.junit.jupiter.api.Assertions.assertEquals
+@@ -10,7 +11,7 @@ import org.junit.jupiter.api.Test
+ 
+ /**
+  * Tests for [CraftPlanner.plan]. The planner is a pure function over a
+- * [CraftTreeNode] tree plus a recipe-pattern lookup, so every scenario here is
++ * [CraftTreeNode] tree, so every scenario here is
+  * constructed in-memory without touching a Level, BlockEntity, or NetworkSnapshot.
+  */
+ class CraftPlannerTest {
+@@ -34,7 +35,9 @@ class CraftPlannerTest {
+         count: Int = 1,
+         templateName: String = itemId.substringAfter(':'),
+         children: List<CraftTreeNode> = emptyList(),
++        recipe: List<String>? = List(9) { "" },
+     ): CraftTreeNode = CraftTreeNode(
++        resolvedRecipe = recipe,
+         itemId = itemId,
+         itemName = itemId.substringAfter(':'),
+         count = count,
+@@ -77,22 +80,12 @@ class CraftPlannerTest {
+         return node
+     }
+ 
+-    /** Recipe-lookup that returns null for everything (no instruction sets known). */
+-    private val noRecipes: (String) -> List<String>? = { null }
+-
+-    /** Recipe-lookup backed by a static map. */
+-    private fun recipesOf(vararg entries: Pair<String, List<String>>): (String) -> List<String>? {
+-        val map = entries.toMap()
+-        return { map[it] }
+-    }
+-
+     /** Plan helper that asserts the planner returned a non-null plan. */
+     private fun planOk(
+         tree: CraftTreeNode,
+         omitDeliver: Boolean = false,
+-        recipes: (String) -> List<String>? = noRecipes,
+     ): CraftPlan {
+-        val result = CraftPlanner.plan(tree, omitDeliver = omitDeliver, recipeLookup = recipes)
++        val result = CraftPlanner.plan(tree, omitDeliver = omitDeliver)
+         assertFalse(result.unresolvable, "expected a successful plan, got: ${result.message}")
+         return result.plan ?: error("planner returned a null plan with no error message")
+     }
+@@ -128,9 +121,9 @@ class CraftPlannerTest {
+             "", "minecraft:stick", "",
+             "", "minecraft:stick", "",
+         )
+-        val tree = assign(craft("minecraft:iron_pickaxe", count = 1, templateName = "iron_pickaxe"))
++        val tree = assign(craft("minecraft:iron_pickaxe", count = 1, templateName = "iron_pickaxe", recipe = recipe))
+ 
+-        val plan = planOk(tree, recipes = recipesOf("minecraft:iron_pickaxe" to recipe))
++        val plan = planOk(tree)
+         val execute = plan.ops[0] as Operation.Execute
+         assertEquals(recipe, execute.recipe)
+         assertEquals("minecraft:iron_pickaxe", execute.outputItemId)
+@@ -151,7 +144,7 @@ class CraftPlannerTest {
+ 
+     @Test
+     fun missingNodeFailsPlanWithMessage() {
+-        val result = CraftPlanner.plan(assign(missing("minecraft:diamond")), omitDeliver = false, recipeLookup = noRecipes)
++        val result = CraftPlanner.plan(assign(missing("minecraft:diamond")), omitDeliver = false)
+         assertTrue(result.unresolvable)
+         assertNull(result.plan)
+         val message = requireNotNull(result.message) { "expected an error message" }
+@@ -161,8 +154,8 @@ class CraftPlannerTest {
+ 
+     @Test
+     fun craftTemplateWithNoMatchingRecipeIsUnresolvable() {
+-        val tree = assign(craft("minecraft:iron_pickaxe", templateName = "iron_pickaxe"))
+-        val result = CraftPlanner.plan(tree, omitDeliver = false, recipeLookup = noRecipes)
++        val tree = assign(craft("minecraft:iron_pickaxe", templateName = "iron_pickaxe", recipe = null))
++        val result = CraftPlanner.plan(tree, omitDeliver = false)
+         assertTrue(result.unresolvable)
+         val message = requireNotNull(result.message) { "expected an error message" }
+         assertTrue(message.contains("recipe pattern"))
+@@ -181,7 +174,7 @@ class CraftPlannerTest {
+                 ),
+             )
+         )
+-        val plan = planOk(tree, recipes = recipesOf("minecraft:iron_pickaxe" to List(9) { "" }))
++        val plan = planOk(tree)
+ 
+         // Two Pulls + one Execute + one Deliver.
+         assertEquals(4, plan.ops.size)
+@@ -232,13 +225,7 @@ class CraftPlannerTest {
+                 ),
+             )
+         )
+-        val plan = planOk(
+-            tree,
+-            recipes = recipesOf(
+-                "minecraft:iron_pickaxe" to List(9) { "" },
+-                "minecraft:stick" to List(9) { "" },
+-            ),
+-        )
++        val plan = planOk(tree)
+ 
+         val pulls = plan.ops.filterIsInstance<Operation.Pull>()
+         val executes = plan.ops.filterIsInstance<Operation.Execute>()
+@@ -267,7 +254,7 @@ class CraftPlannerTest {
+                 ),
+             )
+         )
+-        val plan = planOk(tree, recipes = recipesOf("minecraft:torch" to List(9) { "" }))
++        val plan = planOk(tree)
+ 
+         val pulls = plan.ops.filterIsInstance<Operation.Pull>()
+         assertEquals(2, pulls.size, "each tree leaf should map to its own Pull op")
+@@ -299,7 +286,6 @@ class CraftPlannerTest {
+         val plan = planOk(
+             tree,
+             omitDeliver = true,
+-            recipes = recipesOf("minecraft:iron_pickaxe" to List(9) { "" }),
+         )
+ 
+         assertTrue(plan.ops.none { it is Operation.Deliver })
+@@ -317,7 +303,7 @@ class CraftPlannerTest {
+             children = listOf(ironLeaf),
+         )
+         assign(root)
+-        val plan = planOk(root, recipes = recipesOf("minecraft:iron_pickaxe" to List(9) { "" }))
++        val plan = planOk(root)
+ 
+         val pull = plan.ops.filterIsInstance<Operation.Pull>().single()
+         val execute = plan.ops.filterIsInstance<Operation.Execute>().single()
+@@ -338,7 +324,7 @@ class CraftPlannerTest {
+                 ),
+             )
+         )
+-        val plan = planOk(tree, recipes = recipesOf("minecraft:iron_pickaxe" to List(9) { "" }))
++        val plan = planOk(tree)
+         val ids = plan.ops.map { it.id }.sorted()
+         assertEquals(List(plan.ops.size) { it }, ids)
+     }
+@@ -353,16 +339,37 @@ class CraftPlannerTest {
+     }
+ 
+     @Test
+-    fun recipeLookupIsConsultedOnceWhenItHits() {
+-        // Verify the lookup is the only source of recipe patterns and that the
+-        // planner doesn't fabricate one when the lookup says "no."
+-        val asks = mutableListOf<String>()
+-        val tree = assign(craft("modded:special", templateName = "special"))
+-        CraftPlanner.plan(tree, omitDeliver = false) { itemId ->
+-            asks += itemId
+-            null
++    fun sharedOutputIdKeepsEachThrusterGridPairedWithItsPulls() {
++        val thruster = "ironjetpacks:thruster"
++        fun tier(metal: String): CraftTreeNode {
++            val ingot = "ftbmaterials:${metal}_ingot"
++            return craft(thruster, children = listOf(storage(ingot, 2)),
++                recipe = listOf(ingot, "", ingot) + List(6) { "" })
++        }
++        val tree = assign(process("test:assembly", templateName = "assembly",
++            children = listOf(tier("bronze"), tier("platinum"))))
++        val plan = planOk(tree)
++        val steps = plan.ops.filterIsInstance<Operation.Execute>()
++        assertEquals(2, steps.size)
++        for (step in steps) {
++            assertEquals(thruster, step.outputItemId)
++            val pull = plan.op(step.dependsOn.single()) as Operation.Pull
++            assertEquals(listOf(pull.itemId, pull.itemId), step.recipe.filter { it.isNotEmpty() })
+         }
+-        assertEquals(listOf("modded:special"), asks)
++    }
++
++    @Test
++    fun cellCraftedFromPlainInputsKeepsItsVariantForTheNextStep() {
++        val cell = craft("ironjetpacks:cell", children = listOf(storage("minecraft:redstone"))).copy(
++            bufferKey = BufferKey.Key("ironjetpacks:cell", "bronze"),
++        )
++        val root = craft("ironjetpacks:jetpack", children = listOf(cell)).copy(itemName = "Bronze Jetpack")
++        val plan = planOk(assign(root))
++        val (makeCell, makeJetpack) = plan.ops.filterIsInstance<Operation.Execute>()
++        assertTrue(makeCell.variantOutput)
++        assertFalse(makeJetpack.variantOutput)
++        assertEquals(listOf(makeCell.id), makeJetpack.dependsOn)
++        assertEquals("Bronze Jetpack", plan.rootItemName)
+     }
+ 
+     // ---- E. iterative depth -----------------------------------------------
+@@ -377,10 +384,7 @@ class CraftPlannerTest {
+             node = craft("minecraft:wrap_$i", templateName = "wrap_$i", children = listOf(node))
+         }
+         assign(node)
+-        val recipes = recipesOf(
+-            *(0 until 200).map { "minecraft:wrap_$it" to List(9) { "" } }.toTypedArray()
+-        )
+-        val plan = planOk(node, recipes = recipes)
++        val plan = planOk(node)
+         // 1 Pull + 200 Executes + 1 Deliver
+         assertEquals(202, plan.ops.size)
+     }
+diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
+index b16ce70c6918dd6521fdebe89be95b00d0ce026a..f0b19a5a33024b80ac0eefc32e7e2e2988c71c08 100644
+--- a/guidebook/lua-api/stocker.md
++++ b/guidebook/lua-api/stocker.md
+@@ -81,6 +81,9 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
+ ```
+ </LuaCode>
+ 
++> **Tip:** For `:ensure` and `:craft`, pick a variant from autocomplete to
++> stock just that variant. A plain item ID counts all variants toward the target.
++
+ ## Required methods
+ 
+ ### to

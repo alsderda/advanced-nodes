@@ -24,6 +24,7 @@
 		"HandlerReservationsMixin",
 		"MachineAccessor",
 		"MachineBankMixin",
+		"MultiProcessingHandlerAccessor",
 		"MultiProcessingHandlerBlockEntityMixin",
 		"MultiProcessingHandlerBlockMixin",
 		"NetworkDiscoveryMixin",

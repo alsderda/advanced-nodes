@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:20:26 +0100
+Subject: [PATCH] Search each storage cluster once per network walk
+
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
+index 7993b584b3051fc8c04ef8be45c93baa6d7887c3..ccda12b6ad4a9eb1e2e0f5bca60ce0b000f98c45 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
+@@ -85,10 +85,21 @@ class InstructionStorageBlockEntity(
+     }
+ 
+     /** All Instruction Sets from this block plus every face-adjacent InstructionStorage in the cluster. */
+-    fun getAllInstructionSets(): List<InstructionSetInfo> {
++    fun getAllInstructionSets(): List<InstructionSetInfo> = getInstructionSetsOf(clusterMembers())
++
++    /** This block's cluster, in search order from here (this block first). A network
++     *  walk takes it once per cluster and skips the other members, instead of searching
++     *  the whole cluster again for each one. */
++    fun clusterMembers(): Set<BlockPos> {
++        val lvl = level ?: return setOf(worldPosition)
++        return clusterPositions(lvl)
++    }
++
++    /** The Instruction Sets of the cluster members at [positions], in that order. */
++    fun getInstructionSetsOf(positions: Iterable<BlockPos>): List<InstructionSetInfo> {
+         val lvl = level ?: return getInstructionSets()
+         val all = mutableListOf<InstructionSetInfo>()
+-        for (pos in clusterPositions(lvl)) {
++        for (pos in positions) {
+             val entity = lvl.getBlockEntity(pos) as? InstructionStorageBlockEntity ?: continue
+             all.addAll(entity.getInstructionSets())
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
+index 986f8baecab9cf47c8f8cbf5f155c267e6883ae5..43cdbb21bfcb9264621fb9c5418255dfbde633c6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
+@@ -110,10 +110,21 @@ class ProcessingStorageBlockEntity(
+     }
+ 
+     /** All Processing Sets from this block plus every face-adjacent ProcessingStorage in the cluster. */
+-    fun getAllProcessingApis(): List<ProcessingApiInfo> {
++    fun getAllProcessingApis(): List<ProcessingApiInfo> = getProcessingApisOf(clusterMembers())
++
++    /** This block's cluster, in search order from here (this block first). A network
++     *  walk takes it once per cluster and skips the other members, instead of searching
++     *  the whole cluster again for each one. */
++    fun clusterMembers(): Set<BlockPos> {
++        val lvl = level ?: return setOf(worldPosition)
++        return clusterPositions(lvl)
++    }
++
++    /** The Processing Sets of the cluster members at [positions], in that order. */
++    fun getProcessingApisOf(positions: Iterable<BlockPos>): List<ProcessingApiInfo> {
+         val lvl = level ?: return getProcessingApis()
+         val all = mutableListOf<ProcessingApiInfo>()
+-        for (pos in clusterPositions(lvl)) {
++        for (pos in positions) {
+             val entity = lvl.getBlockEntity(pos) as? ProcessingStorageBlockEntity ?: continue
+             all.addAll(entity.getProcessingApis())
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
+index e2db52832da046436a9a28b6680a01d4fa15bf4e..ee8d97d42a014a65fc4e416dffbe8cf785446d20 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
+@@ -97,10 +97,11 @@ object NetworkDiscovery {
+         // A second controller in the same subgraph drops the snapshot's controller so
+         // the network reads as offline and downstream consumers refuse to run.
+         var controllerCount = 0
+-        // Cluster anchors so each multi-block storage's recipes get recorded once,
+-        // not once per cluster member the BFS happens to visit.
+-        val processingClustersSeen = mutableSetOf<BlockPos>()
+-        val instructionClustersSeen = mutableSetOf<BlockPos>()
++        // Members of the storage clusters already recorded, so each multi-block storage's
++        // recipes get recorded once, not once per member the BFS happens to visit, and its
++        // cluster is searched once rather than again from every member.
++        val processingClusterMembers = HashSet<BlockPos>()
++        val instructionClusterMembers = HashSet<BlockPos>()
+         // Ids of the micro anchors walked, so a caller can tell an id lent by one of
+         // them from a controller id that is still valid while the controller is unloaded.
+         val microAnchorIds = mutableSetOf<UUID>()
+@@ -116,16 +117,18 @@ object NetworkDiscovery {
+             when (connectable) {
+                 is NodeBlockEntity -> nodes.add(snapshotNode(connectable))
+                 is InstructionStorageBlockEntity -> {
+-                    if (instructionClustersSeen.add(connectable.getClusterAnchor())) {
+-                        val clusterSets = connectable.getAllInstructionSets()
++                    if (connectable.blockPos !in instructionClusterMembers) {
++                        val members = connectable.clusterMembers().filter { instructionClusterMembers.add(it) }
++                        val clusterSets = connectable.getInstructionSetsOf(members)
+                         if (clusterSets.isNotEmpty()) {
+                             crafters.add(CrafterSnapshot(connectable.blockPos, clusterSets))
+                         }
+                     }
+                 }
+                 is ProcessingStorageBlockEntity -> {
+-                    if (processingClustersSeen.add(connectable.getClusterAnchor())) {
+-                        val clusterApis = connectable.getAllProcessingApis()
++                    if (connectable.blockPos !in processingClusterMembers) {
++                        val members = connectable.clusterMembers().filter { processingClusterMembers.add(it) }
++                        val clusterApis = connectable.getProcessingApisOf(members)
+                         if (clusterApis.isNotEmpty()) {
+                             processingApis.add(ProcessingApiSnapshot(connectable.blockPos, clusterApis))
+                         }

@@ -4,6 +4,7 @@ import alsderda.advancednodes.mixin.BlockHandlerRegistryAccessor
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
 import net.minecraft.core.BlockPos
 import java.util.UUID
+import net.minecraft.core.GlobalPos
 
 /**
  * Sets an Advanced Handler claims by its tag rather than by name, beside Nodeworks'
@@ -18,23 +19,24 @@ import java.util.UUID
  */
 object AnTagRegistry {
     /** networkId -> (apiName -> handler position). */
-    private val byNetwork: MutableMap<UUID, MutableMap<String, BlockPos>> = HashMap()
+    private val byNetwork: MutableMap<UUID, MutableMap<String, GlobalPos>> = HashMap()
 
     /** After Nodeworks re-registered [handler]'s name bindings. */
-    fun sync(handler: TagHandler) = synchronized(BlockHandlerRegistry) {
+    fun sync(handler: TagHandler): Unit = synchronized(BlockHandlerRegistry) {
         val netId = handler.ownNetwork ?: return
-        register(netId, handler.derivedSetNames(), handler.registeredAt)
+        val dimension = handler.dimension ?: return
+        register(netId, handler.derivedSetNames(), GlobalPos.of(dimension, handler.registeredAt))
     }
 
     /** Record [names] for the Handler at [pos]. A name another Handler picked stays with it. */
-    fun register(networkId: UUID, names: Collection<String>, pos: BlockPos) = synchronized(BlockHandlerRegistry) {
+    fun register(networkId: UUID, names: Collection<String>, pos: GlobalPos): Unit = synchronized(BlockHandlerRegistry) {
         if (names.isEmpty()) return
         val inner = byNetwork.getOrPut(networkId) { HashMap() }
         for (name in names) if (name.isNotEmpty()) inner.putIfAbsent(name, pos)
         if (inner.isEmpty()) byNetwork.remove(networkId)
     }
 
-    fun unregisterByPos(pos: BlockPos) = synchronized(BlockHandlerRegistry) {
+    fun unregisterByPos(pos: GlobalPos): Unit = synchronized(BlockHandlerRegistry) {
         val emptied = ArrayList<UUID>()
         for ((netId, inner) in byNetwork) {
             inner.entries.removeIf { it.value == pos }
@@ -48,13 +50,13 @@ object AnTagRegistry {
     /** The Handler whose tag picked [apiName] on [networkId], or null. */
     fun findDerived(networkId: UUID?, apiName: String): BlockPos? = synchronized(BlockHandlerRegistry) {
         if (networkId == null) return null
-        byNetwork[networkId]?.get(apiName)
+        byNetwork[networkId]?.get(apiName)?.pos()
     }
 
     /** The Handler bound to [apiName] by name, ignoring tag claims. */
     fun findBound(networkId: UUID?, apiName: String): BlockPos? = synchronized(BlockHandlerRegistry) {
         if (networkId == null) return null
-        BlockHandlerRegistryAccessor.advancedNodesByNetwork()[networkId]?.get(apiName)
+        BlockHandlerRegistryAccessor.advancedNodesByNetwork()[networkId]?.get(apiName)?.pos()
     }
 
     /** Whether a Handler other than the one at [pos] has [apiName], by name or by its tag. */
@@ -65,7 +67,8 @@ object AnTagRegistry {
     /** [bound] (Nodeworks' entries for [networkId]) with the tag claims under them. */
     fun merged(networkId: UUID?, bound: Map<String, BlockPos>): Map<String, BlockPos> = synchronized(BlockHandlerRegistry) {
         val derived = networkId?.let { byNetwork[it] } ?: return bound
-        val out = HashMap<String, BlockPos>(derived)
+        val out = HashMap<String, BlockPos>()
+        derived.mapValuesTo(out) { it.value.pos() }
         out.putAll(bound)
         out
     }

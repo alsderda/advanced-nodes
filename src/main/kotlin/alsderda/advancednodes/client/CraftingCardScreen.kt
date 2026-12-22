@@ -4,6 +4,9 @@ import alsderda.advancednodes.card.CraftingCardMenu
 import alsderda.advancednodes.card.CraftingCardOpenData
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.network.SetCraftingCardPayload
+import alsderda.advancednodes.text
+import alsderda.advancednodes.tr
+import alsderda.advancednodes.trLines
 import damien.nodeworks.compat.drawString
 import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
@@ -77,22 +80,22 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         if (advanced) {
             val half = (INNER - 2) / 2
             for ((i, tagMode) in listOf(false, true).withIndex()) {
-                add(ChoiceButton(leftPos + PAD + i * (half + 2), topPos + TOP, half, 16, if (tagMode) "By tag" else "By recipe", settings.tagMode == tagMode) {
+                add(ChoiceButton(leftPos + PAD + i * (half + 2), topPos + TOP, half, 16, tr(if (tagMode) "crafting_card.by_tag" else "crafting_card.by_recipe"), settings.tagMode == tagMode) {
                     change(settings.copy(tagMode = tagMode))
                     list.first = 0
                     rebuildWidgets()
                 }) {
-                    if (tagMode) listOf("By tag", "Handles every recipe with one tag") else listOf("By recipe", "Handles the recipes ticked below")
+                    trLines(if (tagMode) "crafting_card.by_tag.tip" else "crafting_card.by_recipe.tip")
                 }
             }
-            face(PAD + 48, settings.insertFace, "Inputs go in") { change(settings.copy(insertFace = it)) }
-            face(PAD + INNER / 2 + 54, settings.extractFace, "Outputs come out") { change(settings.copy(extractFace = it)) }
+            face(PAD + 48, settings.insertFace, "crafting_card.insert") { change(settings.copy(insertFace = it)) }
+            face(PAD + INNER / 2 + 54, settings.extractFace, "crafting_card.extract") { change(settings.copy(extractFace = it)) }
             // The same control as on Nodeworks' Multi-Processing Handler.
-            add(ToggleButton(leftPos + PAD + 48, topPos + PARALLEL_Y, "Parallel", settings.parallel) { change(settings.copy(parallel = it)) }) {
-                listOf("Parallel: ${if (settings.parallel) "on" else "off"}", if (settings.parallel) "Several recipes may run in the machine at once" else "One recipe at a time, other crafts wait or run elsewhere")
+            add(ToggleButton(leftPos + PAD + 48, topPos + PARALLEL_Y, tr("parallel"), settings.parallel) { change(settings.copy(parallel = it)) }) {
+                trLines(if (settings.parallel) "crafting_card.parallel.on.tip" else "crafting_card.parallel.off.tip")
             }
         }
-        textField(PAD, listY - 18, INNER, "Search", search) {
+        textField(PAD, listY - 18, INNER, tr("search"), search) {
             search = it
             filter()
         }
@@ -100,10 +103,10 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         filter()
     }
 
-    private fun face(x: Int, chosen: RelDir?, what: String, pick: (RelDir?) -> Unit) {
+    private fun face(x: Int, chosen: RelDir?, key: String, pick: (RelDir?) -> Unit) {
         var now = chosen
         add(FacePickerWidget(leftPos + x, topPos + TOP + 20, chosen) { now = it; pick(it) }) {
-            listOf("$what: ${now?.displayName ?: "the side the card touches"}", "Click to change")
+            trLines("$key.tip", now?.displayName ?: text("crafting_card.touched_side"))
         }
     }
 
@@ -116,9 +119,9 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
 
     override fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         if (advanced) {
-            label(graphics, "Parallel", PAD + 1, PARALLEL_Y + 5)
-            label(graphics, "Insert", PAD + 1, TOP + 25)
-            label(graphics, "Extract", PAD + INNER / 2 + 1, TOP + 25)
+            label(graphics, tr("parallel"), PAD + 1, PARALLEL_Y + 5)
+            label(graphics, tr("crafting_card.insert"), PAD + 1, TOP + 25)
+            label(graphics, tr("crafting_card.extract"), PAD + INNER / 2 + 1, TOP + 25)
         }
         NineSlice.PANEL_INSET.draw(graphics, list.x - 1, list.y - 1, list.w + 2, list.h + 2)
         val hovered = list.rowAt(mouseX, mouseY)
@@ -128,9 +131,9 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         }
         if (list.rows == 0) {
             val text = when {
-                search.isNotBlank() -> "No matches"
-                settings.tagMode -> "No tagged Processing Sets"
-                else -> "No Processing Sets on the network"
+                search.isNotBlank() -> tr("no_matches")
+                settings.tagMode -> tr("crafting_card.no_tags")
+                else -> tr("crafting_card.no_sets")
             }
             graphics.drawString(font, text, list.x + (list.w - font.width(text)) / 2, list.y + list.h / 2 - 4, LABEL_GRAY)
         }
@@ -138,14 +141,14 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         val problem = menu.data.problem
         val nothing = if (settings.tagMode) settings.tag.isEmpty() else settings.recipes.isEmpty()
         val (text, color) = when {
-            problem.isNotEmpty() -> problem to PROBLEM
-            nothing -> "Handles nothing yet" to LABEL_GRAY
-            settings.tagMode -> "Tag: ${settings.tag}" to LABEL_GRAY
-            else -> "Recipes: ${settings.recipes.size} of ${CraftingCardSettings.MAX_RECIPES}" to LABEL_GRAY
+            problem != null -> problem.title.string to PROBLEM
+            nothing -> tr("crafting_card.handles_nothing") to LABEL_GRAY
+            settings.tagMode -> tr("crafting_card.tag", settings.tag) to LABEL_GRAY
+            else -> tr("crafting_card.recipes", settings.recipes.size, CraftingCardSettings.MAX_RECIPES) to LABEL_GRAY
         }
         val y = listY + LIST_H + 5
         label(graphics, fit(text, INNER - 2), PAD + 1, y, color)
-        if (problem.isNotEmpty() && mouseY in topPos + y - 2..topPos + y + 10) tooltip(problem.chunked(60))
+        if (problem != null && mouseY in topPos + y - 2..topPos + y + 10) tooltip(problem.lines())
     }
 
     private fun check(graphics: GuiGraphicsExtractor, y: Int, on: Boolean) {
@@ -166,8 +169,8 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         check(graphics, y, row.name in settings.recipes)
         val x = list.x + 3 + CHECK + 3
         if (row.recipe == null) {
-            graphics.drawString(font, "No longer on the network", x, y + 6, PROBLEM)
-            if (hovered) tooltip(listOf("Missing recipe", "Its Processing Set was taken out. Click to forget it."))
+            graphics.drawString(font, tr("crafting_card.missing"), x, y + 6, PROBLEM)
+            if (hovered) tooltip(trLines("crafting_card.missing.tip"))
             shade(graphics, y, false, hovered)
             return
         }
@@ -177,10 +180,10 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         icons(graphics, set.outputs, x + INPUTS * 18 + 18, y, OUTPUTS)
         shade(graphics, y, blocked(row), hovered)
         if (!hovered) return
-        fun line(it: RecipeIngredient) = "${it.count} × ${RecipeGridRenderer.shownStack(it).hoverName.string}"
-        tooltip(set.outputs.map(::line) + "from" + set.inputs.map(::line) + listOfNotNull(
-            row.recipe.tag.takeIf { it.isNotEmpty() }?.let { "Tag: $it" },
-            row.recipe.claimedBy.takeIf { it.isNotEmpty() }?.let { "Already handled by $it" },
+        fun line(it: RecipeIngredient) = tr("count_of_item", it.count, RecipeGridRenderer.shownStack(it).hoverName)
+        tooltip(set.outputs.map(::line) + tr("crafting_card.made_from") + set.inputs.map(::line) + listOfNotNull(
+            row.recipe.tag.takeIf { it.isNotEmpty() }?.let { tr("crafting_card.tag", it) },
+            row.recipe.claimedBy.takeIf { it.isNotEmpty() }?.let { tr("crafting_card.handled_by", it) },
         ))
     }
 
@@ -203,7 +206,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         val x = list.x + 3 + CHECK + 4
         graphics.drawString(font, fit(tag.tag, iconsX - 4 - x), x, y + 6, WHITE)
         shade(graphics, y, tag.claimedBy.isNotEmpty() && tag.tag != settings.tag, hovered)
-        if (hovered) tooltip(listOfNotNull(tag.tag, "Recipes: ${tag.setCount}", tag.claimedBy.takeIf { it.isNotEmpty() }?.let { "Already handled by $it" }))
+        if (hovered) tooltip(listOfNotNull(tag.tag, tr("crafting_card.tag_recipes", tag.setCount), tag.claimedBy.takeIf { it.isNotEmpty() }?.let { tr("crafting_card.handled_by", it) }))
     }
 
     override fun panelClicked(event: MouseButtonEvent): Boolean {

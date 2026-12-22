@@ -9,6 +9,9 @@ import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.tag.RecipeTags
 import alsderda.advancednodes.terminal.EncodeRules
+import alsderda.advancednodes.text
+import alsderda.advancednodes.tr
+import alsderda.advancednodes.trLines
 import damien.nodeworks.compat.buttonNum
 import damien.nodeworks.compat.drawString
 import damien.nodeworks.compat.mouseX
@@ -17,9 +20,11 @@ import damien.nodeworks.compat.renderComponentTooltip
 import damien.nodeworks.compat.renderItem
 import damien.nodeworks.compat.renderItemDecorations
 import damien.nodeworks.item.PortableInventoryTerminalItem
+import damien.nodeworks.network.InvTerminalCraftGridActionPayload
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.InventoryTerminalMenu
+import damien.nodeworks.screen.InventoryTerminalScreen
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.SlicedButton
 import net.minecraft.ChatFormatting
@@ -34,6 +39,7 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import org.lwjgl.glfw.GLFW
 
 /**
  * The Advanced Terminal's additions to Nodeworks' Inventory Terminal screen, driven by
@@ -74,7 +80,7 @@ object AdvancedTerminalClient {
     /** Not one of the screen's widgets: it lies over the last row of the grid, which Nodeworks
      *  draws and clicks before its widgets' turn, so it is drawn last and clicked first here. */
     private var tagBox: EditBox? = null
-    private val tagList by lazy { TagDropdown(Minecraft.getInstance().font, { "Tags" }, { tagBox }) }
+    private val tagList by lazy { TagDropdown(Minecraft.getInstance().font, { tr("tag_list.tags") }, { tagBox }) }
     private var buildFor: Boolean? = null
     /** An item from JEI is at the mouse, nothing is drawn over it. */
     var jeiDrag = false
@@ -107,7 +113,7 @@ object AdvancedTerminalClient {
     fun applyState(payload: AdvancedTerminalStatePayload) {
         confirmed[payload.containerId] = payload.advanced
         if (confirmed.size > 16) confirmed.keys.filter { it != payload.containerId }.take(confirmed.size - 16).forEach(confirmed::remove)
-        val screen = Minecraft.getInstance().screen as? damien.nodeworks.screen.InventoryTerminalScreen ?: return
+        val screen = Minecraft.getInstance().screen as? InventoryTerminalScreen ?: return
         if (screen.menu.containerId != payload.containerId) return
         if (buildFor != payload.advanced) (screen as AdvancedTerminalScreenHost).advancedNodesRebuild()
     }
@@ -140,21 +146,21 @@ object AdvancedTerminalClient {
         if (!advanced || collapsed) return emptyList()
         val x = craftX + SIDE_X
         val out = ArrayList<AbstractWidget>()
-        out += ItemIconButton(x, craftY + 1, BTN, ItemStack(Items.CRAFTING_TABLE), Component.literal("Crafting tab"), selected = !processing) {
+        out += ItemIconButton(x, craftY + 1, BTN, ItemStack(Items.CRAFTING_TABLE), text("terminal.crafting_tab"), selected = !processing) {
             setProcessing(menu, false)
         }
-        out += ItemIconButton(x, craftY + 19, BTN, ItemStack(AnItems.ADVANCED_PROCESSING_SET), Component.literal("Processing tab"), selected = processing) {
+        out += ItemIconButton(x, craftY + 19, BTN, ItemStack(AnItems.ADVANCED_PROCESSING_SET), text("terminal.processing_tab"), selected = processing) {
             setProcessing(menu, true)
         }
         out += SlicedButton.create(x, craftY + 37, BTN, BTN, "", Icons.CHECKMARK) { _ -> save(menu) }
         if (processing) {
-            out += ItemIconButton(craftX + SIDE2_X, craftY + 1, BTN, ItemStack(Items.NAME_TAG), Component.literal("Recipe tag"), selected = false) { toggleTagBox(menu) }
+            out += ItemIconButton(craftX + SIDE2_X, craftY + 1, BTN, ItemStack(Items.NAME_TAG), text("terminal.recipe_tag"), selected = false) { toggleTagBox(menu) }
             out += SlicedButton.create(craftX + SIDE2_X, craftY + 19, BTN, BTN, "", Icons.CRAFTING_GRID_CLEAR) { _ -> clear() }
-            val box = EditBox(font, craftX, craftY - 16, 3 * 18 + 16 + 18, 14, Component.literal("Recipe tag")).also {
+            val box = EditBox(font, craftX, craftY - 16, 3 * 18 + 16 + 18, 14, text("terminal.recipe_tag")).also {
                 it.setMaxLength(RecipeTags.MAX_LENGTH)
                 it.setBordered(true)
                 it.setTextColor(LABEL)
-                it.setHint(Component.literal("Tag, e.g. smelting").withStyle(ChatFormatting.DARK_GRAY))
+                it.setHint(text("terminal.tag_hint").withStyle(ChatFormatting.DARK_GRAY))
                 it.value = recipeTag
                 it.setResponder { text ->
                     recipeTag = RecipeTags.normalize(text)
@@ -205,7 +211,7 @@ object AdvancedTerminalClient {
         processing = on
         if (on) {
             // The real grid is hidden on the Processing tab, so its items go back to the network.
-            PlatformServices.clientNetworking.sendToServer(damien.nodeworks.network.InvTerminalCraftGridActionPayload(menu.containerId, 1))
+            PlatformServices.clientNetworking.sendToServer(InvTerminalCraftGridActionPayload(menu.containerId, 1))
         }
         (Minecraft.getInstance().screen as? AdvancedTerminalScreenHost)?.advancedNodesRebuild()
     }
@@ -351,15 +357,15 @@ object AdvancedTerminalClient {
         val col1 = craftX + SIDE_X
         val col2 = craftX + SIDE2_X
         val lines: List<String>? = when {
-            over(col1, craftY + 1) -> listOf("Crafting tab")
+            over(col1, craftY + 1) -> trLines("terminal.crafting_tab")
             over(col1, craftY + 19) ->
-                if (processing) listOf("Processing tab")
-                else listOf("Processing tab", "Lay out a processing recipe and its tag", "Puts the crafting grid back into the network")
+                if (processing) trLines("terminal.processing_tab")
+                else trLines("terminal.processing_tab.tip")
             over(col1, craftY + 37) ->
-                if (processing) listOf("Save as Advanced Processing Set", "Uses a blank Advanced Processing Set", "Stored in Advanced Processing Storage")
-                else listOf("Save crafting recipe", "Uses a blank Instruction Set", "Stored in Advanced Instruction Storage")
-            processing && over(col2, craftY + 1) -> listOf("Recipe tag: " + recipeTag.ifEmpty { "none" }, "Click to edit")
-            processing && over(col2, craftY + 19) -> listOf("Clear recipe and tag")
+                if (processing) trLines("terminal.save_processing.tip")
+                else trLines("terminal.save_crafting.tip")
+            processing && over(col2, craftY + 1) -> if (recipeTag.isEmpty()) trLines("terminal.no_recipe_tag.tip") else trLines("terminal.recipe_tag.tip", recipeTag)
+            processing && over(col2, craftY + 19) -> trLines("terminal.clear")
             else -> null
         }
         if (lines != null) {
@@ -370,14 +376,14 @@ object AdvancedTerminalClient {
         val slot = slotAt(craftX, craftY, mouseX, mouseY)
         if (slot < 0) return
         val stack = if (slot >= 100) outputs[slot - 100] else inputs[slot]
-        val text = ArrayList<Component>()
-        if (!stack.isEmpty) text += Component.literal("${stack.count} × ${stack.hoverName.string}")
-        text += Component.literal(if (slot >= 100) "Output" else "Input").withStyle(ChatFormatting.GRAY)
-        if (slot >= 100 && optional[slot - 100]) text += Component.literal("Chance output, crafts don't wait for it").withStyle(ChatFormatting.GOLD)
-        text += Component.literal("Click with an item to set, right-click to add one").withStyle(ChatFormatting.DARK_GRAY)
-        text += Component.literal("Empty hand: click clears, right-click removes one").withStyle(ChatFormatting.DARK_GRAY)
-        if (slot >= 100) text += Component.literal("Middle-click marks a chance output").withStyle(ChatFormatting.DARK_GRAY)
-        graphics.renderComponentTooltip(font, text, mouseX, mouseY)
+        val tip = ArrayList<Component>()
+        if (!stack.isEmpty) tip += text("count_of_item", stack.count, stack.hoverName)
+        tip += text(if (slot >= 100) "terminal.output" else "terminal.input").withStyle(ChatFormatting.GRAY)
+        if (slot >= 100 && optional[slot - 100]) tip += text("terminal.chance_output").withStyle(ChatFormatting.GOLD)
+        tip += text("terminal.slot.fill").withStyle(ChatFormatting.DARK_GRAY)
+        tip += text("terminal.slot.empty").withStyle(ChatFormatting.DARK_GRAY)
+        if (slot >= 100) tip += text("terminal.slot.chance").withStyle(ChatFormatting.DARK_GRAY)
+        graphics.renderComponentTooltip(font, tip, mouseX, mouseY)
     }
 
     // ---- Input --------------------------------------------------------------
@@ -469,7 +475,7 @@ object AdvancedTerminalClient {
         val box = tagBox ?: return false
         if (!box.visible || !box.isFocused) return false
         if (tagList.key(event.key)) return true
-        if (event.key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE || event.key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER) {
+        if (event.key == GLFW.GLFW_KEY_ESCAPE || event.key == GLFW.GLFW_KEY_ENTER) {
             closeTagBox()
             return true
         }

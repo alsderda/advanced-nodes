@@ -18,6 +18,7 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.state.BlockState
 
 /**
  * The Advanced Broadcast Antenna: Nodeworks' Broadcast Antenna under Advanced Nodes' id, which
@@ -59,7 +60,7 @@ object AdvancedAntenna {
         if (level.getBlockState(pos).block is AntennaSegmentBlock) AntennaSegmentBlock.findBase(level, pos) ?: pos else pos
 
     /** Swaps the base for [state]'s block and leaves the parts above it standing. */
-    fun replaceBase(level: ServerLevel, pos: BlockPos, state: net.minecraft.world.level.block.state.BlockState): Boolean {
+    fun replaceBase(level: ServerLevel, pos: BlockPos, state: BlockState): Boolean {
         // With neighbour updates the old base would take its upper parts down, and they the new base.
         if (!level.setBlock(pos, state, Block.UPDATE_CLIENTS)) return false
         level.updateNeighborsAt(pos, state.block)

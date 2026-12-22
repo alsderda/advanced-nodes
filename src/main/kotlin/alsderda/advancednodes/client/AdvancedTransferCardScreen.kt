@@ -4,8 +4,11 @@ import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.card.CraftMode
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
-import alsderda.advancednodes.craft.CraftProblems
+import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.network.SetTransferCardPayload
+import alsderda.advancednodes.text
+import alsderda.advancednodes.tr
+import alsderda.advancednodes.trLines
 import damien.nodeworks.card.ItemTagLookup
 import damien.nodeworks.client.RegistryIdCache
 import damien.nodeworks.compat.buttonNum
@@ -23,6 +26,7 @@ import damien.nodeworks.screen.widget.FilterRuleIcons
 import damien.nodeworks.screen.widget.RedstoneCycleButton
 import damien.nodeworks.screen.widget.ScrollableCountField
 import damien.nodeworks.script.FilterRule
+import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
@@ -94,7 +98,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     private var settings = menu.data.settings
     private var channel = menu.data.channel
-    private val problem: String? = menu.data.problem?.string
+    private val problem: Problem? = menu.data.problem
     private val registries get() = Minecraft.getInstance().level!!.registryAccess()
     private val rows: MutableList<Row> = settings.entries.map { e ->
         Row(e.item?.let { FilterRule.format(it.create(), registries) } ?: e.rule, e.amount)
@@ -163,8 +167,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     private fun suggestionHeader(): String {
         val typed = focusedRule()?.box?.value.orEmpty()
-        val item = ownItem(typed) ?: return if (typed.isBlank() || typed.startsWith("#")) "Tags" else "Items and tags"
-        return "Tags of ${ItemStack(item).hoverName.string}"
+        val item = ownItem(typed) ?: return if (typed.isBlank() || typed.startsWith("#")) tr("tag_list.tags") else tr("tag_list.items_and_tags")
+        return tr("tag_list.tags_of", ItemStack(item).hoverName)
     }
 
     // ---- The list ----
@@ -228,45 +232,33 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     override fun build() {
         TransferMode.entries.forEachIndexed { i, mode ->
-            add(ChoiceButton(leftPos + PAD + i * (MODE_W + 1), topPos + MODE_Y, MODE_W, 16, mode.title, settings.mode == mode) {
+            add(ChoiceButton(leftPos + PAD + i * (MODE_W + 1), topPos + MODE_Y, MODE_W, 16, mode.title.string, settings.mode == mode) {
                 change(settings.copy(mode = mode))
                 rebuildWidgets()
-            }) {
-                when (mode) {
-                    TransferMode.INSERT -> listOf("Insert", "Network to block, as much as fits")
-                    TransferMode.EXTRACT -> listOf("Extract", "Block to network")
-                    TransferMode.STOCK -> listOf("Stock", "Keep an amount of each rule in the block")
-                }
-            }
+            }) { trLines("transfer_card.mode.${mode.name.lowercase()}.tip") }
         }
         val optionW = WIDTH - PAD - OPTION_X
         if (settings.mode == TransferMode.EXTRACT) {
-            add(ChoiceButton(leftPos + OPTION_X, topPos + MODE_Y, optionW, 16, "Round-robin", settings.roundRobin, ON) {
+            add(ChoiceButton(leftPos + OPTION_X, topPos + MODE_Y, optionW, 16, tr("transfer_card.round_robin"), settings.roundRobin, ON) {
                 change(settings.copy(roundRobin = !settings.roundRobin))
                 rebuildWidgets()
-            }) { listOf("Round-robin: ${if (settings.roundRobin) "On" else "Off"}", "Spreads items across Storage Cards.", "Click to toggle.") }
+            }) { trLines(if (settings.roundRobin) "transfer_card.round_robin.on.tip" else "transfer_card.round_robin.off.tip") }
         } else {
             val color = if (settings.craft == CraftMode.ALWAYS) ALWAYS else ON
-            add(ChoiceButton(leftPos + OPTION_X, topPos + MODE_Y, optionW, 16, settings.craft.title, settings.craft != CraftMode.NEVER, color) {
+            add(ChoiceButton(leftPos + OPTION_X, topPos + MODE_Y, optionW, 16, settings.craft.title.string, settings.craft != CraftMode.NEVER, color) {
                 change(settings.copy(craft = CraftMode.entries[(settings.craft.ordinal + 1) % CraftMode.entries.size]))
                 rebuildWidgets()
-            }) {
-                listOf(settings.craft.title) + when (settings.craft) {
-                    CraftMode.NEVER -> listOf("Only uses items from storage.")
-                    CraftMode.MISSING -> listOf("Uses items from storage, and orders", "from the Crafting CPUs what it lacks.")
-                    CraftMode.ALWAYS -> listOf("Orders everything from the Crafting CPUs.", "Items already in storage stay there.")
-                } + (if (settings.craft == CraftMode.NEVER) emptyList() else listOf("Only orders when the block has room for all of it.", "Tags and patterns only use storage.")) + "Click to change."
-            }
+            }) { trLines("transfer_card.craft.${settings.craft.name.lowercase()}.tip") }
         }
 
         val color = (ChannelFilter.fromNbtInt(channel) as? ChannelFilter.Color)?.color
         add(ChannelPickerWidget(leftPos + PAD, topPos + STRIP_Y, color ?: DyeColor.WHITE, canBeNone = true, initialIsNone = color == null,
-            tooltipPrefix = "Storage Cards to use") { picked ->
+            tooltipPrefix = tr("transfer_card.channel")) { picked ->
             channel = (picked?.let { ChannelFilter.Color(it) } ?: ChannelFilter.All).toNbtInt()
             send()
         })
         add(FacePickerWidget(leftPos + PAD + 20, topPos + STRIP_Y, settings.face) { change(settings.copy(face = it)) }) {
-            listOf("Block side: ${settings.face?.displayName ?: "the one the card touches"}", "Click to change")
+            settings.face.let { if (it == null) trLines("transfer_card.touched_side.tip") else trLines("transfer_card.side.tip", it.displayName) }
         }
         redstone = add(RedstoneCycleButton(leftPos + PAD + 40, topPos + STRIP_Y, settings.redstone) { change(settings.copy(redstone = it)) })
 
@@ -274,7 +266,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         val ticksX = plusX - 2 - TICKS_W
         val ticks = add(ScrollableCountField(font, leftPos + ticksX, topPos + STRIP_Y + 1, TICKS_W, 14, settings.interval) { change(settings.copy(interval = it)) }.also {
             it.setValueBounds(1, TransferSettings.MAX_INTERVAL)
-        }) { listOf("Ticks between runs", "An idle card waits up to four times as long") }
+        }) { trLines("transfer_card.ticks.tip") }
         fun step(by: Int) = ticks.setCurrentValue(ticks.currentValue + if (hasShiftDownCompat()) 5 * by else by)
         add(ChoiceButton(leftPos + ticksX - 2 - STEP_W, topPos + STRIP_Y + 1, STEP_W, STEP_W, "-") { step(-1) })
         add(ChoiceButton(leftPos + plusX, topPos + STRIP_Y + 1, STEP_W, STEP_W, "+") { step(1) })
@@ -284,9 +276,9 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         val now = ArrayList<Shown>()
         list.forEachShown { i, y ->
             val row = rows[i]
-            val box = EditBox(font, list.x + ICON + 4, y + 2, 10, 12, Component.literal("Rule"))
+            val box = EditBox(font, list.x + ICON + 4, y + 2, 10, 12, text("transfer_card.rule"))
             box.setMaxLength(if (itemOf(row.text) != null) MAX_TEXT else TransferSettings.MAX_RULE_LENGTH)
-            box.setHint(Component.literal("item id / tag / pattern").withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
+            box.setHint(text("transfer_card.rule.hint").withStyle(ChatFormatting.DARK_GRAY))
             box.value = row.text
             box.moveCursorToStart(false)
             box.setResponder { suggestions.typed() }
@@ -294,11 +286,11 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
             amount.setValueBounds(1, TransferSettings.MAX_AMOUNT)
             add(box)
             add(amount) {
-                listOfNotNull(
-                    if (settings.mode == TransferMode.STOCK) "Keep this many in the block" else "Craft this many at a time",
-                    if (settings.mode == TransferMode.STOCK && itemOf(row.text) == null) "All items the rule matches count together" else null,
-                    "Scroll to change, Shift 10, Ctrl 64",
-                )
+                trLines(when {
+                    settings.mode != TransferMode.STOCK -> "transfer_card.batch.tip"
+                    itemOf(row.text) == null -> "transfer_card.keep_matching.tip"
+                    else -> "transfer_card.keep.tip"
+                })
             }
             now += Shown(row, box, amount)
         }
@@ -306,13 +298,12 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         fitRows()
 
         val full = rows.size >= TransferSettings.MAX_RULES
-        add(ChoiceButton(leftPos + (WIDTH - ADD_W) / 2, topPos + ADD_Y, ADD_W, 14, if (full) "Rule list full" else "+ Add rule") {
+        add(ChoiceButton(leftPos + (WIDTH - ADD_W) / 2, topPos + ADD_Y, ADD_W, 14, tr(if (full) "transfer_card.rules_full" else "transfer_card.add_rule")) {
             commit()
             addRow(Row("", TYPED_AMOUNT))
             relist()
         }.also { it.active = !full }) {
-            listOf("Rules", "minecraft:stick - one item", "#minecraft:logs - an item tag", "minecraft:* - everything from a mod", "/^.*_ore$/ - a regex",
-                "Items can also be dragged onto the list or shift-clicked below.")
+            trLines("transfer_card.add_rule.tip")
         }
     }
 
@@ -341,7 +332,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     override fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         fitRows()
-        label(graphics, "Ticks:", WIDTH - PAD - 2 * STEP_W - TICKS_W - 8 - font.width("Ticks:"), STRIP_Y + 4)
+        tr("transfer_card.ticks").let { label(graphics, it, WIDTH - PAD - 2 * STEP_W - TICKS_W - 8 - font.width(it), STRIP_Y + 4) }
 
         NineSlice.PANEL_INSET.draw(graphics, leftPos + LIST_X, topPos + LIST_Y, LIST_W, LIST_H)
         for (i in 0 until ROWS) {
@@ -352,11 +343,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         list.forEachShown { i, y -> drawRow(graphics, i, y, mouseX, mouseY) }
         if (rows.isEmpty()) {
             graphics.fill(list.x, list.y, list.x + list.w + 1, list.y + list.h, DIMMED)
-            val text = when (settings.mode) {
-                TransferMode.INSERT -> "No Rules, inserts nothing"
-                TransferMode.EXTRACT -> "No Rules, extracts everything"
-                TransferMode.STOCK -> "No Rules, stocks nothing"
-            }
+            val text = tr("transfer_card.mode.${settings.mode.name.lowercase()}.no_rules")
             graphics.drawString(font, text, list.x + (list.w - font.width(text)) / 2, list.y + (list.h - font.lineHeight) / 2, WHITE)
         }
         list.drawBar(graphics, mouseX, mouseY)
@@ -364,9 +351,9 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         // A problem takes the place of the inventory's label.
         val labelX = AdvancedTransferCardMenu.INVENTORY_X - 1
         val labelY = INVENTORY_PANEL_Y + 4
-        label(graphics, problem?.let { fit(CraftProblems.title(it), 9 * 18) } ?: "Inventory", labelX, labelY, if (problem == null) LABEL_GRAY else PROBLEM)
+        label(graphics, problem?.let { fit(it.title.string, 9 * 18) } ?: playerInventoryTitle.string, labelX, labelY, if (problem == null) LABEL_GRAY else PROBLEM)
         if (problem != null && mouseY in topPos + labelY - 1..topPos + labelY + 9 && mouseX in leftPos + labelX until leftPos + labelX + 9 * 18) {
-            tooltip(CraftProblems.lines(problem))
+            tooltip(problem.lines())
         }
         NineSlice.drawPlayerInventory(graphics, leftPos + AdvancedTransferCardMenu.INVENTORY_X - 1, topPos + AdvancedTransferCardMenu.INVENTORY_Y - 1)
     }
@@ -389,12 +376,12 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         (if (hover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, deleteX(), y + 3, DELETE, DELETE)
         graphics.drawString(font, "x", deleteX() + (DELETE - font.width("x")) / 2 + 1, y + 4, WHITE)
         when {
-            hover -> tooltip(listOf("Delete rule"))
+            hover -> tooltip(trLines("transfer_card.delete_rule"))
             mouseX !in list.x until list.x + list.w || mouseY !in y until y + ROW_H || text.isEmpty() -> Unit
             focused === row.box -> Unit
-            matchesNothing(text) -> tooltip(listOf(text, "No item matches this"))
-            notCrafted(text) -> tooltip(listOf(text, "Not crafted, only taken from storage.", "Only rules for one item can be crafted."))
-            overIcon(y, mouseX, mouseY) -> tooltip(listOf(itemOf(text)?.hoverName?.string ?: text, "Click with an item to change it"))
+            matchesNothing(text) -> tooltip(trLines("transfer_card.matches_nothing.tip", text))
+            notCrafted(text) -> tooltip(trLines("transfer_card.not_crafted.tip", text))
+            overIcon(y, mouseX, mouseY) -> tooltip(trLines("transfer_card.rule_icon.tip", itemOf(text)?.hoverName ?: text))
         }
     }
 

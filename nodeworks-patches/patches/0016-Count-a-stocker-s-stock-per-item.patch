@@ -1,0 +1,573 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:20:25 +0100
+Subject: [PATCH] Count a stocker's stock per item
+
+Counting looks at the wanted items only, not at everything the storage holds.
+
+diff --git a/common/build.gradle.kts b/common/build.gradle.kts
+index 97e6ce069b2ae08c6caba05b9581eef23489d003..56b5c008f17689561ce6926fcf0db655237e6389 100644
+--- a/common/build.gradle.kts
++++ b/common/build.gradle.kts
+@@ -11,6 +11,10 @@ neoForge {
+     // Without this the Kotlin compiler refuses the references even though they
+     // resolve fine in-game.
+     accessTransformers.from(rootProject.file("neoforge/src/main/resources/META-INF/accesstransformer.cfg"))
++
++    // Minecraft classes on the unit-test classpath too, so tests can call parsers that
++    // take vanilla types (FilterRule.parse) without a running game.
++    addModdingDependenciesTo(sourceSets.test.get())
+ }
+ 
+ repositories {
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index 7bb600df99a4a1db31c0ba74f1de07ac070e37fe..c1257490d8d07c14bdc1adc93b7955a3cb2434df 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -310,6 +310,28 @@ interface StorageService {
+         filter: (ItemStack) -> Boolean,
+     ): Long = 0L
+ 
++    /** [countStacksByPredicate] for stacks of one of [items] only. A caller that knows
++     *  which items it counts (a stocker keeping one item) passes them, and a backend
++     *  with an index by item (AE2) looks at those items' entries alone instead of
++     *  testing every type the storage holds. [filter] still decides each stack. */
++    fun countStacksOfItems(
++        storage: ItemStorageHandle,
++        items: Set<net.minecraft.world.item.Item>,
++        filter: (ItemStack) -> Boolean,
++    ): Long = countStacksByPredicate(storage) { it.item in items && filter(it) }
++
++    /** Each component variant of [item] the storage holds, with its count. Like
++     *  [findAllItemInfo] for one id, but a backend indexed by item (AE2) visits only
++     *  that item's entries, and no display names are built. */
++    fun forEachVariantOf(
++        storage: ItemStorageHandle,
++        item: net.minecraft.world.item.Item,
++        visit: (DataComponentPatch, Long) -> Unit,
++    ) {
++        val id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString()
++        for (info in findAllItemInfo(storage) { it == id }) visit(info.componentsPatch, info.count)
++    }
++
+     /** Insert an ItemStack into storage. Returns count actually inserted. */
+     fun insertItemStack(storage: ItemStorageHandle, stack: net.minecraft.world.item.ItemStack): Int
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+index afecc44a7046a2fe0e2c35a6a97f626602092968..1eb696d2c2ad0c96b056f644e690830aea3687b6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+@@ -107,6 +107,11 @@ class CardHandle private constructor(
+             return parsed
+         }
+ 
++        /** The parsed rule [matchesFilter] tests a stack against, from the same cache, so code
++         *  that works out what a rule can match sees the very parse the matcher uses. */
++        internal fun parsedRule(filter: String, registries: net.minecraft.core.HolderLookup.Provider): FilterRule =
++            cachedRule(filter, registries)
++
+         /** Best-effort parse when no registries are available. Drops the
+          *  `[components]` portion so the surviving shape (id / tag / regex /
+          *  namespace / sigil) still works for legacy id-only callers. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index ac20f44c1116dd1c00fac06d92a93c6aa97d05b7..9bd28f73b48294da2b0f3f1f86ff6c3929705d46 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -734,7 +734,7 @@ object CraftTreeBuilder {
+          *  million slots cost a million reference compares and no id strings. Shared storage
+          *  reached through several cards counts once. */
+         private fun countPlain(itemId: String): Long {
+-            val item = Identifier.tryParse(itemId)?.let { BuiltInRegistries.ITEM.getValue(it) } ?: return 0L
++            val item = Identifier.tryParse(itemId)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return 0L
+             var total = 0L
+             val seen = HashSet<net.minecraft.core.BlockPos>()
+             for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
+@@ -742,8 +742,8 @@ object CraftTreeBuilder {
+                 if (!seen.add(cap.adjacentPos)) continue
+                 val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
+                 total += try {
+-                    PlatformServices.storage.countStacksByPredicate(storage) {
+-                        it.item === item && damien.nodeworks.script.BufferKey.isPlainOrWorn(it)
++                    PlatformServices.storage.countStacksOfItems(storage, setOf(item)) {
++                        damien.nodeworks.script.BufferKey.isPlainOrWorn(it)
+                     }
+                 } catch (_: Exception) { 0L }
+             }
+@@ -759,18 +759,23 @@ object CraftTreeBuilder {
+         itemId: String,
+     ): Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>> {
+         val byHash = LinkedHashMap<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>>()
++        // An id the registry doesn't know is in no storage.
++        val item = Identifier.tryParse(itemId)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return byHash
+         val seen = HashSet<net.minecraft.core.BlockPos>()
+         for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
+             val cap = card.capability as? damien.nodeworks.card.StorageSideCapability ?: continue
+             if (!seen.add(cap.adjacentPos)) continue
+             val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
+-            val infos = try {
+-                PlatformServices.storage.findAllItemInfo(storage) { it == itemId }
++            // Gathered per storage first, so a storage that throws part way adds nothing,
++            // as before.
++            val found = ArrayList<Pair<net.minecraft.core.component.DataComponentPatch, Long>>()
++            try {
++                PlatformServices.storage.forEachVariantOf(storage, item) { patch, count -> found += patch to count }
+             } catch (_: Exception) { continue }
+-            for (info in infos) {
+-                val hash = damien.nodeworks.script.BufferKey.componentsHash(info.componentsPatch)
++            for ((patch, count) in found) {
++                val hash = damien.nodeworks.script.BufferKey.componentsHash(patch)
+                 val prev = byHash[hash]
+-                byHash[hash] = (prev?.first ?: info.componentsPatch) to ((prev?.second ?: 0L) + info.count)
++                byHash[hash] = (prev?.first ?: patch) to ((prev?.second ?: 0L) + count)
+             }
+         }
+         return byHash
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 72d4382b8cf1cceeb2c89b3c1a6d266d9d3f345d..91105fd1142cf8a876fb31a6233c19b1ee66748c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -70,6 +70,9 @@ object NetworkStorageHelper {
+         snapshot: NetworkSnapshot,
+         predicate: (net.minecraft.world.item.ItemStack) -> Boolean,
+         channel: ChannelFilter = ChannelFilter.All,
++        /** When set, only stacks of these items can pass [predicate], so storage
++         *  indexed by item counts just their entries. */
++        items: Set<net.minecraft.world.item.Item>? = null,
+     ): Long {
+         var total = 0L
+         val visited = HashSet<BlockPos>()
+@@ -78,7 +81,8 @@ object NetworkStorageHelper {
+             val cap = card.capability as? StorageSideCapability ?: continue
+             if (!visited.add(cap.adjacentPos)) continue
+             val storage = getStorage(level, card) ?: continue
+-            total += PlatformServices.storage.countStacksByPredicate(storage, predicate)
++            total += if (items != null) PlatformServices.storage.countStacksOfItems(storage, items, predicate)
++                else PlatformServices.storage.countStacksByPredicate(storage, predicate)
+         }
+         return total
+     }
+@@ -88,7 +92,8 @@ object NetworkStorageHelper {
+         snapshot: NetworkSnapshot,
+         predicate: (net.minecraft.world.item.ItemStack) -> Boolean,
+         channel: ChannelFilter = ChannelFilter.All,
+-    ): Int = countItems(level, snapshot, predicate, channel)
++        items: Set<net.minecraft.world.item.Item>? = null,
++    ): Int = countItems(level, snapshot, predicate, channel, items)
+         .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+ 
+     /** Int-saturating [countItems]. Modded storage can report counts past
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/RuleSet.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/RuleSet.kt
+index 5b735b11fa687ce16462c80a3be31123ec906277..89e5149680e9faee4664865f2bb86eebd47c330a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/RuleSet.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/RuleSet.kt
+@@ -2,7 +2,11 @@ package damien.nodeworks.script.preset
+ 
+ import damien.nodeworks.platform.ResourceKind
+ import damien.nodeworks.script.CardHandle
++import damien.nodeworks.script.FilterRule
+ import net.minecraft.core.HolderLookup
++import net.minecraft.core.registries.BuiltInRegistries
++import net.minecraft.resources.Identifier
++import net.minecraft.world.item.Item
+ import net.minecraft.world.item.ItemStack
+ import org.luaj.vm2.Varargs
+ 
+@@ -49,6 +53,43 @@ internal class RuleSet {
+ 
+     private fun hasComponents(rule: String): Boolean = rule.indexOf('[') >= 0
+ 
++    /** The only items [matchesStack] can accept, when every allow rule names one item (a
++     *  plain id or an id with components, either optionally under `$item:`), else null.
++     *  Counting can then look at those items alone. Deny rules don't widen it, they are
++     *  still applied by [matchesStack] on each stack. [registries] is the one
++     *  [matchesStack] parses with. */
++    fun exactItems(registries: HolderLookup.Provider): Set<Item>? {
++        exactItemsCache?.let { (rules, cachedRegistries, items) ->
++            if (cachedRegistries === registries && rules == allow) return items
++        }
++        val items = computeExactItems(registries)
++        exactItemsCache = Triple(ArrayList(allow), registries, items)
++        return items
++    }
++
++    /** [exactItems] for the allow list and registries it was worked out for, so a preset
++     *  running every second doesn't parse its rules again each time. Registries only
++     *  change at server start, and the cache rebuilds if they differ anyway. */
++    private var exactItemsCache: Triple<List<String>, HolderLookup.Provider, Set<Item>?>? = null
++
++    /** Works the items out from the parsed allow rules, the same objects [matchesStack]
++     *  tests against, so the two can't drift apart. Null when some rule isn't one exact
++     *  item. */
++    private fun computeExactItems(registries: HolderLookup.Provider): Set<Item>? {
++        val ids = exactItemIds(allow.map { CardHandle.parsedRule(it, registries) }) ?: return null
++        val out = HashSet<Item>()
++        for (id in ids) {
++            // matches() compares the stack's registry key, written out in full, with the
++            // rule's id. An id not written in full (`cobblestone`) matches no stack.
++            val ident = Identifier.tryParse(id) ?: continue
++            if (ident.toString() != id) continue
++            // An id the registry doesn't know matches no stack either.
++            val item = BuiltInRegistries.ITEM.getOptional(ident).orElse(null) ?: continue
++            out.add(item)
++        }
++        return out
++    }
++
+     fun stackPredicate(registries: HolderLookup.Provider): (ItemStack) -> Boolean =
+         { stack -> matchesStack(stack, registries) }
+ 
+@@ -68,6 +109,37 @@ internal class RuleSet {
+     companion object {
+         private const val MAX_RULES = 64
+ 
++        /** The item ids a parsed allow list can match, or null when some rule isn't one
++         *  exact item. Follows [FilterRule.matches] on a stack: an [FilterRule.Item] gives its
++         *  id as written (components only narrow it), a `$item:` wrapper is looked through,
++         *  and a `$fluid:` rule or an [FilterRule.Invalid] matches no item, so it adds none.
++         *  Any, tag, regex and namespace rules can match more items than can be listed, so
++         *  they make the whole result null. An empty list is null too: it means everything. */
++        internal fun exactItemIds(rules: List<FilterRule>): Set<String>? {
++            if (rules.isEmpty()) return null
++            val out = HashSet<String>()
++            for (rule in rules) {
++                val inner = unwrapItemKinds(rule) ?: continue
++                when (inner) {
++                    is FilterRule.Item -> out.add(inner.itemId)
++                    is FilterRule.Invalid -> {}
++                    else -> return null
++                }
++            }
++            return out
++        }
++
++        /** [rule] under its `$item:` wrappers, or null when a `$fluid:` wrapper makes it a
++         *  fluid rule, which matches no item. */
++        private fun unwrapItemKinds(rule: FilterRule): FilterRule? {
++            var r = rule
++            while (r is FilterRule.Kinded) {
++                if (r.kind != ResourceKind.ITEM) return null
++                r = r.inner
++            }
++            return r
++        }
++
+         /** Rule strings from Lua call arguments starting at [startIndex]: plain strings,
+          *  or tables of strings, in any mix. */
+         fun rulesFromArgs(args: Varargs, startIndex: Int): List<String> {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index a1d55f33ecd74846ab29d0a6c38d5d28bc5c277e..d0c89c0d87b0a085c35391cf1e3be49b3408a6d6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -226,15 +226,21 @@ class StockerBuilder(
+         val targetRef = target ?: return
+ 
+         // 1. Figure out current stock in the target, on the real stacks so a component
+-        //    rule counts only its variant.
++        //    rule counts only its variant. When the filter names exact items (always the
++        //    case for `:ensure` and `:craft`), only those items' entries are counted, so a
++        //    big ME network isn't walked type by type for every stocker on every run.
++        val countItems = rules.exactItems(level.registryAccess())
+         val current = when (targetRef) {
+-            is CardRef.Pool -> NetworkStorageHelper.countItemsInt(level, snapshot, stackPred)
+-            is CardRef.Channel -> NetworkStorageHelper
+-                .countItemsInt(level, snapshot, stackPred, damien.nodeworks.network.ChannelFilter.Color(targetRef.color))
++            is CardRef.Pool -> NetworkStorageHelper.countItemsInt(level, snapshot, stackPred, items = countItems)
++            is CardRef.Channel -> NetworkStorageHelper.countItemsInt(
++                level, snapshot, stackPred, damien.nodeworks.network.ChannelFilter.Color(targetRef.color), countItems,
++            )
+             is CardRef.Named -> {
+                 val card = resolvedTarget as? ResolvedRef.Card ?: return
+                 val storage = CardStorage.forCard(level, card.snapshot, card.faceOverride) ?: return
+-                PlatformServices.storage.countStacksByPredicate(storage, stackPred)
++                val pred = stackPred
++                (if (countItems != null) PlatformServices.storage.countStacksOfItems(storage, countItems, pred)
++                    else PlatformServices.storage.countStacksByPredicate(storage, pred))
+                     .coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+             }
+         }
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/preset/RuleSetExactItemsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/preset/RuleSetExactItemsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a93f5ea1b8e9e295dd24c44fd0a6cea39ba42b79
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/preset/RuleSetExactItemsTest.kt
+@@ -0,0 +1,131 @@
++package damien.nodeworks.script.preset
++
++import damien.nodeworks.platform.ResourceKind
++import damien.nodeworks.script.FilterRule
++import net.minecraft.core.HolderLookup
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertNull
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++/**
++ * [RuleSet.exactItemIds] against what [FilterRule.parse] really returns for every rule
++ * shape. A stocker counts only the items this names, so it must never leave out an item a
++ * rule can match: every parsed [FilterRule.Item] an allow rule reaches through `$item:`
++ * must be in the result, and any rule that can match more than listed items makes it null.
++ */
++class RuleSetExactItemsTest {
++
++    companion object {
++        /** The vanilla item and component registries, as a world would have them. */
++        val registries: HolderLookup.Provider by lazy {
++            net.minecraft.SharedConstants.tryDetectVersion()
++            net.minecraft.server.Bootstrap.bootStrap()
++            HolderLookup.Provider.create(
++                java.util.stream.Stream.of(
++                    net.minecraft.core.registries.BuiltInRegistries.ITEM,
++                    net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_TYPE,
++                    net.minecraft.core.registries.BuiltInRegistries.POTION,
++                ),
++            )
++        }
++    }
++
++    private fun parse(rule: String) = FilterRule.parse(rule, registries)
++    private fun ids(vararg rules: String) = RuleSet.exactItemIds(rules.map(::parse))
++
++    /** The items [rule] can match, read off the parse tree the way the matcher reads it:
++     *  null for more than a list of items. */
++    private fun reachableItems(rule: FilterRule): Set<String>? = when (rule) {
++        is FilterRule.Item -> setOf(rule.itemId)
++        is FilterRule.Kinded -> if (rule.kind == ResourceKind.ITEM) reachableItems(rule.inner) else emptySet()
++        is FilterRule.Invalid -> emptySet()
++        else -> null
++    }
++
++    private val shapes = listOf(
++        "minecraft:cobblestone",
++        "cobblestone",
++        "minecraft:potion[minecraft:potion_contents={potion:\"minecraft:strength\"}]",
++        "minecraft:stone[",
++        "\$item:minecraft:cobblestone",
++        "\$item:\$item:\$item:\$item:minecraft:cobblestone",
++        "\$item:\$item:\$item:\$item:\$item:minecraft:cobblestone",
++        "\$fluid:minecraft:water",
++        "\$item:\$fluid:minecraft:water",
++        "\$fluid:*",
++        "#minecraft:logs",
++        "#Bad Tag",
++        "/^.*_ore$/",
++        "/[/",
++        "minecraft:*",
++        "*",
++        "",
++        "nodeworks_test:no_such_item",
++        "\$item:#minecraft:logs",
++        "\$item:*",
++    )
++
++    @Test
++    fun everyShapeKeepsEveryItemItCanMatch() {
++        for (text in shapes) {
++            val rule = parse(text)
++            val expected = reachableItems(rule)
++            assertEquals(expected, RuleSet.exactItemIds(listOf(rule)), "rule '$text' parsed as $rule")
++        }
++    }
++
++    @Test
++    fun everyPairKeepsEveryItemEitherCanMatch() {
++        for (a in shapes) for (b in shapes) {
++            val ra = parse(a)
++            val rb = parse(b)
++            val ea = reachableItems(ra)
++            val eb = reachableItems(rb)
++            val expected = if (ea == null || eb == null) null else ea + eb
++            assertEquals(expected, RuleSet.exactItemIds(listOf(ra, rb)), "rules '$a' + '$b'")
++        }
++    }
++
++    @Test
++    fun plainIdsAndNestedSigils() {
++        assertEquals(setOf("minecraft:cobblestone"), ids("minecraft:cobblestone"))
++        // Not resolved here: matching compares the full registry key, so exactItems drops it.
++        assertEquals(setOf("cobblestone"), ids("cobblestone"))
++        for (depth in 1..4) {
++            assertEquals(setOf("minecraft:cobblestone"), ids("\$item:".repeat(depth) + "minecraft:cobblestone"), "depth $depth")
++        }
++    }
++
++    @Test
++    fun fluidAndInvalidRulesAddNoItem() {
++        assertEquals(emptySet<String>(), ids("\$fluid:minecraft:water"))
++        assertEquals(setOf("minecraft:dirt"), ids("\$fluid:minecraft:water", "minecraft:dirt"))
++        assertEquals(setOf("minecraft:dirt"), ids("#Bad Tag", "minecraft:dirt"))
++        assertEquals(setOf("minecraft:dirt"), ids("/[/", "minecraft:dirt"))
++    }
++
++    @Test
++    fun anythingWiderThanItemsIsNotExact() {
++        for (wide in listOf("*", "", "#minecraft:logs", "/^.*_ore$/", "minecraft:*", "\$item:*", "\$item:#minecraft:logs")) {
++            assertNull(ids(wide), wide)
++            assertNull(ids("minecraft:dirt", wide), "dirt + $wide")
++        }
++    }
++
++    @Test
++    fun anEmptyAllowListMeansEverything() {
++        assertNull(RuleSet.exactItemIds(emptyList()))
++    }
++
++    @Test
++    fun componentRulesNameTheirItemWhenTheyParse() {
++        val rule = parse("minecraft:potion[minecraft:potion_contents={potion:\"minecraft:strength\"}]")
++        val got = RuleSet.exactItemIds(listOf(rule))
++        assertTrue(rule is FilterRule.Item && rule.componentsPatch != null, "parsed as $rule")
++        assertEquals(setOf("minecraft:potion"), got)
++        // A component part that doesn't parse makes the rule Invalid: it matches nothing.
++        val broken = parse("minecraft:potion[minecraft:potion_contents={potion:")
++        assertEquals(reachableItems(broken), RuleSet.exactItemIds(listOf(broken)))
++    }
++}
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+index 5e8b8b683cec09df576a19b129396bdfba92c373..4d9a654ea5b5272ffc550ba6aef644f502f14b9b 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+@@ -8,6 +8,7 @@ import appeng.api.stacks.AEFluidKey
+ import appeng.api.stacks.AEItemKey
+ import appeng.api.stacks.AEKey
+ import appeng.api.stacks.KeyCounter
++import appeng.api.config.FuzzyMode
+ import appeng.api.storage.MEStorage
+ import damien.nodeworks.platform.EntrySnapshot
+ import damien.nodeworks.platform.FluidInfo
+@@ -127,6 +128,15 @@ object Ae2Storage {
+         }
+     }
+ 
++    /** [forEachItem] without an id filter, so no id string is built for each type. */
++    private inline fun forEachItemKey(h: Ae2ItemStorageHandle, visit: (AEItemKey, Long) -> Unit) {
++        for (entry in snapshot(h.me, h.grid)) {
++            val key = entry.key as? AEItemKey ?: continue
++            if (entry.longValue <= 0L) continue
++            visit(key, entry.longValue)
++        }
++    }
++
+     // Read-only stacks are AE2's own cached view, never handed out, only inspected.
+     private fun info(key: AEItemKey, count: Long) = ItemInfo(
+         itemId = idOf(key),
+@@ -268,7 +278,7 @@ object Ae2Storage {
+         val out = ArrayList<ItemStack>()
+         var remaining = maxCount
+         if (cursor == null) {
+-            forEachItem(h, { true }) { key, available ->
++            forEachItemKey(h) { key, available ->
+                 if (remaining <= 0L || out.size >= MAX_STACKS_PER_EXTRACT) return out
+                 if (filter(key.readOnlyStack)) {
+                     remaining -= extractStacks(h.me, key, minOf(remaining, available), MAX_STACKS_PER_EXTRACT - out.size, out)
+@@ -291,7 +301,52 @@ object Ae2Storage {
+ 
+     fun countStacksByPredicate(h: Ae2ItemStorageHandle, filter: (ItemStack) -> Boolean): Long {
+         var total = 0L
+-        forEachItem(h, { true }) { key, n -> if (filter(key.readOnlyStack)) total += n }
++        forEachItemKey(h) { key, n -> if (filter(key.readOnlyStack)) total += n }
++        return total
++    }
++
++    /** Each variant of [item] with its count, through the counter's per-item index. */
++    fun forEachVariantOf(h: Ae2ItemStorageHandle, item: Item, visit: (net.minecraft.core.component.DataComponentPatch, Long) -> Unit) {
++        val probe = AEItemKey.of(item)
++        if (probe == null || probe.item !== item) {
++            // No key from the default stack, see [countStacksOfItems].
++            forEachItemKey(h) { key, n -> if (key.item === item) visit(key.readOnlyStack.componentsPatch, n) }
++            return
++        }
++        for (entry in snapshot(h.me, h.grid).findFuzzy(probe, FuzzyMode.IGNORE_ALL)) {
++            val key = entry.key as? AEItemKey ?: continue
++            if (key.item !== item || entry.longValue <= 0L) continue
++            visit(key.readOnlyStack.componentsPatch, entry.longValue)
++        }
++    }
++
++    /** [countStacksByPredicate] over [items] only: AE2 indexes its counter by item, so
++     *  each item's variants are found without walking every other type. */
++    fun countStacksOfItems(h: Ae2ItemStorageHandle, items: Set<Item>, filter: (ItemStack) -> Boolean): Long {
++        val snap = snapshot(h.me, h.grid)
++        var total = 0L
++        // Items whose key can't be built from their default stack (a mod returning an
++        // empty or different stack there) are counted by a full walk instead.
++        var unindexed: MutableSet<Item>? = null
++        for (item in items) {
++            val probe = AEItemKey.of(item)
++            if (probe == null || probe.item !== item) {
++                (unindexed ?: HashSet<Item>().also { unindexed = it }).add(item)
++                continue
++            }
++            for (entry in snap.findFuzzy(probe, FuzzyMode.IGNORE_ALL)) {
++                val key = entry.key as? AEItemKey ?: continue
++                if (key.item !== item || entry.longValue <= 0L) continue
++                if (filter(key.readOnlyStack)) total += entry.longValue
++            }
++        }
++        val rest = unindexed
++        if (rest != null) {
++            for (entry in snap) {
++                val key = entry.key as? AEItemKey ?: continue
++                if (entry.longValue > 0L && key.item in rest && filter(key.readOnlyStack)) total += entry.longValue
++            }
++        }
+         return total
+     }
+ 
+@@ -301,9 +356,9 @@ object Ae2Storage {
+     fun previewStacks(h: Ae2ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, maxStacks: Int): Pair<List<ItemStack>, Boolean> {
+         val out = ArrayList<ItemStack>()
+         var remaining = maxCount
+-        forEachItem(h, { true }) { key, available ->
++        forEachItemKey(h) { key, available ->
+             if (remaining <= 0L) return out to false
+-            if (!filter(key.readOnlyStack)) return@forEachItem
++            if (!filter(key.readOnlyStack)) return@forEachItemKey
+             if (out.size >= maxStacks) return out to false
+             val take = minOf(remaining, available, Int.MAX_VALUE.toLong())
+             out += key.toStack(take.toInt())
+@@ -315,7 +370,7 @@ object Ae2Storage {
+     /** Visit matching item types as one-item templates with their counts, in snapshot
+      *  order, until [visit] returns false. */
+     fun forEachStack(h: Ae2ItemStorageHandle, filter: (ItemStack) -> Boolean, visit: (ItemStack, Long) -> Boolean) {
+-        forEachItem(h, { true }) { key, n ->
++        forEachItemKey(h) { key, n ->
+             if (filter(key.readOnlyStack) && !visit(key.toStack(1), n)) return
+         }
+     }
+@@ -442,11 +497,11 @@ object Ae2Storage {
+     ): Long {
+         var remaining = maxCount
+         var moved = 0L
+-        forEachItem(src, { true }) { key, available ->
++        forEachItemKey(src) { key, available ->
+             if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) return moved
+-            if (!filter(key.readOnlyStack)) return@forEachItem
++            if (!filter(key.readOnlyStack)) return@forEachItemKey
+             val got = src.me.extract(key, minOf(remaining, available), Actionable.MODULATE, source)
+-            if (got <= 0L) return@forEachItem
++            if (got <= 0L) return@forEachItemKey
+             noteChange(src.me, key, -got)
+             val put = try {
+                 dst.me.insert(key, got, Actionable.MODULATE, source)
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index bab61811f9f291fa2fb4859e27295f11ba326ea3..deb1e8e0a0cc6c6010e0b0b0879cd0dde16c32bf 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -141,6 +141,17 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         return if (a != null) Ae2Storage.countStacksByPredicate(a, filter) else base.countStacksByPredicate(storage, filter)
+     }
+ 
++    override fun forEachVariantOf(storage: ItemStorageHandle, item: Item, visit: (net.minecraft.core.component.DataComponentPatch, Long) -> Unit) {
++        val a = ae2(storage)
++        if (a != null) Ae2Storage.forEachVariantOf(a, item, visit) else base.forEachVariantOf(storage, item, visit)
++    }
++
++    override fun countStacksOfItems(storage: ItemStorageHandle, items: Set<Item>, filter: (ItemStack) -> Boolean): Long {
++        val a = ae2(storage)
++        return if (a != null) Ae2Storage.countStacksOfItems(a, items, filter)
++            else base.countStacksOfItems(storage, items, filter)
++    }
++
+     override fun insertItemStack(storage: ItemStorageHandle, stack: ItemStack): Int {
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.insertItemStack(a, stack) else base.insertItemStack(storage, stack)

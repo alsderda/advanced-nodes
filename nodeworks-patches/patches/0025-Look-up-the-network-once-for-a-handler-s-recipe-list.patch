@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:20:28 +0100
+Subject: [PATCH] Look up the network once for a handler's recipe list
+
+The Processing Handler's screen looked it up again for every recipe on it.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerServerLogic.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerServerLogic.kt
+index b0b56f24edb869a0641e9d0e70808a1a63c6959c..5e3c8978c2d05281ce2821f5eae6d4a45b71d94e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerServerLogic.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerServerLogic.kt
+@@ -78,7 +78,7 @@ object ProcessingHandlerServerLogic {
+         val match = parentSnapshot.processingApis
+             .flatMap { it.apis }
+             .firstOrNull { it.name == apiName } ?: return
+-        if (isSetClaimedByOther(level, self, apiName)) return
++        if (claimedBy(level, self, apiName, parentSnapshot) != null) return
+         self.bindToProcessingSet(apiName, match.inputs)
+     }
+ 
+@@ -96,7 +96,7 @@ object ProcessingHandlerServerLogic {
+         val allOnNetwork = parentSnapshot.processingApis.flatMap { it.apis }
+         val available = allOnNetwork
+             .filter { it.name != entity.processingApiName }
+-            .filter { !isSetClaimedByOther(level, entity, it.name) }
++            .filter { claimedBy(level, entity, it.name, parentSnapshot) == null }
+             .map { ProcessingHandlerOpenData.AvailableSet(it.name, it.inputs, it.outputs) }
+         val boundOnNetwork = allOnNetwork.firstOrNull { it.name == entity.processingApiName }
+         val boundSet = boundOnNetwork?.let {

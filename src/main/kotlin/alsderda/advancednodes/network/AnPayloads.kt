@@ -1,14 +1,24 @@
 package alsderda.advancednodes.network
 
 import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.card.CraftingCardSettings
+import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.screen.RecipeTagSuggestions
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import alsderda.advancednodes.stock.StockAction
+import alsderda.advancednodes.stock.StockRules
+import alsderda.advancednodes.stock.StockView
 import alsderda.advancednodes.tag.RecipeTags
+import alsderda.advancednodes.terminal.EncodeRules
 import net.minecraft.core.BlockPos
 import net.minecraft.network.FriendlyByteBuf
+import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.codec.ByteBufCodecs
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 import net.minecraft.resources.Identifier
+import net.minecraft.world.item.ItemStack
 
 private fun <T : CustomPacketPayload> type(path: String): CustomPacketPayload.Type<T> =
     CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, path))
@@ -52,7 +62,7 @@ data class SetDistributedPayload(val pos: BlockPos, val enabled: Boolean) : Cust
     override fun type() = TYPE
 }
 
-/** C2S: set how many recipes an Advanced Multi-Processing Handler runs at once, by [alsderda.advancednodes.handler.ParallelMode.id]. */
+/** C2S: set how many recipes an Advanced Multi-Processing Handler runs at once, by [ParallelMode.id]. */
 data class SetParallelModePayload(val pos: BlockPos, val modeId: Int) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<SetParallelModePayload> = type("handler_set_parallel_mode")
@@ -134,8 +144,8 @@ data class RequestTerminalTagsPayload(val containerId: Int) : CustomPacketPayloa
 data class TerminalTagsPayload(val containerId: Int, val tags: List<String>) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<TerminalTagsPayload> = type("terminal_tags")
-        private val TAGS = net.minecraft.network.codec.ByteBufCodecs.stringUtf8(RecipeTags.MAX_LENGTH)
-            .apply(net.minecraft.network.codec.ByteBufCodecs.list(RecipeTags.MAX_SUGGESTIONS))
+        private val TAGS = ByteBufCodecs.stringUtf8(RecipeTags.MAX_LENGTH)
+            .apply(ByteBufCodecs.list(RecipeTags.MAX_SUGGESTIONS))
         val CODEC: StreamCodec<FriendlyByteBuf, TerminalTagsPayload> = CustomPacketPayload.codec(
             { p, buf -> buf.writeVarInt(p.containerId); TAGS.encode(buf, p.tags) },
             { buf -> TerminalTagsPayload(buf.readVarInt(), TAGS.decode(buf)) },
@@ -160,8 +170,8 @@ data class EncodeCraftingPayload(val containerId: Int) : CustomPacketPayload {
  *  is the recipe's count for that slot, sent apart since it may exceed a stack. */
 data class EncodeProcessingPayload(
     val containerId: Int,
-    val inputs: List<net.minecraft.world.item.ItemStack>,
-    val outputs: List<net.minecraft.world.item.ItemStack>,
+    val inputs: List<ItemStack>,
+    val outputs: List<ItemStack>,
     /** Which outputs the machine only sometimes makes, by slot. */
     val optional: BooleanArray,
     val recipeTag: String,
@@ -169,25 +179,25 @@ data class EncodeProcessingPayload(
     companion object {
         val TYPE: CustomPacketPayload.Type<EncodeProcessingPayload> = type("terminal_encode_processing")
 
-        private fun writeStacks(buf: net.minecraft.network.RegistryFriendlyByteBuf, stacks: List<net.minecraft.world.item.ItemStack>) {
+        private fun writeStacks(buf: RegistryFriendlyByteBuf, stacks: List<ItemStack>) {
             buf.writeVarInt(stacks.size)
             for (s in stacks) {
-                net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, if (s.isEmpty) s else s.copyWithCount(1))
+                ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, if (s.isEmpty) s else s.copyWithCount(1))
                 buf.writeVarInt(if (s.isEmpty) 0 else s.count)
             }
         }
 
-        private fun readStacks(buf: net.minecraft.network.RegistryFriendlyByteBuf, max: Int): List<net.minecraft.world.item.ItemStack> {
+        private fun readStacks(buf: RegistryFriendlyByteBuf, max: Int): List<ItemStack> {
             val n = buf.readVarInt()
             if (n < 0 || n > max) throw IllegalArgumentException("too many stacks: $n")
             return List(n) {
-                val s = net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.decode(buf)
+                val s = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf)
                 val count = buf.readVarInt()
-                if (s.isEmpty || count <= 0) net.minecraft.world.item.ItemStack.EMPTY else s.copyWithCount(count)
+                if (s.isEmpty || count <= 0) ItemStack.EMPTY else s.copyWithCount(count)
             }
         }
 
-        val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, EncodeProcessingPayload> = CustomPacketPayload.codec(
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, EncodeProcessingPayload> = CustomPacketPayload.codec(
             { p, buf ->
                 buf.writeVarInt(p.containerId)
                 writeStacks(buf, p.inputs)
@@ -200,9 +210,9 @@ data class EncodeProcessingPayload(
             { buf ->
                 EncodeProcessingPayload(
                     buf.readVarInt(),
-                    readStacks(buf, alsderda.advancednodes.terminal.EncodeRules.INPUTS),
-                    readStacks(buf, alsderda.advancednodes.terminal.EncodeRules.OUTPUTS),
-                    buf.readVarInt().let { mask -> BooleanArray(alsderda.advancednodes.terminal.EncodeRules.OUTPUTS) { mask and (1 shl it) != 0 } },
+                    readStacks(buf, EncodeRules.INPUTS),
+                    readStacks(buf, EncodeRules.OUTPUTS),
+                    buf.readVarInt().let { mask -> BooleanArray(EncodeRules.OUTPUTS) { mask and (1 shl it) != 0 } },
                     buf.readUtf(MAX_TAG_WIRE),
                 )
             },
@@ -226,28 +236,28 @@ data class OpenNodeCardPayload(val containerId: Int, val slot: Int) : CustomPack
 }
 
 /** C2S: all settings of the Crafting Card whose screen [containerId] is open. */
-data class SetCraftingCardPayload(val containerId: Int, val settings: alsderda.advancednodes.card.CraftingCardSettings) : CustomPacketPayload {
+data class SetCraftingCardPayload(val containerId: Int, val settings: CraftingCardSettings) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<SetCraftingCardPayload> = type("crafting_card_settings")
         val CODEC: StreamCodec<FriendlyByteBuf, SetCraftingCardPayload> = CustomPacketPayload.codec(
-            { p, buf -> buf.writeVarInt(p.containerId); alsderda.advancednodes.card.CraftingCardSettings.STREAM_CODEC.encode(buf, p.settings) },
-            { buf -> SetCraftingCardPayload(buf.readVarInt(), alsderda.advancednodes.card.CraftingCardSettings.STREAM_CODEC.decode(buf)) },
+            { p, buf -> buf.writeVarInt(p.containerId); CraftingCardSettings.STREAM_CODEC.encode(buf, p.settings) },
+            { buf -> SetCraftingCardPayload(buf.readVarInt(), CraftingCardSettings.STREAM_CODEC.decode(buf)) },
         )
     }
     override fun type() = TYPE
 }
 
 /** C2S: all settings of the Advanced Transfer Card whose screen [containerId] is open. */
-data class SetTransferCardPayload(val containerId: Int, val settings: alsderda.advancednodes.card.TransferSettings, val channel: Int) : CustomPacketPayload {
+data class SetTransferCardPayload(val containerId: Int, val settings: TransferSettings, val channel: Int) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<SetTransferCardPayload> = type("transfer_card_settings")
-        val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, SetTransferCardPayload> = CustomPacketPayload.codec(
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, SetTransferCardPayload> = CustomPacketPayload.codec(
             { p, buf ->
                 buf.writeVarInt(p.containerId)
-                alsderda.advancednodes.card.TransferSettings.STREAM_CODEC.encode(buf, p.settings)
+                TransferSettings.STREAM_CODEC.encode(buf, p.settings)
                 buf.writeVarInt(p.channel + 1)
             },
-            { buf -> SetTransferCardPayload(buf.readVarInt(), alsderda.advancednodes.card.TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1) },
+            { buf -> SetTransferCardPayload(buf.readVarInt(), TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1) },
         )
     }
     override fun type() = TYPE
@@ -256,35 +266,35 @@ data class SetTransferCardPayload(val containerId: Int, val settings: alsderda.a
 // ---- Stock Manager -----------------------------------------------------------
 
 /** S2C: the groups of the Stock Manager screen [containerId], when they or their stock changed. */
-data class StockViewPayload(val containerId: Int, val view: alsderda.advancednodes.stock.StockView) : CustomPacketPayload {
+data class StockViewPayload(val containerId: Int, val view: StockView) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<StockViewPayload> = type("stock_view")
-        val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, StockViewPayload> = CustomPacketPayload.codec(
-            { p, buf -> buf.writeVarInt(p.containerId); alsderda.advancednodes.stock.StockView.STREAM_CODEC.encode(buf, p.view) },
-            { buf -> StockViewPayload(buf.readVarInt(), alsderda.advancednodes.stock.StockView.STREAM_CODEC.decode(buf)) },
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, StockViewPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); StockView.STREAM_CODEC.encode(buf, p.view) },
+            { buf -> StockViewPayload(buf.readVarInt(), StockView.STREAM_CODEC.decode(buf)) },
         )
     }
     override fun type() = TYPE
 }
 
-/** C2S: a change made in the Stock Manager screen [containerId], see [alsderda.advancednodes.stock.StockAction].
+/** C2S: a change made in the Stock Manager screen [containerId], see [StockAction].
  *  [number] is the stock amount, or the number of CPUs. */
 data class StockActionPayload(
     val containerId: Int,
-    val action: alsderda.advancednodes.stock.StockAction,
+    val action: StockAction,
     val group: Int = 0,
     val name: String = "",
     val number: Int = 0,
     val batch: Int = 0,
-    val items: List<net.minecraft.world.item.ItemStack> = emptyList(),
+    val items: List<ItemStack> = emptyList(),
 ) : CustomPacketPayload {
     companion object {
         private const val MAX_NAME = 64
-        private val ITEMS = net.minecraft.world.item.ItemStack.STREAM_CODEC.apply(
-            net.minecraft.network.codec.ByteBufCodecs.list(alsderda.advancednodes.stock.StockRules.MAX_ITEMS),
+        private val ITEMS = ItemStack.STREAM_CODEC.apply(
+            ByteBufCodecs.list(StockRules.MAX_ITEMS),
         )
         val TYPE: CustomPacketPayload.Type<StockActionPayload> = type("stock_action")
-        val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, StockActionPayload> = CustomPacketPayload.codec(
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, StockActionPayload> = CustomPacketPayload.codec(
             { p, buf ->
                 buf.writeVarInt(p.containerId)
                 buf.writeEnum(p.action)
@@ -296,7 +306,7 @@ data class StockActionPayload(
             },
             { buf ->
                 StockActionPayload(
-                    buf.readVarInt(), buf.readEnum(alsderda.advancednodes.stock.StockAction::class.java), buf.readVarInt(), buf.readUtf(MAX_NAME),
+                    buf.readVarInt(), buf.readEnum(StockAction::class.java), buf.readVarInt(), buf.readUtf(MAX_NAME),
                     buf.readVarInt(), buf.readVarInt(), ITEMS.decode(buf),
                 )
             },

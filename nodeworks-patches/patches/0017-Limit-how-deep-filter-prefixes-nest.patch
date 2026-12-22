@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:20:25 +0100
+Subject: [PATCH] Limit how deep filter prefixes nest
+
+A filter made of thousands of `$item:` prefixes could overflow the server thread's stack. More than
+four in a row is now an invalid filter.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
+index 1961f74a33b13d6f45203ba82d708b0e7b1dfc86..5939b599df400c36c82ac127c59b4869fc1fbf46 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
+@@ -81,15 +81,25 @@ sealed class FilterRule {
+         /** Parse a filter string. [registries] is required to resolve the
+          *  component patch when the string contains `[...]`. Pass a vanilla
+          *  registry access from the level (`level.registryAccess()`). */
+-        fun parse(filter: String, registries: HolderLookup.Provider): FilterRule {
++        fun parse(filter: String, registries: HolderLookup.Provider): FilterRule = parse(filter, registries, 0)
++
++        /** Kind sigils nest at most this deep. Deeper is never meaningful, and unbounded
++         *  recursion on a crafted string would overflow the server thread's stack. */
++        private const val MAX_SIGIL_DEPTH = 4
++
++        private fun parse(filter: String, registries: HolderLookup.Provider, depth: Int): FilterRule {
+             if (filter.isEmpty()) return Any
+ 
+             // Kind sigil. Strips and recurses on the inner string.
+-            when {
+-                filter.startsWith("\$item:") ->
+-                    return Kinded(ResourceKind.ITEM, parse(filter.removePrefix("\$item:"), registries))
+-                filter.startsWith("\$fluid:") ->
+-                    return Kinded(ResourceKind.FLUID, parse(filter.removePrefix("\$fluid:"), registries))
++            val sigilKind = when {
++                filter.startsWith("\$item:") -> ResourceKind.ITEM
++                filter.startsWith("\$fluid:") -> ResourceKind.FLUID
++                else -> null
++            }
++            if (sigilKind != null) {
++                if (depth >= MAX_SIGIL_DEPTH) return Invalid(filter, "too many kind prefixes")
++                val prefix = if (sigilKind == ResourceKind.ITEM) "\$item:" else "\$fluid:"
++                return Kinded(sigilKind, parse(filter.removePrefix(prefix), registries, depth + 1))
+             }
+ 
+             if (filter == "*") return Any
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/preset/RuleSetExactItemsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/preset/RuleSetExactItemsTest.kt
+index a93f5ea1b8e9e295dd24c44fd0a6cea39ba42b79..be5050c80a53e2be9cf50da21f03d848bce7b853 100644
+--- a/common/src/test/kotlin/damien/nodeworks/script/preset/RuleSetExactItemsTest.kt
++++ b/common/src/test/kotlin/damien/nodeworks/script/preset/RuleSetExactItemsTest.kt
+@@ -88,7 +88,7 @@ class RuleSetExactItemsTest {
+     }
+ 
+     @Test
+-    fun plainIdsAndNestedSigils() {
++    fun plainIdsAndSigilsUpToTheLimit() {
+         assertEquals(setOf("minecraft:cobblestone"), ids("minecraft:cobblestone"))
+         // Not resolved here: matching compares the full registry key, so exactItems drops it.
+         assertEquals(setOf("cobblestone"), ids("cobblestone"))
+@@ -97,6 +97,13 @@ class RuleSetExactItemsTest {
+         }
+     }
+ 
++    @Test
++    fun pastTheSigilLimitTheRuleMatchesNothing() {
++        val rule = parse("\$item:".repeat(5) + "minecraft:cobblestone")
++        assertEquals(emptySet<String>(), RuleSet.exactItemIds(listOf(rule)))
++        assertEquals(setOf("minecraft:dirt"), ids("\$item:".repeat(9) + "minecraft:cobblestone", "minecraft:dirt"))
++    }
++
+     @Test
+     fun fluidAndInvalidRulesAddNoItem() {
+         assertEquals(emptySet<String>(), ids("\$fluid:minecraft:water"))
