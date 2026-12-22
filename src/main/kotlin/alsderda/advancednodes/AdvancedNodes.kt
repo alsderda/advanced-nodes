@@ -1,5 +1,6 @@
 package alsderda.advancednodes
 
+import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.config.AnConfig
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
@@ -134,7 +135,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
      *  before the block does. */
     private fun onRightClickBlock(event: PlayerInteractEvent.RightClickBlock) {
         if (event.itemStack.item !is AdvancedUpgradeItem) return
-        val id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(event.level.getBlockState(event.pos).block).toString()
+        val id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(event.level.getBlockState(AdvancedAntenna.base(event.level, event.pos)).block).toString()
         if (MigrationRules.targetFor(id) == null) return
         val context = net.minecraft.world.item.context.UseOnContext(event.entity, event.hand, event.hitVec)
         val result = event.itemStack.useOn(context)
@@ -143,7 +144,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
     }
 
     private fun registerPayloads(event: RegisterPayloadHandlersEvent) {
-        val registrar = event.registrar("2")
+        val registrar = event.registrar("3")
 
         registrar.playToServer(ToggleTagPayload.TYPE, ToggleTagPayload.CODEC) { payload, context ->
             context.enqueueWork {
@@ -175,6 +176,16 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
             context.enqueueWork {
                 AdvancedProcessingSet.applyTag(context.player(), payload.containerId, payload.recipeTag)
             }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.RequestTerminalTagsPayload.TYPE, alsderda.advancednodes.network.RequestTerminalTagsPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val player = context.player() as? ServerPlayer ?: return@enqueueWork
+                val tags = alsderda.advancednodes.terminal.AdvancedTerminal.knownTags(player, payload.containerId) ?: return@enqueueWork
+                context.reply(alsderda.advancednodes.network.TerminalTagsPayload(payload.containerId, tags))
+            }
+        }
+        registrar.playToClient(alsderda.advancednodes.network.TerminalTagsPayload.TYPE, alsderda.advancednodes.network.TerminalTagsPayload.CODEC) { payload, context ->
+            context.enqueueWork { alsderda.advancednodes.client.AdvancedTerminalClient.showTags(payload) }
         }
         registrar.playToServer(alsderda.advancednodes.network.EncodeCraftingPayload.TYPE, alsderda.advancednodes.network.EncodeCraftingPayload.CODEC) { payload, context ->
             context.enqueueWork {

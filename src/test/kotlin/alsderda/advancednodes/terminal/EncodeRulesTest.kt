@@ -8,28 +8,37 @@ import org.junit.jupiter.api.Test
 
 /** What the Advanced Terminal accepts from a client before it writes a recipe. */
 class EncodeRulesTest {
-    private val oneInput = listOf(1) + List(8) { 0 }
+    private val oneInput = listOf(1) + List(EncodeRules.INPUTS - 1) { 0 }
+    private fun outputs(vararg counts: Int) = counts.toList() + List(EncodeRules.OUTPUTS - counts.size) { 0 }
+    private fun chance(vararg on: Boolean) = on.toList() + List(EncodeRules.OUTPUTS - on.size) { false }
 
     @Test
     fun aProcessingRecipeNeedsBothSides() {
-        assertEquals(Check.Ok, EncodeRules.checkProcessing(oneInput, listOf(1, 0, 0)))
-        assertTrue(EncodeRules.checkProcessing(oneInput, listOf(0, 0, 0)) is Check.Refused)
-        assertTrue(EncodeRules.checkProcessing(List(9) { 0 }, listOf(1, 0, 0)) is Check.Refused)
+        assertEquals(Check.Ok, EncodeRules.checkProcessing(oneInput, outputs(1)))
+        assertTrue(EncodeRules.checkProcessing(oneInput, outputs(0)) is Check.Refused)
+        assertTrue(EncodeRules.checkProcessing(List(EncodeRules.INPUTS) { 0 }, outputs(1)) is Check.Refused)
+    }
+
+    @Test
+    fun everySlotOfTheEditorCanBeUsed() {
+        assertEquals(27, EncodeRules.INPUTS)
+        assertEquals(9, EncodeRules.OUTPUTS)
+        assertEquals(Check.Ok, EncodeRules.checkProcessing(List(27) { 1 }, List(9) { 1 }))
     }
 
     @Test
     fun badShapesAndCountsAreRefused() {
-        assertTrue(EncodeRules.checkProcessing(listOf(1), listOf(1, 0, 0)) is Check.Refused)
+        assertTrue(EncodeRules.checkProcessing(listOf(1), outputs(1)) is Check.Refused)
         assertTrue(EncodeRules.checkProcessing(oneInput, listOf(1)) is Check.Refused)
-        assertTrue(EncodeRules.checkProcessing(oneInput, listOf(EncodeRules.MAX_COUNT + 1, 0, 0)) is Check.Refused)
-        assertTrue(EncodeRules.checkProcessing(oneInput, listOf(-1, 1, 0)) is Check.Refused)
-        assertEquals(Check.Ok, EncodeRules.checkProcessing(oneInput, listOf(EncodeRules.MAX_COUNT, 0, 0)))
+        assertTrue(EncodeRules.checkProcessing(oneInput, outputs(EncodeRules.MAX_COUNT + 1)) is Check.Refused)
+        assertTrue(EncodeRules.checkProcessing(oneInput, outputs(-1, 1)) is Check.Refused)
+        assertEquals(Check.Ok, EncodeRules.checkProcessing(oneInput, outputs(EncodeRules.MAX_COUNT)))
     }
 
     @Test
     fun oneOutputHasToBeCertain() {
-        assertTrue(EncodeRules.checkProcessing(oneInput, listOf(1, 0, 0), listOf(true, false, false)) is Check.Refused)
-        assertEquals(Check.Ok, EncodeRules.checkProcessing(oneInput, listOf(1, 1, 0), listOf(false, true, false)))
+        assertTrue(EncodeRules.checkProcessing(oneInput, outputs(1), chance(true)) is Check.Refused)
+        assertEquals(Check.Ok, EncodeRules.checkProcessing(oneInput, outputs(1, 1), chance(false, true)))
     }
 
     @Test

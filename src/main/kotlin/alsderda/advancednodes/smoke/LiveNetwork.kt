@@ -19,6 +19,8 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.Blocks
 import java.util.function.BooleanSupplier
+import net.minecraft.world.level.block.ChestBlock
+import net.minecraft.world.level.block.state.properties.ChestType
 
 /**
  * A small working network for checks that need the game to run: a controller, a storage
@@ -62,6 +64,43 @@ internal class LiveNetwork(private val server: MinecraftServer, val level: Serve
     }
 
     fun placeCpu() = SmokeScenarios.place(level, origin.east(4), ModBlocks.CRAFTING_CORE.defaultBlockState())
+
+    fun reloadCpu() = reload(origin.east(4))
+
+    /** As when the chunk of the block at [pos] unloads and loads again. */
+    fun reload(pos: BlockPos) {
+        val old = level.getBlockEntity(pos)!!
+        val saved = old.saveWithFullMetadata(level.registryAccess())
+        old.onChunkUnloaded()
+        level.getChunkAt(pos).removeBlockEntity(pos)
+        level.setBlockEntity(net.minecraft.world.level.block.entity.BlockEntity.loadStatic(pos, level.getBlockState(pos), saved, level.registryAccess())!!)
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+    }
+
+    private val secondNode = origin.east().south()
+
+    /** A double chest as storage, with a Storage Card on both halves. */
+    fun doubleChest() {
+        val chest = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.EAST)
+        level.removeBlock(storagePos, false)
+        SmokeScenarios.place(level, secondNode, ModBlocks.NODE.defaultBlockState())
+        SmokeScenarios.place(level, storagePos, chest.setValue(ChestBlock.TYPE, ChestType.LEFT))
+        SmokeScenarios.place(level, secondNode.above(), chest.setValue(ChestBlock.TYPE, ChestType.RIGHT))
+        (level.getBlockEntity(secondNode) as NodeBlockEntity).setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        run(5)
+    }
+
+    /** Back to the one barrel. */
+    fun singleBarrel() {
+        for (at in listOf(secondNode.above(), storagePos)) {
+            (level.getBlockEntity(at) as Container).clearContent()
+            level.removeBlock(at, false)
+        }
+        level.removeBlock(secondNode, false)
+        SmokeScenarios.place(level, storagePos, Blocks.BARREL.defaultBlockState())
+        run(5)
+    }
 
     fun keepLoaded(on: Boolean) {
         val chunk = ChunkPos.containing(origin)

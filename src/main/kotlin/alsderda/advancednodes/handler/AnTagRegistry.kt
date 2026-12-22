@@ -57,6 +57,11 @@ object AnTagRegistry {
         BlockHandlerRegistryAccessor.advancedNodesByNetwork()[networkId]?.get(apiName)
     }
 
+    /** Whether a Handler other than the one at [pos] has [apiName], by name or by its tag. */
+    fun heldElsewhere(networkId: UUID?, apiName: String, pos: BlockPos): Boolean = synchronized(BlockHandlerRegistry) {
+        (findBound(networkId, apiName) ?: findDerived(networkId, apiName)).let { it != null && it != pos }
+    }
+
     /** [bound] (Nodeworks' entries for [networkId]) with the tag claims under them. */
     fun merged(networkId: UUID?, bound: Map<String, BlockPos>): Map<String, BlockPos> = synchronized(BlockHandlerRegistry) {
         val derived = networkId?.let { byNetwork[it] } ?: return bound

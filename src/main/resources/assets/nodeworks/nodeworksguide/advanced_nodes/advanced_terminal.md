@@ -30,17 +30,20 @@ The items in the grid stay where they are.
 
 ## Saving a processing recipe
 
-Click the **Processing** tab. The crafting grid becomes nine inputs and three outputs
-that only show items:
+Click the **Processing** tab. The crafting grid becomes up to 27 inputs and nine outputs
+that only show items, three rows at a time:
 
 - Click with an item to set it, right-click to add one
 - Click with an empty hand to clear it, right-click to take one away
-- Scroll to change the count
+- Scroll over an item to change its count
+- Scroll anywhere else there, or drag the bar, to reach the other rows
 - Middle-click an output the machine only sometimes makes
 
-With JEI, the **+** on any recipe fills the slots.
+With JEI, the **+** on any recipe fills the slots. You can also drag items from JEI into
+them. Dropping the same item on a slot again adds one.
 
-Use the name tag button to set a recipe tag, then click the checkmark. This uses one blank
+Use the name tag button to set a recipe tag. It suggests the tags already on the network
+and on sets you carry. Then click the checkmark. This uses one blank
 [Advanced Processing Set](./advanced_processing_set.md) and stores it in
 [Advanced Processing Storage](./advanced_processing_storage.md).
 

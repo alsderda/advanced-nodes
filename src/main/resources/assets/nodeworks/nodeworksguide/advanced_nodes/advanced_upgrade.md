@@ -13,8 +13,8 @@ item_ids:
 <ItemImage id="advanced_nodes:advanced_upgrade" scale="2" />
 
 Use one kit on a placed <ItemLink id="node" />, <ItemLink id="processing_storage" />,
-<ItemLink id="instruction_storage" />, <ItemLink id="multi_processing_handler" /> or
-<ItemLink id="inventory_terminal" />. It keeps its contents, links and settings. You can also craft the kit with an unplaced block.
+<ItemLink id="instruction_storage" />, <ItemLink id="multi_processing_handler" />,
+<ItemLink id="inventory_terminal" /> or <ItemLink id="broadcast_antenna" />. It keeps its contents, links and settings. You can also craft the kit with an unplaced block.
 The kit takes a netherite ingot and four celestine shards.
 
 <Recipe id="advanced_nodes:advanced_upgrade" />

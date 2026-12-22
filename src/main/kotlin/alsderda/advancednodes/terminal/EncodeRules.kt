@@ -2,12 +2,14 @@ package alsderda.advancednodes.terminal
 
 /**
  * The shape of a processing recipe the Advanced Terminal's Processing tab can write, kept
- * free of Minecraft so it can be tested: nine inputs and three outputs at most, each with
- * a count, and at least one of each.
+ * free of Minecraft so it can be tested: as many inputs and outputs as
+ * the Processing Set editor has, each with a count, and at least one of each.
  */
 object EncodeRules {
-    const val INPUTS = 9
-    const val OUTPUTS = 3
+    const val COLUMNS = 3
+    const val ROWS = 9
+    const val INPUTS = COLUMNS * ROWS
+    const val OUTPUTS = ROWS
     /** The Processing Set editor's own per-slot cap. */
     const val MAX_COUNT = Short.MAX_VALUE.toInt()
 

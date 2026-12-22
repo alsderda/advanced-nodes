@@ -72,6 +72,7 @@ object SmokeScenarios {
             scenario("reload") { reloadCheck(level, persisted) }
             scenario("node reload") { NodeChecks.reloaded(level, base.offset(0, 0, 40)) }
             scenario("terminal reload") { TerminalChecks.reloaded(level, base.offset(0, 0, 28)) }
+            scenario("antenna reload") { AntennaChecks.reloaded(level, base.offset(0, 0, 88)) }
             scenario("running order reload") { StockChecks.reloaded(server, level, base.offset(0, 0, 72)) }
         } else {
             scenario("set edit keeps foreign keys") { setEditKeepsTag(level) }
@@ -83,10 +84,13 @@ object SmokeScenarios {
             scenario("inline recipe tags") { recipeTagMenu(level) }
             scenario("ghost slots") { TerminalChecks.ghostSlots() }
             scenario("advanced terminal") { TerminalChecks.run(level, base.offset(0, 0, 28)) }
+            scenario("ordering a new recipe") { TerminalChecks.orderNewRecipe(server, level, base.offset(0, 0, 96)) }
             scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }
             scenario("transfer card") { TransferChecks.run(server, level, base.offset(0, 0, 48)) }
             scenario("crafting card") { CraftingCardChecks.run(server, level, base.offset(0, 0, 56)) }
             scenario("stock manager") { StockChecks.run(server, level, base.offset(0, 0, 64)) }
+            scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }
+            scenario("antenna reload setup") { AntennaChecks.leave(level, base.offset(0, 0, 88)) }
             scenario("storage and terminal upgrades") { simpleUpgrades(level, base.offset(0, 0, 34)) }
             scenario("legacy setup") { saveLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
@@ -236,6 +240,7 @@ object SmokeScenarios {
             AnBlocks.ADVANCED_INSTRUCTION_STORAGE to ModBlocks.INSTRUCTION_STORAGE,
             AnBlocks.ADVANCED_TERMINAL to ModBlocks.INVENTORY_TERMINAL,
             AnBlocks.ADVANCED_NODE to ModBlocks.NODE,
+            AnBlocks.ADVANCED_BROADCAST_ANTENNA to ModBlocks.BROADCAST_ANTENNA,
         ).withIndex()) {
             val (block, original) = pair
             val pos = base.east(index * 3)
@@ -452,6 +457,15 @@ object SmokeScenarios {
         val snapshot = NetworkDiscovery.discoverNetwork(level, rivalPos.relative(rival.entity.backFace))
         check("second handler is refused the tag", AdvancedHandlerServerLogic.tagClaimedBy(rival, "smelting", snapshot) != null)
         check("a free tag is not refused", AdvancedHandlerServerLogic.tagClaimedBy(rival, "blasting", snapshot) == null)
+
+        // Both have it anyway, as when two networks are joined: the first keeps it, and the other takes over from it.
+        rival.setBoundTag("smelting")
+        check("a tag another handler has gives nothing", rival.resolvedSetNames().isEmpty() && BlockHandlerRegistry.find(net, ironId) == handlerPos) { rival.resolvedSetNames() }
+        handler.setBoundTag("")
+        rival.refreshDerived(fresh = true)
+        check("the other handler takes over once it is free", BlockHandlerRegistry.find(net, ironId) == rivalPos) { BlockHandlerRegistry.find(net, ironId) }
+        rival.setBoundTag("")
+        handler.setBoundTag("smelting")
 
         // A name binding elsewhere wins over the tag.
         check("a name binding made elsewhere is accepted", named.bindSet(goldId))

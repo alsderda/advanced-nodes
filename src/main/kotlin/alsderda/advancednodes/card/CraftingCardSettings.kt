@@ -24,6 +24,8 @@ data class CraftingCardSettings(
     /** The sides of the block inputs go in and outputs come out, null for the one the card touches. */
     val insertFace: RelDir? = null,
     val extractFace: RelDir? = null,
+    /** Let several recipes run in the machine at once, as Nodeworks' Multi-Processing Handler can. */
+    val parallel: Boolean = false,
 ) {
     /** Brought into range, and without what the plain card can't do. */
     fun sane(advanced: Boolean): CraftingCardSettings {
@@ -43,8 +45,9 @@ data class CraftingCardSettings(
                 Codec.STRING.optionalFieldOf("tag", "").forGetter(CraftingCardSettings::tag),
                 Codec.STRING.optionalFieldOf("insert_face", "").forGetter { it.insertFace?.name.orEmpty() },
                 Codec.STRING.optionalFieldOf("extract_face", "").forGetter { it.extractFace?.name.orEmpty() },
-            ).apply(i) { recipes, tagMode, tag, insert, extract ->
-                CraftingCardSettings(recipes, tagMode, tag, FACES.firstOrNull { it.name == insert }, FACES.firstOrNull { it.name == extract }).sane(true)
+                Codec.BOOL.optionalFieldOf("parallel", false).forGetter(CraftingCardSettings::parallel),
+            ).apply(i) { recipes, tagMode, tag, insert, extract, parallel ->
+                CraftingCardSettings(recipes, tagMode, tag, FACES.firstOrNull { it.name == insert }, FACES.firstOrNull { it.name == extract }, parallel).sane(true)
             }
         }
 
@@ -56,13 +59,14 @@ data class CraftingCardSettings(
                 buf.writeUtf(s.tag, RecipeTags.MAX_LENGTH)
                 buf.writeVarInt((s.insertFace?.ordinal ?: -1) + 1)
                 buf.writeVarInt((s.extractFace?.ordinal ?: -1) + 1)
+                buf.writeBoolean(s.parallel)
             },
             { buf ->
                 val n = buf.readVarInt()
                 require(n in 0..MAX_RECIPES) { "too many recipes: $n" }
                 CraftingCardSettings(
                     List(n) { buf.readUtf(ProcessingHandlerOpenData.MAX_API_NAME) }, buf.readBoolean(), buf.readUtf(RecipeTags.MAX_LENGTH),
-                    FACES.getOrNull(buf.readVarInt() - 1), FACES.getOrNull(buf.readVarInt() - 1),
+                    FACES.getOrNull(buf.readVarInt() - 1), FACES.getOrNull(buf.readVarInt() - 1), buf.readBoolean(),
                 )
             },
         )

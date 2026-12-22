@@ -7,6 +7,7 @@ import alsderda.advancednodes.network.NetworkWalk
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
+import alsderda.advancednodes.screen.RecipeTagSuggestions
 import alsderda.advancednodes.storage.AdvancedStorage
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
@@ -15,6 +16,7 @@ import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.screen.InventoryTerminalMenu
 import net.minecraft.ChatFormatting
@@ -73,6 +75,13 @@ object AdvancedTerminal {
         return menu
     }
 
+    /** Nodeworks keeps a placed terminal's menu open however far its player goes. */
+    private fun inReach(player: ServerPlayer, menu: InventoryTerminalMenu): Boolean {
+        val source = (menu as InventoryTerminalMenuAccessor).advancedNodesSource() as? NodeBackedSource ?: return true
+        return player.level().dimension() == source.dimension && player.isWithinBlockInteractionRange(source.entryPoint, 4.0) &&
+            AnBlocks.isAdvancedTerminal(player.level().getBlockState(source.entryPoint).block)
+    }
+
     private fun network(player: ServerPlayer, menu: InventoryTerminalMenu): Pair<ServerLevel, NetworkSnapshot>? {
         val source = (menu as InventoryTerminalMenuAccessor).advancedNodesSource() ?: return null
         val level = player.level().server.getLevel(source.dimension) ?: return null
@@ -90,18 +99,24 @@ object AdvancedTerminal {
 
     fun encodeCrafting(player: ServerPlayer, containerId: Int) {
         val menu = openMenu(player, containerId) ?: return
-        val grid = List(9) { menu.craftingContainer.getItem(it).copyWithCount(1).takeIf { s -> !s.isEmpty } ?: ItemStack.EMPTY }
-        (EncodeRules.checkCrafting(grid.map { it.isEmpty }) as? EncodeRules.Check.Refused)?.let { return tell(player, it.reason, false) }
+        val laid = List(9) { menu.craftingContainer.getItem(it).copyWithCount(1).takeIf { s -> !s.isEmpty } ?: ItemStack.EMPTY }
+        (EncodeRules.checkCrafting(laid.map { it.isEmpty }) as? EncodeRules.Check.Refused)?.let { return tell(player, it.reason, false) }
+        if (!inReach(player, menu)) return tell(player, "The terminal is too far away", false)
         val (level, snapshot) = network(player, menu) ?: return tell(player, "The terminal is not connected to a network", false)
         val input = menu.craftingContainer.asCraftInput()
         val recipe = craftingCheck.getRecipeFor(input, level).orElse(null)
             ?: return tell(player, "No crafting recipe matches the grid", false)
         val output = recipe.value().assemble(input)
         if (output.isEmpty) return tell(player, "No crafting recipe matches the grid", false)
+        val grid = NeededData.of(laid, output) { trial ->
+            val changed = CraftingInput.of(3, 3, trial)
+            craftingCheck.getRecipeFor(changed, level).map { it.value().assemble(changed) }.orElse(ItemStack.EMPTY)
+        }
         val ids = InstructionSet.idsOf(grid)
         val outputId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(output.item).toString()
         val duplicate = snapshot.crafters.any { crafter ->
-            crafter.instructionSets.any { it.recipe == ids && it.outputItemId == outputId }
+            crafter.instructionSets.any { it.recipe == ids && it.outputItemId == outputId && it.outputComponents == output.componentsPatch &&
+                it.ingredients.zip(grid).all { (a, b) -> ItemStack.isSameItemSameComponents(a, b) } }
         }
         if (duplicate) return tell(player, "${output.hoverName.string} is already stored on this network", false)
 
@@ -125,11 +140,19 @@ object AdvancedTerminal {
 
     // ---- Processing ---------------------------------------------------------
 
+    /** The recipe tags to suggest in the open terminal, null when it isn't an advanced one. */
+    fun knownTags(player: ServerPlayer, containerId: Int): List<String>? {
+        val menu = openMenu(player, containerId) ?: return null
+        val (level, snapshot) = network(player, menu) ?: return null
+        return RecipeTagSuggestions.onNetwork(player, level, snapshot)
+    }
+
     fun encodeProcessing(player: ServerPlayer, containerId: Int, inputs: List<ItemStack>, outputs: List<ItemStack>, optional: BooleanArray, rawTag: String) {
         val menu = openMenu(player, containerId) ?: return
         val inCounts = inputs.map { if (it.isEmpty) 0 else it.count }
         val outCounts = outputs.map { if (it.isEmpty) 0 else it.count }
         (EncodeRules.checkProcessing(inCounts, outCounts, optional.toList()) as? EncodeRules.Check.Refused)?.let { return tell(player, it.reason, false) }
+        if (!inReach(player, menu)) return tell(player, "The terminal is too far away", false)
         val (level, snapshot) = network(player, menu) ?: return tell(player, "The terminal is not connected to a network", false)
         val registries = level.registryAccess()
 

@@ -15,10 +15,22 @@ Requires the alsderda Nodeworks fork ${nodeworks_fork_version} (tested at ${node
 [[mixins]]
 config = "advanced_nodes.mixins.json"
 
+# Lets the Advanced Broadcast Antenna answer as an AE2 Wireless Access Point.
+[[mixins]]
+config = "advanced_nodes.ae2.mixins.json"
+requiredMods = ["ae2"]
+
 [[dependencies.advanced_nodes]]
 modId = "nodeworks"
 type = "required"
 versionRange = "[${nodeworks_fork_version},)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.advanced_nodes]]
+modId = "ae2"
+type = "optional"
+versionRange = "[26.1,)"
 ordering = "AFTER"
 side = "BOTH"
 

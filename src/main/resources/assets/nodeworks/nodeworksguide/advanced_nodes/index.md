@@ -19,6 +19,8 @@ New Sets with that tag join automatically. Use an [Advanced Upgrade Kit](./advan
 to keep your existing blocks and settings.
 
 The [Stock Manager](./stock_manager.md) keeps items your network can craft in stock.
+The [Advanced Broadcast Antenna](./advanced_broadcast_antenna.md) links Building Gadgets and
+other items with AE2 support to your network.
 
 Advanced Nodes also picks the smallest idle CPU that fits each craft by default,
 leaving larger CPUs free for big orders.

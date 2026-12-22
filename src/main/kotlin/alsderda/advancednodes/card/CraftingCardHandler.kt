@@ -41,6 +41,10 @@ class CardHandlerPos(val machine: BlockPos, index: Int) : BlockPos(machine.x, ma
     lateinit var handler: CraftingCardHandler
         internal set
 
+    /** Only itself: the same machine position in another dimension is another card's. */
+    override fun equals(other: Any?): Boolean = if (other is CardHandlerPos) other === this else super.equals(other)
+    override fun hashCode(): Int = super.hashCode()
+
     override fun relative(direction: Direction): BlockPos = this
 
     private companion object {
@@ -52,7 +56,7 @@ class CardHandlerPos(val machine: BlockPos, index: Int) : BlockPos(machine.x, ma
  * A Crafting Card as Nodeworks sees it: a Processing Handler with one machine. It is never
  * placed in the world, and never saved. The card's node owns it, Nodeworks finds it through
  * the handler registry and [CardHandlerPos], and does all the crafting work as it does for
- * its own Handlers. One job runs through the card at a time.
+ * its own Handlers. One job runs through the card at a time, unless it is set to parallel.
  */
 class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val side: Direction, slot: Int, private val advanced: Boolean) :
     ProcessingHandlerBlockEntity(
@@ -71,7 +75,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     private var names: Set<String> = emptySet()
 
     override val singleBinding: Boolean get() = false
-    override val exclusiveUse: Boolean get() = true
+    override val exclusiveUse: Boolean get() = !settings.parallel
     override fun boundSetNames(): List<String> = if (settings.tagMode) emptyList() else names.toList()
     override fun derivedSetNames(): Collection<String> = if (settings.tagMode) names else emptyList()
     override fun handles(apiName: String): Boolean = apiName in names
@@ -94,6 +98,8 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
         if (level != null) this.level = level
         val id = if (works) node.networkId else null
         if (id == networkId) return
+        // What it handled before may be another handler's by now.
+        names = emptySet()
         // Taken out of the registries under the old id and put in under the new one.
         networkId = id
         if (id != null) refreshDerived(fresh = true) else AdvancedHandlerTracker.remove(this)
@@ -109,7 +115,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     override fun refreshDerived(fresh: Boolean) {
         val level = level as? ServerLevel ?: return
         val network = networkId ?: return
-        val elsewhere = { name: String -> AnTagRegistry.findBound(network, name).let { it != null && it != blockPos } }
+        val elsewhere = { name: String -> AnTagRegistry.heldElsewhere(network, name, blockPos) }
         val now = when {
             !settings.tagMode -> settings.recipes.filterNotTo(LinkedHashSet(), elsewhere)
             settings.tag.isEmpty() -> emptySet()

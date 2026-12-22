@@ -7,6 +7,7 @@ import damien.nodeworks.screen.CrystalBackedSource
 import damien.nodeworks.item.PortableInventoryTerminalItem
 import damien.nodeworks.item.PortableTerminalOpener
 import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NetworkSnapshot
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
@@ -38,9 +39,15 @@ data class RecipeTagSuggestions(
                 // Suggestions are a convenience, a lookup that fails must not stop the editor opening.
                 NONE
             }
-            val tags = (network.tags + carriedTags(player)).distinct().sorted().take(RecipeTags.MAX_SUGGESTIONS)
-            return network.copy(tags = tags)
+            return network.copy(tags = withCarried(network.tags, player))
         }
+
+        /** For an open terminal: the tags on its network, and on the sets the player carries. */
+        fun onNetwork(player: ServerPlayer, level: ServerLevel, snapshot: NetworkSnapshot): List<String> =
+            withCarried(NetworkTags.tagByName(level, snapshot).values, player)
+
+        private fun withCarried(tags: Collection<String>, player: ServerPlayer): List<String> =
+            (tags + carriedTags(player)).distinct().sorted().take(RecipeTags.MAX_SUGGESTIONS)
 
         /** Tags on the Processing Sets in the player's inventory, offhand included. */
         private fun carriedTags(player: ServerPlayer): List<String> {

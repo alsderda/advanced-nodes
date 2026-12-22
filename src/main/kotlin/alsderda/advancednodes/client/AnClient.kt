@@ -9,7 +9,9 @@ import damien.nodeworks.render.ProcessingHandlerRenderer
 import damien.nodeworks.render.ProcessingStorageRenderer
 import net.minecraft.client.Minecraft
 import net.neoforged.bus.api.IEventBus
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent
 import net.neoforged.neoforge.client.event.EntityRenderersEvent
+import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent
 
 /** Client wiring: screens, and Nodeworks' renderers on the Advanced block entities. */
@@ -17,10 +19,12 @@ object AnClient {
     fun register(modBus: IEventBus) {
         modBus.addListener(::onScreens)
         modBus.addListener(::onRenderers)
+        NeoForge.EVENT_BUS.addListener<ClientPlayerNetworkEvent.LoggingOut> { AdvancedTerminalClient.leftWorld() }
     }
 
     private fun onScreens(event: RegisterMenuScreensEvent) {
         event.register(AnMenus.ADVANCED_MULTI_PROCESSING_HANDLER) { menu, inventory, title -> AdvancedHandlerScreen(menu, inventory, title) }
+        event.register(AnMenus.ADVANCED_BROADCAST_ANTENNA) { menu, inventory, title -> AdvancedAntennaScreen(menu, inventory, title) }
         event.register(AnMenus.CRAFTING_CARD) { menu, inventory, title -> CraftingCardScreen(menu, inventory, title) }
         event.register(AnMenus.ADVANCED_TRANSFER_CARD) { menu, inventory, title -> AdvancedTransferCardScreen(menu, inventory, title) }
     }

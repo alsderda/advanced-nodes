@@ -16,22 +16,38 @@ Moves items between a block and the network's Storage Cards. It only fits in an
 [Advanced Node](./advanced_node.md), on the side facing the block. Right-click it there, or
 use it in your hand, to set it up. Sneak and use it to clear its settings.
 
-- **Insert** puts the items you list into the block, as many as fit.
-- **Extract** takes items out of the block. With no items listed it takes everything.
-- **Stock** keeps an amount of each listed item in the block. It never takes items out.
+- **Insert** works like an <ItemLink id="export_chest" />: it puts what the rules match into the
+  block, as much as fits.
+- **Extract** works like an <ItemLink id="import_chest" />, but takes from the block itself. With
+  no rules it takes everything. **Round-robin** spreads each stack over the Storage Cards.
+- **Stock** keeps an amount of each rule in the block. It never takes items out.
 
-For Insert and Stock, the button below the modes chooses where items come from. **Only from
-storage** uses what the network has. **Storage, craft what is missing** also orders the rest
-from a Crafting CPU. Insert orders the set amount at a time, Stock orders what it lacks. The
-result goes into storage first, and the card brings it over on its next run.
+The list takes up to 32 rules, the same as the chests: an item id, an item tag such as
+`#minecraft:logs`, everything from a mod such as `minecraft:*`, or a regex. Click **+ Add rule**
+and type, or put an item on the list from your hand, from JEI, or by shift-clicking it in your
+inventory. The field suggests tags as you type, and for an item it suggests that item's tags. An
+item without special data also matches ones that have some, such as damaged tools.
 
-Click a slot with an item, or shift-click an item in your inventory, to list it. Click it
-again to edit its amount, or scroll over it. Right-click removes it. An item without special
-data also matches ones that have some, such as damaged tools.
+In Stock each rule has its amount. A tag counts all its items together, so 64 of
+`#minecraft:logs` can be any mix of logs.
 
-- **Channel** limits which Storage Cards the card uses. With none set it uses all of them.
-- **Block side** picks another side of the block, such as the bottom of a furnace.
-- **Every** sets the ticks between runs. A card with nothing to do waits up to four times as long.
+For Insert and Stock, the button right of the modes sets whether items are crafted:
+
+- **Don't craft** only uses what is in storage.
+- **Craft missing** uses storage, and orders what it lacks from a Crafting CPU.
+- **Always craft** orders everything. What is in storage already stays there.
+
+Insert orders the set amount at a time, Stock orders what the block lacks, both only when the
+block has room for all of it. The result goes into storage first, and the card brings it over on
+its next run. Tags and patterns are never crafted, only taken from storage,
+so the list greys them out a little while crafting is on.
+
+The strip above the list has, from the left:
+
+- the channel, which limits the Storage Cards the card uses. With none set it uses all of them.
+- the side of the block to use, such as the bottom of a furnace.
+- redstone: ignored, only without a signal, or only with one. The signal goes to the node.
+- the ticks between runs. A card with nothing to do waits up to four times as long.
 
 The card never uses a Storage Card on the same block. If a craft can't start, its settings in
 the Advanced Node show why.

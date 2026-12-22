@@ -37,9 +37,11 @@ import damien.nodeworks.script.cpu.CpuRules
 import damien.nodeworks.script.cpu.Operation
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.Registries
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.chat.Component
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
@@ -66,7 +68,7 @@ internal object StockChecks {
     }
 
     fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
-        for (name in listOf("stock_manager", "crafting_card", "advanced_crafting_card", "advanced_transfer_card", "advanced_node", "advanced_terminal")) {
+        for (name in listOf("stock_manager", "advanced_broadcast_antenna", "crafting_card", "advanced_crafting_card", "advanced_transfer_card", "advanced_node", "advanced_terminal")) {
             val id = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath("advanced_nodes", name))
             check("the recipe $name loads", server.recipeManager.byKey(id).isPresent)
         }
@@ -168,6 +170,15 @@ internal object StockChecks {
 
         problems(net)
         shared(net)
+        exact(net)
+        entity.change(StockSettings())
+        net.doubleChest()
+        net.storage.setItem(0, ItemStack(PLANKS, 5))
+        entity.change(StockSettings(listOf(wood.copy(enabled = true, stock = 5))))
+        net.run(60)
+        check("a double chest with two Storage Cards counts once", entity.status(key(PLANKS))?.stored == 5L) { entity.status(key(PLANKS))?.stored }
+        entity.change(StockSettings())
+        net.singleBarrel()
         entity.change(StockSettings(listOf(wood.copy(enabled = true, stock = 12))))
 
         (net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity).setItem(0, ItemStack.EMPTY)
@@ -202,6 +213,50 @@ internal object StockChecks {
         net.level.removeBlock(cpu, false)
         check("a CPU broken during a craft is reported", net.runUntil(100) { title() == CraftProblems.title(CraftProblems.CPU_REMOVED) }) { told() }
         net.placeCpu()
+        net.run(40)
+        net.storage.setItem(0, ItemStack(LOG, 16))
+        keep(4)
+        check("an order runs before its group goes off", net.runUntil(200) { entity.running == 1 }) { told() }
+        entity.change(entity.settings.edit(1) { it.copy(enabled = false) })
+        net.level.removeBlock(cpu, false)
+        net.run(60)
+        check("an order of a group that is off is forgotten with its CPU", entity.running == 0) { "${entity.running} running" }
+        net.placeCpu()
+    }
+
+    /** A recipe for renamed planks comes before the one for planks. */
+    private fun exact(net: LiveNetwork) {
+        val entity = manager(net)
+        val instructions = net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity
+        val plain = instructions.getItem(0)
+        val renamed = ItemStack(PLANKS, 4).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("other")) }
+        val set = ItemStack(ModItems.INSTRUCTION_SET)
+        InstructionSet.setRecipe(set, listOf("minecraft:oak_log") + List(8) { "" }, "minecraft:oak_planks", outputCount = 4, outputStack = renamed)
+        instructions.setItem(0, set)
+        instructions.setItem(3, plain)
+        entity.change(StockSettings())
+        net.runUntil(4000) { plans(net).all { it.isEmpty() } }
+        fun found() = NetworkDiscovery.discoverNetwork(net.level, net.freePos).findInstructionSet("minecraft:oak_planks")?.instructionSet
+        check("the plain item's recipe goes first, from an old version", found()?.outputComponents?.isEmpty == true, ::found)
+        val known = ItemStack(ModItems.INSTRUCTION_SET)
+        InstructionSet.setRecipe(known, listOf("minecraft:oak_log") + List(8) { "" }, "minecraft:oak_planks", outputCount = 4, outputStack = ItemStack(PLANKS, 4))
+        instructions.setItem(3, known)
+        net.run(5)
+        check("the plain item's recipe goes first", found()?.let { it.outputKnown && it.outputComponents.isEmpty } == true, ::found)
+        instructions.setItem(0, plain)
+        net.run(5)
+        check("also before one from an old version", found()?.outputKnown == true, ::found)
+        instructions.setItem(0, set)
+        net.run(5)
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(LOG, 16))
+        entity.change(StockSettings(listOf(StockGroup(1, "Wood", stock = 8, batch = 4, items = listOf(key(PLANKS))))))
+        fun planks() = (0 until net.storage.containerSize).map(net.storage::getItem).filter { it.item === PLANKS }.map { it.hoverName.string to it.count }
+        val made = net.runUntil(6000) { net.storage.count(PLANKS) >= 8 && entity.running == 0 }
+        net.run(200)
+        check("and is what gets stocked", made && net.storage.count(PLANKS) == 8 && planks().none { it.first == "other" } && net.storage.count(LOG) == 14) { "${planks()}, ${net.storage.count(LOG)} logs" }
+        instructions.setItem(0, plain)
+        instructions.setItem(3, ItemStack.EMPTY)
     }
 
     /** Two orders at once want the same planks, of which there are only enough for one. More can be crafted. */

@@ -8,7 +8,8 @@ import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** The card slots of the node screen: add-on cards go only in an Advanced Node's. */
+/** The card slots of the node screen: add-on cards go only in an Advanced Node's, and one
+ *  card at a time, as Advanced Nodes' cards stack. */
 @Mixin(targets = "damien.nodeworks.screen.NodeSideScreenHandler$CardOnlySlot", remap = false)
 public abstract class NodeCardSlotMixin extends Slot {
 
@@ -19,5 +20,10 @@ public abstract class NodeCardSlotMixin extends Slot {
     @ModifyReturnValue(method = "mayPlace", at = @At("RETURN"))
     private boolean advancedNodes$fits(boolean original, ItemStack stack) {
         return original && NodeCardRules.fitsSlot(container, stack);
+    }
+
+    @Override
+    public int getMaxStackSize() {
+        return 1;
     }
 }

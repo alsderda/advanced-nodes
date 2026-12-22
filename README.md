@@ -18,12 +18,18 @@ that used to be built into the fork:
   without taking them out. Advanced Nodes' own cards only fit here.
 - **Crafting Card**: a Processing Handler for one machine in one card. Inputs go in and outputs
   come out on the side it touches. The **Advanced Crafting Card** can also handle recipes by
-  tag, and use a different side for each direction.
-- **Advanced Transfer Card**: Insert, Extract or Stock between a block and the network. Insert
-  and Stock can also order crafts for what storage lacks.
+  tag, use a different side for each direction, and run several recipes at once with
+  **Parallel**.
+- **Advanced Transfer Card**: Insert, Extract or Stock between a block and the network, with the
+  rule list, redstone and round-robin of the Export and Import Chests. Insert and Stock can also
+  order crafts for listed items, only what storage lacks or always.
 - **Stock Manager**: keeps craftable items in stock, in groups with their own amount, batch
   size and on/off switch. It uses no more Crafting CPUs at once than you allow. Its screen is
   the Inventory Terminal, with its layouts and sorting, and the groups right of the grid.
+- **Advanced Broadcast Antenna**: a Broadcast Antenna that other mods also take for an AE2
+  Wireless Access Point. Items that link to AE2 (Building Gadgets 2, the Logistics Networks
+  wrench) then use the Nodeworks network's storage and crafting, within the antenna's range.
+  Needs AE2 installed, nothing from it built.
 - **Advanced Multi-Processing Handler**:
   - **Tags mode**: takes every set with one tag, including sets added later.
   - **Parallel** controls how recipes overlap. **Off** runs one recipe at a time for the
@@ -88,6 +94,7 @@ J=-Pnodeworks_fork_jar=/path/to/nodeworks-0.11.3.jar
 rm -rf run/smoke/world run/smoke/.mixin.out
 ./gradlew runSmokeServer $J            # fresh world: in-world checks with both mods
 ./gradlew runSmokeServer $J            # again: reload checks on the same world
+                                       # add -Pae2 to load AE2 and check the antenna with it
 scripts/fork-only-smoke.sh --fresh /path/to/nodeworks-0.11.3.jar   # fork alone, new world
 scripts/fork-only-smoke.sh /path/to/nodeworks-0.11.3.jar           # fork alone, reload
 ```
@@ -99,14 +106,17 @@ in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They c
 - CPU order, on and off
 - survival mining speed, tool tier and actual block drops for the advanced blocks
 - set tooltips and set edits keeping tags
-- the Advanced Terminal saving crafting and processing recipes, and refusing bad ones
+- the Advanced Terminal saving crafting and processing recipes, refusing bad ones, and ordering a
+  recipe saved while it is open
 - configuring cards inside an Advanced Node, and dropping the edit when the card is gone
-- in a running network: the Advanced Transfer Card's modes, and it ordering a real craft
+- in a running network: the Advanced Transfer Card's modes, rules, redstone and round-robin, and it ordering a real craft
 - in a running network: real crafts through a Crafting Card, and through an Advanced one by
-  tag in a furnace, using two sides
+  tag in a furnace, using two sides, and two crafts at once with Parallel
 - in a running network: the Stock Manager's groups, its CPU limit and the problems it reports
 - in a running network: crafts taking their ingredients at the start, and giving them back when
   cancelled or when their CPU breaks
+- the Advanced Broadcast Antenna's upgrade, range and screen, and with `-Pae2` its items, fluids,
+  crafts and links through AE2's interfaces
 - storage, terminal, node and legacy-handler upgrades, the block entity type switch, and settings saved
   under the old keys
 - tag routing: resolution, duplicate claims, name bindings outranking tags, retag,
@@ -201,6 +211,10 @@ What was checked for the tested pair:
 - In a disposable client world, the inline tag field completed `sm` to `smelting` with Tab.
   The server saved the tag on close. A newly placed Advanced Handler switched from Recipes
   to Tags and saved a selected tag.
+
+- In a disposable client world with AE2 26.1.13-beta, Building Gadgets 2 26.1.2.4 and Logistics
+  Networks 1.14.0: a gadget and a wrench linked in the antenna's screen, the gadget built from
+  the network, and the wrench took items and had some crafted.
 
 Not yet verified in game:
 

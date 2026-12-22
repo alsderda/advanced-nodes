@@ -45,25 +45,13 @@ class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayl
         private const val TAG_BTN_SIZE = 14
         private const val TAG_BTN_GAP = 2
         private const val TAG_ROW_RIGHT = FRAME_W - 18
-        private const val SUGGEST_ROW_H = 11
-        private const val SUGGEST_VISIBLE = 6
-        private const val SUGGEST_BG = 0xF0101010.toInt()
-        private const val SUGGEST_BORDER = 0xFF555555.toInt()
-        private const val SUGGEST_SELECTED = 0xFF3A3A3A.toInt()
-        private const val SUGGEST_HEADER = 0xFF888888.toInt()
-        private const val TAG_HINT = 0xFF666666.toInt()
     }
     private var tagBox: EditBox? = null
-    /** The dropdown's rows for the current text, rebuilt as the player types. */
-    private var suggestionRows: List<String> = emptyList()
-    private var suggestionScroll = 0
-    /** The highlighted row for the arrow keys, -1 for none. */
-    private var suggestionSelected = -1
-    /** Closed by Escape, a pick or [+], reopened by typing. */
-    private var suggestionsDismissed = false
-    /** A press the dropdown took. Its release is swallowed too, or vanilla would treat
-     *  it as a slot click on the inventory under the list. */
-    private var swallowRelease = false
+    private val dropdown = TagDropdown(
+        font,
+        header = { if (tagSuggestions.found) "Network + inventory" else "From inventory" },
+        box = { tagBox },
+    ).also { it.known = tagSuggestions.tags }
 
     fun initBox(): EditBox {
         val tagBoxX = TAG_LABEL_X + font.width("Tag") + 4
@@ -82,12 +70,11 @@ class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayl
                     it.setValue(clean)
                     return@setResponder
                 }
-                suggestionsDismissed = false
-                refreshSuggestions(value)
+                dropdown.typed()
                 sendRecipeTag(value)
             }
         }
-        refreshSuggestions(recipeTag)
+        dropdown.typed()
         return tagBox!!
     }
     /** Right edge of the tag field: [+] always follows it, [?] too with no linked network. */
@@ -106,30 +93,6 @@ class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayl
         PlatformServices.clientNetworking.sendToServer(SetRecipeTagPayload(menu.containerId, tag))
     }
 
-    private fun refreshSuggestions(typed: String) {
-        suggestionRows = RecipeTags.suggest(tagSuggestions.tags, typed)
-        suggestionScroll = 0
-        suggestionSelected = -1
-    }
-
-    private fun suggestionsOpen(): Boolean =
-        tagBox?.isFocused == true && !suggestionsDismissed && suggestionRows.isNotEmpty()
-
-    /** The dropdown under the tag field: a header line naming the network, then rows. */
-    private fun suggestionBounds(): IntArray {
-        val box = tagBox ?: return intArrayOf(0, 0, 0, 0)
-        val rows = minOf(SUGGEST_VISIBLE, suggestionRows.size)
-        return intArrayOf(box.x - 1, box.y + box.height + 1, box.width + 2, (rows + 1) * SUGGEST_ROW_H + 2)
-    }
-
-    /** Puts [tag] in the field as typed text and closes the dropdown. */
-    private fun acceptTag(tag: String) {
-        val box = tagBox ?: return
-        box.setValue(RecipeTags.normalize(tag))
-        box.moveCursorToEnd(false)
-        suggestionsDismissed = true
-    }
-
     private fun unfocusTagBox() {
         val box = tagBox ?: return
         if (!box.isFocused) return
@@ -144,7 +107,7 @@ class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayl
         graphics.drawString(font, "Tag", leftPos + TAG_LABEL_X, y + (TAG_BTN_SIZE - font.lineHeight) / 2 + 1, LABEL_COLOR)
         tagBox?.let { box ->
             val overBox = mouseX in box.x until box.x + box.width && mouseY in box.y until box.y + box.height
-            if (overBox && !suggestionsOpen()) queueTooltip(
+            if (overBox && !dropdown.isOpen) queueTooltip(
                 "Recipe tag",
                 "A Multi-Processing Handler in Tags mode",
                 "handles every set with its tag.",
@@ -174,61 +137,12 @@ class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayl
     }
 
     /** Drawn after the slots and items so the list covers the inventory beneath it. */
-    private fun drawSuggestions(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
-        if (!suggestionsOpen()) return
-        val (sx, sy, sw, sh) = suggestionBounds().toList()
-        graphics.fill(sx, sy, sx + sw, sy + sh, SUGGEST_BORDER)
-        graphics.fill(sx + 1, sy + 1, sx + sw - 1, sy + sh - 1, SUGGEST_BG)
-        // Short, the list is only as wide as the field.
-        val header = if (tagSuggestions.found) "Network + inventory" else "From inventory"
-        graphics.drawString(font, font.plainSubstrByWidth(header, sw - 6), sx + 3, sy + 2, SUGGEST_HEADER)
-        val rows = minOf(SUGGEST_VISIBLE, suggestionRows.size)
-        for (i in 0 until rows) {
-            val idx = suggestionScroll + i
-            if (idx >= suggestionRows.size) break
-            val rowY = sy + 1 + (i + 1) * SUGGEST_ROW_H
-            val hover = mouseX in sx until sx + sw && mouseY in rowY until rowY + SUGGEST_ROW_H
-            if (hover || idx == suggestionSelected) graphics.fill(sx + 1, rowY, sx + sw - 1, rowY + SUGGEST_ROW_H, SUGGEST_SELECTED)
-            graphics.drawString(font, suggestionRows[idx], sx + 3, rowY + 2, WHITE)
-        }
-        if (suggestionRows.size > SUGGEST_VISIBLE) {
-            val more = "${suggestionScroll + 1}-${suggestionScroll + rows}/${suggestionRows.size}"
-            graphics.drawString(font, more, sx + sw - 3 - font.width(more), sy + 2, TAG_HINT)
-        }
-    }
-
-    /** The suggestion row under the mouse, or -1. */
-    private fun suggestionAt(mx: Int, my: Int): Int {
-        if (!suggestionsOpen()) return -1
-        val (sx, sy, sw, _) = suggestionBounds().toList()
-        if (mx !in sx until sx + sw) return -1
-        val row = (my - (sy + 1)) / SUGGEST_ROW_H - 1
-        if (my < sy + 1 + SUGGEST_ROW_H || row !in 0 until minOf(SUGGEST_VISIBLE, suggestionRows.size)) return -1
-        val idx = suggestionScroll + row
-        return if (idx < suggestionRows.size) idx else -1
-    }
-
-    private fun moveSuggestionSelection(delta: Int) {
-        if (suggestionRows.isEmpty()) return
-        val next = if (suggestionSelected < 0) (if (delta > 0) 0 else suggestionRows.size - 1)
-            else (suggestionSelected + delta).mod(suggestionRows.size)
-        suggestionSelected = next
-        if (next < suggestionScroll) suggestionScroll = next
-        if (next >= suggestionScroll + SUGGEST_VISIBLE) suggestionScroll = next - SUGGEST_VISIBLE + 1
-    }
-
     fun overlay(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
-        drawSuggestions(graphics, mouseX, mouseY)
+        dropdown.draw(graphics, mouseX, mouseY)
         if (tips.isNotEmpty()) graphics.renderComponentTooltip(font, tips, mouseX, mouseY)
     }
 
-    fun covers(mouseX: Int, mouseY: Int): Boolean {
-        if (suggestionsOpen()) {
-            val (sx, sy, sw, sh) = suggestionBounds().toList()
-            if (mouseX in sx until sx + sw && mouseY in sy until sy + sh) return true
-        }
-        return false
-    }
+    fun covers(mouseX: Int, mouseY: Int): Boolean = dropdown.covers(mouseX, mouseY)
 
     fun click(event: MouseButtonEvent): Boolean {
         val mouseX = event.mouseX
@@ -238,25 +152,13 @@ class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayl
         val my = mouseY.toInt()
 
         // The open dropdown sits over the inventory and takes clicks before anything under it.
-        val picked = suggestionAt(mx, my)
-        if (picked >= 0) {
-            acceptTag(suggestionRows[picked])
-            swallowRelease = true
-            return true
-        }
-        if (suggestionsOpen()) {
-            val (sx, sy, sw, sh) = suggestionBounds().toList()
-            if (mx in sx until sx + sw && my in sy until sy + sh) {
-                swallowRelease = true
-                return true
-            }
-        }
+        if (dropdown.click(mx, my)) return true
         val tagY = topPos + TAG_ROW_Y
         val tagPlusX = leftPos + plusButtonX()
         if (mx in tagPlusX until tagPlusX + TAG_BTN_SIZE && my in tagY until tagY + TAG_BTN_SIZE) {
             tagBox?.let { box ->
                 sendRecipeTag(box.value)
-                suggestionsDismissed = true
+                dropdown.dismiss()
                 unfocusTagBox()
             }
             return true
@@ -271,55 +173,30 @@ class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayl
                 box.setValue("")
                 return true
             }
-            if (!inBox) unfocusTagBox() else suggestionsDismissed = false
+            if (!inBox) unfocusTagBox() else dropdown.reopen()
         }
         return false
     }
 
-    fun release(): Boolean {
-        val consumed = swallowRelease
-        swallowRelease = false
-        return consumed
-    }
+    fun release(): Boolean = dropdown.release()
 
-    fun scroll(mouseX: Double, mouseY: Double, scrollY: Double): Boolean {
-        val mx = mouseX.toInt()
-        val my = mouseY.toInt()
-        if (suggestionsOpen()) {
-            val (sx, sy, sw, sh) = suggestionBounds().toList()
-            if (mx in sx until sx + sw && my in sy until sy + sh) {
-                val max = (suggestionRows.size - SUGGEST_VISIBLE).coerceAtLeast(0)
-                suggestionScroll = (suggestionScroll - scrollY.toInt().coerceIn(-1, 1)).coerceIn(0, max)
-                // A highlight scrolled out of view is dropped, Enter never picks what can't be seen.
-                if (suggestionSelected !in suggestionScroll until suggestionScroll + SUGGEST_VISIBLE) suggestionSelected = -1
-                return true
-            }
-        }
-        return false
-    }
+    fun scroll(mouseX: Double, mouseY: Double, scrollY: Double): Boolean =
+        dropdown.scroll(mouseX.toInt(), mouseY.toInt(), scrollY)
 
     fun key(event: KeyEvent): Boolean {
         val keyCode = event.keyCode
         val tagField = tagBox
         if (tagField != null && tagField.isFocused) {
+            // Escape closes the dropdown first, then the field, then the screen.
+            if (dropdown.key(keyCode)) return true
             when (keyCode) {
                 256 -> {
-                    // Escape closes the dropdown first, then the field, then the screen.
-                    if (suggestionsOpen()) suggestionsDismissed = true else unfocusTagBox()
+                    unfocusTagBox()
                     return true
                 }
-                264 -> { if (suggestionsOpen()) moveSuggestionSelection(1); return true }  // Down
-                265 -> { if (suggestionsOpen()) moveSuggestionSelection(-1); return true }  // Up
-                258 -> {  // Tab completes the highlighted row, or the first one shown.
-                    if (suggestionsOpen()) acceptTag(suggestionRows[if (suggestionSelected >= 0) suggestionSelected else suggestionScroll])
-                    return true
-                }
-                257, 335 -> {  // Enter takes the highlighted row, or keeps the typed text.
-                    if (suggestionsOpen() && suggestionSelected >= 0) acceptTag(suggestionRows[suggestionSelected])
-                    else {
-                        sendRecipeTag(tagField.value)
-                        unfocusTagBox()
-                    }
+                257, 335 -> {  // Enter keeps the typed text.
+                    sendRecipeTag(tagField.value)
+                    unfocusTagBox()
                     return true
                 }
             }

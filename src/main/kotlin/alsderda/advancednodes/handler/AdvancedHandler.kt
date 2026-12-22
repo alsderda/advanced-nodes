@@ -143,10 +143,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         val names = if (!tagMode || boundTag.isEmpty()) emptyList() else {
             val snapshot = NetworkDiscovery.discoverNetwork(serverLevel, blockPos.relative(entity.backFace), if (fresh) 0L else 20L)
             val networkId = snapshot.networkId ?: networkId
-            TagResolution.resolve(NetworkTags.tagByName(serverLevel, snapshot), boundTag) { name ->
-                val owner = AnTagRegistry.findBound(networkId, name)
-                owner != null && owner != blockPos
-            }
+            TagResolution.resolve(NetworkTags.tagByName(serverLevel, snapshot), boundTag) { name -> AnTagRegistry.heldElsewhere(networkId, name, blockPos) }
         }
         if (names == derived) return
         derived = names

@@ -4,21 +4,61 @@ import alsderda.advancednodes.AdvancedNodes
 import damien.nodeworks.screen.InventoryTerminalScreen
 import mezz.jei.api.IModPlugin
 import mezz.jei.api.JeiPlugin
+import mezz.jei.api.gui.handlers.IGhostIngredientHandler
 import mezz.jei.api.gui.handlers.IGuiContainerHandler
+import mezz.jei.api.ingredients.ITypedIngredient
 import mezz.jei.api.registration.IGuiHandlerRegistration
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.resources.Identifier
+import net.minecraft.world.item.ItemStack
 
 /** Found and loaded by JEI, so only when it is installed. */
 @JeiPlugin
 class AnJeiPlugin : IModPlugin {
     override fun getPluginUid(): Identifier = Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, "jei")
 
-    /** JEI only knows the window, not the Stock Manager's buttons at its right. */
     override fun registerGuiHandlers(registration: IGuiHandlerRegistration) {
+        // JEI only knows the window, not the Stock Manager's buttons at its right.
         registration.addGuiContainerHandler(InventoryTerminalScreen::class.java, object : IGuiContainerHandler<InventoryTerminalScreen> {
             override fun getGuiExtraAreas(screen: InventoryTerminalScreen): List<Rect2i> =
                 (screen as StockTerminalHost).advancedNodesStockPanel()?.sideAreas().orEmpty()
         })
+        registration.addGhostIngredientHandler(InventoryTerminalScreen::class.java, ProcessingTabDrop)
+        registration.addGhostIngredientHandler(AdvancedTransferCardScreen::class.java, TransferCardDrop)
     }
+}
+
+/** Items dragged from JEI into the Advanced Terminal's Processing tab. */
+private object ProcessingTabDrop : IGhostIngredientHandler<InventoryTerminalScreen> {
+    override fun <I : Any> getTargetsTyped(gui: InventoryTerminalScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
+        if (ingredient.ingredient !is ItemStack) return emptyList()
+        return (gui as AdvancedTerminalScreenHost).advancedNodesDropSlots().also { if (doStart) AdvancedTerminalClient.jeiDrag = it.isNotEmpty() }.map { slot ->
+            object : IGhostIngredientHandler.Target<I> {
+                override fun getArea() = Rect2i(slot.x + 1, slot.y + 1, 16, 16)
+                override fun accept(ingredient: I) {
+                    if (ingredient is ItemStack && !ingredient.isEmpty) slot.drop(ingredient)
+                }
+            }
+        }
+    }
+
+    override fun onComplete() {
+        AdvancedTerminalClient.jeiDrag = false
+    }
+}
+
+/** Items dragged from JEI into the Advanced Transfer Card's list, as on the Export Chest. */
+private object TransferCardDrop : IGhostIngredientHandler<AdvancedTransferCardScreen> {
+    override fun <I : Any> getTargetsTyped(gui: AdvancedTransferCardScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
+        val area = gui.dropArea()
+        if (ingredient.ingredient !is ItemStack || area == null) return emptyList()
+        return listOf(object : IGhostIngredientHandler.Target<I> {
+            override fun getArea() = area
+            override fun accept(ingredient: I) {
+                if (ingredient is ItemStack && !ingredient.isEmpty) gui.drop(ingredient)
+            }
+        })
+    }
+
+    override fun onComplete() = Unit
 }

@@ -18,7 +18,7 @@
   "itemGroup.advanced_nodes": "Advanced Nodes",
   "tooltip.advanced_nodes.no_tag": "Right-click to edit recipe and tag",
   "tooltip.advanced_nodes.tag": "Recipe tag: %s",
-  "tooltip.advanced_nodes.upgrade.1": "Use on a Node, Processing or Instruction Storage, Multi-Processing Handler or Inventory Terminal",
+  "tooltip.advanced_nodes.upgrade.1": "Use on a Node, Processing or Instruction Storage, Multi-Processing Handler, Inventory Terminal or Broadcast Antenna",
   "tooltip.advanced_nodes.upgrade.2": "Turns it into the Advanced version and keeps its contents and settings",
   "tooltip.advanced_nodes.reset_hint": "Sneak + use clears recipe and tag",
   "tooltip.advanced_nodes.legacy_tag": "Old recipe tag: %s (craft into an Advanced Processing Set to use it)",
@@ -40,5 +40,7 @@
   "item.advanced_nodes.advanced_crafting_card": "Advanced Crafting Card",
   "message.advanced_nodes.crafting_card_in_node": "Put it in an Advanced Node and right-click it there to set it up",
   "block.advanced_nodes.stock_manager": "Stock Manager",
-  "container.advanced_nodes.stock_manager": "Stock Manager"
+  "container.advanced_nodes.stock_manager": "Stock Manager",
+  "block.advanced_nodes.advanced_broadcast_antenna": "Advanced Broadcast Antenna",
+  "message.advanced_nodes.upgraded_antenna": "Upgraded to an Advanced Broadcast Antenna"
 }
