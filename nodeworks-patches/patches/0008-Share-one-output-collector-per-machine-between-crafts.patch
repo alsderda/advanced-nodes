@@ -1756,10 +1756,10 @@ index f89f50faa5bce71cfdea47a53c9a30f130a7bfcc..00000000000000000000000000000000
 -    }
 -}
 diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index 957e01fe22580f4a0747df62011a6182474de398..83803762e7932bdb96dca17252c9fda828b5832f 100644
+index d5272617c9593e58de212b9b0ecc304eb98ee4d7..46506212a88ec2722f76a2f6b7388e8c937c281b 100644
 --- a/guidebook/items-blocks/recipe_sets.md
 +++ b/guidebook/items-blocks/recipe_sets.md
-@@ -92,13 +92,12 @@ Right-click to open. The GUI has:
+@@ -93,13 +93,12 @@ Right-click to open. The GUI has:
  Per-slot counts are adjusted by scrolling over a filled slot (scroll up +1,
  scroll down -1, scroll down at 1 clears).
  

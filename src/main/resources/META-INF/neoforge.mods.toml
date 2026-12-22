@@ -30,7 +30,7 @@ side = "BOTH"
 [[dependencies.advanced_nodes]]
 modId = "ae2"
 type = "optional"
-versionRange = "[26.1,)"
+versionRange = "[26.1.13-beta,)"
 ordering = "AFTER"
 side = "BOTH"
 

@@ -5,6 +5,7 @@ import alsderda.advancednodes.card.CraftMode
 import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
@@ -379,5 +380,81 @@ internal object TransferChecks {
             net.target.setItem(0, ItemStack(PLANKS, 56))
             check("$always orders once it fits", net.runUntil(4000) { net.target.count(PLANKS) == 64 } && net.storage.count(LOG) == 14, ::state)
         }
+
+        // Crafted, and then the block is too full to bring it over.
+        reset(16)
+        net.storage.setItem(1, ItemStack.EMPTY)
+        net.run(100)
+        fun fill() { for (i in 0 until net.target.containerSize) net.target.setItem(i, ItemStack(Items.DIRT, 64)) }
+        fun idle() = NetworkDiscovery.discoverNetwork(net.level, net.nodePos).cpus.all { (net.level.getBlockEntity(it.pos) as CraftingCoreBlockEntity).scheduler.isIdle }
+        val waiting = card(one.copy(craft = CraftMode.ALWAYS, entries = listOf(entry(PLANKS, 8))))
+        net.node.setStack(Direction.UP, 0, waiting)
+        check("an order runs before the block fills up", net.runUntil(4000) { net.storage.count(LOG) == 14 }, ::state)
+        fill()
+        check("what is made waits in storage", net.runUntil(4000) { net.storage.count(PLANKS) == 8 } && net.target.count(PLANKS) == 0, ::state)
+        val made = net.level.gameTime
+        check("and its CPU is done", net.runUntil(4000, ::idle))
+        val finishing = (net.level.gameTime - made).toInt()
+        net.run(20)
+        net.reload(net.nodePos)
+        // Saved again before the card did anything.
+        net.reload(net.nodePos)
+        check("what waits isn't sent to clients", net.node.saveWithoutMetadata(net.level.registryAccess()).contains("advanced_nodes_cards") &&
+            !net.node.getUpdateTag(net.level.registryAccess()).contains("advanced_nodes_cards"))
+        net.run(100)
+        net.target.setItem(0, ItemStack.EMPTY)
+        check("it is brought over after a reload", net.runUntil(200) { net.target.count(PLANKS) == 8 } && net.storage.count(LOG) == 14, ::state)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+
+        // The CPU finishes right after the node loaded, when it doesn't order yet.
+        reset(16)
+        net.storage.setItem(1, ItemStack.EMPTY)
+        net.run(100)
+        net.node.setStack(Direction.UP, 0, waiting.copy())
+        net.runUntil(4000) { net.storage.count(PLANKS) == 8 }
+        net.run(finishing - 20)
+        val running = !idle()
+        net.reload(net.nodePos)
+        check("an order ends right after a reload", running && net.runUntil(30, ::idle)) { "$finishing ticks" }
+        check("and counts", net.runUntil(100) { net.target.count(PLANKS) == 8 } && net.storage.count(LOG) == 14, ::state)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+
+        // Someone else took it while the node was unloaded, so it is made again.
+        reset(16)
+        net.storage.setItem(1, ItemStack.EMPTY)
+        net.run(100)
+        net.node.setStack(Direction.UP, 0, waiting.copy())
+        net.runUntil(4000) { net.storage.count(LOG) == 14 }
+        fill()
+        net.runUntil(4000) { net.storage.count(PLANKS) == 8 && idle() }
+        net.run(20)
+        net.reload(net.nodePos)
+        net.storage.setItem(0, ItemStack(LOG, 14))
+        for (i in 1 until net.storage.containerSize) net.storage.setItem(i, ItemStack.EMPTY)
+        net.target.setItem(0, ItemStack.EMPTY)
+        check("what is gone after a reload is made again", net.runUntil(4000) { net.target.count(PLANKS) == 8 } && net.storage.count(LOG) == 12, ::state)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+
+        variants(net)
+    }
+
+    /** A card that wants two variants of one item orders both. */
+    private fun variants(net: LiveNetwork) {
+        val items = net.rocketRecipes(slot = 0).map { ItemStackTemplate.fromNonEmptyStack(it.copyWithCount(1)) }
+        val cpu = net.origin.below()
+        SmokeScenarios.place(net.level, cpu.west(), ModBlocks.CRAFTING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(net.level, cpu, ModBlocks.CRAFTING_CORE.defaultBlockState())
+        net.storage.clearContent()
+        net.target.clearContent()
+        net.run(100)
+        net.storage.setItem(0, ItemStack(Items.PAPER, 16))
+        net.storage.setItem(1, ItemStack(Items.GUNPOWDER, 16))
+        // The plain one last, as any rocket counts for it.
+        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, interval = 1, entries = items.reversed().map { TransferSettings.Entry(it, 3) })))
+        fun ordered() = CraftOrder.plansOf(net.level, NetworkDiscovery.discoverNetwork(net.level, net.nodePos), net.nodePos)
+            .map { plan -> items.indexOfFirst { CraftOrder.isFor(plan, it) } }.sorted()
+        check("a card orders two variants of an item at once", net.runUntil(400) { ordered() == listOf(0, 1) }, ::ordered)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.runUntil(4000) { ordered().isEmpty() }
     }
 }

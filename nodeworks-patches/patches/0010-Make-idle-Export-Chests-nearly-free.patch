@@ -412,6 +412,42 @@ index 81b9eeb297ffb12351a203c6e164b9692540783c..7bb600df99a4a1db31c0ba74f1de07ac
  }
  
  /** Result of [StorageService.previewMove]. [available] is how many matching items the
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/AppearedLog.kt b/common/src/main/kotlin/damien/nodeworks/script/AppearedLog.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..871933135df658a39a0d4a10d802b09dc14acc4f
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/AppearedLog.kt
+@@ -0,0 +1,30 @@
++package damien.nodeworks.script
++
++/** The last [max] ids added, each with a sequence number, so a reader can ask what is new
++ *  since it last looked. */
++internal class AppearedLog(private val max: Int) {
++    private val ids = ArrayDeque<String>()
++    private var firstSeq = 0L
++
++    /** Sequence number of the next id to be added. */
++    val nextSeq: Long get() = firstSeq + ids.size
++
++    fun add(id: String) {
++        ids.addLast(id)
++        if (ids.size > max) {
++            ids.removeFirst()
++            firstSeq++
++        }
++    }
++
++    /** Visits the ids added from [seq] on, until [visit] returns true. Returns true if
++     *  one did, false if none did, and null when [seq] is older than the log keeps, so
++     *  the caller has to look at everything. */
++    fun since(seq: Long, visit: (String) -> Boolean): Boolean? {
++        if (seq < firstSeq) return null
++        for (i in (seq - firstSeq).toInt() until ids.size) {
++            if (visit(ids[i])) return true
++        }
++        return false
++    }
++}
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
 index 7cb1e194b2eca0c700cd68a5409ea8133156809e..b5ecfa4ad7cdbffed707e57a5e2200fc2ca19008 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
@@ -491,7 +527,7 @@ index 7cb1e194b2eca0c700cd68a5409ea8133156809e..b5ecfa4ad7cdbffed707e57a5e2200fc
              fluid.builtInRegistryHolder().`is`(tagKey)
          }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
-index e5e00fe313d61d7cb39d3adb58d80a4db6dd1b48..2a30002ed22229e38d1d073205d780aac52fdfdb 100644
+index e5e00fe313d61d7cb39d3adb58d80a4db6dd1b48..6985400e5a85ac7069cec5a1f3754682e70b10c4 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
 @@ -42,6 +42,18 @@ class NetworkInventoryCache(
@@ -513,14 +549,14 @@ index e5e00fe313d61d7cb39d3adb58d80a4db6dd1b48..2a30002ed22229e38d1d073205d780aa
      /** Consecutive orphan checks that found the entry point gone, see [isOrphan]. */
      private var deadEntryChecks = 0
  
-@@ -105,8 +117,49 @@ class NetworkInventoryCache(
+@@ -105,8 +117,32 @@ class NetworkInventoryCache(
      private val keysByItemId = HashMap<String, MutableSet<BufferKey.Key>>()
  
      private fun putEntry(key: BufferKey.Key, entry: SerialEntry) {
 +        val wasAvailable = entry.info.count > 0L && isAvailable(key.itemId)
          entries[key] = entry
          keysByItemId.getOrPut(key.itemId) { HashSet() }.add(key)
-+        if (entry.info.count > 0L && !wasAvailable) noteAppeared(key.itemId)
++        if (entry.info.count > 0L && !wasAvailable) appeared.add(key.itemId)
 +    }
 +
 +    /** Whether some variant of [itemId] is held with a count above zero. */
@@ -530,30 +566,13 @@ index e5e00fe313d61d7cb39d3adb58d80a4db6dd1b48..2a30002ed22229e38d1d073205d780aa
 +    // Item ids in the order they went from none held to some held, so a consumer that
 +    // found nothing it wants only has to look at what is new since then, not at the
 +    // whole network again. Bounded, a consumer that falls further behind rechecks all.
-+    private val appeared = ArrayDeque<String>()
-+    private var appearedBase = 0L
++    private val appeared = AppearedLog(MAX_APPEARED)
 +
 +    /** Sequence number of the next id to appear, see [appearedSince]. */
-+    val appearedSeq: Long get() = appearedBase + appeared.size
++    val appearedSeq: Long get() = appeared.nextSeq
 +
-+    private fun noteAppeared(itemId: String) {
-+        appeared.addLast(itemId)
-+        if (appeared.size > MAX_APPEARED) {
-+            appeared.removeFirst()
-+            appearedBase++
-+        }
-+    }
-+
-+    /** Visits the ids that appeared from [seq] on, until [visit] returns true. Returns
-+     *  true if one did, false if none did, and null when [seq] is older than the log
-+     *  keeps, so the caller has to look at everything. */
-+    fun appearedSince(seq: Long, visit: (String) -> Boolean): Boolean? {
-+        if (seq < appearedBase) return null
-+        for (i in (seq - appearedBase).toInt() until appeared.size) {
-+            if (visit(appeared[i])) return true
-+        }
-+        return false
-+    }
++    /** See [AppearedLog.since]. */
++    fun appearedSince(seq: Long, visit: (String) -> Boolean): Boolean? = appeared.since(seq, visit)
 +
 +    /** Visits every item id currently held with a count above zero. */
 +    fun forEachAvailableItemId(visit: (String) -> Unit) {
@@ -563,7 +582,7 @@ index e5e00fe313d61d7cb39d3adb58d80a4db6dd1b48..2a30002ed22229e38d1d073205d780aa
      }
  
      private fun removeEntry(key: BufferKey.Key) {
-@@ -243,6 +296,8 @@ class NetworkInventoryCache(
+@@ -243,6 +279,8 @@ class NetworkInventoryCache(
          // below it (1000 large chests is ~100k), it stops a handler reporting
          // an absurd slot count from planning millions of units every cycle.
          private const val MAX_SLOTS_PER_HANDLER = 1 shl 20
@@ -572,7 +591,7 @@ index e5e00fe313d61d7cb39d3adb58d80a4db6dd1b48..2a30002ed22229e38d1d073205d780aa
          private val logger = org.slf4j.LoggerFactory.getLogger("nodeworks-inventory-cache")
  
          /** Global registry of caches. Keyed by UUID string when controller exists, or dim:pos as fallback. */
-@@ -538,6 +593,7 @@ class NetworkInventoryCache(
+@@ -538,6 +576,7 @@ class NetworkInventoryCache(
       *  [pollUnit]. Returns entries read. */
      private fun readRange(unit: PollUnit, reader: RangeReader, defer: (PollUnit) -> Unit): Int {
          measuredSizes[unit.pos] = MeasuredSize(reader.size, indexed = true)
@@ -687,6 +706,55 @@ index 58790076ee45ed102b8153c7ecf1eab47944bcd5..fa747ca601aac1fd48c425f119ca0214
      }
  
      /** Glob-to-regex: `*` becomes `.*`, every other char is escaped literally
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/AppearedLogTest.kt b/common/src/test/kotlin/damien/nodeworks/script/AppearedLogTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f705751e25418d98bcca707c500fe5edf6ccff58
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/AppearedLogTest.kt
+@@ -0,0 +1,43 @@
++package damien.nodeworks.script
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertNull
++import org.junit.jupiter.api.Test
++
++class AppearedLogTest {
++
++    private val log = AppearedLog(3)
++
++    private fun visited(seq: Long): List<String>? {
++        val seen = ArrayList<String>()
++        return log.since(seq) { seen += it; false }?.let { seen }
++    }
++
++    @Test
++    fun `only ids added since the last look are visited`() {
++        log.add("a")
++        val looked = log.nextSeq
++        assertEquals(emptyList<String>(), visited(looked))
++        log.add("b")
++        log.add("c")
++        assertEquals(listOf("b", "c"), visited(looked))
++        assertEquals(emptyList<String>(), visited(log.nextSeq))
++    }
++
++    @Test
++    fun `it stops at the first id that is wanted`() {
++        listOf("a", "b", "c").forEach(log::add)
++        val seen = ArrayList<String>()
++        assertEquals(true, log.since(0) { seen += it; it == "b" })
++        assertEquals(listOf("a", "b"), seen)
++        assertEquals(false, log.since(0) { false })
++    }
++
++    @Test
++    fun `a reader that fell behind is told to look at everything`() {
++        listOf("a", "b", "c", "d").forEach(log::add)
++        assertNull(visited(0))
++        assertEquals(listOf("b", "c", "d"), visited(1))
++        assertEquals(4, log.nextSeq)
++    }
++}
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 index d996b4eb431f8f3de93b4d44f8813a99e8397e64..2885b806dc4c8f90d54004968d4279591ff9c092 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt

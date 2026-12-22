@@ -14,6 +14,8 @@
 		"CpuEarlyPullMixin",
 		"CpuOpExecutorMixin",
 		"CpuSelectionMixin",
+		"CraftPlanCompanionMixin",
+		"CraftPlanMixin",
 		"CraftTreeBuilderMixin",
 		"CraftingCoreBlockEntityMixin",
 		"InstructionStorageBlockEntityMixin",

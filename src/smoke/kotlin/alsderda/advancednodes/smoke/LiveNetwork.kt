@@ -10,12 +10,15 @@ import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.crafting.CraftingInput
+import net.minecraft.world.item.crafting.RecipeType
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.Blocks
 import java.util.function.BooleanSupplier
@@ -102,6 +105,24 @@ internal class LiveNetwork(private val server: MinecraftServer, val level: Serve
         run(5)
     }
 
+    /** Adds the recipes for rockets that fly for one and for two units of gunpowder, the same item with different
+     *  data, and gives back both rockets. */
+    fun rocketRecipes(slot: Int): List<ItemStack> {
+        val instructions = level.getBlockEntity(instructionsPos) as InstructionStorageBlockEntity
+        return listOf(1, 2).map { powder ->
+            val grid = listOf(Items.PAPER) + List(powder) { Items.GUNPOWDER } + List(8 - powder) { Items.AIR }
+            val input = CraftingInput.of(3, 3, grid.map(::ItemStack))
+            val made = level.recipeAccess().getRecipeFor(RecipeType.CRAFTING, input, level).orElseThrow().value().assemble(input)
+            val set = ItemStack(ModItems.INSTRUCTION_SET)
+            InstructionSet.setRecipe(
+                set, grid.map { if (it === Items.AIR) "" else BuiltInRegistries.ITEM.getKey(it).toString() },
+                "minecraft:firework_rocket", outputCount = made.count, outputStack = made,
+            )
+            instructions.setItem(slot + powder - 1, set)
+            made
+        }
+    }
+
     fun keepLoaded(on: Boolean) {
         val chunk = ChunkPos.containing(origin)
         for (dx in -1..1) for (dz in -1..1) level.setChunkForced(chunk.x + dx, chunk.z + dz, on)
@@ -129,8 +150,9 @@ internal class LiveNetwork(private val server: MinecraftServer, val level: Serve
         while (level.chunkSource.pollTask()) Unit
     }
 
-    private fun ticking() = level.getChunkAt(nodePos).fullStatus.isOrAfter(net.minecraft.server.level.FullChunkStatus.ENTITY_TICKING) &&
-        level.areEntitiesLoaded(ChunkPos.pack(nodePos))
+    private fun ticking() = listOf(nodePos, freePos).all {
+        level.getChunkAt(it).fullStatus.isOrAfter(net.minecraft.server.level.FullChunkStatus.ENTITY_TICKING) && level.areEntitiesLoaded(ChunkPos.pack(it))
+    }
 
     /** Chunks start ticking in the background, some time after they are asked to. */
     private fun waitForTicking() {

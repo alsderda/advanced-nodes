@@ -5,7 +5,7 @@ Subject: [PATCH] Cache crafting recipe lookups while planning
 
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index 16c43c3429b042462b2e755242095a39da399a83..ac20f44c1116dd1c00fac06d92a93c6aa97d05b7 100644
+index 20686384e808d9cc35faa33949c76827455e4dda..1826abb4815bc589041e4d0872176c83bef2b069 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -8,7 +8,6 @@ import net.minecraft.resources.Identifier

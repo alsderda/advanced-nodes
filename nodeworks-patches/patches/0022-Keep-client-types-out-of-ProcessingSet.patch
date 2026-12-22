@@ -6,7 +6,7 @@ Subject: [PATCH] Keep client types out of ProcessingSet
 A dedicated server may recompute the class's stack frames, which failed on them.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
-index 259f515bde8604ecb4656c8e157f1e29bb9be4a7..3870b529ca47793aa7f23c059667cc96257a4a43 100644
+index 172cc2b76980569fe344a744425e1ccfd62ce142..cf76915d87ad1976f193bd5d6a377ccbf75f1268 100644
 --- a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 @@ -106,13 +106,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {

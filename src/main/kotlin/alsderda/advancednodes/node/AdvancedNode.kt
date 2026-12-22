@@ -8,6 +8,8 @@ import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.script.cpu.CraftPlan
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.HolderLookup
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
@@ -16,6 +18,8 @@ import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityTicker
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.storage.ValueInput
+import net.minecraft.world.level.storage.ValueOutput
 
 /**
  * The Advanced Node: a Nodeworks Node in every way, whose cards can be configured without
@@ -37,6 +41,9 @@ class AdvancedNodeBlock(properties: Properties) : NodeBlock(properties) {
 }
 
 class AdvancedNodeBlockEntity(pos: BlockPos, state: BlockState) : NodeBlockEntity(AnBlockEntities.ADVANCED_NODE, pos, state) {
+    private companion object {
+        const val CARDS = "advanced_nodes_cards"
+    }
 
     /** The stack each slot held when it was last looked at. Nodeworks replaces the stack
      *  whenever a slot changes, so comparing references finds every change. */
@@ -90,6 +97,30 @@ class AdvancedNodeBlockEntity(pos: BlockPos, state: BlockState) : NodeBlockEntit
         runtimes[index]?.configure(stack)
         anyRuntime = runtimes.any { it != null }
     }
+
+    override fun saveAdditional(output: ValueOutput) {
+        super.saveAdditional(output)
+        val cards = output.child(CARDS)
+        runtimes.forEachIndexed { i, runtime ->
+            val card = cards.child("$i")
+            runtime?.save(card)
+            if (card.isEmpty) cards.discard("$i")
+        }
+        if (cards.isEmpty) output.discard(CARDS)
+    }
+
+    override fun loadAdditional(input: ValueInput) {
+        super.loadAdditional(input)
+        val cards = input.child(CARDS).orElse(null) ?: return
+        for (i in 0 until TOTAL_SLOTS) {
+            val card = cards.child("$i").orElse(null) ?: continue
+            slotChanged(i, getItem(i))
+            runtimes[i]?.load(card)
+        }
+    }
+
+    /** What the cards remember is no use to clients. */
+    override fun getUpdateTag(registries: HolderLookup.Provider): CompoundTag = super.getUpdateTag(registries).also { it.remove(CARDS) }
 
     override fun setRemoved() {
         for (runtime in runtimes) runtime?.suspend()

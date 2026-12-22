@@ -85,6 +85,7 @@ object SmokeScenarios {
             scenario("survival mining") { mining(level, base.offset(0, 0, 20)) }
             scenario("inline recipe tags") { recipeTagMenu(level) }
             scenario("ghost slots") { TerminalChecks.ghostSlots() }
+            scenario("patched Nodeworks") { NodeworksChecks.run(server, level, base.offset(0, 0, 104)) }
             scenario("advanced terminal") { TerminalChecks.run(level, base.offset(0, 0, 28)) }
             scenario("ordering a new recipe") { TerminalChecks.orderNewRecipe(server, level, base.offset(0, 0, 96)) }
             scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }

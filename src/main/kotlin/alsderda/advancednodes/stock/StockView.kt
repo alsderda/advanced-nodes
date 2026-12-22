@@ -74,8 +74,10 @@ enum class StockAction {
     NEW,
     /** [StockActionPayload.group]. */
     DELETE,
-    /** Name, stock and batch of the group. */
-    EDIT,
+    /** One field of the group each, so two players with it open don't undo each other. */
+    NAME,
+    STOCK,
+    BATCH,
     TOGGLE,
     /** Items and group. */
     ADD,
@@ -127,7 +129,9 @@ class StockViewer(private val entity: StockManagerBlockEntity, private val playe
             entity.change(when (action.action) {
                 StockAction.NEW -> now.withNewGroup(action.name)
                 StockAction.DELETE -> now.without(action.group)
-                StockAction.EDIT -> now.edit(action.group) { it.copy(name = action.name, stock = action.number, batch = action.batch) }
+                StockAction.NAME -> now.edit(action.group) { it.copy(name = action.name) }
+                StockAction.STOCK -> now.edit(action.group) { it.copy(stock = action.number) }
+                StockAction.BATCH -> now.edit(action.group) { it.copy(batch = action.number) }
                 StockAction.TOGGLE -> now.edit(action.group) { it.copy(enabled = !it.enabled) }
                 StockAction.ADD -> craftable(entity, items).fold(now) { to, item -> to.withItem(action.group, item) }
                 StockAction.REMOVE -> now.edit(action.group) { it.copy(items = it.items - items.toSet()) }

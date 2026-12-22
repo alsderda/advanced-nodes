@@ -3,6 +3,7 @@ package alsderda.advancednodes.smoke
 import alsderda.advancednodes.bridge.EarlyPull
 import alsderda.advancednodes.card.CraftingCardRuntime
 import alsderda.advancednodes.card.CraftingCardSettings
+import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.network.StockActionPayload
 import alsderda.advancednodes.network.StockViewPayload
@@ -89,8 +90,8 @@ internal object StockChecks {
         player.setPos(net.freePos.x + 0.5, net.freePos.y + 1.0, net.freePos.z + 0.5)
         val menu = InventoryTerminalMenu.createServer(97, player.inventory, level, NodeBackedSource(level.dimension(), net.freePos), net.freePos)
         player.containerMenu = menu
-        fun act(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, batch: Int = 0, item: Item = Items.AIR) =
-            StockViewer.act(player, StockActionPayload(97, action, group, name, number, batch, if (item === Items.AIR) emptyList() else listOf(ItemStack(item, 5))))
+        fun act(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, item: Item = Items.AIR) =
+            StockViewer.act(player, StockActionPayload(97, action, group, name, number, if (item === Items.AIR) emptyList() else listOf(ItemStack(item, 5))))
         fun groups() = entity.settings.groups
 
         val found = Craftables.on(level, NetworkDiscovery.discoverNetwork(level, net.freePos))
@@ -98,7 +99,9 @@ internal object StockChecks {
         act(StockAction.NEW, name = "Group 1")
         act(StockAction.NEW, name = "Group 2")
         check("groups are added", groups().map { it.id to it.name } == listOf(1 to "Group 1", 2 to "Group 2")) { groups() }
-        act(StockAction.EDIT, 1, "  Wood  ", 5_000_000, -3)
+        act(StockAction.NAME, 1, "  Wood  ")
+        act(StockAction.STOCK, 1, number = 5_000_000)
+        act(StockAction.BATCH, 1, number = -3)
         check("a group's numbers stay in range", groups()[0] == StockGroup(1, "Wood", true, StockRules.MAX_STOCK, 1)) { groups()[0] }
         act(StockAction.ADD, 1, item = PLANKS)
         act(StockAction.ADD, 2, item = PLANKS)
@@ -112,8 +115,8 @@ internal object StockChecks {
 
         val view = StockView.of(entity, 3)
         check("the screen's data survives the network", passed(net, StockViewPayload.CODEC, StockViewPayload(97, view)).view == view)
-        val sent = passed(net, StockActionPayload.CODEC, StockActionPayload(97, StockAction.EDIT, 2, "Name", 7, 8, listOf(ItemStack(LOG), ItemStack(PLANKS))))
-        check("an action survives the network", sent.action == StockAction.EDIT && sent.group == 2 && sent.name == "Name" && sent.number == 7 && sent.batch == 8 && sent.items.map { it.item } == listOf(LOG.asItem(), PLANKS.asItem())) { sent }
+        val sent = passed(net, StockActionPayload.CODEC, StockActionPayload(97, StockAction.STOCK, 2, "Name", 7, listOf(ItemStack(LOG), ItemStack(PLANKS))))
+        check("an action survives the network", sent.action == StockAction.STOCK && sent.group == 2 && sent.name == "Name" && sent.number == 7 && sent.items.map { it.item } == listOf(LOG.asItem(), PLANKS.asItem())) { sent }
 
         act(StockAction.REMOVE, 1, item = PLANKS)
         check("an item is removed", groups()[0].items.isEmpty())
@@ -195,6 +198,8 @@ internal object StockChecks {
         (net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity).setItem(0, ItemStack.EMPTY)
         net.storage.clearContent()
         check("an item without a recipe is reported", net.runUntil(200) { state(PLANKS) == StockState.PROBLEM && problem(PLANKS) == CraftProblems.NO_RECIPE }) { left() }
+        // Last, since it makes the Stock Manager anew.
+        variants(net)
     }
 
     /** Each way a craft goes wrong says what it was. */
@@ -268,6 +273,36 @@ internal object StockChecks {
         check("and is what gets stocked", made && net.storage.count(PLANKS) == 8 && planks().none { it.first == "other" } && net.storage.count(LOG) == 14) { "${planks()}, ${net.storage.count(LOG)} logs" }
         instructions.setItem(0, plain)
         instructions.setItem(3, ItemStack.EMPTY)
+    }
+
+    /** Two variants of one item are kept in stock side by side, each by its own orders. */
+    private fun variants(net: LiveNetwork) {
+        val entity = manager(net)
+        val items = net.rocketRecipes(slot = 0).map(StockSettings::key)
+        val cpu = net.origin.below()
+        SmokeScenarios.place(net.level, cpu.west(), ModBlocks.CRAFTING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(net.level, cpu, ModBlocks.CRAFTING_CORE.defaultBlockState())
+        entity.change(StockSettings())
+        net.runUntil(4000) { plans(net).all { it.isEmpty() } }
+        net.run(40)
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.PAPER, 16))
+        net.storage.setItem(1, ItemStack(Items.GUNPOWDER, 16))
+        fun ordered() = CraftOrder.plansOf(net.level, NetworkDiscovery.discoverNetwork(net.level, net.freePos), net.freePos)
+            .map { plan -> items.indexOfFirst { CraftOrder.isFor(plan, it) } }.sorted()
+        fun states() = items.map { manager(net).status(it)?.let { s -> "${s.state} ${s.stored} ${s.problem}" } }
+        entity.change(StockSettings(items.mapIndexed { i, item -> StockGroup(i + 1, "$i", stock = 1, batch = 1, items = listOf(item)) }, 2))
+        check("two variants of an item are ordered at once", net.runUntil(200) { ordered() == listOf(0, 1) }) { "${ordered()}, ${states()}" }
+        for (info in NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus) net.reload(info.pos)
+        net.reload(net.freePos)
+        check("orders found after a reload still know their variant", ordered() == listOf(0, 1)) { ordered() }
+        check("both variants get stocked after a reload", net.runUntil(6000) { items.all { manager(net).status(it)?.state == StockState.STOCKED } }, ::states)
+        net.run(200)
+        check("each only once", net.storage.count(Items.PAPER) == 14 && net.storage.count(Items.GUNPOWDER) == 13 && net.storage.count(Items.FIREWORK_ROCKET) == 6) {
+            "${net.storage.count(Items.PAPER)} paper, ${net.storage.count(Items.GUNPOWDER)} gunpowder, ${net.storage.count(Items.FIREWORK_ROCKET)} rockets"
+        }
+        manager(net).change(StockSettings())
+        net.storage.clearContent()
     }
 
     /** Two orders at once want the same planks, of which there are only enough for one. More can be crafted. */

@@ -7,7 +7,7 @@ Counts byproducts and leftovers in the buffer, and skips CPUs in chunks that don
 with a scripted craft still open. Moves the choice into CpuSelection.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index 9bd28f73b48294da2b0f3f1f86ff6c3929705d46..5b900d82963dd608cacc5ffaa1e3d3a9e50c77c1 100644
+index 7bbf2fc95a47a9c88f9cb11b40431b7786a96029..ea3e15fcbd5d6792a8b3a7e45639a04b6d08cdfe 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -51,6 +51,12 @@ object CraftTreeBuilder {

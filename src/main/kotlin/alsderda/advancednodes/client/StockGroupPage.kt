@@ -77,22 +77,21 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
         var name = group.name
         var stock = group.stock
         var batch = group.batch
-        fun edit() = panel.send(StockAction.EDIT, id, name, stock, batch)
         panel.add(ChoiceButton(x, y, 34, 16, tr("stock.back")) { panel.open(null) }) { trLines("stock.back.tip") }
         panel.add(EditBox(panel.font, x + 37, y + 1, W - 37 - 31, 14, text("stock.name")).also {
             it.setMaxLength(StockRules.MAX_NAME)
             it.setTextColor(WHITE)
             it.setHint(text("stock.name").withStyle(ChatFormatting.DARK_GRAY))
             it.value = name
-            it.setResponder { to -> if (to != name) { name = to; edit() } }
+            it.setResponder { to -> if (to != name) { name = to; panel.send(StockAction.NAME, id, name = to) } }
         })
         enabledButton = panel.add(ChoiceButton(x + W - 28, y, 28, 16, enabledText(), enabled) { panel.send(StockAction.TOGGLE, id) }) {
             trLines(if (enabled) "stock.on.tip" else "stock.off.tip")
         }
-        panel.add(ScrollableCountField(panel.font, x + 28, panel.gridY + 1, 50, 14, stock) { if (it != stock) { stock = it; edit() } }.also {
+        panel.add(ScrollableCountField(panel.font, x + 28, panel.gridY + 1, 50, 14, stock) { if (it != stock) { stock = it; panel.send(StockAction.STOCK, id, number = it) } }.also {
             it.setValueBounds(1, StockRules.MAX_STOCK)
         }) { trLines("stock.keep.tip") }
-        panel.add(ScrollableCountField(panel.font, x + W - 50, panel.gridY + 1, 50, 14, batch) { if (it != batch) { batch = it; edit() } }.also {
+        panel.add(ScrollableCountField(panel.font, x + W - 50, panel.gridY + 1, 50, 14, batch) { if (it != batch) { batch = it; panel.send(StockAction.BATCH, id, number = it) } }.also {
             it.setValueBounds(1, StockRules.MAX_BATCH)
         }) { trLines("stock.batch.tip") }
         listButton(0, if (byStatus) Icons.CHECKMARK else Icons.SORT_ALPHA, { byStatus = !byStatus }) {

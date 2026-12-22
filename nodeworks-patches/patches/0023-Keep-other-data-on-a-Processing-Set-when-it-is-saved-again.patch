@@ -6,7 +6,7 @@ Subject: [PATCH] Keep other data on a Processing Set when it is saved again
 Saving a set in the editor threw away everything another mod or a datapack had stored on it.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
-index 3870b529ca47793aa7f23c059667cc96257a4a43..2b695cdb3e1760e3e25b992eee6bbe171340aaff 100644
+index cf76915d87ad1976f193bd5d6a377ccbf75f1268..cd94026c0f818aa263531ef0fed1a816bbde3b1a 100644
 --- a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 @@ -153,6 +153,14 @@ class ProcessingSet(properties: Properties) : Item(properties) {
