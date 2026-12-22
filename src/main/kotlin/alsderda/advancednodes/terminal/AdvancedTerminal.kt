@@ -7,6 +7,7 @@ import alsderda.advancednodes.network.NetworkWalk
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
+import alsderda.advancednodes.screen.RecipeTagSuggestions
 import alsderda.advancednodes.storage.AdvancedStorage
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
@@ -124,6 +125,13 @@ object AdvancedTerminal {
     }
 
     // ---- Processing ---------------------------------------------------------
+
+    /** The recipe tags to suggest in the open terminal, null when it isn't an advanced one. */
+    fun knownTags(player: ServerPlayer, containerId: Int): List<String>? {
+        val menu = openMenu(player, containerId) ?: return null
+        val (level, snapshot) = network(player, menu) ?: return null
+        return RecipeTagSuggestions.onNetwork(player, level, snapshot)
+    }
 
     fun encodeProcessing(player: ServerPlayer, containerId: Int, inputs: List<ItemStack>, outputs: List<ItemStack>, optional: BooleanArray, rawTag: String) {
         val menu = openMenu(player, containerId) ?: return

@@ -3,6 +3,8 @@ package alsderda.advancednodes.client
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
 import alsderda.advancednodes.network.EncodeCraftingPayload
 import alsderda.advancednodes.network.EncodeProcessingPayload
+import alsderda.advancednodes.network.RequestTerminalTagsPayload
+import alsderda.advancednodes.network.TerminalTagsPayload
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.tag.RecipeTags
@@ -62,8 +64,10 @@ object AdvancedTerminalClient {
     var processing: Boolean = false
         private set
 
-    /** The screen the widgets below belong to, so a stale widget from an old screen does nothing. */
+    /** Not one of the screen's widgets: it lies over the last row of the grid, which Nodeworks
+     *  draws and clicks before its widgets' turn, so it is drawn last and clicked first here. */
     private var tagBox: EditBox? = null
+    private val tagList by lazy { TagDropdown(Minecraft.getInstance().font, { "Tags" }, { tagBox }) }
     private var buildFor: Boolean? = null
 
     private const val BTN = 16
@@ -114,7 +118,7 @@ object AdvancedTerminalClient {
         }
         out += SlicedButton.create(x, craftY + 37, BTN, BTN, "", Icons.CHECKMARK) { _ -> save(menu) }
         if (processing) {
-            out += ItemIconButton(craftX + SIDE2_X, craftY + 1, BTN, ItemStack(Items.NAME_TAG), Component.literal("Recipe tag"), selected = false) { toggleTagBox() }
+            out += ItemIconButton(craftX + SIDE2_X, craftY + 1, BTN, ItemStack(Items.NAME_TAG), Component.literal("Recipe tag"), selected = false) { toggleTagBox(menu) }
             out += SlicedButton.create(craftX + SIDE2_X, craftY + 19, BTN, BTN, "", Icons.CRAFTING_GRID_CLEAR) { _ -> clear() }
             val box = EditBox(font, craftX, craftY - 16, 3 * 18 + 16 + 18, 14, Component.literal("Recipe tag")).also {
                 it.setMaxLength(RecipeTags.MAX_LENGTH)
@@ -122,11 +126,14 @@ object AdvancedTerminalClient {
                 it.setTextColor(LABEL)
                 it.setHint(Component.literal("Tag, e.g. smelting").withStyle(ChatFormatting.DARK_GRAY))
                 it.value = recipeTag
-                it.setResponder { text -> recipeTag = RecipeTags.normalize(text) }
+                it.setResponder { text ->
+                    recipeTag = RecipeTags.normalize(text)
+                    tagList.typed()
+                }
                 it.visible = false
             }
             tagBox = box
-            out += box
+            tagList.typed()
         }
         return out
     }
@@ -166,10 +173,33 @@ object AdvancedTerminalClient {
         (Minecraft.getInstance().screen as? AdvancedTerminalScreenHost)?.advancedNodesRebuild()
     }
 
-    private fun toggleTagBox() {
+    private fun EditBox.covers(mx: Int, my: Int) = visible && mx in x until x + width && my in y until y + height
+
+    /** Whether the open tag field or its list lies over whatever else is there. */
+    fun overTagField(mx: Int, my: Int): Boolean = tagBox?.covers(mx, my) == true || tagList.covers(mx, my)
+
+    fun drawTagField(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        val box = tagBox?.takeIf { it.visible } ?: return
+        graphics.nextStratum()
+        box.extractRenderState(graphics, mouseX, mouseY, partialTick)
+        tagList.draw(graphics, mouseX, mouseY)
+    }
+
+    fun showTags(payload: TerminalTagsPayload) {
+        if (Minecraft.getInstance().player?.containerMenu?.containerId == payload.containerId) tagList.known = payload.tags
+    }
+
+    private fun toggleTagBox(menu: InventoryTerminalMenu) {
         val box = tagBox ?: return
-        box.visible = !box.visible
-        box.isFocused = box.visible
+        if (box.visible) return closeTagBox()
+        box.visible = true
+        box.isFocused = true
+        tagList.reopen()
+        PlatformServices.clientNetworking.sendToServer(RequestTerminalTagsPayload(menu.containerId))
+    }
+
+    private fun closeTagBox() {
+        tagBox?.let { it.visible = false; it.isFocused = false }
     }
 
     private fun save(menu: InventoryTerminalMenu) {
@@ -177,7 +207,7 @@ object AdvancedTerminalClient {
             PlatformServices.clientNetworking.sendToServer(EncodeCraftingPayload(menu.containerId))
             return
         }
-        tagBox?.let { it.visible = false; it.isFocused = false }
+        closeTagBox()
         PlatformServices.clientNetworking.sendToServer(
             EncodeProcessingPayload(menu.containerId, inputs.map { it.copy() }, outputs.map { it.copy() }, optional.copyOf(), recipeTag)
         )
@@ -267,13 +297,20 @@ object AdvancedTerminalClient {
     // ---- Input --------------------------------------------------------------
 
     /** True when the click was the Processing tab's. */
-    fun mouseClicked(menu: InventoryTerminalMenu, craftX: Int, craftY: Int, collapsed: Boolean, event: MouseButtonEvent): Boolean {
+    fun mouseClicked(menu: InventoryTerminalMenu, craftX: Int, craftY: Int, collapsed: Boolean, event: MouseButtonEvent, doubleClick: Boolean): Boolean {
         if (collapsed || buildFor != true) return false
         val mx = event.mouseX.toInt()
         val my = event.mouseY.toInt()
-        tagBox?.let { box ->
-            val over = box.visible && mx in box.x until box.x + box.width && my in box.y until box.y + box.height
-            if (box.visible && !over) { box.visible = false; box.isFocused = false }
+        tagBox?.takeIf { it.visible }?.let { box ->
+            if (tagList.click(mx, my)) return true
+            if (box.covers(mx, my)) {
+                box.isFocused = true
+                tagList.reopen()
+                box.mouseClicked(event, doubleClick)
+                return true
+            }
+            // The button closes it itself.
+            if (!overTagButton(craftX, craftY, mx, my)) closeTagBox()
         }
         if (!processing || !inArea(craftX, craftY, mx, my)) return false
         val slot = slotAt(craftX, craftY, mx, my)
@@ -288,6 +325,11 @@ object AdvancedTerminalClient {
         if (slot >= 100 && outputs[index].isEmpty) optional[index] = false
         return true
     }
+
+    private fun overTagButton(craftX: Int, craftY: Int, mx: Int, my: Int) =
+        mx in craftX + SIDE2_X until craftX + SIDE2_X + BTN && my in craftY + 1 until craftY + 1 + BTN
+
+    fun mouseReleased(): Boolean = tagList.release()
 
     /** A ghost slot an item can be dropped on, by its top left corner (18 wide). */
     class DropSlot(val x: Int, val y: Int, val drop: (ItemStack) -> Unit)
@@ -307,6 +349,7 @@ object AdvancedTerminalClient {
 
     fun mouseScrolled(craftX: Int, craftY: Int, collapsed: Boolean, mouseX: Double, mouseY: Double, scrollY: Double): Boolean {
         if (collapsed || buildFor != true || !processing) return false
+        if (tagList.scroll(mouseX.toInt(), mouseY.toInt(), scrollY)) return true
         val slot = slotAt(craftX, craftY, mouseX.toInt(), mouseY.toInt())
         if (slot < 0) return inArea(craftX, craftY, mouseX.toInt(), mouseY.toInt())
         val array = if (slot >= 100) outputs else inputs
@@ -318,9 +361,9 @@ object AdvancedTerminalClient {
     fun keyPressed(event: KeyEvent): Boolean {
         val box = tagBox ?: return false
         if (!box.visible || !box.isFocused) return false
+        if (tagList.key(event.key)) return true
         if (event.key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE || event.key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER) {
-            box.visible = false
-            box.isFocused = false
+            closeTagBox()
             return true
         }
         box.keyPressed(event)

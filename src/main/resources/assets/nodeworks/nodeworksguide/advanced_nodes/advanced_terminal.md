@@ -41,7 +41,8 @@ that only show items:
 With JEI, the **+** on any recipe fills the slots. You can also drag items from JEI into
 them. Dropping the same item on a slot again adds one.
 
-Use the name tag button to set a recipe tag, then click the checkmark. This uses one blank
+Use the name tag button to set a recipe tag. It suggests the tags already on the network
+and on sets you carry. Then click the checkmark. This uses one blank
 [Advanced Processing Set](./advanced_processing_set.md) and stores it in
 [Advanced Processing Storage](./advanced_processing_storage.md).
 

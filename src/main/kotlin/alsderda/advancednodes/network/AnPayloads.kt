@@ -118,6 +118,32 @@ data class AdvancedTerminalStatePayload(val containerId: Int, val advanced: Bool
     override fun type() = TYPE
 }
 
+/** C2S: the tag field of the open Advanced Terminal was opened, it wants the tags in use. */
+data class RequestTerminalTagsPayload(val containerId: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<RequestTerminalTagsPayload> = type("terminal_request_tags")
+        val CODEC: StreamCodec<FriendlyByteBuf, RequestTerminalTagsPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId) },
+            { buf -> RequestTerminalTagsPayload(buf.readVarInt()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: the recipe tags in use, for the tag field of the Advanced Terminal menu [containerId]. */
+data class TerminalTagsPayload(val containerId: Int, val tags: List<String>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<TerminalTagsPayload> = type("terminal_tags")
+        private val TAGS = net.minecraft.network.codec.ByteBufCodecs.stringUtf8(RecipeTags.MAX_LENGTH)
+            .apply(net.minecraft.network.codec.ByteBufCodecs.list(RecipeTags.MAX_SUGGESTIONS))
+        val CODEC: StreamCodec<FriendlyByteBuf, TerminalTagsPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); TAGS.encode(buf, p.tags) },
+            { buf -> TerminalTagsPayload(buf.readVarInt(), TAGS.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 /** C2S: save the crafting grid of the open Advanced Terminal as an Instruction Set. */
 data class EncodeCraftingPayload(val containerId: Int) : CustomPacketPayload {
     companion object {

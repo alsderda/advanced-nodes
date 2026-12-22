@@ -96,6 +96,9 @@ internal object TerminalChecks {
         AdvancedTerminal.encodeProcessing(player, 71, ins, outs, chance, "Smelting")
         val set = sets.getItem(0)
         check("processing recipe saved with its tag", AdvancedProcessingSet.isAdvanced(set) && AdvancedProcessingSet.getRecipeTag(set) == "smelting") { set }
+        check("its tag is suggested, to this terminal only", AdvancedTerminal.knownTags(player, 71) == listOf("smelting") && AdvancedTerminal.knownTags(player, 999) == null) {
+            AdvancedTerminal.knownTags(player, 71)
+        }
         val made = ProcessingSet.getOutputs(set, registries)
         check("counts and chance outputs kept", ProcessingSet.getInputs(set, registries).single().count == 200 &&
             made.map { it.count to it.optional } == listOf(200 to false, 1 to true)) { made }
