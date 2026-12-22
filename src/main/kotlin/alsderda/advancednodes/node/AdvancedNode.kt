@@ -42,6 +42,12 @@ class AdvancedNodeBlockEntity(pos: BlockPos, state: BlockState) : NodeBlockEntit
     private val runtimes = arrayOfNulls<CardRuntime>(TOTAL_SLOTS)
     private var anyRuntime = false
 
+    /** A slot is one card, though Advanced Nodes' cards stack. */
+    override fun getMaxStackSize(): Int = 1
+
+    /** A hopper would otherwise add to a card that is there, it only looks at the item's own limit. */
+    override fun canPlaceItem(slot: Int, stack: ItemStack): Boolean = getItem(slot).isEmpty && super.canPlaceItem(slot, stack)
+
     fun runtime(side: Direction, slot: Int): CardRuntime? = runtimes[side.ordinal * SLOTS_PER_SIDE + slot]
 
     fun tickCards(level: ServerLevel) {

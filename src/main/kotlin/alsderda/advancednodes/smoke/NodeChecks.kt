@@ -5,6 +5,7 @@ import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import alsderda.advancednodes.smoke.SmokeScenarios.place
 import damien.nodeworks.block.entity.NodeBlockEntity
@@ -22,10 +23,12 @@ import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.ContainerLevelAccess
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.entity.HopperBlockEntity
 import net.minecraft.world.level.block.Blocks
 
 /** The Advanced Node on a small network, and configuring its cards in place. */
@@ -94,6 +97,26 @@ internal object NodeChecks {
         handheld.clickMenuButton(player, 103)
         handheld.removed(player)
         check("a card in hand is still edited in hand", StorageCard.getPriority(player.mainHandItem) == 3)
+
+        // One card per slot, though these stack.
+        val transfer = AnItems.ADVANCED_TRANSFER_CARD
+        fun inNode() = (0 until NodeBlockEntity.TOTAL_SLOTS).map(node::getItem).filter { it.item === transfer }.map { it.count }
+        player.inventory.clearContent()
+        openNode(player, level, node, 89)
+        val screen = player.containerMenu
+        screen.carried = ItemStack(transfer, 4)
+        screen.clicked(EAST_SLOT + 4, 0, ContainerInput.PICKUP, player)
+        check("clicking with a stack places one card", inNode() == listOf(1) && screen.carried.count == 3) { "${inNode()}, ${screen.carried}" }
+        screen.clicked(EAST_SLOT + 4, 0, ContainerInput.PICKUP, player)
+        check("a slot with a card takes no more", inNode() == listOf(1) && screen.carried.count == 3) { "${inNode()}, ${screen.carried}" }
+        screen.carried = ItemStack.EMPTY
+        player.inventory.setItem(9, ItemStack(transfer, 4))
+        screen.clicked(NodeBlockEntity.TOTAL_SLOTS, 0, ContainerInput.QUICK_MOVE, player)
+        check("shift-clicking a stack places one card", inNode() == listOf(1, 1) && player.inventory.getItem(9).count == 3) { "${inNode()}, ${player.inventory.getItem(9)}" }
+        // A hopper hands over one item at a time.
+        repeat(2) { HopperBlockEntity.addItem(null, node, ItemStack(transfer), Direction.UP) }
+        check("automation places one per slot too", inNode() == listOf(1, 1, 1, 1)) { inNode() }
+        for (i in 0 until NodeBlockEntity.TOTAL_SLOTS) if (node.getItem(i).item === transfer) node.setItem(i, ItemStack.EMPTY)
 
         node.setStack(Direction.EAST, 0, taken)
         place(level, pos.above(6), ModBlocks.NODE.defaultBlockState())

@@ -30,6 +30,7 @@
 		"NodeCardSlotMixin",
 		"NodeQuickPlaceMixin",
 		"NodeSideMenuFactoryMixin",
+		"NodeSideScreenHandlerMixin",
 		"OperationCompanionMixin",
 		"OperationMixin",
 		"ProcessingHandlerServerLogicMixin",
