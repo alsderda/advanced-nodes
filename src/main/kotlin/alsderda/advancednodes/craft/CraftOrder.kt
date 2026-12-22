@@ -11,11 +11,12 @@ import net.minecraft.world.item.ItemStack
 
 /** A craft that a block or card ordered and waits for. */
 class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submitted) {
+    private val plan = CraftingHelper.currentPlan
     private val pending = submitted.pending
     private val cpu = submitted.cpuPos?.let { level.getBlockEntity(it) as? CraftingCoreBlockEntity }
 
     /** How many it makes: a recipe only runs whole, so it can be more than was asked for. */
-    val makes: Long = CraftingHelper.currentPlan?.rootCount ?: 0L
+    val makes: Long = plan?.rootCount ?: 0L
 
     /** Why it failed. Only the CPU knows, and only until its next craft, so it is asked right then. */
     var problem = CraftProblems.explain(null)
@@ -40,6 +41,14 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
     fun isLost(level: ServerLevel): Boolean = !isComplete && cpu != null && cpu.isRemoved && level.isLoaded(cpu.blockPos)
 
     fun cpuIsGone(level: ServerLevel): Boolean = isLost(level) && level.getBlockEntity(cpu!!.blockPos) !is CraftingCoreBlockEntity
+
+    /** After [isLost]: the CPU loaded anew and still has this craft. */
+    fun goesOn(level: ServerLevel): Boolean {
+        val scheduler = (level.getBlockEntity(cpu?.blockPos ?: return false) as? CraftingCoreBlockEntity)?.scheduler ?: return false
+        return (listOfNotNull(scheduler.currentPlan) + scheduler.queuedPlans).any {
+            it.requester == plan?.requester && it.rootItemId == plan?.rootItemId && it.rootCount == plan.rootCount
+        }
+    }
 
     companion object {
         fun nameOf(id: String): String =

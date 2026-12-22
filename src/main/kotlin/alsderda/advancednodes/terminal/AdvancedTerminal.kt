@@ -102,7 +102,7 @@ object AdvancedTerminal {
         val ids = InstructionSet.idsOf(grid)
         val outputId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(output.item).toString()
         val duplicate = snapshot.crafters.any { crafter ->
-            crafter.instructionSets.any { it.recipe == ids && it.outputItemId == outputId }
+            crafter.instructionSets.any { it.recipe == ids && it.outputItemId == outputId && it.outputComponents == output.componentsPatch }
         }
         if (duplicate) return tell(player, "${output.hoverName.string} is already stored on this network", false)
 

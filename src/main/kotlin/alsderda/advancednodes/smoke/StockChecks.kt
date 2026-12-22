@@ -202,6 +202,15 @@ internal object StockChecks {
         net.level.removeBlock(cpu, false)
         check("a CPU broken during a craft is reported", net.runUntil(100) { title() == CraftProblems.title(CraftProblems.CPU_REMOVED) }) { told() }
         net.placeCpu()
+        net.run(40)
+        net.storage.setItem(0, ItemStack(LOG, 16))
+        keep(4)
+        check("an order runs before its group goes off", net.runUntil(200) { entity.running == 1 }) { told() }
+        entity.change(entity.settings.edit(1) { it.copy(enabled = false) })
+        net.level.removeBlock(cpu, false)
+        net.run(60)
+        check("an order of a group that is off is forgotten with its CPU", entity.running == 0) { "${entity.running} running" }
+        net.placeCpu()
     }
 
     /** Two orders at once want the same planks, of which there are only enough for one. More can be crafted. */

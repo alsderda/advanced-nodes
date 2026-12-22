@@ -130,7 +130,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             craftable = if (round.isEmpty()) emptySet() else Craftables.on(level, snapshot)
         }
         val plans = plans(level, snapshot)
-        running = count(plans)
+        running = count(level, plans)
         repeat(minOf(StockRules.ITEMS_PER_TICK, round.size - next)) {
             val (group, item) = round[next++]
             look(level, snapshot, group, item, plans, now)
@@ -143,8 +143,10 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         (listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans).filter { it.requester == worldPosition }
     }
 
-    /** An order on a CPU that just unloaded is only in memory, one from before a reload only on its CPU. */
-    private fun count(plans: List<CraftPlan>): Int = maxOf(plans.size, statuses.values.count { it.job?.isComplete == false })
+    /** An order on a CPU that just unloaded is only in memory, one from before a reload only on its CPU.
+     *  One whose CPU is gone doesn't count, also while its group is off and nobody looks at it. */
+    private fun count(level: ServerLevel, plans: List<CraftPlan>): Int =
+        maxOf(plans.size, statuses.values.count { status -> status.job?.let { !it.isComplete && !it.isLost(level) } == true })
 
     private fun look(level: ServerLevel, snapshot: NetworkSnapshot, group: StockGroup, item: ItemStackTemplate, plans: List<CraftPlan>, now: Long) {
         val status = statuses.getOrPut(item) { Status() }

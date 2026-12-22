@@ -76,6 +76,9 @@ object AdvancedTerminalClient {
     private var tagBox: EditBox? = null
     private val tagList by lazy { TagDropdown(Minecraft.getInstance().font, { "Tags" }, { tagBox }) }
     private var buildFor: Boolean? = null
+    /** An item from JEI is at the mouse, nothing is drawn over it. */
+    var jeiDrag = false
+    private var buttons: List<AbstractWidget> = emptyList()
 
     private const val BTN = 16
     /** The two button columns, right of the output slot. */
@@ -92,6 +95,14 @@ object AdvancedTerminalClient {
     private const val BAR_H = 3 * 18 - 8
     private const val CHEVRON = 0xFFDDDDDD.toInt()
     private const val LABEL = 0xFFFFFFFF.toInt()
+
+    /** The player left the world. Items with data may point into its registries, sending them to
+     *  another world would end the connection. */
+    fun leftWorld() {
+        confirmed.clear()
+        for (slots in listOf(inputs, outputs)) for (i in slots.indices) if (!slots[i].componentsPatch.isEmpty) slots[i] = ItemStack.EMPTY
+        for (i in optional.indices) if (outputs[i].isEmpty) optional[i] = false
+    }
 
     fun applyState(payload: AdvancedTerminalStatePayload) {
         confirmed[payload.containerId] = payload.advanced
@@ -124,6 +135,8 @@ object AdvancedTerminalClient {
         val advanced = isAdvanced(menu)
         buildFor = advanced
         tagBox = null
+        jeiDrag = false
+        buttons = emptyList()
         if (!advanced || collapsed) return emptyList()
         val x = craftX + SIDE_X
         val out = ArrayList<AbstractWidget>()
@@ -152,8 +165,12 @@ object AdvancedTerminalClient {
             tagBox = box
             tagList.typed()
         }
+        buttons = out
         return out
     }
+
+    /** Whether the buttons can be clicked, not while the craft dialogue lies over them. */
+    fun buttonsActive(on: Boolean) = buttons.forEach { it.active = on }
 
     private fun clear() {
         inputs.fill(ItemStack.EMPTY)
@@ -311,7 +328,7 @@ object AdvancedTerminalClient {
         !collapsed && processing && buildFor == true && inArea(craftX, craftY, mx, my)
 
     fun drawHover(graphics: GuiGraphicsExtractor, craftX: Int, craftY: Int, collapsed: Boolean, mx: Int, my: Int) {
-        if (!coversGrid(craftX, craftY, collapsed, mx, my) || overTagField(mx, my)) return
+        if (jeiDrag || !coversGrid(craftX, craftY, collapsed, mx, my) || overTagField(mx, my)) return
         val slot = slotAt(craftX, craftY, mx, my)
         if (slot < 0) return
         val (x, y) = (if (slot >= 100) outputPos(craftX, craftY, slot - 100 - topRow) else inputPos(craftX, craftY, slot - inputAt(0))).toList()
@@ -326,7 +343,7 @@ object AdvancedTerminalClient {
     }
 
     fun drawTooltips(graphics: GuiGraphicsExtractor, font: Font, craftX: Int, craftY: Int, collapsed: Boolean, mouseX: Int, mouseY: Int) {
-        if (collapsed || buildFor != true || overTagField(mouseX, mouseY)) return
+        if (jeiDrag || collapsed || buildFor != true || overTagField(mouseX, mouseY)) return
         fun over(x: Int, y: Int) = mouseX in x until x + BTN && mouseY in y until y + BTN
         val col1 = craftX + SIDE_X
         val col2 = craftX + SIDE2_X

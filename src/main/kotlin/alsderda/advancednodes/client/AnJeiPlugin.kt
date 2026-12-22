@@ -32,7 +32,7 @@ class AnJeiPlugin : IModPlugin {
 private object ProcessingTabDrop : IGhostIngredientHandler<InventoryTerminalScreen> {
     override fun <I : Any> getTargetsTyped(gui: InventoryTerminalScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
         if (ingredient.ingredient !is ItemStack) return emptyList()
-        return (gui as AdvancedTerminalScreenHost).advancedNodesDropSlots().map { slot ->
+        return (gui as AdvancedTerminalScreenHost).advancedNodesDropSlots().also { if (doStart) AdvancedTerminalClient.jeiDrag = it.isNotEmpty() }.map { slot ->
             object : IGhostIngredientHandler.Target<I> {
                 override fun getArea() = Rect2i(slot.x + 1, slot.y + 1, 16, 16)
                 override fun accept(ingredient: I) {
@@ -42,7 +42,9 @@ private object ProcessingTabDrop : IGhostIngredientHandler<InventoryTerminalScre
         }
     }
 
-    override fun onComplete() = Unit
+    override fun onComplete() {
+        AdvancedTerminalClient.jeiDrag = false
+    }
 }
 
 /** Items dragged from JEI into the Advanced Transfer Card's list, as on the Export Chest. */

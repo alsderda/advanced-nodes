@@ -25,6 +25,8 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.alchemy.PotionContents
+import net.minecraft.world.item.alchemy.Potions
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 
 /** The Advanced Terminal saving recipes into Advanced storage, in a small network:
@@ -154,6 +156,17 @@ internal object TerminalChecks {
         check("the same terminal can order it", net.runUntil(4000) { net.storage.countItem(Items.STICK) == 4 } && net.storage.countItem(Items.OAK_PLANKS) == 6) {
             "${net.storage.countItem(Items.STICK)} sticks, ${damien.nodeworks.script.CraftingHelper.lastFailReason}"
         }
+        // The same items make both, only their data differs.
+        val sets = level.getBlockEntity(net.freePos.below()) as InstructionStorageBlockEntity
+        fun saved() = (0 until sets.containerSize).count { !sets.getItem(it).isEmpty }
+        val before = saved()
+        player.inventory.add(ItemStack(ModItems.INSTRUCTION_SET, 3))
+        for (potion in listOf(Potions.SWIFTNESS, Potions.STRENGTH, Potions.STRENGTH)) {
+            for (slot in 0 until 9) menu.craftingContainer.setItem(slot, if (slot == 4) PotionContents.createItemStack(Items.LINGERING_POTION, potion) else ItemStack(Items.ARROW))
+            AdvancedTerminal.encodeCrafting(player, 74)
+        }
+        check("recipes that differ in their data are both saved, once", saved() == before + 2) { "${saved() - before} saved" }
+        menu.craftingContainer.clearContent()
         player.containerMenu = player.inventoryMenu
         player.inventory.clearContent()
         net.clear()

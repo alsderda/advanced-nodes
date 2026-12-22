@@ -7,6 +7,7 @@ import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.registry.AnMenus
+import alsderda.advancednodes.stock.StockRules
 import damien.nodeworks.block.entity.ImportChestBlockEntity
 import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.StorageSideCapability
@@ -20,6 +21,7 @@ import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.platform.RoundRobinTarget
 import damien.nodeworks.platform.ScanCursor
 import damien.nodeworks.script.BlockCraftSubmitter
+import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkRateLimits
 import damien.nodeworks.script.NetworkStorageHelper
@@ -277,9 +279,11 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private fun settle(run: Run, order: Order) {
         val job = order.job ?: return
         val gone = job.cpuIsGone(run.level)
-        if (!job.isComplete && !gone) return
+        // A CPU that loaded anew finishes the craft but tells nobody, so it is done once the CPU no longer has it.
+        val reloaded = !job.isComplete && !gone && job.isLost(run.level)
+        if (!job.isComplete && !gone && (!reloaded || job.goesOn(run.level))) return
         order.job = null
-        if (job.success) {
+        if (job.success || reloaded) {
             order.failures = 0
             if (order.counts) order.made += job.makes
         } else fail(order, run.level.gameTime, if (gone) CraftProblems.CPU_REMOVED else job.problem)
@@ -306,7 +310,14 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             }
             BlockCraftSubmitter.Result.NoNetwork -> fail(order, now, CraftProblems.NO_CONTROLLER)
             BlockCraftSubmitter.Result.NoCpu -> fail(order, now, CraftProblems.NO_CPU)
-            is BlockCraftSubmitter.Result.Failed -> fail(order, now, CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf))
+            is BlockCraftSubmitter.Result.Failed -> {
+                val reason = CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf)
+                if (result.reason == CraftingHelper.ALL_CPUS_BUSY) {
+                    // Nothing is wrong, others are first.
+                    order.problem = reason
+                    order.retryAt = now + StockRules.BUSY_TICKS
+                } else fail(order, now, reason)
+            }
         }
     }
 

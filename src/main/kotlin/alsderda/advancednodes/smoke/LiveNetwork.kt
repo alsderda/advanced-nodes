@@ -63,6 +63,17 @@ internal class LiveNetwork(private val server: MinecraftServer, val level: Serve
 
     fun placeCpu() = SmokeScenarios.place(level, origin.east(4), ModBlocks.CRAFTING_CORE.defaultBlockState())
 
+    /** As when the CPU's chunk unloads and loads again. */
+    fun reloadCpu() {
+        val pos = origin.east(4)
+        val old = level.getBlockEntity(pos)!!
+        val saved = old.saveWithFullMetadata(level.registryAccess())
+        old.onChunkUnloaded()
+        level.getChunkAt(pos).removeBlockEntity(pos)
+        level.setBlockEntity(net.minecraft.world.level.block.entity.BlockEntity.loadStatic(pos, level.getBlockState(pos), saved, level.registryAccess())!!)
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+    }
+
     fun keepLoaded(on: Boolean) {
         val chunk = ChunkPos.containing(origin)
         for (dx in -1..1) for (dz in -1..1) level.setChunkForced(chunk.x + dx, chunk.z + dz, on)

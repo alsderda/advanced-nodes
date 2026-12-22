@@ -243,6 +243,19 @@ internal object TransferChecks {
         net.node.setStack(Direction.UP, 0, card(one))
         check("always craft brings all a recipe makes", net.runUntil(6000) { net.target.count(PLANKS) == 12 } && net.storage.count(PLANKS) == 20, ::state)
 
+        for (mode in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
+            reset(16)
+            net.storage.setItem(1, ItemStack.EMPTY)
+            net.run(100)
+            net.node.setStack(Direction.UP, 0, card(stock.copy(craft = mode)))
+            // The CPU may still be busy with the last one.
+            check("$mode has an order running", net.runUntil(4000) { net.storage.count(LOG) == 13 }, ::state)
+            net.reloadCpu()
+            check("$mode gets what a reloaded CPU makes", net.runUntil(4000) { net.target.count(PLANKS) == 10 } && net.storage.count(LOG) == 13, ::state)
+            net.target.clearContent()
+            check("$mode orders again after that", net.runUntil(4000) { net.target.count(PLANKS) == 10 } && net.storage.count(LOG) in 10..11, ::state)
+        }
+
         for (always in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
             reset(16)
             net.storage.setItem(1, ItemStack.EMPTY)
