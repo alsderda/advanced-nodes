@@ -38,7 +38,8 @@ that only show items:
 - Scroll to change the count
 - Middle-click an output the machine only sometimes makes
 
-With JEI, the **+** on any recipe fills the slots.
+With JEI, the **+** on any recipe fills the slots. You can also drag items from JEI into
+them. Dropping the same item on a slot again adds one.
 
 Use the name tag button to set a recipe tag, then click the checkmark. This uses one blank
 [Advanced Processing Set](./advanced_processing_set.md) and stores it in

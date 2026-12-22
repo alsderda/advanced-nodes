@@ -42,7 +42,8 @@ import net.minecraft.world.item.Items
  * The Processing tab lays out up to nine inputs and three outputs as ghost slots: click
  * with an item to place it (its count), right-click to add one, right-click empty-handed
  * to take one away, click empty-handed to clear, scroll to change a count, middle-click an
- * output to mark it as chance-based. JEI's [+] fills them from any recipe. Nothing in the
+ * output to mark it as chance-based. JEI's [+] fills them from any recipe, and items can be
+ * dragged in from JEI one at a time. Nothing in the
  * ghost slots is real, the server only reads the layout when Save is pressed. Switching to
  * Processing puts what is in the real crafting grid back into the network.
  */
@@ -288,6 +289,22 @@ object AdvancedTerminalClient {
         return true
     }
 
+    /** A ghost slot an item can be dropped on, by its top left corner (18 wide). */
+    class DropSlot(val x: Int, val y: Int, val drop: (ItemStack) -> Unit)
+
+    /** The Processing tab's slots while they are on screen. A dropped item replaces what is
+     *  there, the same item again adds one. */
+    fun dropSlots(craftX: Int, craftY: Int, collapsed: Boolean): List<DropSlot> {
+        if (collapsed || buildFor != true || !processing) return emptyList()
+        return inputs.indices.map { i ->
+            val (x, y) = inputPos(craftX, craftY, i).toList()
+            DropSlot(x, y) { inputs[i] = GhostSlots.click(inputs[i], it, true) }
+        } + outputs.indices.map { i ->
+            val (x, y) = outputPos(craftX, craftY, i).toList()
+            DropSlot(x, y) { outputs[i] = GhostSlots.click(outputs[i], it, true) }
+        }
+    }
+
     fun mouseScrolled(craftX: Int, craftY: Int, collapsed: Boolean, mouseX: Double, mouseY: Double, scrollY: Double): Boolean {
         if (collapsed || buildFor != true || !processing) return false
         val slot = slotAt(craftX, craftY, mouseX.toInt(), mouseY.toInt())
@@ -321,4 +338,5 @@ object AdvancedTerminalClient {
 /** Implemented by the Inventory Terminal screen through Advanced Nodes' Mixin. */
 interface AdvancedTerminalScreenHost {
     fun advancedNodesRebuild()
+    fun advancedNodesDropSlots(): List<AdvancedTerminalClient.DropSlot>
 }

@@ -19,6 +19,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.List;
+
 /**
  * The Advanced Terminal's buttons and Processing tab on Nodeworks' Inventory Terminal
  * screen, see {@link AdvancedTerminalClient}. Ordinary terminals get nothing: every hook
@@ -41,6 +43,11 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
     @Override
     public void advancedNodesRebuild() {
         rebuildWidgets();
+    }
+
+    @Override
+    public List<AdvancedTerminalClient.DropSlot> advancedNodesDropSlots() {
+        return AdvancedTerminalClient.INSTANCE.dropSlots(craftX, craftY, craftingCollapsed);
     }
 
     @Inject(method = "init", at = @At("TAIL"))
