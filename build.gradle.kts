@@ -158,3 +158,7 @@ tasks.processResources {
     }
     from(patchedResources)
 }
+
+tasks.jar {
+    from("LICENSE")
+}

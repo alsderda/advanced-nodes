@@ -23,3 +23,5 @@ the official Nodeworks **0.11.3**, exactly that version.
 Details are in the in-game Nodeworks guide, under *Advanced Nodes*.
 
 [Building and testing](docs/DEVELOPMENT.md)
+
+Licensed under [MIT](LICENSE).

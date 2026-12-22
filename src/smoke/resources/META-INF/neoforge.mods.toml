@@ -1,6 +1,6 @@
 modLoader = "kotlinforforge"
 loaderVersion = "[6,)"
-license = "All Rights Reserved"
+license = "MIT"
 
 [[mods]]
 modId = "advanced_nodes_smoke"
