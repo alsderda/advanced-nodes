@@ -35,7 +35,21 @@ Leave **Distributed** on to share a craft across machines. Eight equal-priority
 furnaces can smelt 40 batches, five each. Each batch stays together.
 
 Turn it off to fill one machine at a time, starting with an idle one.
-Enable **Parallel** too if you want a second machine to run a different recipe
-at the same time.
+
+## Parallel
+
+Click **Parallel** to choose how many recipes run at once:
+
+- **Off**: one at a time. Other recipes wait.
+- **Per Input Card**: one on each input card. Three cards can run three recipes,
+  and none of them share a card.
+- **On**: no limit. Recipes go wherever there is room.
+
+With **Per Input Card**, a craft stays on one card, so it is not shared across
+machines even with **Distributed** on. If each ingredient needs its own card,
+the recipe takes one card for each.
+
+A Crafting CPU needs [Co-Processors](../items-blocks/crafting_cpu.md) to run several
+recipes of one craft together.
 
 <Recipe id="advanced_nodes:advanced_multi_processing_handler" />

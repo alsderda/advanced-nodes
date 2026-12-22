@@ -11,6 +11,9 @@ that used to be built into the fork:
   ordinary sets too and clusters with ordinary storage.
 - **Advanced Multi-Processing Handler**:
   - **Tags mode**: takes every set with one tag, including sets added later.
+  - **Parallel** controls how recipes overlap. **Off** runs one recipe at a time for the
+    whole handler. **Per Input Card** lets three input cards run three recipes at once,
+    one per card. **On** lets recipes share input cards as before.
   - **Distributed** shares batches across machines when enabled. Turn it off to fill one machine first, preferring idle machines.
 - **Smallest-fitting CPU first**: crafts go to the smallest eligible Crafting CPU, the
   fastest among equal sizes. Set with `smallestCpuFirst` in
