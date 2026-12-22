@@ -17,8 +17,8 @@ and a Crafting CPU, then right-click it.
 
 1. Click **+ Group**. Name the group and set **Keep**, how many of each item to have in storage,
    and **Batch**, how many to craft at a time.
-2. Drag items from the grid onto the group. Or type an item's name in the group and pick it
-   from the list.
+2. Type an item's name in the group and pick it from the list. Or go **Back** and drag items
+   from the top of the screen onto the group.
 
 When storage holds fewer of an item than **Keep**, one batch is crafted, then the next until
 there are enough. The last batch can go over the number.

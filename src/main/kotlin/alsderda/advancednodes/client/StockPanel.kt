@@ -63,8 +63,7 @@ interface StockRepo {
  * The Stock Manager's groups, in Nodeworks' own Inventory Terminal screen. The terminal is the
  * top half, limited to what the network can craft and no group has yet. The groups are below
  * it, where other terminals have the crafting grid and the player's inventory. Drag an item
- * from the grid onto a group to add it. A click on a group opens it in the same place, with
- * its name, numbers and items, and a field that suggests items to add.
+ * from the grid onto a group to add it. A click on a group opens its [StockGroupScreen].
  *
  * `StockManagerScreenMixin` drives it.
  */
@@ -77,13 +76,6 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         private const val GROUPS_Y = 20
         const val GROUP_H = 22
         const val GROUP_ROWS = 5
-        private const val NUMBERS_Y = 18
-        private const val ADD_Y = 36
-        private const val ITEMS_Y = 54
-        const val ITEM_H = 20
-        const val ITEM_ROWS = 4
-        private const val SUGGESTIONS = 4
-        private const val SUGGESTION_H = 18
 
         private const val WHITE = AnScreen.WHITE
         private const val GRAY = AnScreen.LABEL_GRAY
@@ -108,7 +100,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
 
     /** An item and its data, the way both the terminal and the groups can be asked for it. */
     private data class Key(val id: String, val components: DataComponentPatch)
-    private class Shown(val stack: ItemStack, val name: String, val entry: InventoryRepo.RepoEntry)
+    class Shown(val stack: ItemStack, val name: String, val entry: InventoryRepo.RepoEntry)
 
     private val font = Minecraft.getInstance().font
     private val repoHooks = repo as StockRepo
@@ -128,27 +120,16 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     private var gridRows = 5
 
     private val groupList = ScrollPane(GROUP_H)
-    private val itemList = ScrollPane(ITEM_H)
-    private val pane get() = if (page == null) groupList else itemList
     private var groups: List<StockView.Group> = emptyList()
     private var filteredBy: String? = null
 
-    /** The group that is open. */
-    private var page: Int? = null
     /** The highest group id when "+ Group" was pressed: the next one opens when it arrives. */
     private var awaitingNewer: Int? = null
-    private var deleteAsked = false
     private var dragged: ItemStack = ItemStack.EMPTY
 
     private val widgets = ArrayList<Pair<AbstractWidget, () -> List<String>>>()
     private val maxCpus = SyncedNumber()
     private var cpuField: ScrollableCountField? = null
-    private var enabledButton: ChoiceButton? = null
-    private var addField: EditBox? = null
-    private var addText = ""
-    private var suggestOpen = false
-    private var suggestions: List<ItemStack> = emptyList()
-    private var suggested = 0
     private var tooltip: List<String> = emptyList()
 
     /** The search, for the box the terminal makes anew. */
@@ -158,10 +139,10 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         limit()
     }
 
-    private fun send(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, batch: Int = 0, item: ItemStack = ItemStack.EMPTY) =
+    fun send(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, batch: Int = 0, item: ItemStack = ItemStack.EMPTY) =
         PlatformServices.clientNetworking.sendToServer(StockActionPayload(screen.menu.containerId, action, group, name, number, batch, item))
 
-    private fun group(id: Int?) = view.groups.firstOrNull { it.group.id == id }
+    fun group(id: Int) = view.groups.firstOrNull { it.group.id == id }
 
     // ---- The terminal's item list -------------------------------------------
 
@@ -180,7 +161,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         return ItemStack(item).also { it.applyComponents(entry.info.componentsPatch) }
     }
 
-    private fun shown(item: ItemStackTemplate): Shown = shownItems.getOrPut(item) {
+    fun shown(item: ItemStackTemplate): Shown = shownItems.getOrPut(item) {
         val stack = item.create()
         val name = stack.hoverName.string
         val id = BuiltInRegistries.ITEM.getKey(stack.item).toString()
@@ -202,17 +183,10 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         if (newer != null) {
             awaitingNewer = null
             open(newer.group.id)
-        } else if (page != null && group(page) == null) open(null)
-        // The fields are left alone, someone may be typing in them.
-        group(page)?.group?.let { g ->
-            enabledButton?.text = if (g.enabled) "On" else "Off"
-            enabledButton?.selected = g.enabled
         }
-        itemList.rows = group(page)?.items?.size ?: 0
     }
 
     fun tick() {
-        if (suggestOpen) suggest()
         if (!loaded) return
         maxCpus.tick(view.maxCpus)
         val field = cpuField ?: return
@@ -236,12 +210,12 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
 
     private fun found(item: StockView.Item, query: String) = repoHooks.advancedNodesMatches(shown(item.item).entry, query)
 
-    private fun suggest() {
-        val query = addText.lowercase().trim()
-        suggestions = repoHooks.advancedNodesEntries().filter { free(it) && StockRules.matches(it.info.name.lowercase(), query) }
+    /** Free items whose name has every word of [text], the ones starting with it first. */
+    fun suggest(text: String, most: Int): List<ItemStack> {
+        val query = text.lowercase().trim()
+        return repoHooks.advancedNodesEntries().filter { free(it) && StockRules.matches(it.info.name.lowercase(), query) }
             .sortedWith(compareBy({ !it.info.name.lowercase().startsWith(query) }, { it.info.name.lowercase() }))
-            .take(SUGGESTIONS).map { stackOf(it) }.filter { !it.isEmpty }
-        suggested = suggested.coerceIn(0, (suggestions.size - 1).coerceAtLeast(0))
+            .take(most).map { stackOf(it) }.filter { !it.isEmpty }
     }
 
     // ---- Layout -------------------------------------------------------------
@@ -289,19 +263,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         return widget
     }
 
-    private fun textField(x: Int, y: Int, w: Int, hint: String, value: String, max: Int, onChange: (String) -> Unit) =
-        EditBox(font, x, y, w, 14, Component.literal(hint)).also {
-            it.setMaxLength(max)
-            it.setTextColor(WHITE)
-            it.setHint(Component.literal(hint).withStyle(ChatFormatting.DARK_GRAY))
-            it.value = value
-            it.setResponder(onChange)
-        }
-
     private fun build() {
-        cpuField = null
-        addField = null
-        enabledButton = null
         // Next to the search, in the room the terminal's search box gave up.
         add(ChoiceButton(x + w - 16, gridY - 21, 16, 16, "G", searchGroups, GREEN) {
             searchGroups = !searchGroups
@@ -309,11 +271,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         }) {
             if (searchGroups) listOf("Search groups: On", "Shows the groups with a matching name or item") else listOf("Search groups: Off", "Click to search the groups too")
         }
-        val group = group(page)
-        if (group == null) {
-            page = null
-            buildGroups()
-        } else buildGroup(group.group.id, group)
+        buildGroups()
     }
 
     private fun buildGroups() {
@@ -335,49 +293,14 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         groupList.place(x + 1, y + GROUPS_Y, w - 1, GROUP_ROWS)
     }
 
-    private fun buildGroup(id: Int, group: StockView.Group) {
-        var name = group.group.name
-        var stock = group.group.stock
-        var batch = group.group.batch
-        fun edit() = send(StockAction.EDIT, id, name, stock, batch)
-        add(ChoiceButton(x, y, 16, 16, "<") { open(null) }) { listOf("Back to the groups") }
-        add(textField(x + 19, y + 1, w - 19 - 62, "Name", name, StockRules.MAX_NAME) { if (it != name) { name = it; edit() } })
-        enabledButton = add(ChoiceButton(x + w - 60, y, 26, 16, if (group.group.enabled) "On" else "Off", group.group.enabled, GREEN) {
-            send(StockAction.TOGGLE, id)
-        }) { listOf("Click to turn this group ${if (group(id)?.group?.enabled == true) "off" else "on"}") }
-        add(ChoiceButton(x + w - 32, y, 32, 16, if (deleteAsked) "Sure?" else "Del", deleteAsked) {
-            if (deleteAsked) {
-                send(StockAction.DELETE, id)
-                open(null)
-            } else {
-                deleteAsked = true
-                rebuild()
-            }
-        }) { listOf(if (deleteAsked) "Click again to delete this group" else "Delete this group") }
-        add(ScrollableCountField(font, x + 28, y + NUMBERS_Y + 1, 48, 14, stock) { if (it != stock) { stock = it; edit() } }.also {
-            it.setValueBounds(1, StockRules.MAX_STOCK)
-        }) { listOf("Keep this many of each item", "Scroll to change it") }
-        add(ScrollableCountField(font, x + w - 48, y + NUMBERS_Y + 1, 48, 14, batch) { if (it != batch) { batch = it; edit() } }.also {
-            it.setValueBounds(1, StockRules.MAX_BATCH)
-        }) { listOf("Craft this many at a time", "One batch is ordered whenever there are fewer than to keep") }
-        addField = add(textField(x, y + ADD_Y + 1, w, "Add an item", addText, 64) {
-            addText = it
-            suggested = 0
-            suggestOpen = true
-            suggest()
-        })
-        itemList.place(x + 1, y + ITEMS_Y, w - 1, ITEM_ROWS)
-        itemList.rows = group.items.size
+    /** Show the group [id] instead of the terminal, in a window of the same size. */
+    private fun open(id: Int) {
+        val mc = Minecraft.getInstance()
+        val inventory = mc.player?.inventory ?: return
+        mc.setScreen(StockGroupScreen(this, id, screen.menu, inventory, screen.title, columns * CELL + 26, gridRows * CELL + 194))
     }
 
-    private fun open(id: Int?) {
-        page = id
-        deleteAsked = false
-        addText = ""
-        suggestOpen = false
-        itemList.first = 0
-        rebuild()
-    }
+    fun showGroups() = Minecraft.getInstance().setScreen(screen)
 
     // ---- Drawing ------------------------------------------------------------
 
@@ -401,8 +324,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         tooltip = emptyList()
         filter()
         val mx = if (active) mouseX else -1
-        val group = group(page)
-        if (group == null) drawGroups(graphics, mx, mouseY) else drawItems(graphics, group, mx, mouseY)
+        drawGroups(graphics, mx, mouseY)
     }
 
     private fun drawGroups(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
@@ -445,44 +367,6 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
             g.items.filter { it.state == StockState.PROBLEM }.take(3).map { "${shown(it.item).name}: ${it.problem}".take(80) }
     }
 
-    private fun drawItems(graphics: GuiGraphicsExtractor, g: StockView.Group, mouseX: Int, mouseY: Int) {
-        graphics.drawString(font, "Keep", x + 1, y + NUMBERS_Y + 4, GRAY)
-        graphics.drawString(font, "Batch", x + w - 78, y + NUMBERS_Y + 4, GRAY)
-        NineSlice.PANEL_INSET.draw(graphics, itemList.x - 1, itemList.y - 1, itemList.w + 2, itemList.h + 2)
-        val hovered = if (suggestionAt(mouseX, mouseY) == null) itemList.rowAt(mouseX, mouseY) else null
-        itemList.forEachShown { i, y ->
-            val item = g.items.getOrNull(i) ?: return@forEachShown
-            val shown = shown(item.item)
-            val x = itemList.x
-            (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).draw(graphics, x, y, itemList.w, ITEM_H)
-            graphics.renderItem(shown.stack, x + 2, y + 2)
-            val removeX = x + itemList.w - 14
-            Icons.X.draw(graphics, removeX, y + 4, 12)
-            graphics.drawString(font, fit(shown.name, removeX - x - 26), x + 22, y + 2, WHITE)
-            val (text, color) = when {
-                !g.group.enabled -> "Off" to GRAY
-                item.state == StockState.PROBLEM -> item.problem to RED
-                item.state == StockState.UNKNOWN -> item.state.text to GRAY
-                else -> "${short(item.stored)} / ${short(g.group.stock.toLong())}  ${item.state.text}" to when (item.state) {
-                    StockState.STOCKED -> GREEN
-                    StockState.CRAFTING -> BLUE
-                    else -> GRAY
-                }
-            }
-            graphics.drawString(font, fit(text, removeX - x - 26), x + 22, y + 11, color)
-            if (i == hovered && dragged.isEmpty) {
-                graphics.fill(x, y, x + itemList.w, y + ITEM_H, 0x22FFFFFF)
-                tooltip = if (mouseX >= removeX - 2) listOf("Remove from the group")
-                else listOf(shown.name, "In storage: ${item.stored}") + if (item.state == StockState.PROBLEM) item.problem.chunked(60) else emptyList()
-            }
-        }
-        if (g.items.isEmpty()) centered(graphics, "Drag items here", itemList.x, itemList.y, itemList.w, itemList.h)
-        if (!dragged.isEmpty && itemList.contains(mouseX, mouseY)) {
-            graphics.fill(itemList.x, itemList.y, itemList.x + itemList.w, itemList.y + itemList.h, 0x507A86FF)
-        }
-        itemList.drawBar(graphics, mouseX, mouseY)
-    }
-
     /** Over everything the terminal draws. */
     fun drawOver(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         if (loaded && repo.viewSize == 0 && !repo.isLoadingFullSync) {
@@ -494,11 +378,6 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
             // The terminal keeps its first row for running crafts.
             centered(graphics, text, gridX, gridY + CELL, columns * CELL, (gridRows - 1) * CELL)
         }
-        if (addField?.isFocused == true && !suggestOpen && addText.isEmpty()) {
-            suggestOpen = true
-            suggest()
-        }
-        if (suggestOpen && page != null) drawSuggestions(graphics, mouseX, mouseY)
         if (!dragged.isEmpty) {
             graphics.nextStratum()
             graphics.renderItem(dragged, mouseX - 8, mouseY - 8)
@@ -512,67 +391,21 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
 
     private fun over(widget: AbstractWidget, mx: Int, my: Int) = mx in widget.x until widget.x + widget.width && my in widget.y until widget.y + widget.height
 
-    private fun drawSuggestions(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
-        val top = y + ADD_Y + 16
-        val rows = suggestions.size.coerceAtLeast(1)
-        graphics.nextStratum()
-        NineSlice.TOOLTIP.draw(graphics, x, top, w, rows * SUGGESTION_H + 2)
-        suggestionAt(mouseX, mouseY)?.let { if (it < suggestions.size) suggested = it }
-        if (suggestions.isEmpty()) graphics.drawString(font, if (addText.isBlank()) "Nothing left to add" else "No craftable item matches", x + 5, top + 6, GRAY)
-        suggestions.forEachIndexed { i, stack ->
-            val y = top + 1 + i * SUGGESTION_H
-            if (i == suggested) graphics.fill(x + 1, y, x + w - 1, y + SUGGESTION_H, 0x407A86FF)
-            graphics.renderItem(stack, x + 3, y + 1)
-            graphics.drawString(font, fit(stack.hoverName.string, w - 28), x + 23, y + 5, WHITE)
-        }
-    }
-
     // ---- Input --------------------------------------------------------------
 
     private fun inPanel(mx: Int, my: Int) = mx in x until x + w && my in y until y + HEIGHT
-
-    /** The line of the open suggestions at the mouse. */
-    private fun suggestionAt(mx: Int, my: Int): Int? {
-        if (!suggestOpen || page == null) return null
-        val dy = my - (y + ADD_Y + 17)
-        if (mx !in x until x + w || dy < 0) return null
-        return (dy / SUGGESTION_H).takeIf { it < suggestions.size.coerceAtLeast(1) }
-    }
-
-    private fun addSuggested(index: Int) {
-        val stack = suggestions.getOrNull(index) ?: return
-        send(StockAction.ADD, page ?: return, item = stack)
-        click()
-        addField?.value = ""
-        suggestOpen = true
-        addField?.let { screen.setFocused(it) }
-    }
 
     /** True when the click was the panel's. [scroll] is the grid's first row. */
     fun clicked(event: MouseButtonEvent, scroll: Int): Boolean {
         val mx = event.mouseX.toInt()
         val my = event.mouseY.toInt()
         (screen.focused as? EditBox)?.let { box -> if (widgets.any { it.first === box } && !over(box, mx, my)) screen.setFocused(null) }
-        suggestionAt(mx, my)?.let {
-            addSuggested(it)
-            return true
-        }
-        if (suggestOpen && addField?.let { over(it, mx, my) } != true) {
-            suggestOpen = false
-            if (pane.contains(mx, my)) return true
-        }
         if (gridClicked(event, mx, my, scroll)) return true
-        if (pane.clicked(mx, my)) return true
-        val row = pane.rowAt(mx, my) ?: return false
-        if (page == null) {
-            val g = groups[row]
-            click()
-            if (mx < groupList.x + 17) send(StockAction.TOGGLE, g.group.id) else open(g.group.id)
-        } else if (mx >= itemList.x + itemList.w - 16) {
-            val item = group(page)?.items?.getOrNull(row) ?: return true
-            click()
-            send(StockAction.REMOVE, page!!, item = shown(item.item).stack)
-        }
+        if (groupList.clicked(mx, my)) return true
+        val row = groupList.rowAt(mx, my) ?: return false
+        val g = groups[row]
+        click()
+        if (mx < groupList.x + 17) send(StockAction.TOGGLE, g.group.id) else open(g.group.id)
         return true
     }
 
@@ -587,17 +420,16 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         return !dragged.isEmpty
     }
 
-    fun dragged(event: MouseButtonEvent): Boolean = !dragged.isEmpty || pane.dragged(event.mouseY.toInt())
+    fun dragged(event: MouseButtonEvent): Boolean = !dragged.isEmpty || groupList.dragged(event.mouseY.toInt())
 
     fun released(event: MouseButtonEvent): Boolean {
         groupList.released()
-        itemList.released()
         if (dragged.isEmpty) return false
         val stack = dragged
         dragged = ItemStack.EMPTY
         val mx = event.mouseX.toInt()
         val my = event.mouseY.toInt()
-        val to = if (page != null) page.takeIf { itemList.contains(mx, my) } else groupList.rowAt(mx, my)?.let { groups[it].group.id }
+        val to = groupList.rowAt(mx, my)?.let { groups[it].group.id }
         if (to != null) {
             send(StockAction.ADD, to, item = stack)
             click()
@@ -609,23 +441,11 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         val field = widgets.firstOrNull { it.first is ScrollableCountField && it.first.isMouseOver(mx, my) }?.first
         if (field != null) return field.mouseScrolled(mx, my, byX, by)
         // The terminal scrolls its grid wherever the mouse is.
-        return pane.scrolled(mx.toInt(), my.toInt(), by) || inPanel(mx.toInt(), my.toInt())
+        return groupList.scrolled(mx.toInt(), my.toInt(), by) || inPanel(mx.toInt(), my.toInt())
     }
 
     fun keyPressed(event: KeyEvent): Boolean {
-        val box = (screen.focused as? EditBox)?.takeIf { f -> widgets.any { it.first === f } }
-        if (box == null) {
-            // Escape in a group goes back to the groups first.
-            if (page == null || event.key != GLFW.GLFW_KEY_ESCAPE) return false
-            open(null)
-            return true
-        }
-        if (suggestOpen && box === addField) when (event.key) {
-            GLFW.GLFW_KEY_DOWN -> { suggested = (suggested + 1).coerceAtMost((suggestions.size - 1).coerceAtLeast(0)); return true }
-            GLFW.GLFW_KEY_UP -> { suggested = (suggested - 1).coerceAtLeast(0); return true }
-            GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER, GLFW.GLFW_KEY_TAB -> { addSuggested(suggested); return true }
-            GLFW.GLFW_KEY_ESCAPE -> { suggestOpen = false; screen.setFocused(null); return true }
-        }
+        val box = (screen.focused as? EditBox)?.takeIf { f -> widgets.any { it.first === f } } ?: return false
         when (event.key) {
             GLFW.GLFW_KEY_ESCAPE, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> screen.setFocused(null)
             GLFW.GLFW_KEY_TAB -> return false

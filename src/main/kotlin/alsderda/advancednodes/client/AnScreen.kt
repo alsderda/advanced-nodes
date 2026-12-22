@@ -134,7 +134,10 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean =
-        panes.any { it.scrolled(mouseX.toInt(), mouseY.toInt(), scrollY) } || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+        panes.any { it.scrolled(mouseX.toInt(), mouseY.toInt(), scrollY) } ||
+            // Container screens don't pass the wheel on to their widgets.
+            getChildAt(mouseX, mouseY).filter { it.mouseScrolled(mouseX, mouseY, scrollX, scrollY) }.isPresent ||
+            super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
 
     /** A click no picker took, before widgets and slots see it. True to keep it. */
     protected open fun panelClicked(event: MouseButtonEvent): Boolean = false
