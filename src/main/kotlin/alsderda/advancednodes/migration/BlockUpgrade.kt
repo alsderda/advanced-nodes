@@ -48,6 +48,7 @@ object BlockUpgrade {
             MigrationRules.Target.PROCESSING_STORAGE -> AnBlocks.ADVANCED_PROCESSING_STORAGE
             MigrationRules.Target.INSTRUCTION_STORAGE -> AnBlocks.ADVANCED_INSTRUCTION_STORAGE
             MigrationRules.Target.INVENTORY_TERMINAL -> AnBlocks.ADVANCED_TERMINAL
+            MigrationRules.Target.NODE -> AnBlocks.ADVANCED_NODE
         }
         // The contents move with the saved data. Emptied first, or removing the old block
         // would drop them too.

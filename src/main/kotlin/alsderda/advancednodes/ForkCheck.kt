@@ -40,6 +40,10 @@ object ForkCheck {
         "damien/nodeworks/block/entity/InstructionStorageBlockEntity" to listOf("<init>()"),
         "damien/nodeworks/block/entity/InventoryTerminalBlockEntity" to listOf("<init>()"),
         "damien/nodeworks/screen/InventoryTerminalMenu" to listOf("source", "crystalHolderProvider", "craftingContainer"),
+        "damien/nodeworks/screen/CardSettingsMenu" to listOf("<init>()", "setCardName()", "removed()", "stillValid()"),
+        "damien/nodeworks/screen/StorageCardMenu" to listOf("<init>()", "setCardName()", "removed()", "stillValid()"),
+        "damien/nodeworks/screen/TransferCardMenu" to listOf("<init>()", "setCardName()", "removed()", "stillValid()"),
+        "damien/nodeworks/screen/NodeSideScreenHandler" to listOf("getNodePos()", "getActiveSide()"),
     )
 
     /** As [REQUIRED], for classes only a client can load: screens, and Nodeworks' JEI plugin
@@ -47,6 +51,7 @@ object ForkCheck {
     internal val CLIENT: Map<String, List<String>> = mapOf(
         "damien/nodeworks/screen/InventoryTerminalScreen" to
             listOf("craftX", "craftY", "craftingCollapsed", "init()", "extractBackground()", "extractRenderState()", "mouseClicked()", "mouseScrolled()", "keyPressed()", "charTyped()"),
+        "damien/nodeworks/screen/NodeSideScreen" to listOf("mouseClicked()"),
         "damien/nodeworks/integration/jei/InventoryTerminalCraftOutputHandler" to listOf("transferRecipe()"),
         "damien/nodeworks/integration/jei/InventoryTerminalTransferHandler" to listOf("transferRecipe()"),
         "damien/nodeworks/integration/jei/ChanceOutputs" to listOf("detect()"),

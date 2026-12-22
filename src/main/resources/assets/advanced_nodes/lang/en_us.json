@@ -18,7 +18,7 @@
   "itemGroup.advanced_nodes": "Advanced Nodes",
   "tooltip.advanced_nodes.no_tag": "Right-click to edit recipe and tag",
   "tooltip.advanced_nodes.tag": "Recipe tag: %s",
-  "tooltip.advanced_nodes.upgrade.1": "Use on a Processing or Instruction Storage, Multi-Processing Handler or Inventory Terminal",
+  "tooltip.advanced_nodes.upgrade.1": "Use on a Node, Processing or Instruction Storage, Multi-Processing Handler or Inventory Terminal",
   "tooltip.advanced_nodes.upgrade.2": "Turns it into the Advanced version and keeps its contents and settings",
   "tooltip.advanced_nodes.reset_hint": "Sneak + use clears recipe and tag",
   "tooltip.advanced_nodes.legacy_tag": "Old recipe tag: %s (craft into an Advanced Processing Set to use it)",
@@ -29,5 +29,8 @@
   "block.advanced_nodes.advanced_terminal": "Advanced Terminal",
   "item.advanced_nodes.advanced_wireless_terminal": "Advanced Wireless Terminal",
   "message.advanced_nodes.upgraded_instruction_storage": "Upgraded to an Advanced Instruction Storage",
-  "message.advanced_nodes.upgraded_terminal": "Upgraded to an Advanced Terminal"
+  "message.advanced_nodes.upgraded_terminal": "Upgraded to an Advanced Terminal",
+  "block.advanced_nodes.advanced_node": "Advanced Node",
+  "tooltip.advanced_nodes.node_card": "Right-click to configure",
+  "message.advanced_nodes.upgraded_node": "Upgraded to an Advanced Node"
 }

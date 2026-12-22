@@ -38,6 +38,7 @@ class AdvancedUpgradeItem(properties: Properties) : Item(properties) {
                     MigrationRules.Target.PROCESSING_STORAGE -> "message.advanced_nodes.upgraded_storage"
                     MigrationRules.Target.INSTRUCTION_STORAGE -> "message.advanced_nodes.upgraded_instruction_storage"
                     MigrationRules.Target.INVENTORY_TERMINAL -> "message.advanced_nodes.upgraded_terminal"
+                    MigrationRules.Target.NODE -> "message.advanced_nodes.upgraded_node"
                 }
                 player?.sendSystemMessage(Component.translatable(key, result.setsUpgraded))
             }

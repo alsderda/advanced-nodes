@@ -70,6 +70,7 @@ object SmokeScenarios {
             // A second run on the same world: only check what the first one saved.
             scenario("automatic migration") { checkLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload") { reloadCheck(level, persisted) }
+            scenario("node reload") { NodeChecks.reloaded(level, base.offset(0, 0, 40)) }
             scenario("terminal reload") { TerminalChecks.reloaded(level, base.offset(0, 0, 28)) }
         } else {
             scenario("set edit keeps foreign keys") { setEditKeepsTag(level) }
@@ -81,6 +82,7 @@ object SmokeScenarios {
             scenario("inline recipe tags") { recipeTagMenu(level) }
             scenario("ghost slots") { TerminalChecks.ghostSlots() }
             scenario("advanced terminal") { TerminalChecks.run(level, base.offset(0, 0, 28)) }
+            scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }
             scenario("storage and terminal upgrades") { simpleUpgrades(level, base.offset(0, 0, 34)) }
             scenario("legacy setup") { saveLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
@@ -227,9 +229,10 @@ object SmokeScenarios {
             AnBlocks.ADVANCED_PROCESSING_STORAGE to ModBlocks.PROCESSING_STORAGE,
             AnBlocks.ADVANCED_INSTRUCTION_STORAGE to ModBlocks.INSTRUCTION_STORAGE,
             AnBlocks.ADVANCED_TERMINAL to ModBlocks.INVENTORY_TERMINAL,
+            AnBlocks.ADVANCED_NODE to ModBlocks.NODE,
         ).withIndex()) {
             val (block, original) = pair
-            val pos = base.east(index * 5)
+            val pos = base.east(index * 3)
             place(level, pos, block.defaultBlockState())
             val state = level.getBlockState(pos)
             val pick = ItemStack(Items.IRON_PICKAXE)
@@ -342,7 +345,7 @@ object SmokeScenarios {
         check("terminal upgrade", BlockUpgrade.upgrade(level, pos.east(4)) is BlockUpgrade.Result.Upgraded &&
             level.getBlockEntity(pos.east(4))?.type === AnBlockEntities.ADVANCED_TERMINAL)
         check("upgrades drop nothing", level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity::class.java,
-            net.minecraft.world.phys.AABB(pos).inflate(6.0)).isEmpty())
+            net.minecraft.world.phys.AABB(pos).inflate(4.0, 2.0, 2.0)).isEmpty())
     }
 
     private fun handlerUpgrade(level: ServerLevel, pos: BlockPos) {

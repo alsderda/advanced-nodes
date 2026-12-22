@@ -33,6 +33,7 @@ object AnClient {
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_PROCESSING_STORAGE) { ctx -> ProcessingStorageRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_INSTRUCTION_STORAGE) { ctx -> damien.nodeworks.render.InstructionStorageRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_TERMINAL) { ctx -> damien.nodeworks.render.InventoryTerminalRenderer(ctx) }
+        event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_NODE) { ctx -> damien.nodeworks.render.NodeRenderer(ctx) }
     }
 
     fun applyStateSync(payload: AdvancedHandlerStateSyncPayload) {

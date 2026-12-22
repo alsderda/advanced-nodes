@@ -4,6 +4,8 @@ package alsderda.advancednodes.registry
 
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.item.AdvancedUpgradeItem
+import alsderda.advancednodes.node.AdvancedNodeBlock
+import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import damien.nodeworks.block.InstructionStorageBlock
@@ -15,6 +17,7 @@ import damien.nodeworks.block.entity.InventoryTerminalBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.card.ProcessingSet
+import damien.nodeworks.item.NodeBlockItem
 import damien.nodeworks.item.PortableInventoryTerminalItem
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Registry
@@ -50,6 +53,8 @@ object AnBlocks {
         private set
     lateinit var ADVANCED_TERMINAL: Block
         private set
+    lateinit var ADVANCED_NODE: Block
+        private set
 
     fun isAdvancedStorage(block: Block): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && block === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(block: Block): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && block === ADVANCED_MULTI_PROCESSING_HANDLER
@@ -73,14 +78,22 @@ object AnBlocks {
             "advanced_terminal", ::InventoryTerminalBlock,
             BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops(),
         )
+        ADVANCED_NODE = block(
+            "advanced_node", ::AdvancedNodeBlock,
+            BlockBehaviour.Properties.of().strength(2.0f, 6.0f).requiresCorrectToolForDrops().noOcclusion(),
+            ::NodeBlockItem,
+        )
     }
 
-    private fun block(path: String, factory: (BlockBehaviour.Properties) -> Block, properties: BlockBehaviour.Properties): Block {
+    private fun block(
+        path: String, factory: (BlockBehaviour.Properties) -> Block, properties: BlockBehaviour.Properties,
+        itemFactory: (Block, Item.Properties) -> BlockItem = ::BlockItem,
+    ): Block {
         val identifier = id(path)
         // 26.1: properties must know their id before the block is built.
         val block = factory(properties.setId(ResourceKey.create(Registries.BLOCK, identifier)))
         Registry.register(BuiltInRegistries.BLOCK, identifier, block)
-        val item = BlockItem(block, Item.Properties().setId(ResourceKey.create(Registries.ITEM, identifier)).useBlockDescriptionPrefix())
+        val item = itemFactory(block, Item.Properties().setId(ResourceKey.create(Registries.ITEM, identifier)).useBlockDescriptionPrefix())
         Registry.register(BuiltInRegistries.ITEM, identifier, item)
         return block
     }
@@ -131,6 +144,8 @@ object AnBlockEntities {
         private set
     lateinit var ADVANCED_TERMINAL: BlockEntityType<InventoryTerminalBlockEntity>
         private set
+    lateinit var ADVANCED_NODE: BlockEntityType<AdvancedNodeBlockEntity>
+        private set
 
     fun isAdvancedStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && type === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(type: BlockEntityType<*>): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && type === ADVANCED_MULTI_PROCESSING_HANDLER
@@ -141,6 +156,7 @@ object AnBlockEntities {
         ADVANCED_MULTI_PROCESSING_HANDLER = type("advanced_multi_processing_handler", ::MultiProcessingHandlerBlockEntity, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER)
         ADVANCED_INSTRUCTION_STORAGE = type("advanced_instruction_storage", ::InstructionStorageBlockEntity, AnBlocks.ADVANCED_INSTRUCTION_STORAGE)
         ADVANCED_TERMINAL = type("advanced_terminal", ::InventoryTerminalBlockEntity, AnBlocks.ADVANCED_TERMINAL)
+        ADVANCED_NODE = type("advanced_node", ::AdvancedNodeBlockEntity, AnBlocks.ADVANCED_NODE)
     }
 
     private fun <T : net.minecraft.world.level.block.entity.BlockEntity> type(
@@ -180,6 +196,7 @@ object AnCreativeTab {
                     output.accept(AnBlocks.ADVANCED_INSTRUCTION_STORAGE)
                     output.accept(AnBlocks.ADVANCED_TERMINAL)
                     output.accept(AnItems.ADVANCED_WIRELESS_TERMINAL)
+                    output.accept(AnBlocks.ADVANCED_NODE)
                 }
                 .build(),
         )

@@ -14,6 +14,8 @@ that used to be built into the fork:
   lays out a machine recipe (by hand or from JEI) with a recipe tag and saves it to Advanced
   Processing Storage. Both use blank sets from the player or the network.
 - **Advanced Instruction Storage**: an Instruction Storage the Advanced Terminals write to.
+- **Advanced Node**: a Node whose cards open their settings with a right-click in its screen,
+  without taking them out.
 - **Advanced Multi-Processing Handler**:
   - **Tags mode**: takes every set with one tag, including sets added later.
   - **Parallel** controls how recipes overlap. **Off** runs one recipe at a time for the
@@ -90,7 +92,8 @@ in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They c
 - survival mining speed, tool tier and actual block drops for the advanced blocks
 - set tooltips and set edits keeping tags
 - the Advanced Terminal saving crafting and processing recipes, and refusing bad ones
-- storage, terminal and legacy-handler upgrades, the block entity type switch, and settings saved
+- configuring cards inside an Advanced Node, and dropping the edit when the card is gone
+- storage, terminal, node and legacy-handler upgrades, the block entity type switch, and settings saved
   under the old keys
 - tag routing: resolution, duplicate claims, name bindings outranking tags, retag,
   removal, mode switches, handler removal, claim labels, Diagnostic Tool lines

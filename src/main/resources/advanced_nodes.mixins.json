@@ -7,6 +7,7 @@
 		"BlockHandlerRegistryAccessor",
 		"BlockHandlerRegistryMixin",
 		"BlockProcessingHandlerMixin",
+		"CardMenuHandMixin",
 		"CpuSelectionMixin",
 		"CraftingCoreBlockEntityMixin",
 		"InstructionStorageBlockEntityMixin",
@@ -25,7 +26,7 @@
 		"SchedulerImplAccessor",
 		"StepSlotAccessor"
 	],
-	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
+	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "NodeSideScreenMixin", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	},

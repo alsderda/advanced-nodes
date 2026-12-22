@@ -184,3 +184,17 @@ data class EncodeProcessingPayload(
     }
     override fun type() = TYPE
 }
+
+// ---- Advanced Node -----------------------------------------------------------
+
+/** C2S: open the settings of the card in [slot] of the Advanced Node screen [containerId]. */
+data class OpenNodeCardPayload(val containerId: Int, val slot: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<OpenNodeCardPayload> = type("node_open_card")
+        val CODEC: StreamCodec<FriendlyByteBuf, OpenNodeCardPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeVarInt(p.slot) },
+            { buf -> OpenNodeCardPayload(buf.readVarInt(), buf.readVarInt()) },
+        )
+    }
+    override fun type() = TYPE
+}

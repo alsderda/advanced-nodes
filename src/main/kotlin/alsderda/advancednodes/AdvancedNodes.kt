@@ -107,6 +107,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         LegacyMigration.clear()
         AdvancedHandlerTracker.reset()
         CardClaims.reset()
+        alsderda.advancednodes.node.NodeCardEdit.reset()
         CpuOrder.apply(false)
     }
 
@@ -123,6 +124,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
 
     private fun onServerTick(event: ServerTickEvent.Post) {
         LegacyMigration.tick()
+        alsderda.advancednodes.node.NodeCardEdit.tick()
         tick++
         AdvancedHandlerTracker.tick(tick)
     }
@@ -183,6 +185,12 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
             context.enqueueWork {
                 val player = context.player() as? ServerPlayer ?: return@enqueueWork
                 alsderda.advancednodes.terminal.AdvancedTerminal.encodeProcessing(player, payload.containerId, payload.inputs, payload.outputs, payload.optional, payload.recipeTag)
+            }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.OpenNodeCardPayload.TYPE, alsderda.advancednodes.network.OpenNodeCardPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val player = context.player() as? ServerPlayer ?: return@enqueueWork
+                alsderda.advancednodes.node.NodeCardEdit.open(player, payload.containerId, payload.slot)
             }
         }
         registrar.playToClient(alsderda.advancednodes.network.AdvancedTerminalStatePayload.TYPE, alsderda.advancednodes.network.AdvancedTerminalStatePayload.CODEC) { payload, context ->

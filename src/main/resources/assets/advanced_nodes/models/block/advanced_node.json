@@ -1,0 +1,8 @@
+{
+  "parent": "nodeworks:block/node",
+  "render_type": "cutout",
+  "textures": {
+    "particle": "advanced_nodes:block/advanced_node",
+    "frame": "advanced_nodes:block/advanced_node"
+  }
+}

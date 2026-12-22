@@ -4,6 +4,7 @@
     "advanced_nodes:advanced_multi_processing_handler",
     "advanced_nodes:advanced_processing_storage",
     "advanced_nodes:advanced_instruction_storage",
-    "advanced_nodes:advanced_terminal"
+    "advanced_nodes:advanced_terminal",
+    "advanced_nodes:advanced_node"
   ]
 }
