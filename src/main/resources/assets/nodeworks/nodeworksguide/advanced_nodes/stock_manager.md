@@ -20,7 +20,7 @@ and a Crafting CPU, then right-click it.
 2. Drag items from the left of the screen into the group. In the list of groups, drag them onto
    a group.
 
-To add many items at once, open a group and search on the left. The **Add** button below the
+To add many items at once, open a group and search on the left. The **Add matches** button below the
 group's items puts everything the search finds right now into the group. Items that match later
 are not added by themselves.
 
@@ -35,7 +35,7 @@ groups too.
 - The box at the left of a group turns it on and off. Crafts that already run are finished.
 - **Max CPUs** is how many Crafting CPUs it may use at once. Each batch takes one.
 - A group with a problem says so in red. Open it to see what's wrong with which item.
-- The buttons below the items of an open group sort its items by name or by status, and show only
+- The buttons at the right of an open group sort its items by name or by status, and show only
   the items with a problem, waiting for a CPU, being crafted or in stock.
 - An item can be in one group.
 

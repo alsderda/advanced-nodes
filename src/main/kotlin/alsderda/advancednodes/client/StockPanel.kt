@@ -31,6 +31,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.input.KeyEvent
+import net.minecraft.client.renderer.Rect2i
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.core.component.DataComponentPatch
@@ -76,6 +77,9 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         const val MORE_ROWS = 7
         private const val W = WIDTH - 8
         private const val CELL = 18
+        /** The buttons at the right of the window, as large and as far out as the terminal's at its left. */
+        private const val SIDE = 20
+        private const val SIDE_STEP = 22
         private const val GROUP_H = 22
         private const val ITEM_H = 20
         /** Icons on a group's row. */
@@ -361,7 +365,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         add(ScrollableCountField(font, x + W - 50, gridY + 1, 50, 14, batch) { if (it != batch) { batch = it; edit() } }.also {
             it.setValueBounds(1, StockRules.MAX_BATCH)
         }) { listOf("Craft this many at a time", "One batch is ordered whenever there are fewer than to keep") }
-        listButton(x, if (byStatus) Icons.CHECKMARK else Icons.SORT_ALPHA, { byStatus = !byStatus }) {
+        listButton(0, if (byStatus) Icons.CHECKMARK else Icons.SORT_ALPHA, { byStatus = !byStatus }) {
             listOf("Sort: ${if (byStatus) "Status" else "Name"}")
         }
         val filterIcon = when (only) {
@@ -371,14 +375,14 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
             StockState.STOCKED -> Icons.FILTER_STORAGE
             else -> Icons.FILTER_BOTH
         }
-        listButton(x + 19, filterIcon, { only = FILTERS[(FILTERS.indexOf(only) + 1) % FILTERS.size] }) {
+        listButton(1, filterIcon, { only = FILTERS[(FILTERS.indexOf(only) + 1) % FILTERS.size] }) {
             val now = group(id)
             listOf("Filter: ${only?.text ?: "All"}", when {
                 now?.group?.enabled == false -> "The group is off, so all items are shown"
                 else -> "Showing ${rows.size} of ${now?.items?.size ?: 0} items"
             })
         }
-        addButton = add(ChoiceButton(x + 38, bottom - 16, W - 80 - 38 - 3, 16, "") {
+        addButton = add(ChoiceButton(x, bottom - 16, W - 80 - 3, 16, "") {
             val items = found().take(room())
             if (items.isNotEmpty()) send(StockAction.ADD, id, items = items)
         }) {
@@ -386,6 +390,8 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
             val room = room()
             listOf("Add what the search finds", when {
                 room == 0 -> "This group is full"
+                repo.searchText.isBlank() -> "Search for items on the left first"
+                found == 0 -> "Nothing found"
                 found > room -> "Adds the first $room of $found items, then the group is full"
                 else -> "Items: $found"
             })
@@ -413,18 +419,28 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     /** How many more items the open group takes. */
     private fun room() = StockRules.MAX_ITEMS - (group(page)?.items?.size ?: 0)
 
-    /** Only there while a search finds something. */
+    /** Greyed out while there is nothing to add. */
     private fun showAddButton() {
         val button = addButton ?: return
         repo.ensureUpdated()
-        button.visible = repo.searchText.isNotBlank() && repo.viewSize > 0 && !repo.isLoadingFullSync
-        button.active = room() > 0
-        button.text = if (button.active) "Add ${minOf(repo.viewSize, room())}" else "Full"
+        val count = if (repo.searchText.isBlank() || repo.isLoadingFullSync) 0 else minOf(repo.viewSize, room())
+        button.active = count > 0
+        button.text = when {
+            room() == 0 -> "Group is full"
+            count == 0 -> "Add matches"
+            count == 1 -> "Add 1 match"
+            else -> "Add $count matches"
+        }
     }
 
-    /** One of the buttons under the open group's items that change what is listed. */
-    private fun listButton(x: Int, icon: Icons, change: () -> Unit, tip: () -> List<String>) {
-        add(SlicedButton.create(x, bottom - 16, 16, 16, "", icon) {
+    /** Where there are buttons at the right of the window, for JEI to keep its items away from just those. */
+    fun sideAreas(): List<Rect2i> = widgets.map { it.first }.filter { it.x == sideX }.map { Rect2i(it.x, it.y, it.width, it.height) }
+    private val sideX get() = x + W + 8 + 4
+    private val sideY get() = gridY - 22
+
+    /** Button [n] from the top at the right of the window, for what the open group lists. */
+    private fun listButton(n: Int, icon: Icons, change: () -> Unit, tip: () -> List<String>) {
+        add(SlicedButton.create(sideX, sideY + n * SIDE_STEP, SIDE, SIDE, "", icon) {
             change()
             itemList.first = 0
             rebuild()
