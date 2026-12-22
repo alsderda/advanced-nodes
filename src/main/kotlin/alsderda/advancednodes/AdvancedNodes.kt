@@ -1,5 +1,6 @@
 package alsderda.advancednodes
 
+import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.config.AnConfig
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
@@ -134,7 +135,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
      *  before the block does. */
     private fun onRightClickBlock(event: PlayerInteractEvent.RightClickBlock) {
         if (event.itemStack.item !is AdvancedUpgradeItem) return
-        val id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(event.level.getBlockState(event.pos).block).toString()
+        val id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(event.level.getBlockState(AdvancedAntenna.base(event.level, event.pos)).block).toString()
         if (MigrationRules.targetFor(id) == null) return
         val context = net.minecraft.world.item.context.UseOnContext(event.entity, event.hand, event.hitVec)
         val result = event.itemStack.useOn(context)

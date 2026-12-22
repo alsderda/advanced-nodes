@@ -3,6 +3,7 @@
 package alsderda.advancednodes.registry
 
 import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.antenna.AdvancedAntennaMenu
 import alsderda.advancednodes.card.AdvancedTransferCard
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.card.CraftingCard
@@ -16,10 +17,12 @@ import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import alsderda.advancednodes.stock.StockManagerBlock
 import alsderda.advancednodes.stock.StockManagerBlockEntity
+import damien.nodeworks.block.BroadcastAntennaBlock
 import damien.nodeworks.block.InstructionStorageBlock
 import damien.nodeworks.block.InventoryTerminalBlock
 import damien.nodeworks.block.MultiProcessingHandlerBlock
 import damien.nodeworks.block.ProcessingStorageBlock
+import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.InventoryTerminalBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
@@ -27,6 +30,7 @@ import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.item.NodeBlockItem
 import damien.nodeworks.item.PortableInventoryTerminalItem
+import damien.nodeworks.screen.BroadcastAntennaOpenData
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Registry
 import net.minecraft.core.registries.BuiltInRegistries
@@ -66,11 +70,14 @@ object AnBlocks {
         private set
     lateinit var STOCK_MANAGER: Block
         private set
+    lateinit var ADVANCED_BROADCAST_ANTENNA: Block
+        private set
 
     fun isAdvancedStorage(block: Block): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && block === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(block: Block): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && block === ADVANCED_MULTI_PROCESSING_HANDLER
     fun isAdvancedInstructionStorage(block: Block): Boolean = ::ADVANCED_INSTRUCTION_STORAGE.isInitialized && block === ADVANCED_INSTRUCTION_STORAGE
     fun isAdvancedTerminal(block: Block): Boolean = ::ADVANCED_TERMINAL.isInitialized && block === ADVANCED_TERMINAL
+    fun isAdvancedAntenna(block: Block): Boolean = ::ADVANCED_BROADCAST_ANTENNA.isInitialized && block === ADVANCED_BROADCAST_ANTENNA
 
     internal fun register() {
         ADVANCED_PROCESSING_STORAGE = block(
@@ -97,6 +104,10 @@ object AnBlocks {
         STOCK_MANAGER = block(
             "stock_manager", ::StockManagerBlock,
             BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops(),
+        )
+        ADVANCED_BROADCAST_ANTENNA = block(
+            "advanced_broadcast_antenna", ::BroadcastAntennaBlock,
+            BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops().noOcclusion(),
         )
     }
 
@@ -175,6 +186,8 @@ object AnBlockEntities {
         private set
     lateinit var STOCK_MANAGER: BlockEntityType<StockManagerBlockEntity>
         private set
+    lateinit var ADVANCED_BROADCAST_ANTENNA: BlockEntityType<BroadcastAntennaBlockEntity>
+        private set
 
     fun isAdvancedStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && type === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(type: BlockEntityType<*>): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && type === ADVANCED_MULTI_PROCESSING_HANDLER
@@ -187,6 +200,7 @@ object AnBlockEntities {
         ADVANCED_TERMINAL = type("advanced_terminal", ::InventoryTerminalBlockEntity, AnBlocks.ADVANCED_TERMINAL)
         ADVANCED_NODE = type("advanced_node", ::AdvancedNodeBlockEntity, AnBlocks.ADVANCED_NODE)
         STOCK_MANAGER = type("stock_manager", ::StockManagerBlockEntity, AnBlocks.STOCK_MANAGER)
+        ADVANCED_BROADCAST_ANTENNA = type("advanced_broadcast_antenna", ::BroadcastAntennaBlockEntity, AnBlocks.ADVANCED_BROADCAST_ANTENNA)
     }
 
     private fun <T : net.minecraft.world.level.block.entity.BlockEntity> type(
@@ -204,6 +218,8 @@ object AnMenus {
         private set
     lateinit var CRAFTING_CARD: MenuType<CraftingCardMenu>
         private set
+    lateinit var ADVANCED_BROADCAST_ANTENNA: MenuType<AdvancedAntennaMenu>
+        private set
 
     internal fun register() {
         ADVANCED_MULTI_PROCESSING_HANDLER = Registry.register(
@@ -217,6 +233,10 @@ object AnMenus {
             IMenuTypeExtension.create { syncId, inv, buf ->
                 CraftingCardMenu(CRAFTING_CARD, syncId, inv, InteractionHand.MAIN_HAND, CraftingCardOpenData.STREAM_CODEC.decode(buf))
             },
+        )
+        ADVANCED_BROADCAST_ANTENNA = Registry.register(
+            BuiltInRegistries.MENU, id("advanced_broadcast_antenna"),
+            IMenuTypeExtension.create { syncId, inv, buf -> AdvancedAntennaMenu.clientFactory(syncId, inv, BroadcastAntennaOpenData.STREAM_CODEC.decode(buf)) },
         )
         ADVANCED_TRANSFER_CARD = Registry.register(
             BuiltInRegistries.MENU, id("advanced_transfer_card"),
@@ -244,6 +264,7 @@ object AnCreativeTab {
                     output.accept(AnItems.ADVANCED_WIRELESS_TERMINAL)
                     output.accept(AnBlocks.ADVANCED_NODE)
                     output.accept(AnBlocks.STOCK_MANAGER)
+                    output.accept(AnBlocks.ADVANCED_BROADCAST_ANTENNA)
                     output.accept(AnItems.CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_TRANSFER_CARD)

@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "advanced_nodes:block/advanced_broadcast_antenna"
+    }
+  }
+}

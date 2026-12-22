@@ -1,5 +1,6 @@
 package alsderda.advancednodes.migration
 
+import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
@@ -34,7 +35,10 @@ object BlockUpgrade {
     }
 
     fun upgrade(level: ServerLevel, pos: BlockPos): Result =
-        replace(level, pos) { state -> level.setBlock(pos, state, Block.UPDATE_ALL) }
+        replace(level, pos) { state ->
+            if (AnBlocks.isAdvancedAntenna(state.block)) AdvancedAntenna.replaceBase(level, pos, state)
+            else level.setBlock(pos, state, Block.UPDATE_ALL)
+        }
 
     internal fun replace(level: ServerLevel, pos: BlockPos, place: (BlockState) -> Boolean): Result {
         val oldState = level.getBlockState(pos)
@@ -49,6 +53,7 @@ object BlockUpgrade {
             MigrationRules.Target.INSTRUCTION_STORAGE -> AnBlocks.ADVANCED_INSTRUCTION_STORAGE
             MigrationRules.Target.INVENTORY_TERMINAL -> AnBlocks.ADVANCED_TERMINAL
             MigrationRules.Target.NODE -> AnBlocks.ADVANCED_NODE
+            MigrationRules.Target.BROADCAST_ANTENNA -> AnBlocks.ADVANCED_BROADCAST_ANTENNA
         }
         // The contents move with the saved data. Emptied first, or removing the old block
         // would drop them too.

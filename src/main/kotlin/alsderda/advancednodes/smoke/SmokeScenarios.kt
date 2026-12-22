@@ -72,6 +72,7 @@ object SmokeScenarios {
             scenario("reload") { reloadCheck(level, persisted) }
             scenario("node reload") { NodeChecks.reloaded(level, base.offset(0, 0, 40)) }
             scenario("terminal reload") { TerminalChecks.reloaded(level, base.offset(0, 0, 28)) }
+            scenario("antenna reload") { AntennaChecks.reloaded(level, base.offset(0, 0, 88)) }
             scenario("running order reload") { StockChecks.reloaded(server, level, base.offset(0, 0, 72)) }
         } else {
             scenario("set edit keeps foreign keys") { setEditKeepsTag(level) }
@@ -87,6 +88,8 @@ object SmokeScenarios {
             scenario("transfer card") { TransferChecks.run(server, level, base.offset(0, 0, 48)) }
             scenario("crafting card") { CraftingCardChecks.run(server, level, base.offset(0, 0, 56)) }
             scenario("stock manager") { StockChecks.run(server, level, base.offset(0, 0, 64)) }
+            scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }
+            scenario("antenna reload setup") { AntennaChecks.leave(level, base.offset(0, 0, 88)) }
             scenario("storage and terminal upgrades") { simpleUpgrades(level, base.offset(0, 0, 34)) }
             scenario("legacy setup") { saveLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
@@ -236,6 +239,7 @@ object SmokeScenarios {
             AnBlocks.ADVANCED_INSTRUCTION_STORAGE to ModBlocks.INSTRUCTION_STORAGE,
             AnBlocks.ADVANCED_TERMINAL to ModBlocks.INVENTORY_TERMINAL,
             AnBlocks.ADVANCED_NODE to ModBlocks.NODE,
+            AnBlocks.ADVANCED_BROADCAST_ANTENNA to ModBlocks.BROADCAST_ANTENNA,
         ).withIndex()) {
             val (block, original) = pair
             val pos = base.east(index * 3)

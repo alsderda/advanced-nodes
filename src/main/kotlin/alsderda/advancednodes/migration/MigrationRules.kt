@@ -10,7 +10,7 @@ package alsderda.advancednodes.migration
 object MigrationRules {
 
     /** The kinds of block the Upgrade works on. */
-    enum class Target { MULTI_PROCESSING_HANDLER, PROCESSING_STORAGE, INSTRUCTION_STORAGE, INVENTORY_TERMINAL, NODE }
+    enum class Target { MULTI_PROCESSING_HANDLER, PROCESSING_STORAGE, INSTRUCTION_STORAGE, INVENTORY_TERMINAL, NODE, BROADCAST_ANTENNA }
 
     /** What a Nodeworks block id upgrades to, null for any other block (including blocks
      *  that are Advanced already). */
@@ -20,6 +20,7 @@ object MigrationRules {
         "nodeworks:instruction_storage" -> Target.INSTRUCTION_STORAGE
         "nodeworks:inventory_terminal" -> Target.INVENTORY_TERMINAL
         "nodeworks:node" -> Target.NODE
+        "nodeworks:broadcast_antenna" -> Target.BROADCAST_ANTENNA
         else -> null
     }
 

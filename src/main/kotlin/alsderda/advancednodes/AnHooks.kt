@@ -1,5 +1,6 @@
 package alsderda.advancednodes
 
+import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.card.CardHandlerPos
 import alsderda.advancednodes.card.CraftingCardHandler
 import alsderda.advancednodes.handler.AdvancedHandler
@@ -12,6 +13,7 @@ import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
 import damien.nodeworks.platform.PlatformServices
@@ -19,7 +21,9 @@ import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
@@ -54,6 +58,20 @@ object AnHooks {
     @JvmStatic
     fun terminalType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
         if (AnBlocks.isAdvancedTerminal(state.block)) AnBlockEntities.ADVANCED_TERMINAL else type
+
+    /** As [handlerType], for the Broadcast Antenna block entity. */
+    @JvmStatic
+    fun antennaType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
+        if (AnBlocks.isAdvancedAntenna(state.block)) AnBlockEntities.ADVANCED_BROADCAST_ANTENNA else type
+
+    /** Opens the Advanced Broadcast Antenna's screen, false for an ordinary antenna. */
+    @JvmStatic
+    fun openAntennaMenu(level: Level, pos: BlockPos, player: Player): Boolean {
+        val antenna = level.getBlockEntity(pos) as? BroadcastAntennaBlockEntity ?: return false
+        if (player !is ServerPlayer || !AdvancedAntenna.isAdvanced(antenna)) return false
+        AdvancedAntenna.openMenu(player, antenna)
+        return true
+    }
 
     // ---- Handler block entity ------------------------------------------------
 

@@ -66,7 +66,7 @@ internal object StockChecks {
     }
 
     fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
-        for (name in listOf("stock_manager", "crafting_card", "advanced_crafting_card", "advanced_transfer_card", "advanced_node", "advanced_terminal")) {
+        for (name in listOf("stock_manager", "advanced_broadcast_antenna", "crafting_card", "advanced_crafting_card", "advanced_transfer_card", "advanced_node", "advanced_terminal")) {
             val id = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath("advanced_nodes", name))
             check("the recipe $name loads", server.recipeManager.byKey(id).isPresent)
         }
