@@ -79,7 +79,7 @@ public abstract class MultiProcessingHandlerBlockEntityMixin implements Advanced
     @Inject(method = "loadAdditional", at = @At("TAIL"))
     private void advancedNodes$load(ValueInput input, CallbackInfo ci) {
         if (AnHooks.loadHandler((MultiProcessingHandlerBlockEntity) (Object) this, input)) {
-            // The same keys Nodeworks keeps as legacy settings: on this block they are ours.
+            // Nodeworks reads the same keys into fields of its own: on this block they are ours.
             legacyTagMode = null;
             legacyRecipeTag = null;
             legacyDistributed = null;

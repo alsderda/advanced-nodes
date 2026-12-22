@@ -18,10 +18,3 @@ Use one kit on a placed <ItemLink id="node" />, <ItemLink id="processing_storage
 The kit takes a netherite ingot and four celestine shards.
 
 <Recipe id="advanced_nodes:advanced_upgrade" />
-
-## Bringing over tagged recipes
-
-Storage holding old tagged Sets upgrades automatically when its chunk loads.
-Tagged Sets in your inventory and Ender Chest upgrade when you log in.
-
-Use a kit on your old Handler to keep its tag and **Distributed** setting.

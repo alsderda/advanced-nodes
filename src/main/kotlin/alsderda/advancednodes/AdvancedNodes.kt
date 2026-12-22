@@ -7,8 +7,6 @@ import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.item.AdvancedUpgradeItem
-import alsderda.advancednodes.migration.LegacyMigration
-import alsderda.advancednodes.migration.MigrationRules
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.network.SetDistributedPayload
@@ -23,6 +21,7 @@ import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnCreativeTab
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
+import alsderda.advancednodes.upgrade.UpgradeTarget
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.Registries
@@ -64,7 +63,6 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         modBus.addListener(::registerPayloads)
 
         NeoForge.EVENT_BUS.addListener(::onServerTick)
-        NeoForge.EVENT_BUS.addListener(::onLogin)
         NeoForge.EVENT_BUS.addListener(::onServerStarted)
         NeoForge.EVENT_BUS.addListener(::onServerStopping)
         NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
@@ -106,17 +104,10 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
     }
 
     private fun onServerStopping(event: ServerStoppingEvent) {
-        LegacyMigration.clear()
         AdvancedHandlerTracker.reset()
         CardClaims.reset()
         alsderda.advancednodes.node.NodeCardEdit.reset()
         CpuOrder.apply(false)
-    }
-
-    private fun onLogin(event: net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent) {
-        val player = event.entity as? ServerPlayer ?: return
-        LegacyMigration.convertSets(player.inventory)
-        LegacyMigration.convertSets(player.enderChestInventory)
     }
 
     private fun onContainerOpen(event: net.neoforged.neoforge.event.entity.player.PlayerContainerEvent.Open) {
@@ -125,7 +116,6 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
     }
 
     private fun onServerTick(event: ServerTickEvent.Post) {
-        LegacyMigration.tick()
         alsderda.advancednodes.node.NodeCardEdit.tick()
         tick++
         AdvancedHandlerTracker.tick(tick)
@@ -135,8 +125,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
      *  before the block does. */
     private fun onRightClickBlock(event: PlayerInteractEvent.RightClickBlock) {
         if (event.itemStack.item !is AdvancedUpgradeItem) return
-        val id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(event.level.getBlockState(AdvancedAntenna.base(event.level, event.pos)).block).toString()
-        if (MigrationRules.targetFor(id) == null) return
+        if (UpgradeTarget.of(event.level.getBlockState(AdvancedAntenna.base(event.level, event.pos)).block) == null) return
         val context = net.minecraft.world.item.context.UseOnContext(event.entity, event.hand, event.hitVec)
         val result = event.itemStack.useOn(context)
         event.cancellationResult = if (result == InteractionResult.PASS) InteractionResult.SUCCESS else result

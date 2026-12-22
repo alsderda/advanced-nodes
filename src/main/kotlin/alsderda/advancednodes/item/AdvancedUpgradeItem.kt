@@ -1,8 +1,8 @@
 package alsderda.advancednodes.item
 
 import alsderda.advancednodes.antenna.AdvancedAntenna
-import alsderda.advancednodes.migration.BlockUpgrade
-import alsderda.advancednodes.migration.MigrationRules
+import alsderda.advancednodes.upgrade.BlockUpgrade
+import alsderda.advancednodes.upgrade.UpgradeTarget
 import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
@@ -17,7 +17,7 @@ import net.minecraft.world.item.context.UseOnContext
 import java.util.function.Consumer
 
 /**
- * Use on a Nodeworks block that has an Advanced version (see [MigrationRules.targetFor]) to
+ * Use on a Nodeworks block that has an Advanced version (see [UpgradeTarget]) to
  * turn it into that version in place, keeping its links, settings and sets. One Upgrade per block,
  * none in creative. Never happens to a block on its own.
  */
@@ -26,8 +26,7 @@ class AdvancedUpgradeItem(properties: Properties) : Item(properties) {
     override fun useOn(context: UseOnContext): InteractionResult {
         val level = context.level
         val pos = AdvancedAntenna.base(level, context.clickedPos)
-        val id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).block).toString()
-        if (MigrationRules.targetFor(id) == null) return InteractionResult.PASS
+        if (UpgradeTarget.of(level.getBlockState(pos).block) == null) return InteractionResult.PASS
         if (level !is ServerLevel) return InteractionResult.SUCCESS
         val player = context.player
         val upgraded = BlockUpgrade.upgraded(level.getBlockState(pos)) ?: return InteractionResult.PASS
@@ -36,15 +35,7 @@ class AdvancedUpgradeItem(properties: Properties) : Item(properties) {
             is BlockUpgrade.Result.Upgraded -> {
                 if (player?.abilities?.instabuild != true) context.itemInHand.shrink(1)
                 level.playSound(null, pos, SoundEvents.SMITHING_TABLE_USE, SoundSource.BLOCKS, 0.8f, 1.2f)
-                val key = when (result.target) {
-                    MigrationRules.Target.MULTI_PROCESSING_HANDLER -> "message.advanced_nodes.upgraded_handler"
-                    MigrationRules.Target.PROCESSING_STORAGE -> "message.advanced_nodes.upgraded_storage"
-                    MigrationRules.Target.INSTRUCTION_STORAGE -> "message.advanced_nodes.upgraded_instruction_storage"
-                    MigrationRules.Target.INVENTORY_TERMINAL -> "message.advanced_nodes.upgraded_terminal"
-                    MigrationRules.Target.NODE -> "message.advanced_nodes.upgraded_node"
-                    MigrationRules.Target.BROADCAST_ANTENNA -> "message.advanced_nodes.upgraded_antenna"
-                }
-                player?.sendSystemMessage(Component.translatable(key, result.setsUpgraded))
+                player?.sendSystemMessage(Component.translatable(result.target.message))
             }
             BlockUpgrade.Result.Failed ->
                 player?.sendSystemMessage(Component.translatable("message.advanced_nodes.upgrade_failed").withStyle(ChatFormatting.RED))

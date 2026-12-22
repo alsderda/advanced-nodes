@@ -1,12 +1,8 @@
-package alsderda.advancednodes.migration
+package alsderda.advancednodes.upgrade
 
 import alsderda.advancednodes.antenna.AdvancedAntenna
-import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.registry.AnBlocks
-import alsderda.advancednodes.registry.AnItems
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
-import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
-import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
 import net.minecraft.core.BlockPos
@@ -21,34 +17,20 @@ import org.slf4j.LoggerFactory
 
 /**
  * Swaps one Nodeworks block for its Advanced counterpart in place, keeping everything it saved: links, network ids, bound sets,
- * channels, Parallel, the old fork's Tags-mode and Distributed settings, and a storage's
- * sets. Sets carrying a tag from an earlier fork build become Advanced Processing Sets
- * (same data), see [MigrationRules.upgradesSet].
+ * channels, settings and contents.
  */
 object BlockUpgrade {
     private val logger = LoggerFactory.getLogger("advanced_nodes-upgrade")
 
     sealed interface Result {
-        data class Upgraded(val target: MigrationRules.Target, val setsUpgraded: Int) : Result
+        data class Upgraded(val target: UpgradeTarget) : Result
         data object NotUpgradable : Result
         data object Failed : Result
     }
 
     /** The block [state] becomes, null if it has no Advanced version. */
     fun upgraded(state: BlockState): BlockState? =
-        MigrationRules.targetFor(BuiltInRegistries.BLOCK.getKey(state.block).toString())?.let { upgraded(state, it) }
-
-    private fun upgraded(state: BlockState, target: MigrationRules.Target): BlockState {
-        val block: Block = when (target) {
-            MigrationRules.Target.MULTI_PROCESSING_HANDLER -> AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER
-            MigrationRules.Target.PROCESSING_STORAGE -> AnBlocks.ADVANCED_PROCESSING_STORAGE
-            MigrationRules.Target.INSTRUCTION_STORAGE -> AnBlocks.ADVANCED_INSTRUCTION_STORAGE
-            MigrationRules.Target.INVENTORY_TERMINAL -> AnBlocks.ADVANCED_TERMINAL
-            MigrationRules.Target.NODE -> AnBlocks.ADVANCED_NODE
-            MigrationRules.Target.BROADCAST_ANTENNA -> AnBlocks.ADVANCED_BROADCAST_ANTENNA
-        }
-        return copyProperties(state, block.defaultBlockState())
-    }
+        UpgradeTarget.of(state.block)?.let { copyProperties(state, it.to.defaultBlockState()) }
 
     fun upgrade(level: ServerLevel, pos: BlockPos): Result =
         replace(level, pos) { state ->
@@ -58,8 +40,7 @@ object BlockUpgrade {
 
     internal fun replace(level: ServerLevel, pos: BlockPos, place: (BlockState) -> Boolean): Result {
         val oldState = level.getBlockState(pos)
-        val id = BuiltInRegistries.BLOCK.getKey(oldState.block).toString()
-        val target = MigrationRules.targetFor(id) ?: return Result.NotUpgradable
+        val target = UpgradeTarget.of(oldState.block) ?: return Result.NotUpgradable
         val oldEntity = level.getBlockEntity(pos) ?: return Result.NotUpgradable
         val registries = level.registryAccess()
         closeMenus(level, pos)
@@ -67,7 +48,7 @@ object BlockUpgrade {
         // The contents move with the saved data. Emptied first, or removing the old block
         // would drop them too.
         (oldEntity as? net.minecraft.world.Clearable)?.clearContent()
-        val newState = upgraded(oldState, target)
+        val newState = copyProperties(oldState, target.to.defaultBlockState())
         val newEntity = if (place(newState)) level.getBlockEntity(pos) else null
         if (newEntity == null) {
             // A rejected placement leaves the emptied original in the world. If
@@ -88,20 +69,6 @@ object BlockUpgrade {
             newEntity.loadWithComponents(TagValueInput.create(reporter, registries, saved))
         }
 
-        var setsUpgraded = 0
-        if (newEntity is ProcessingStorageBlockEntity) {
-            val slots = (0 until newEntity.containerSize).map { slot ->
-                val stack = newEntity.getItem(slot)
-                val ordinary = !stack.isEmpty && stack.item is ProcessingSet && !AdvancedProcessingSet.isAdvanced(stack)
-                ordinary to (if (ordinary) AdvancedProcessingSet.getRecipeTag(stack) else "")
-            }
-            for (slot in MigrationRules.setsToUpgrade(slots)) {
-                val stack = newEntity.getItem(slot)
-                newEntity.setItem(slot, stack.transmuteCopy(AnItems.ADVANCED_PROCESSING_SET, stack.count))
-                setsUpgraded++
-            }
-        }
-
         // Removing the old block entity took its laser links off the far ends. The new
         // one loaded them back, so put them back on the far ends too.
         val connectable = NodeConnectionHelper.getConnectable(level, pos)
@@ -119,8 +86,8 @@ object BlockUpgrade {
             BlockHandlerRegistry.syncFromBE(newEntity)
         }
         level.sendBlockUpdated(pos, newState, newState, Block.UPDATE_ALL)
-        logger.info("Advanced Upgrade at {}: {} -> {}, {} sets upgraded", pos, id, BuiltInRegistries.BLOCK.getKey(newState.block), setsUpgraded)
-        return Result.Upgraded(target, setsUpgraded)
+        logger.info("Advanced Upgrade at {}: {} -> {}", pos, BuiltInRegistries.BLOCK.getKey(oldState.block), BuiltInRegistries.BLOCK.getKey(newState.block))
+        return Result.Upgraded(target)
     }
 
     /** An open screen would go on with the old block entity, and what is put in there is lost. Nodeworks'
