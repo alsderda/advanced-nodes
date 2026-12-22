@@ -10,14 +10,14 @@ class CraftingCardSettingsTest {
 
     @Test
     fun aPlainCardKeepsOnlyRecipes() {
-        val wild = CraftingCardSettings(listOf("a", "", "a", "b"), true, " Smelting ", RelDir.UP, RelDir.DOWN)
+        val wild = CraftingCardSettings(listOf("a", "", "a", "b"), true, " Smelting ", RelDir.UP, RelDir.DOWN, true)
         assertEquals(CraftingCardSettings(listOf("a", "b")), wild.sane(advanced = false))
-        assertEquals(CraftingCardSettings(listOf("a", "b"), true, "smelting", RelDir.UP, RelDir.DOWN), wild.sane(advanced = true))
+        assertEquals(CraftingCardSettings(listOf("a", "b"), true, "smelting", RelDir.UP, RelDir.DOWN, true), wild.sane(advanced = true))
     }
 
     @Test
     fun savedSettingsReadBack() {
-        val s = CraftingCardSettings(listOf("recipe_1"), true, "smelting", RelDir.UP, null)
+        val s = CraftingCardSettings(listOf("recipe_1"), true, "smelting", RelDir.UP, null, true)
         val json = CraftingCardSettings.CODEC.encodeStart(JsonOps.INSTANCE, s).getOrThrow()
         assertEquals(s, CraftingCardSettings.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow())
     }

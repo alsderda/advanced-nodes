@@ -18,6 +18,7 @@ import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.screen.NodeSideScreenHandler
 import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import damien.nodeworks.screen.widget.RelDir
@@ -58,6 +59,7 @@ internal object CraftingCardChecks {
         plain(net, names[0])
         settings(net, names)
         advanced(net, names)
+        parallel(net, names)
         net.clear()
     }
 
@@ -78,7 +80,7 @@ internal object CraftingCardChecks {
         check("the card's saved position is its machine", pos != null && BlockPos.of(pos.asLong()) == net.targetPos)
         check("the card has no problem", handler(net).problem() == null) { handler(net).problem() }
 
-        val other = object : ProcessingHandlerBlockEntity(net.origin.above(9), damien.nodeworks.registry.ModBlocks.PROCESSING_HANDLER.defaultBlockState()) {}
+        val other = object : ProcessingHandlerBlockEntity(net.origin.above(9), ModBlocks.PROCESSING_HANDLER.defaultBlockState()) {}
         val claim = ProcessingHandlerServerLogic.claimedBy(net.level, other, ironName, handler(net).network(0L)!!)
         check("another Handler is told the card has the recipe", claim == "a Crafting Card at ${net.nodePos.x}, ${net.nodePos.y}, ${net.nodePos.z}") { claim }
 
@@ -130,17 +132,51 @@ internal object CraftingCardChecks {
         check("its screen data survives the network", !buf.isReadable && sent.settings == data.settings && sent.recipes.size == 2 && sent.tags.size == 1)
 
         val menu = CraftingCardMenu(AnMenus.CRAFTING_CARD, 96, player.inventory, InteractionHand.MAIN_HAND, data)
-        menu.apply(player, CraftingCardSettings(List(80) { "made_up_$it" } + "", true, "  SMELTING ", RelDir.UP, null))
+        menu.apply(player, CraftingCardSettings(List(80) { "made_up_$it" } + "", true, "  SMELTING ", RelDir.UP, null, true))
         menu.removed(player)
         player.containerMenu = player.inventoryMenu
         val saved = net.node.getStack(Direction.UP, 0)
         val got = CraftingCardSettings.of(saved)
-        check("its settings are saved in range", got == CraftingCardSettings(List(64) { "made_up_$it" }, true, "smelting", RelDir.UP, null)) { got }
+        check("its settings are saved in range", got == CraftingCardSettings(List(64) { "made_up_$it" }, true, "smelting", RelDir.UP, null, true)) { got }
         check("the plain card keeps only recipes", got.sane(advanced = false) == CraftingCardSettings(got.recipes))
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val reread = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, saved).getOrThrow()).getOrThrow()
         check("its settings survive saving", ItemStack.matches(saved, reread)) { reread.components }
         NodeCardEdit.reset()
+    }
+
+    /** Two crafts on two CPUs, through one card into a barrel. */
+    private fun parallel(net: LiveNetwork, names: List<String>) {
+        val cpu = net.origin.west(2)
+        SmokeScenarios.place(net.level, cpu, ModBlocks.CRAFTING_CORE.defaultBlockState())
+        SmokeScenarios.place(net.level, cpu.above(), ModBlocks.CRAFTING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
+        fun inMachine() = net.target.count(Items.RAW_IRON) to net.target.count(Items.RAW_GOLD)
+        for (parallel in listOf(false, true)) {
+            put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, parallel = parallel))
+            net.storage.clearContent()
+            net.storage.setItem(0, ItemStack(Items.RAW_IRON, 2))
+            net.storage.setItem(1, ItemStack(Items.RAW_GOLD, 2))
+            net.run(100)
+            val jobs = listOf(order(net, Items.IRON_INGOT, 2), order(net, Items.GOLD_INGOT, 2))
+            check("two crafts start, parallel $parallel", jobs.all { it != null } && jobs[0]!!.cpuPos != jobs[1]!!.cpuPos) { jobs }
+            net.run(1000)
+            if (parallel) check("both are in the machine at once", inMachine() == 2 to 2, ::inMachine)
+            else check("only one is in the machine", inMachine() == 2 to 0 || inMachine() == 0 to 2, ::inMachine)
+            // What is in the machine gets done, until both are.
+            val done = net.runUntil(6000) {
+                for (slot in 0 until net.target.containerSize) {
+                    val made = when (net.target.getItem(slot).item) { Items.RAW_IRON -> Items.IRON_INGOT; Items.RAW_GOLD -> Items.GOLD_INGOT; else -> continue }
+                    net.target.setItem(slot, ItemStack(made, net.target.getItem(slot).count))
+                }
+                jobs.all { it!!.pending.isComplete }
+            }
+            check("both crafts finish, parallel $parallel", done && net.storage.count(Items.IRON_INGOT) == 2 && net.storage.count(Items.GOLD_INGOT) == 2 && net.target.isEmpty) {
+                "$done, ${net.storage.count(Items.IRON_INGOT)} iron, ${net.storage.count(Items.GOLD_INGOT)} gold, machine ${inMachine()}"
+            }
+        }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
     }
 
     /** The node is under the furnace: inputs go in at the top, outputs come out where the card is. */

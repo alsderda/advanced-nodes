@@ -193,3 +193,18 @@ class ChoiceButton(x: Int, y: Int, w: Int, h: Int, var text: String, var selecte
 
     override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
 }
+
+/** Nodeworks' on/off toggle. */
+class ToggleButton(x: Int, y: Int, name: String, private var on: Boolean, private val onChange: (Boolean) -> Unit) :
+    AbstractWidget(x, y, 48, 16, Component.literal(name)) {
+
+    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) =
+        (if (on) NineSlice.TOGGLE_ACTIVE else NineSlice.TOGGLE_INACTIVE).draw(graphics, x, y, width, height)
+
+    override fun onClick(event: MouseButtonEvent, doubleClick: Boolean) {
+        on = !on
+        onChange(on)
+    }
+
+    override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
+}

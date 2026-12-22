@@ -23,7 +23,7 @@ import net.minecraft.world.entity.player.Inventory
 
 /**
  * Settings of a Crafting Card: a list of the network's Processing Sets to tick. The Advanced
- * card can switch the list to recipe tags, and has a side of the block to pick for each direction.
+ * card can switch the list to recipe tags, and has a side of the block to pick for each direction and the Parallel toggle.
  */
 class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Component) :
     AnScreen<CraftingCardMenu>(menu, inventory, title, WIDTH, if (menu.data.advanced) LIST_Y + ADVANCED_H + LIST_H + STATUS_H else LIST_Y + LIST_H + STATUS_H) {
@@ -33,8 +33,9 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         private const val PAD = 7
         private const val INNER = WIDTH - 2 * PAD
         private const val TOP = 24
-        /** Space the Advanced card's two rows take above the search box. */
-        private const val ADVANCED_H = 39
+        /** Space the Advanced card's three rows take above the search box. */
+        private const val ADVANCED_H = 58
+        private const val PARALLEL_Y = TOP + 39
         private const val LIST_Y = TOP + 18
         private const val ROW_H = 20
         private const val ROWS = 6
@@ -86,6 +87,10 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
             }
             face(PAD + 48, settings.insertFace, "Inputs go in") { change(settings.copy(insertFace = it)) }
             face(PAD + INNER / 2 + 54, settings.extractFace, "Outputs come out") { change(settings.copy(extractFace = it)) }
+            // The same control as on Nodeworks' Multi-Processing Handler.
+            add(ToggleButton(leftPos + PAD + 48, topPos + PARALLEL_Y, "Parallel", settings.parallel) { change(settings.copy(parallel = it)) }) {
+                listOf("Parallel: ${if (settings.parallel) "on" else "off"}", if (settings.parallel) "Several recipes may run in the machine at once" else "One recipe at a time, other crafts wait or run elsewhere")
+            }
         }
         textField(PAD, listY - 18, INNER, "Search", search) {
             search = it
@@ -111,6 +116,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
 
     override fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         if (advanced) {
+            label(graphics, "Parallel", PAD + 1, PARALLEL_Y + 5)
             label(graphics, "Insert", PAD + 1, TOP + 25)
             label(graphics, "Extract", PAD + INNER / 2 + 1, TOP + 25)
         }

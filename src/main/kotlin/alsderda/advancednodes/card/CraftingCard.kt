@@ -26,8 +26,8 @@ import java.util.function.Consumer
 /**
  * A Processing Handler and its machine's cards in one: runs the Processing Sets it lists on
  * the block its node faces, putting inputs in and taking outputs out through the side it
- * touches. The [advanced] card can also handle recipes by tag, and use a side of the block
- * for each direction. See [CraftingCardHandler].
+ * touches. The [advanced] card can also handle recipes by tag, use a side of the block
+ * for each direction, and run several recipes at once. See [CraftingCardHandler].
  */
 class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(properties) {
     override val cardType: String = if (advanced) "advanced_crafting" else "crafting"
@@ -85,6 +85,7 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
             else -> "Recipes: ${s.recipes.size}"
         }
         tooltip.accept(Component.literal(what).withStyle(ChatFormatting.GRAY))
+        if (s.parallel) tooltip.accept(Component.literal("Parallel").withStyle(ChatFormatting.GRAY))
         if (s.insertFace != null || s.extractFace != null) {
             val touched = "the side it touches"
             tooltip.accept(Component.literal("In: ${s.insertFace?.displayName ?: touched}, out: ${s.extractFace?.displayName ?: touched}").withStyle(ChatFormatting.GRAY))

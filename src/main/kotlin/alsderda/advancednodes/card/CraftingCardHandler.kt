@@ -52,7 +52,7 @@ class CardHandlerPos(val machine: BlockPos, index: Int) : BlockPos(machine.x, ma
  * A Crafting Card as Nodeworks sees it: a Processing Handler with one machine. It is never
  * placed in the world, and never saved. The card's node owns it, Nodeworks finds it through
  * the handler registry and [CardHandlerPos], and does all the crafting work as it does for
- * its own Handlers. One job runs through the card at a time.
+ * its own Handlers. One job runs through the card at a time, unless it is set to parallel.
  */
 class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val side: Direction, slot: Int, private val advanced: Boolean) :
     ProcessingHandlerBlockEntity(
@@ -71,7 +71,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     private var names: Set<String> = emptySet()
 
     override val singleBinding: Boolean get() = false
-    override val exclusiveUse: Boolean get() = true
+    override val exclusiveUse: Boolean get() = !settings.parallel
     override fun boundSetNames(): List<String> = if (settings.tagMode) emptyList() else names.toList()
     override fun derivedSetNames(): Collection<String> = if (settings.tagMode) names else emptyList()
     override fun handles(apiName: String): Boolean = apiName in names

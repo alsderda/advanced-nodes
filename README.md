@@ -18,7 +18,8 @@ that used to be built into the fork:
   without taking them out. Advanced Nodes' own cards only fit here.
 - **Crafting Card**: a Processing Handler for one machine in one card. Inputs go in and outputs
   come out on the side it touches. The **Advanced Crafting Card** can also handle recipes by
-  tag, and use a different side for each direction.
+  tag, use a different side for each direction, and run several recipes at once with
+  **Parallel**.
 - **Advanced Transfer Card**: Insert, Extract or Stock between a block and the network, with the
   rule list, redstone and round-robin of the Export and Import Chests. Insert and Stock can also
   order crafts for listed items, only what storage lacks or always.
@@ -110,7 +111,7 @@ in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They c
 - configuring cards inside an Advanced Node, and dropping the edit when the card is gone
 - in a running network: the Advanced Transfer Card's modes, rules, redstone and round-robin, and it ordering a real craft
 - in a running network: real crafts through a Crafting Card, and through an Advanced one by
-  tag in a furnace, using two sides
+  tag in a furnace, using two sides, and two crafts at once with Parallel
 - in a running network: the Stock Manager's groups, its CPU limit and the problems it reports
 - in a running network: crafts taking their ingredients at the start, and giving them back when
   cancelled or when their CPU breaks
