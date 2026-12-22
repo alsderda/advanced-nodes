@@ -78,6 +78,9 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         private const val TYPED_AMOUNT = 64
         private const val ON = 0xFF80FF80.toInt()
         private const val ALWAYS = 0xFFFFD060.toInt()
+        /** Text and icon cover of a rule that is not crafted. */
+        private const val FADED = 0xFF909090.toInt()
+        private const val FADE = 0x80202020.toInt()
         private const val DIMMED = 0x80000000.toInt()
     }
 
@@ -138,6 +141,10 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     /** Stock keeps an amount of everything. A craft needs one for items, a tag or pattern doesn't say what to craft. */
     private fun showsAmount(text: String) =
         settings.mode == TransferMode.STOCK || (settings.mode == TransferMode.INSERT && settings.craft != CraftMode.NEVER && itemOf(text) != null)
+
+    /** A tag or pattern while crafting is on, which it takes no part in. */
+    private fun notCrafted(text: String) = settings.mode != TransferMode.EXTRACT && settings.craft != CraftMode.NEVER &&
+        text.isNotBlank() && itemOf(text) == null
 
     // ---- Suggestions ----
 
@@ -313,7 +320,12 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         for (s in shown) {
             s.amount.visible = showsAmount(s.box.value)
             s.box.setWidth((if (s.amount.visible) s.amount.x else deleteX()) - 3 - s.box.x)
-            s.box.setTextColor(if (matchesNothing(s.box.value) && focused !== s.box) PROBLEM else WHITE)
+            s.box.setTextColor(when {
+                focused === s.box -> WHITE
+                matchesNothing(s.box.value) -> PROBLEM
+                notCrafted(s.box.value) -> FADED
+                else -> WHITE
+            })
         }
     }
 
@@ -368,6 +380,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
             graphics.pose().scale(14 / 16f, 14 / 16f)
             graphics.renderItem(icon, 0, 0)
             graphics.pose().popMatrix()
+            if (notCrafted(text) && focused !== row.box) graphics.fill(slotX + 1, y + 1, slotX + ICON - 1, y + ICON - 1, FADE)
         }
         val hover = overDelete(y, mouseX, mouseY)
         (if (hover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, deleteX(), y + 3, DELETE, DELETE)
@@ -377,6 +390,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
             mouseX !in list.x until list.x + list.w || mouseY !in y until y + ROW_H || text.isEmpty() -> Unit
             focused === row.box -> Unit
             matchesNothing(text) -> tooltip(listOf(text, "No item matches this"))
+            notCrafted(text) -> tooltip(listOf(text, "Not crafted, only taken from storage.", "Only rules for one item can be crafted."))
             overIcon(y, mouseX, mouseY) -> tooltip(listOf(itemOf(text)?.hoverName?.string ?: text, "Click with an item to change it"))
         }
     }

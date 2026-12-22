@@ -39,7 +39,8 @@ For Insert and Stock, the button right of the modes sets whether items are craft
 
 Insert orders the set amount at a time, Stock orders what the block lacks, both only when the
 block has room for all of it. The result goes into storage first, and the card brings it over on
-its next run. Tags and patterns are never crafted, only taken from storage.
+its next run. Tags and patterns are never crafted, only taken from storage,
+so the list greys them out a little while crafting is on.
 
 The strip above the list has, from the left:
 
