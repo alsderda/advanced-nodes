@@ -1,6 +1,7 @@
 package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.client.GhostSlots
+import alsderda.advancednodes.craft.TreeBudget
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.network.EncodeProcessingPayload
 import alsderda.advancednodes.registry.AnBlockEntities
@@ -19,7 +20,12 @@ import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
+import damien.nodeworks.script.CraftTreeBuilder
+import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.BlockPos
+import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
@@ -74,7 +80,7 @@ internal object TerminalChecks {
         val ordinary = InventoryTerminalMenu.createServer(70, player.inventory, level, NodeBackedSource(level.dimension(), ordinaryPos), ordinaryPos)
         check("an ordinary terminal is not Advanced", !AdvancedTerminal.isAdvanced(player, ordinary))
 
-        val log = ItemStack(Items.OAK_LOG)
+        val log = ItemStack(Items.OAK_LOG).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("other")) }
         menu.craftingContainer.setItem(4, log.copy())
         AdvancedTerminal.encodeCrafting(player, 71)
         check("saving without a blank Instruction Set stores nothing", instructions.isEmpty)
@@ -84,6 +90,7 @@ internal object TerminalChecks {
         AdvancedTerminal.encodeCrafting(player, 71)
         val saved = instructions.getItem(0)
         check("crafting recipe saved", saved.item === ModItems.INSTRUCTION_SET && InstructionSet.getOutput(saved) == "minecraft:oak_planks") { InstructionSet.getOutput(saved) }
+        check("a name the recipe doesn't need isn't saved", InstructionSet.getRecipeStacks(saved)[4].let { it.item === Items.OAK_LOG && it.componentsPatch.isEmpty }) { InstructionSet.getRecipeStacks(saved) }
         check("one blank used", countOf(player, ModItems.INSTRUCTION_SET) == 1) { countOf(player, ModItems.INSTRUCTION_SET) }
         check("the grid keeps its items", ItemStack.matches(menu.craftingContainer.getItem(4), log))
         AdvancedTerminal.encodeCrafting(player, 71)
@@ -123,6 +130,22 @@ internal object TerminalChecks {
         player.inventory.add(ItemStack(AnItems.ADVANCED_PROCESSING_SET))
         val apis = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, terminalPos)
         check("the network offers both recipes", apis.crafters.sumOf { it.instructionSets.size } == 1 && apis.processingApis.sumOf { it.apis.size } == 1)
+
+        // Nine slots of each thing for the next: millions of steps, if nothing stops it.
+        val chain = listOf(Items.DIRT) + many + Items.CALCITE
+        for (i in 0 until 7) sets.setItem(1 + i, ItemStack(AnItems.ADVANCED_PROCESSING_SET).also { made ->
+            ProcessingSet.setRecipe(made, "step $i", List(9) { RecipeIngredient(ItemStack(chain[i + 1]), 1) }, listOf(RecipeIngredient(ItemStack(chain[i + 2]), 1)), 0,
+                inputPositions = IntArray(9) { it }, outputPositions = intArrayOf(0), registryAccess = registries)
+        })
+        apis.networkId?.let(damien.nodeworks.network.NetworkDiscovery::invalidate)
+        val start = System.nanoTime()
+        val tree = CraftTreeBuilder.buildCraftTree(BuiltInRegistries.ITEM.getKey(chain[8]).toString(), 1, level, damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, terminalPos))
+        var steps = 0
+        var ended = false
+        val open = ArrayDeque(listOf(tree))
+        while (open.isNotEmpty()) open.removeLast().let { steps++; ended = ended || it.source == "missing"; open += it.children }
+        check("a recipe tree without end is cut short", ended && steps in TreeBudget.MAX..TreeBudget.MAX * 10) { "$steps steps, ${(System.nanoTime() - start) / 1_000_000} ms" }
+        for (i in 0 until 7) sets.setItem(1 + i, ItemStack.EMPTY)
 
         // The Advanced Wireless Terminal is recognised by the item that opened the menu.
         val held = ItemStack(AnItems.ADVANCED_WIRELESS_TERMINAL)

@@ -6,6 +6,7 @@ import appeng.api.stacks.AEItemKey
 import damien.nodeworks.compat.ae2.Ae2ItemStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.NeoForgeItemStorageHandle
+import damien.nodeworks.platform.PlatformServices
 import net.neoforged.neoforge.transfer.ResourceHandler
 import net.neoforged.neoforge.transfer.item.ItemResource
 import net.neoforged.neoforge.transfer.resource.Resource
@@ -18,18 +19,28 @@ import net.neoforged.neoforge.transfer.transaction.TransactionContext
  * and don't look at what the real one took, so a wrong promise hands out free items.
  */
 internal object Takeable {
+    private const val MAX_ME_STACKS = 16_384L
 
-    /** How much of [what] all of [from] give together. In one transaction, so what two of them
-     *  share (one block behind another) is promised once. */
+    /**
+     * How much of [what] a request for [most] is sure to get out of [from]. The other storages are
+     * emptied in one transaction, so what two of them share (one block behind another) is promised
+     * once. An ME network can't take part in that and may hold the same items, through a storage
+     * bus, so its share isn't added: whichever has more is what is sure.
+     */
     fun items(from: List<ItemStorageHandle>, what: AEItemKey, most: Long): Long {
-        var left = most
-        // AE2 opens transactions of its own, which can't be done inside another.
-        for (storage in from) if (storage is Ae2ItemStorageHandle && left > 0) left -= storage.me.extract(what, left, Actionable.SIMULATE, IActionSource.empty())
+        var sure = 0L
+        for (storage in from) if (storage is Ae2ItemStorageHandle && sure < most) {
+            // The real extract goes by what Nodeworks last saw there, and makes so many stacks at most.
+            val seen = PlatformServices.storage.countStacksByPredicate(storage, what::matches)
+            val asked = minOf(most, seen, MAX_ME_STACKS * what.maxStackSize)
+            if (asked > 0) sure = maxOf(sure, storage.me.extract(what, asked, Actionable.SIMULATE, IActionSource.empty()))
+        }
         val resource = ItemResource.of(what.readOnlyStack)
         Transaction.openRoot().use { rolledBack ->
+            var left = most
             for (storage in from) (storage as? NeoForgeItemStorageHandle)?.routed?.let { left -= take(it, resource, left, rolledBack) }
+            return maxOf(sure, most - left)
         }
-        return most - left
     }
 
     /** Takes up to [most] of exactly [what] out of [from]. */

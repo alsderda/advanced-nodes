@@ -1,6 +1,5 @@
 package alsderda.advancednodes.smoke
 
-import alsderda.advancednodes.migration.BlockUpgrade
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.registry.AnBlockEntities
@@ -18,18 +17,24 @@ import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.CardSettingsMenu
 import damien.nodeworks.screen.NodeSideScreenHandler
 import damien.nodeworks.screen.StorageCardMenu
+import java.util.function.Consumer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.ContainerLevelAccess
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.block.entity.HopperBlockEntity
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.phys.BlockHitResult
+import net.neoforged.neoforge.common.NeoForge
+import net.neoforged.neoforge.event.level.BlockEvent
 
 /** The Advanced Node on a small network, and configuring its cards in place. */
 internal object NodeChecks {
@@ -44,11 +49,21 @@ internal object NodeChecks {
         old.setStack(Direction.EAST, 0, ItemStack(ModItems.STORAGE_CARD))
         val player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level)
         player.setPos(pos.x + 0.5, pos.y + 1.5, pos.z + 0.5)
+        // A protection mod's no comes while the item is used, and must leave everything as it is.
+        val no = Consumer<BlockEvent.EntityPlaceEvent> { it.isCanceled = true }
+        val kit = ItemStack(AnItems.ADVANCED_UPGRADE, 2)
+        player.setItemInHand(InteractionHand.MAIN_HAND, kit)
+        fun use() = kit.useOn(UseOnContext(player, InteractionHand.MAIN_HAND, BlockHitResult(pos.center, Direction.UP, pos, false)))
+        NeoForge.EVENT_BUS.addListener(BlockEvent.EntityPlaceEvent::class.java, no)
+        val refused = use()
+        NeoForge.EVENT_BUS.unregister(no)
+        check("a refused upgrade changes nothing", refused == InteractionResult.FAIL && kit.count == 2 && level.getBlockEntity(pos) === old &&
+            old.getStack(Direction.EAST, 0).item === ModItems.STORAGE_CARD) { "$refused ${level.getBlockState(pos)}" }
         openNode(player, level, old, 79)
         // Only players in the level's own list are found.
         @Suppress("UNCHECKED_CAST") val players = level.players() as MutableList<ServerPlayer>
         players.add(player)
-        check("node upgrade", BlockUpgrade.upgrade(level, pos) is BlockUpgrade.Result.Upgraded)
+        check("node upgrade", use() == InteractionResult.SUCCESS_SERVER && kit.count == 1 && level.capturedBlockSnapshots.isEmpty())
         players.remove(player)
         check("a screen open during the upgrade closes", player.containerMenu === player.inventoryMenu)
         val node = level.getBlockEntity(pos) as AdvancedNodeBlockEntity

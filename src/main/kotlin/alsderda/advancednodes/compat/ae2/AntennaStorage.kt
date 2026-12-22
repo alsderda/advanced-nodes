@@ -1,5 +1,6 @@
 package alsderda.advancednodes.compat.ae2
 
+import alsderda.advancednodes.node.distinctStorages
 import appeng.api.config.Actionable
 import appeng.api.networking.IGridNode
 import appeng.api.networking.security.IActionSource
@@ -16,7 +17,6 @@ import damien.nodeworks.compat.ae2.Ae2FluidStorageHandle
 import damien.nodeworks.compat.ae2.Ae2ItemStorageHandle
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.NetworkSnapshot
-import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkStorageHelper
@@ -26,6 +26,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.material.Fluid
 import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.transfer.ResourceHandler
 import net.neoforged.neoforge.transfer.fluid.FluidResource
@@ -68,26 +69,19 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
     private fun insertItems(level: ServerLevel, network: NetworkSnapshot, what: AEItemKey, amount: Long, simulate: Boolean): Long {
         val stack = what.toStack(amount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
         if (!simulate) return NetworkStorageHelper.insertItemStack(level, network, stack).toLong()
-        // AE2 opens transactions of its own, which can't be done inside the one below.
-        val inMe = NetworkStorageHelper.getStorageCards(network).mapNotNull { card ->
-            (NetworkStorageHelper.getStorage(level, card) as? Ae2ItemStorageHandle)?.let { card to storage.simulateInsertStack(it, stack.copy()) }
-        }.toMap()
+        val cards = NetworkStorageHelper.getStorageCards(network).filter { card ->
+            (card.capability as? StorageSideCapability)?.acceptsItem(stack, level.registryAccess()) != false
+        }.mapNotNull { NetworkStorageHelper.getStorage(level, it) }
+        // As in [Takeable.items]: an ME network may share its room with the others. AE2 opens
+        // transactions of its own too, which can't be done inside the one below.
+        val inMe = cards.maxOfOrNull { if (it is Ae2ItemStorageHandle) storage.simulateInsertStack(it, stack.copy()).toLong() else 0L } ?: 0L
         // Two cards can share a block, so all of them are simulated together.
-        return storage.simulateInserts { simulation ->
+        val inOthers = storage.simulateInserts { simulation ->
             var left = stack.count
-            val alone = HashSet<BlockPos>()
-            for (card in NetworkStorageHelper.getStorageCards(network)) {
-                if (left <= 0) break
-                val side = card.capability as? StorageSideCapability
-                if (side != null && !side.acceptsItem(stack, level.registryAccess())) continue
-                val into = NetworkStorageHelper.getStorage(level, card) ?: continue
-                val part = stack.copyWithCount(left)
-                val fits = simulation.insert(into, part)
-                    ?: if (side == null || alone.add(side.adjacentPos)) inMe[card] ?: 0 else 0
-                left -= fits.coerceIn(0, left.toLong()).toInt()
-            }
+            for (into in cards) if (left > 0) left -= (simulation.insert(into, stack.copyWithCount(left)) ?: 0).toInt().coerceIn(0, left)
             (stack.count - left).toLong()
         }
+        return maxOf(inMe, inOthers).coerceIn(0, stack.count.toLong())
     }
 
     private fun extractItems(level: ServerLevel, network: NetworkSnapshot, what: AEItemKey, amount: Long, simulate: Boolean): Long {
@@ -96,7 +90,7 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         val id = what.id.toString()
         val patch = what.readOnlyStack.componentsPatch
         var left = amount
-        val storages = itemStorages(level, network)
+        val storages = distinctStorages(level, network)
         if (simulate) return Takeable.items(storages.map { it.second }, what, amount)
         for ((card, from) in storages) {
             if (left <= 0) break
@@ -111,37 +105,55 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
 
     private fun insertFluid(level: ServerLevel, network: NetworkSnapshot, id: String, amount: Long, simulate: Boolean): Long {
         if (!simulate) return NetworkStorageHelper.insertFluidAcrossNetwork(level, network, id, amount, NetworkInventoryCache.existing(network.networkId))
-        var left = amount
+        val resource = FluidResource.of(fluid(id) ?: return 0)
+        var sure = 0L
+        val tanks = ArrayList<ResourceHandler<FluidResource>>()
         for (card in NetworkStorageHelper.getDedupedStorageCards(network)) {
-            if (left <= 0) break
-            val into = NetworkStorageHelper.getFluidStorage(level, card) ?: continue
-            left -= storage.simulateInsertFluid(into, id, left).coerceIn(0, left)
+            val me = NetworkStorageHelper.getFluidStorage(level, card) as? Ae2FluidStorageHandle
+            if (me != null) sure = maxOf(sure, storage.simulateInsertFluid(me, id, amount))
+            else tank(level, card)?.let { tanks += it }
         }
-        return amount - left
+        Transaction.openRoot().use { rolledBack ->
+            var left = amount
+            for (tank in tanks) if (left > 0) left -= tank.insert(resource, left.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), rolledBack)
+            return maxOf(sure, amount - left).coerceIn(0, amount)
+        }
     }
+
+    private fun fluid(id: String): Fluid? = Identifier.tryParse(id)?.let { BuiltInRegistries.FLUID.getOptional(it).orElse(null) }
 
     /** Nodeworks knows fluids by id only, but one with data is not the plain one. */
     private fun extractFluid(level: ServerLevel, network: NetworkSnapshot, id: String, amount: Long, simulate: Boolean): Long {
-        val fluid = Identifier.tryParse(id)?.let { BuiltInRegistries.FLUID.getOptional(it).orElse(null) } ?: return 0
+        val fluid = fluid(id) ?: return 0
         val cache = NetworkInventoryCache.existing(network.networkId)
-        var left = amount
-        val grids = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        val networks = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        val mes = ArrayList<Pair<CardSnapshot, MEStorage>>()
         val tanks = ArrayList<Pair<CardSnapshot, ResourceHandler<FluidResource>>>()
+        for (card in cards(level, network)) {
+            val me = NetworkStorageHelper.getFluidStorage(level, card) as? Ae2FluidStorageHandle
+            if (me == null) tank(level, card)?.let { tanks += card to it }
+            else if (networks.add(me.me)) mes += card to me.me
+        }
+        val key = AEFluidKey.of(fluid)
+        if (simulate) {
+            val inMe = mes.maxOfOrNull { (_, me) -> me.extract(key, amount, Actionable.SIMULATE, IActionSource.empty()) } ?: 0L
+            Transaction.openRoot().use { rolledBack ->
+                var left = amount
+                for ((_, tank) in tanks) left -= Takeable.take(tank, FluidResource.of(fluid), left, rolledBack)
+                return maxOf(inMe, amount - left)
+            }
+        }
+        var left = amount
         fun taken(card: CardSnapshot, n: Long) {
             left -= n
-            if (simulate || n <= 0) return
+            if (n <= 0) return
             cache?.onChannelFluidDelta(card.channel, id, -n)
             cache?.onFluidExtracted(id, n)
         }
-        for (card in cards(level, network)) {
-            if (left <= 0) break
-            val me = NetworkStorageHelper.getFluidStorage(level, card) as? Ae2FluidStorageHandle
-            if (me == null) tank(level, card)?.let { tanks += card to it }
-            else if (grids.add(me.grid ?: me.me)) taken(card, me.me.extract(AEFluidKey.of(fluid), left, if (simulate) Actionable.SIMULATE else Actionable.MODULATE, IActionSource.empty()))
-        }
+        for ((card, me) in mes) if (left > 0) taken(card, me.extract(key, left, Actionable.MODULATE, IActionSource.empty()))
         Transaction.openRoot().use { transaction ->
             for ((card, tank) in tanks) taken(card, Takeable.take(tank, FluidResource.of(fluid), left, transaction))
-            if (!simulate) transaction.commit()
+            transaction.commit()
         }
         return amount - left
     }
@@ -155,15 +167,6 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         return NetworkStorageHelper.getDedupedStorageCards(network).filter { card ->
             val pos = (card.capability as? StorageSideCapability)?.adjacentPos ?: return@filter false
             seen.add(pos).also { if (it) seen += sameInventory(level, pos) }
-        }
-    }
-
-    /** Two blocks of one ME network are one storage too. */
-    private fun itemStorages(level: ServerLevel, network: NetworkSnapshot): List<Pair<CardSnapshot, ItemStorageHandle>> {
-        val grids = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
-        return cards(level, network).mapNotNull { card ->
-            val storage = NetworkStorageHelper.getStorage(level, card) ?: return@mapNotNull null
-            (card to storage).takeIf { storage !is Ae2ItemStorageHandle || grids.add(storage.grid ?: storage.me) }
         }
     }
 
@@ -181,16 +184,17 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         val (level, network) = grid.network() ?: return KeyCounter()
         listing?.let { if (listedAt == level.gameTime) return it }
         val out = KeyCounter()
-        for ((_, from) in itemStorages(level, network)) for (info in storage.findAllItemInfo(from) { true }) {
+        for ((_, from) in distinctStorages(level, network)) for (info in storage.findAllItemInfo(from) { true }) {
             val item = Identifier.tryParse(info.itemId)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: continue
             AEItemKey.of(ItemStack(item).also { it.applyComponents(info.componentsPatch) })?.let { out.add(it, info.count) }
         }
-        val grids = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        val networks = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
         for (card in cards(level, network)) {
             val me = NetworkStorageHelper.getFluidStorage(level, card) as? Ae2FluidStorageHandle
             if (me != null) {
-                if (!grids.add(me.grid ?: me.me)) continue
-                for (entry in me.grid?.cachedInventory ?: me.me.availableStacks) {
+                if (!networks.add(me.me)) continue
+                // AE2 keeps the count of a whole network, an Interface with a stock of its own only shows that.
+                for (entry in me.grid?.takeIf { it.inventory === me.me }?.cachedInventory ?: me.me.availableStacks) {
                     val key = entry.key
                     if (key is AEFluidKey && !key.hasComponents() && entry.longValue > 0) out.add(key, entry.longValue)
                 }

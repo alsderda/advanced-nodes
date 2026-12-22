@@ -22,10 +22,14 @@ import appeng.api.networking.security.IActionSource
 import appeng.api.stacks.AEFluidKey
 import appeng.api.stacks.AEItemKey
 import appeng.api.stacks.AEKey
+import appeng.api.stacks.GenericStack
+import appeng.blockentity.misc.InterfaceBlockEntity
+import appeng.blockentity.storage.DriveBlockEntity
 import com.google.common.collect.ImmutableSet
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
@@ -65,6 +69,7 @@ internal object Ae2AntennaChecks {
         check("ae2: no side takes a cable", Direction.entries.all { be.getGridNode(it) == null })
         links(antenna)
         items(grid!!)
+        me(grid)
         fluids(grid)
         crafting(grid, node!!)
         limits(grid, point, antenna)
@@ -146,17 +151,10 @@ internal object Ae2AntennaChecks {
         net.level.removeBlock(net.storagePos, false)
 
         // Both halves of a double chest with a Storage Card each are still one chest.
-        val second = net.origin.east().south()
-        val chest = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.EAST)
-        place(net.level, second, ModBlocks.NODE.defaultBlockState())
-        place(net.level, net.storagePos, chest.setValue(ChestBlock.TYPE, ChestType.LEFT))
-        place(net.level, second.above(), chest.setValue(ChestBlock.TYPE, ChestType.RIGHT))
-        (net.level.getBlockEntity(second) as NodeBlockEntity).setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
-        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
-        net.run(5)
+        net.doubleChest()
         check("ae2: a double chest has two Storage Cards", NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.size == 2 &&
             net.level.getBlockState(net.storagePos).getValue(ChestBlock.TYPE) == ChestType.LEFT) {
-            "${NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.map { it.capability }}, ${net.level.getBlockState(net.storagePos)}, ${(net.level.getBlockEntity(second) as NodeBlockEntity).networkId}"
+            "${NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.map { it.capability }}, ${net.level.getBlockState(net.storagePos)}"
         }
         net.storage.setItem(0, ItemStack(Items.STONE, 10))
         check("ae2: it is listed once", grid.stored(stone) == 10L) { grid.stored(stone) }
@@ -165,9 +163,55 @@ internal object Ae2AntennaChecks {
         check("ae2: and gives no more", got == 10L && net.storage.count(Items.STONE) == 0) { got }
         val space = grid.insert(stone, 5000, Actionable.SIMULATE)
         check("ae2: its room counts once", space == 54L * 64 && grid.insert(stone, 5000) == space) { space }
-        for (at in listOf(net.storagePos, second.above())) (net.level.getBlockEntity(at) as Container).clearContent()
-        for (at in listOf(second.above(), second, net.storagePos)) net.level.removeBlock(at, false)
+        net.storage.clearContent()
+        net.singleBarrel()
+    }
+
+    /** Two ME Interfaces of one ME network as Nodeworks storage. */
+    private fun me(grid: IGrid) {
+        fun block(id: String) = BuiltInRegistries.BLOCK.getValue(Identifier.parse("ae2:$id")).defaultBlockState()
+        fun item(id: String) = ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse("ae2:$id")))
+        val barrel = net.level.getBlockState(net.storagePos)
+        net.level.removeBlock(net.storagePos, false)
+        val second = net.origin.east().south()
+        val placed = listOf(second to ModBlocks.NODE.defaultBlockState(), net.storagePos to block("interface"), second.above() to block("interface"),
+            net.storagePos.above() to block("drive"), second.above(2) to block("creative_energy_cell"))
+        for ((at, state) in placed) place(net.level, at, state)
+        (net.level.getBlockEntity(second) as NodeBlockEntity).setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+        val drive = (net.level.getBlockEntity(net.storagePos.above()) as DriveBlockEntity).internalInventory
+        drive.setItemDirect(0, item("item_storage_cell_1k"))
+        drive.setItemDirect(1, item("fluid_storage_cell_1k"))
+        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
+        net.run(100)
+        val stone = AEItemKey.of(Items.STONE)
+        val dirt = AEItemKey.of(Items.DIRT)
+        val lava = AEFluidKey.of(Fluids.LAVA)
+        check("ae2: an ME network is on the network", NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.size == 2 && grid.insert(stone, 100) == 100L)
+        check("ae2: what came in this tick is promised as far as it is given", grid.extract(stone, 500, Actionable.SIMULATE) <= grid.extract(stone, 500).also { grid.insert(stone, it) })
+        net.run(5)
+        check("ae2: an ME network is listed once", grid.stored(stone) == 100L) { grid.stored(stone) }
+        check("ae2: it promises what it has", grid.extract(stone, 500, Actionable.SIMULATE) == 100L && grid.extract(stone, 500) == 100L)
+        for ((name, key) in listOf("items" to dirt, "fluids" to lava)) {
+            val room = grid.insert(key, 100_000_000, Actionable.SIMULATE)
+            val put = grid.insert(key, 100_000_000)
+            check("ae2: an ME network's room for $name counts once", room > 0 && put == room) { "$room promised, $put taken" }
+            net.run(5)
+            check("ae2: its $name come out again", grid.stored(key) == put && grid.extract(key, 100_000_000, Actionable.SIMULATE) == put && grid.extract(key, 100_000_000) == put) { grid.stored(key) }
+        }
+        // One with a stock of its own shows only that, the other still the whole network.
+        grid.insert(dirt, 64)
+        grid.insert(stone, 10)
+        (net.level.getBlockEntity(second.above()) as InterfaceBlockEntity).config.setStack(0, GenericStack(dirt, 20))
+        net.run(100)
+        check("ae2: an Interface's own stock is listed beside the network", grid.stored(dirt) == 64L && grid.stored(stone) == 10L) { "${grid.stored(dirt)} dirt, ${grid.stored(stone)} stone" }
+        val sure = grid.extract(dirt, 64, Actionable.SIMULATE)
+        val got = grid.extract(dirt, 64)
+        check("ae2: no more is promised than both give", sure in 1..got) { "$sure promised, $got given" }
+        drive.setItemDirect(0, ItemStack.EMPTY)
+        drive.setItemDirect(1, ItemStack.EMPTY)
+        for ((at, _) in placed.reversed()) net.level.removeBlock(at, false)
         place(net.level, net.storagePos, barrel)
+        net.run(5)
     }
 
     private fun fluids(grid: IGrid) {
@@ -211,6 +255,18 @@ internal object Ae2AntennaChecks {
     private fun idle() = cpus().all { it.scheduler.isIdle && !it.isCrafting && it.bufferUsed == 0L }
 
     private fun crafting(grid: IGrid, node: IGridNode) {
+        val sets = net.origin.south()
+        place(net.level, sets, ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        (net.level.getBlockEntity(sets) as ProcessingStorageBlockEntity).setItem(0, SmokeScenarios.recipe(net.level, ModItems.PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT))
+        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
+        net.storage.setItem(0, ItemStack(Items.RAW_IRON, 5))
+        net.run(30)
+        val ingot = AEItemKey.of(Items.IRON_INGOT)
+        val unhandled = plan(grid, ingot, 1)
+        check("ae2: a recipe without a handler counts as missing", unhandled.simulation() && unhandled.missingItems().get(ingot) == 1L) { "${unhandled.missingItems()}, craftable ${grid.craftingService.isCraftable(ingot)}" }
+        net.storage.clearContent()
+        net.level.removeBlock(sets, false)
+        net.run(30)
         check("ae2: the CPU is ready", net.runUntil(100) { cpus().singleOrNull()?.isFormed == true })
         val planks = AEItemKey.of(PLANKS)
         val crafting = grid.craftingService

@@ -3,20 +3,23 @@ package alsderda.advancednodes.stock
 import alsderda.advancednodes.card.TransferRules
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
+import alsderda.advancednodes.node.distinctStorages
 import alsderda.advancednodes.registry.AnBlockEntities
 import damien.nodeworks.compat.getBlockPosList
 import damien.nodeworks.compat.getStringOrNull
 import damien.nodeworks.compat.putBlockPosList
+import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSettingsRegistry
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.platform.ItemStorageHandle
+import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.render.NodeConnectionRenderer
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftingHelper
-import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.cpu.CraftPlan
 import damien.nodeworks.screen.InventoryTerminalMenu
 import net.minecraft.core.BlockPos
@@ -130,9 +133,11 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         }
         val plans = plans(level, snapshot)
         running = count(level, plans)
+        if (next >= round.size) return
+        val storages = distinctStorages(level, snapshot)
         repeat(minOf(StockRules.ITEMS_PER_TICK, round.size - next)) {
             val (group, item) = round[next++]
-            look(level, snapshot, group, item, plans, now)
+            look(level, snapshot, storages, group, item, plans, now)
         }
     }
 
@@ -143,12 +148,13 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
     private fun count(level: ServerLevel, plans: List<CraftPlan>): Int =
         plans.size + statuses.values.count { s -> s.job?.let { job -> !job.isComplete && !job.isLost(level) && plans.none { it === job.plan } } == true }
 
-    private fun look(level: ServerLevel, snapshot: NetworkSnapshot, group: StockGroup, item: ItemStackTemplate, plans: List<CraftPlan>, now: Long) {
+    private fun look(level: ServerLevel, snapshot: NetworkSnapshot, storages: List<Pair<CardSnapshot, ItemStorageHandle>>, group: StockGroup, item: ItemStackTemplate, plans: List<CraftPlan>, now: Long) {
         val status = statuses.getOrPut(item) { Status() }
         val components = item.components()
-        status.stored = NetworkStorageHelper.countItems(
-            level, snapshot, { it.`is`(item.item()) && it.componentsPatch == components }, items = setOf(item.item().value()),
-        )
+        val only = setOf(item.item().value())
+        status.stored = storages.sumOf { (_, storage) ->
+            PlatformServices.storage.countStacksOfItems(storage, only) { it.`is`(item.item()) && it.componentsPatch == components }
+        }
         status.job?.let { job ->
             if (!job.isComplete && !job.isLost(level)) {
                 status.state = StockState.CRAFTING

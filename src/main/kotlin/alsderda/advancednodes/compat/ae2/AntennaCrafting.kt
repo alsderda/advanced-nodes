@@ -78,7 +78,8 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
             val step = open.removeLast()
             open += step.children
             val into = when (step.source) {
-                "missing" -> missing
+                // Without a handler it can't be made, however much there is of what it needs.
+                "missing", "process_no_handler" -> missing
                 "storage" -> used
                 else -> continue
             }

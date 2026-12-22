@@ -115,7 +115,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     override fun refreshDerived(fresh: Boolean) {
         val level = level as? ServerLevel ?: return
         val network = networkId ?: return
-        val elsewhere = { name: String -> AnTagRegistry.findBound(network, name).let { it != null && it != blockPos } }
+        val elsewhere = { name: String -> AnTagRegistry.heldElsewhere(network, name, blockPos) }
         val now = when {
             !settings.tagMode -> settings.recipes.filterNotTo(LinkedHashSet(), elsewhere)
             settings.tag.isEmpty() -> emptySet()

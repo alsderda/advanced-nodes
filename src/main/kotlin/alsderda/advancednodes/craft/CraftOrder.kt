@@ -48,16 +48,27 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
     /** After [isLost]: the CPU loaded anew and still has this craft. */
     fun goesOn(level: ServerLevel): Boolean {
         val scheduler = (level.getBlockEntity(cpu?.blockPos ?: return false) as? CraftingCoreBlockEntity)?.scheduler ?: return false
-        return (listOfNotNull(scheduler.currentPlan) + scheduler.queuedPlans).any {
+        val now = (listOfNotNull(scheduler.currentPlan) + scheduler.queuedPlans).firstOrNull {
             it.requester == plan?.requester && it.rootItemId == plan?.rootItemId && it.rootCount == plan.rootCount
-        }
+        } ?: return false
+        if (resumed?.plan !== now) resumed = PlanWatch.on(now)
+        return true
     }
+
+    /** The craft as the CPU loaded it again. */
+    private var resumed: PlanWatch? = null
+
+    /** Whether it was seen to finish after its CPU loaded anew. */
+    val finishedLater get() = resumed?.succeeded == true
 
     companion object {
         /** The orders of the block at [requester] on the network's CPUs, from before a reload too. */
-        fun plansOf(level: ServerLevel, network: NetworkSnapshot, requester: BlockPos): List<CraftPlan> = network.cpus.flatMap { info ->
+        fun plansOf(level: ServerLevel, network: NetworkSnapshot, requester: BlockPos): List<CraftPlan> = plansByCpu(level, network, requester).map { it.second }
+
+        /** [plansOf] with the CPU each is on. */
+        fun plansByCpu(level: ServerLevel, network: NetworkSnapshot, requester: BlockPos): List<Pair<BlockPos, CraftPlan>> = network.cpus.flatMap { info ->
             val cpu = (if (level.isLoaded(info.pos)) level.getBlockEntity(info.pos) else null) as? CraftingCoreBlockEntity ?: return@flatMap emptyList()
-            (listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans).filter { it.requester == requester }
+            (listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans).filter { it.requester == requester }.map { info.pos to it }
         }
 
         fun nameOf(id: String): String =

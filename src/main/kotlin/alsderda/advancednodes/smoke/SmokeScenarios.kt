@@ -458,6 +458,15 @@ object SmokeScenarios {
         check("second handler is refused the tag", AdvancedHandlerServerLogic.tagClaimedBy(rival, "smelting", snapshot) != null)
         check("a free tag is not refused", AdvancedHandlerServerLogic.tagClaimedBy(rival, "blasting", snapshot) == null)
 
+        // Both have it anyway, as when two networks are joined: the first keeps it, and the other takes over from it.
+        rival.setBoundTag("smelting")
+        check("a tag another handler has gives nothing", rival.resolvedSetNames().isEmpty() && BlockHandlerRegistry.find(net, ironId) == handlerPos) { rival.resolvedSetNames() }
+        handler.setBoundTag("")
+        rival.refreshDerived(fresh = true)
+        check("the other handler takes over once it is free", BlockHandlerRegistry.find(net, ironId) == rivalPos) { BlockHandlerRegistry.find(net, ironId) }
+        rival.setBoundTag("")
+        handler.setBoundTag("smelting")
+
         // A name binding elsewhere wins over the tag.
         check("a name binding made elsewhere is accepted", named.bindSet(goldId))
         handler.refreshDerived(fresh = true)

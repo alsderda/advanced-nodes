@@ -2,10 +2,12 @@ package alsderda.advancednodes.card
 
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
+import alsderda.advancednodes.craft.PlanWatch
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
 import alsderda.advancednodes.node.NodeCardEdit
+import alsderda.advancednodes.node.distinctInventories
 import alsderda.advancednodes.node.sameInventory
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.stock.StockRules
@@ -107,8 +109,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         var made = 0L
         /** Whether [job] counts for [made]. One from another mode may have been brought over already. */
         var counts = false
-        /** What an order from before a reload makes, while it runs. */
-        var earlier = 0L
+        /** An order from before a reload, and the CPU it is on, while it runs. */
+        var earlier: Pair<BlockPos, PlanWatch>? = null
     }
 
     private var settings = TransferSettings()
@@ -150,7 +152,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         idle = 0
     }
 
-    override fun ordered(plan: CraftPlan): Boolean = orders.values.any { it.job?.plan === plan }
+    override fun ordered(plan: CraftPlan): Boolean = orders.values.any { it.job?.plan === plan || it.earlier?.second?.plan === plan }
 
     override fun problem(): Component? = orders.entries.firstOrNull { it.value.problem != null }
         ?.let { (item, order) -> item.create().hoverName.copy().append(": ${order.problem}") }
@@ -283,7 +285,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         order.job = null
         if (job.success || reloaded) {
             order.failures = 0
-            if (order.counts) order.made += job.makes
+            // One nobody saw finish may have been cancelled, and what is in storage isn't this card's then.
+            if (order.counts && (job.success || job.finishedLater)) order.made += job.makes
         } else fail(order, run.level.gameTime, if (gone) CraftProblems.CPU_REMOVED else job.problem)
     }
 
@@ -294,17 +297,21 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val item = template.create()
         // After a reload only the CPU knows of an order.
         val id = BuiltInRegistries.ITEM.getKey(item.item).toString()
-        val earlier = CraftOrder.plansOf(run.level, NetworkDiscovery.discoverNetwork(run.level, node.blockPos, TransferCard.SNAPSHOT_MAX_AGE_TICKS), node.blockPos)
-            .filter { it.rootItemId == id && !node.ordered(it) }.sumOf { it.rootCount }
-        if (earlier > 0L || order.earlier > 0L) {
-            if (earlier == 0L && settings.craft == CraftMode.ALWAYS) order.made += order.earlier
-            order.earlier = earlier
+        val plans = CraftOrder.plansByCpu(run.level, NetworkDiscovery.discoverNetwork(run.level, node.blockPos, TransferCard.SNAPSHOT_MAX_AGE_TICKS), node.blockPos)
+        order.earlier?.let { (cpu, watch) ->
+            if (!run.level.isLoaded(cpu) || plans.any { it.second === watch.plan }) return
+            order.earlier = null
+            if (watch.succeeded && settings.craft == CraftMode.ALWAYS) order.made += watch.makes
+        }
+        // Each is waited for by one card only, or two would take what one craft made.
+        plans.firstOrNull { (_, plan) -> plan.rootItemId == id && !node.ordered(plan) }?.let { (cpu, plan) ->
+            order.earlier = cpu to PlanWatch.on(plan)
             return
         }
         if (now < order.retryAt) return
         val room = room(run, item, (amount - moved).toInt())
         if (room < amount - moved) return
-        val stored = run.cards.sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(item.item), matches) }
+        val stored = distinctInventories(run.level, run.cards).sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(item.item), matches) }
         // What was made may have been taken by someone else.
         order.made = minOf(order.made, stored)
         val inStorage = if (settings.craft == CraftMode.ALWAYS) order.made else stored

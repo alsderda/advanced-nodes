@@ -13,6 +13,7 @@ import alsderda.advancednodes.smoke.LiveNetwork.Companion.PLANKS
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.NodeBlock
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.TransferCard
@@ -305,6 +306,36 @@ internal object TransferChecks {
             net.run(300)
             check("$mode doesn't order it again", net.storage.count(LOG) == 13 && net.storage.count(PLANKS) == 2, ::state)
         }
+        // An order from before that is cancelled gives nothing, and storage isn't used in its place.
+        reset(16)
+        net.run(100)
+        net.node.setStack(Direction.UP, 0, card(stock.copy(craft = CraftMode.ALWAYS)))
+        check("an order runs before the node reloads", net.runUntil(4000) { net.storage.count(LOG) == 13 }, ::state)
+        net.reload(net.nodePos)
+        net.run(45)
+        val busy = NetworkDiscovery.discoverNetwork(net.level, net.nodePos).cpus.map { net.level.getBlockEntity(it.pos) as CraftingCoreBlockEntity }.filter { !it.scheduler.isIdle }
+        busy.forEach { it.cancelJob() }
+        check("a cancelled order is made again", busy.size == 1 && net.runUntil(4000) { net.target.count(PLANKS) == 10 }, ::state)
+        net.run(100)
+        check("and what storage had stays there", net.storage.count(PLANKS) == 22 && net.storage.count(LOG) == 13, ::state)
+
+        // Two cards want the same, one of them has ordered.
+        reset(16)
+        val second = net.nodePos.below()
+        SmokeScenarios.place(net.level, second, Blocks.BARREL.defaultBlockState())
+        net.run(100)
+        val always = card(stock.copy(craft = CraftMode.ALWAYS))
+        net.node.setStack(Direction.UP, 0, always.copy())
+        net.runUntil(4000) { net.storage.count(LOG) == 13 }
+        net.node.setStack(Direction.DOWN, 0, always.copy())
+        net.reload(net.nodePos)
+        val other = net.level.getBlockEntity(second) as Container
+        check("two cards both get theirs after a reload", net.runUntil(6000) { net.target.count(PLANKS) == 10 && other.count(PLANKS) == 10 }) { "${state()}, ${other.count(PLANKS)} for the other" }
+        net.run(100)
+        check("one craft counts for one card", net.storage.count(PLANKS) == 24 && net.storage.count(LOG) == 10, ::state)
+        net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        other.clearContent()
+        net.level.removeBlock(second, false)
         net.level.removeBlock(cpu, false)
         net.level.removeBlock(cpu.west(), false)
 

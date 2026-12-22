@@ -17,7 +17,7 @@ object ExactOutputs {
     @JvmStatic
     fun instructionSet(network: NetworkSnapshot, id: String, found: InstructionSetMatch?): InstructionSetMatch? {
         val set = found?.instructionSet ?: return null
-        if (set.outputComponents.isEmpty || set.alias == id) return found
+        if (set.alias == id || (set.outputKnown && set.outputComponents.isEmpty)) return found
         val plain = network.findInstructionSetsByOutput(id).filter { it.instructionSet.outputComponents.isEmpty }
         // A set from an old version doesn't say what data its output has, most have none.
         return plain.firstOrNull { it.instructionSet.outputKnown } ?: plain.firstOrNull()

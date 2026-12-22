@@ -15,6 +15,8 @@ import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.TooltipDisplay
 import net.minecraft.world.item.context.UseOnContext
 import java.util.function.Consumer
+import net.neoforged.neoforge.common.util.BlockSnapshot
+import net.neoforged.neoforge.event.EventHooks
 
 /**
  * Use on a Nodeworks block that has an Advanced version (see [MigrationRules.targetFor]) to
@@ -30,7 +32,17 @@ class AdvancedUpgradeItem(properties: Properties) : Item(properties) {
         if (MigrationRules.targetFor(id) == null) return InteractionResult.PASS
         if (level !is ServerLevel) return InteractionResult.SUCCESS
         val player = context.player
-        when (val result = BlockUpgrade.upgrade(level, pos)) {
+        // Asked before anything changes. NeoForge would ask afterwards and put back the block as it
+        // was when it was replaced, which is already emptied.
+        if (EventHooks.onBlockPlace(player, BlockSnapshot.create(level.dimension(), level, pos), context.clickedFace)) return InteractionResult.FAIL
+        val capturing = level.captureBlockSnapshots
+        level.captureBlockSnapshots = false
+        val result = try {
+            BlockUpgrade.upgrade(level, pos)
+        } finally {
+            level.captureBlockSnapshots = capturing
+        }
+        when (result) {
             is BlockUpgrade.Result.Upgraded -> {
                 if (player?.abilities?.instabuild != true) context.itemInHand.shrink(1)
                 level.playSound(null, pos, SoundEvents.SMITHING_TABLE_USE, SoundSource.BLOCKS, 0.8f, 1.2f)
