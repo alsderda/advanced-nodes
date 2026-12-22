@@ -2,21 +2,20 @@ package alsderda.advancednodes.item
 
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.screen.RecipeTagSuggestions
-import alsderda.advancednodes.screen.TagEditorMenu
-import alsderda.advancednodes.screen.TagEditorOpenData
+import alsderda.advancednodes.bridge.RecipeMenuTag
+import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.tag.RecipeTags
-import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.screen.ProcessingSetScreenHandler
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket
 import net.minecraft.ChatFormatting
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.component.CustomData
-import net.minecraft.world.level.Level
 import java.util.function.Consumer
 
 /**
@@ -26,10 +25,6 @@ import java.util.function.Consumer
  * recipe editor, it fits any Processing Storage, and its recipe id leaves the tag out, so
  * retagging keeps every binding. Only an Advanced Processing Storage indexes the tag for
  * Tags mode.
- *
- * Sneak + right-click opens the tag editor, which also offers the reset that sneak +
- * right-click does on an ordinary set. Advanced Nodes' Mixin on the Processing Set item
- * routes both through here.
  *
  * The tag lives in the set's custom data under `recipeTag`, the key earlier fork builds
  * used on ordinary sets, so an upgraded set keeps its tag.
@@ -42,21 +37,21 @@ object AdvancedProcessingSet {
     @JvmStatic
     fun isAdvanced(stack: ItemStack): Boolean = AnItems.isAdvancedSet(stack.item)
 
-    /** Sneak + use on an Advanced set opens the tag editor. Null leaves the use to Nodeworks. */
     @JvmStatic
-    fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult? {
+    fun menuOpened(player: Player, hand: InteractionHand) {
+        if (player !is ServerPlayer) return
+        val menu = player.containerMenu as? ProcessingSetScreenHandler ?: return
         val stack = player.getItemInHand(hand)
-        if (!isAdvanced(stack) || !player.isShiftKeyDown) return null
-        if (level.isClientSide) return InteractionResult.SUCCESS
-        val serverPlayer = player as ServerPlayer
-        PlatformServices.menu.openExtendedMenu(
-            serverPlayer,
-            Component.translatable("container.advanced_nodes.recipe_tag"),
-            TagEditorOpenData(hand, getRecipeTag(stack), RecipeTagSuggestions.forPlayer(serverPlayer)),
-            TagEditorOpenData.STREAM_CODEC,
-            { syncId, _, _ -> TagEditorMenu(syncId, hand) },
-        )
-        return InteractionResult.CONSUME
+        if (!isAdvanced(stack)) return
+        player.connection.send(ClientboundCustomPayloadPacket(
+            RecipeTagsPayload(menu.containerId, getRecipeTag(stack), RecipeTagSuggestions.forPlayer(player))
+        ))
+    }
+
+    fun applyTag(player: Player, id: Int, raw: String) {
+        val menu = player.containerMenu as? ProcessingSetScreenHandler ?: return
+        if (menu.containerId != id) return
+        RecipeMenuTag::class.java.cast(menu).advancedNodesEditTag(player, RecipeTags.normalize(raw))
     }
 
     /** The tag line under Nodeworks' own tooltip: the tag of an Advanced set, or the
@@ -69,6 +64,7 @@ object AdvancedProcessingSet {
                 if (tag.isEmpty()) Component.translatable("tooltip.advanced_nodes.no_tag").withStyle(ChatFormatting.DARK_GRAY)
                 else Component.translatable("tooltip.advanced_nodes.tag", tag).withStyle(ChatFormatting.GRAY)
             )
+            tooltip.accept(Component.translatable("tooltip.advanced_nodes.reset_hint").withStyle(ChatFormatting.DARK_GRAY))
         } else if (tag.isNotEmpty()) {
             tooltip.accept(Component.translatable("tooltip.advanced_nodes.legacy_tag", tag).withStyle(ChatFormatting.GOLD))
         }

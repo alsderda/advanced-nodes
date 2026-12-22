@@ -1,6 +1,7 @@
 package alsderda.advancednodes.network
 
 import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.screen.RecipeTagSuggestions
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import alsderda.advancednodes.tag.RecipeTags
 import net.minecraft.core.BlockPos
@@ -87,13 +88,17 @@ data class SetRecipeTagPayload(val containerId: Int, val recipeTag: String) : Cu
     override fun type() = TYPE
 }
 
-/** C2S: clear the recipe and tag of the Advanced Processing Set the open tag editor belongs to. */
-data class ResetSetPayload(val containerId: Int) : CustomPacketPayload {
+/** Sent after the normal recipe menu opens. Only advanced sets get the extra row. */
+data class RecipeTagsPayload(val containerId: Int, val recipeTag: String, val suggestions: RecipeTagSuggestions) : CustomPacketPayload {
     companion object {
-        val TYPE: CustomPacketPayload.Type<ResetSetPayload> = type("reset_set")
-        val CODEC: StreamCodec<FriendlyByteBuf, ResetSetPayload> = CustomPacketPayload.codec(
-            { p, buf -> buf.writeVarInt(p.containerId) },
-            { buf -> ResetSetPayload(buf.readVarInt()) },
+        val TYPE: CustomPacketPayload.Type<RecipeTagsPayload> = type("recipe_tags")
+        val CODEC: StreamCodec<FriendlyByteBuf, RecipeTagsPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeUtf(p.recipeTag, RecipeTags.MAX_LENGTH)
+                RecipeTagSuggestions.encode(buf, p.suggestions)
+            },
+            { buf -> RecipeTagsPayload(buf.readVarInt(), buf.readUtf(RecipeTags.MAX_LENGTH), RecipeTagSuggestions.decode(buf)) },
         )
     }
     override fun type() = TYPE

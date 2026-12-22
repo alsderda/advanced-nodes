@@ -1,12 +1,12 @@
 # Advanced Nodes
 
-**0.1.0-alpha.3 is an experimental development build.** Use a disposable world or a backup copy. End-to-end gameplay and migration from real saves still need testing.
+**0.1.0-alpha.4 is an experimental development build.** Use a disposable world or a backup copy. End-to-end gameplay and migration from real saves still need testing.
 
 A NeoForge add-on for the alsderda Nodeworks fork (Minecraft 26.1.2). It holds the features
 that used to be built into the fork:
 
-- **Advanced Processing Set**: a Processing Set that can carry a recipe tag. Sneak + use
-  opens the tag editor, which suggests tags already in use.
+- **Advanced Processing Set**: right-click to edit the recipe and tag together.
+  Sneak + use clears the recipe and tag on the held stack.
 - **Advanced Processing Storage**: a Processing Storage that indexes those tags. It holds
   ordinary sets too and clusters with ordinary storage.
 - **Advanced Multi-Processing Handler**:
@@ -62,7 +62,7 @@ The build stops with a message if the file is missing. Use the full jar, not `-s
 When the fork changes, rebuild its jar, update `nodeworks_fork_revision` in
 `gradle.properties` and `FORK_REVISION` in `BuildInfo.kt`, and run the checks below.
 
-Output: `build/libs/advanced-nodes-0.1.0-alpha.3.jar`.
+Output: `build/libs/advanced-nodes-0.1.0-alpha.4.jar`.
 
 ### Checks
 
@@ -156,14 +156,14 @@ What was checked for the tested pair:
 - Fork: 349 unit tests, jar build, fork-only server on a fresh world and on a reload, and
   fork-only on a world saved with Advanced Nodes (loads and saves, warns that
   `advanced_nodes` is missing).
-- Add-on: 25 unit tests, jar build, 102 in-world checks on a fresh world and 40 on each of two reloads,
-  all Mixins applied (14 fork classes changed). The dev client started with both mods
-  with NeoForge's early loading window off (`earlyWindowControl = false` in
-  `run/config/fml.toml`).
+- Advanced Nodes passed 28 unit tests, 112 fresh-world checks and 46 checks on each of two reloads.
+- In a disposable client world, the inline tag field completed `sm` to `smelting` with Tab.
+  The server saved the tag on close. A newly placed Advanced Handler switched from Recipes
+  to Tags and saved a selected tag.
 
 Not yet verified in game:
 
-- client screens, tag editor UI, textures and models; the client was not taken into a world
+- JEI interaction with the tag field and suggestions from a linked Portable Inventory Terminal
 - a real craft through a tag-routed handler
 - Distributed off with real machines and a real craft (checked on `MachineBank` directly)
 - the Diagnostic Tool used on a block (checked through its hooks)

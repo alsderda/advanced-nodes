@@ -21,6 +21,7 @@ object ForkCheck {
             listOf("legacyTagMode", "legacyRecipeTag", "legacyDistributed", "boundSetNames()", "handles()", "loadAdditional()", "saveAdditional()"),
         "damien/nodeworks/block/entity/ProcessingStorageBlockEntity" to listOf("setItem()", "loadAdditional()"),
         "damien/nodeworks/block/MultiProcessingHandlerBlock" to listOf("openMenu()"),
+        "damien/nodeworks/screen/ProcessingSetScreenHandler" to listOf("saveMode", "saveRecipe()"),
         "damien/nodeworks/card/ProcessingSet" to listOf("use()", "appendHoverText()"),
         "damien/nodeworks/card/ProcessingSet\$Companion" to listOf("setRecipe()"),
         "damien/nodeworks/script/cpu/BlockHandlerRegistry" to listOf("byNetwork", "find()", "syncFromBE()", "unregisterByPos()"),

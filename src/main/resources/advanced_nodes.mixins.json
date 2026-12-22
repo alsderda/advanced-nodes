@@ -17,10 +17,12 @@
 		"ProcessingHandlerServerLogicMixin",
 		"ProcessingSetCompanionMixin",
 		"ProcessingSetMixin",
+		"ProcessingSetMenuMixin",
 		"ProcessingStorageBlockEntityMixin",
 		"SchedulerImplAccessor",
 		"StepSlotAccessor"
 	],
+	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor"],
 	"injectors": {
 		"defaultRequire": 1
 	},

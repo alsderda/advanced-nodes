@@ -6,8 +6,6 @@ import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
-import alsderda.advancednodes.screen.TagEditorMenu
-import alsderda.advancednodes.screen.TagEditorOpenData
 import damien.nodeworks.block.MultiProcessingHandlerBlock
 import damien.nodeworks.block.ProcessingStorageBlock
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
@@ -121,20 +119,12 @@ object AnBlockEntities {
 object AnMenus {
     lateinit var ADVANCED_MULTI_PROCESSING_HANDLER: MenuType<AdvancedHandlerMenu>
         private set
-    lateinit var TAG_EDITOR: MenuType<TagEditorMenu>
-        private set
 
     internal fun register() {
         ADVANCED_MULTI_PROCESSING_HANDLER = Registry.register(
             BuiltInRegistries.MENU, id("advanced_multi_processing_handler"),
             IMenuTypeExtension.create { syncId, inv, buf ->
                 AdvancedHandlerMenu.clientFactory(syncId, inv, AdvancedHandlerOpenData.STREAM_CODEC.decode(buf))
-            },
-        )
-        TAG_EDITOR = Registry.register(
-            BuiltInRegistries.MENU, id("recipe_tag"),
-            IMenuTypeExtension.create { syncId, inv, buf ->
-                TagEditorMenu.clientFactory(syncId, inv, TagEditorOpenData.STREAM_CODEC.decode(buf))
             },
         )
     }

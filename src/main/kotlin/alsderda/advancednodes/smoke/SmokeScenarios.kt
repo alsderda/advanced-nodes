@@ -77,6 +77,7 @@ object SmokeScenarios {
             scenario("legacy handler upgrade") { handlerUpgrade(level, base.offset(0, 0, 4)) }
             scenario("tag routing") { tagRouting(level, base.offset(0, 0, 8)) }
             scenario("survival mining") { mining(level, base.offset(0, 0, 20)) }
+            scenario("inline recipe tags") { recipeTagMenu(level) }
             scenario("legacy setup") { saveLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
         }
@@ -181,6 +182,37 @@ object SmokeScenarios {
         check("untagged Advanced set says so", "tooltip.advanced_nodes.no_tag" in tooltipKeys(untagged)) { tooltipKeys(untagged) }
         check("ordinary set shows a kept old tag", "tooltip.advanced_nodes.legacy_tag" in tooltipKeys(legacy)) { tooltipKeys(legacy) }
         check("ordinary set without a tag is untouched", tooltipKeys(plain).none { it.startsWith("tooltip.advanced_nodes") }) { tooltipKeys(plain) }
+    }
+
+    private fun recipeTagMenu(level: ServerLevel) {
+        val player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level)
+        val hand = net.minecraft.world.InteractionHand.MAIN_HAND
+        val blanks = ItemStack(AnItems.ADVANCED_PROCESSING_SET, 3)
+        player.setItemInHand(hand, blanks)
+        val editor = damien.nodeworks.screen.ProcessingSetScreenHandler.createHandheld(42, player.inventory, hand, blanks)
+        player.containerMenu = editor
+        editor.setTimeout(180)
+        editor.setSlotFromStack(0, ItemStack(Items.RAW_IRON))
+        editor.setSlotFromStack(27, ItemStack(Items.IRON_INGOT))
+        AdvancedProcessingSet.applyTag(player, 42, "Smelting")
+        check("tag stays pending until close", AdvancedProcessingSet.getRecipeTag(blanks).isEmpty())
+        player.closeContainer()
+        val copies = (0 until player.inventory.containerSize).map { player.inventory.getItem(it) }
+        val edited = copies.single { AdvancedProcessingSet.isAdvanced(it) && it.count == 1 }
+        check("tag on the configured copy", ProcessingSet.getTimeout(edited) == 180 &&
+            AdvancedProcessingSet.getRecipeTag(edited) == "smelting" &&
+            ProcessingSet.getOutputs(edited, level.registryAccess()).single().stack.item === Items.IRON_INGOT)
+        check("other blanks untouched", ItemStack.matches(player.mainHandItem, ItemStack(AnItems.ADVANCED_PROCESSING_SET, 2)))
+        player.setItemInHand(hand, edited.copy())
+        player.containerMenu = damien.nodeworks.screen.ProcessingSetScreenHandler.createHandheld(43, player.inventory, hand, player.mainHandItem)
+        AdvancedProcessingSet.applyTag(player, 42, "stale")
+        player.closeContainer()
+        check("stale tag edit ignored", AdvancedProcessingSet.getRecipeTag(player.mainHandItem) == "smelting")
+        player.containerMenu = damien.nodeworks.screen.ProcessingSetScreenHandler.createHandheld(44, player.inventory, hand, player.mainHandItem)
+        AdvancedProcessingSet.applyTag(player, 44, "")
+        player.closeContainer()
+        check("clearing tag keeps recipe", AdvancedProcessingSet.getRecipeTag(player.mainHandItem).isEmpty() &&
+            ProcessingSet.getTimeout(player.mainHandItem) == 180)
     }
 
     private fun mining(level: ServerLevel, base: BlockPos) {

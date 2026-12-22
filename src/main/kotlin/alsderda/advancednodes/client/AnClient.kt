@@ -1,6 +1,7 @@
 package alsderda.advancednodes.client
 
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
+import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
@@ -20,7 +21,11 @@ object AnClient {
 
     private fun onScreens(event: RegisterMenuScreensEvent) {
         event.register(AnMenus.ADVANCED_MULTI_PROCESSING_HANDLER) { menu, inventory, title -> AdvancedHandlerScreen(menu, inventory, title) }
-        event.register(AnMenus.TAG_EDITOR) { menu, inventory, title -> TagEditorScreen(menu, inventory, title) }
+    }
+
+    fun showTags(payload: RecipeTagsPayload) {
+        val screen = Minecraft.getInstance().screen as? damien.nodeworks.screen.ProcessingSetScreen ?: return
+        if (screen.menu.containerId == payload.containerId) InlineTagHost::class.java.cast(screen).showRecipeTags(payload)
     }
 
     private fun onRenderers(event: EntityRenderersEvent.RegisterRenderers) {

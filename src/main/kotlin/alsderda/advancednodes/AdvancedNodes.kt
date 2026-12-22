@@ -9,7 +9,7 @@ import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.migration.LegacyMigration
 import alsderda.advancednodes.migration.MigrationRules
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
-import alsderda.advancednodes.network.ResetSetPayload
+import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.network.SetDistributedPayload
 import alsderda.advancednodes.network.SetParallelModePayload
 import alsderda.advancednodes.network.SetRecipeTagPayload
@@ -22,7 +22,7 @@ import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnCreativeTab
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
-import alsderda.advancednodes.screen.TagEditorMenu
+import alsderda.advancednodes.item.AdvancedProcessingSet
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.Registries
 import net.minecraft.server.level.ServerLevel
@@ -164,17 +164,11 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         }
         registrar.playToServer(SetRecipeTagPayload.TYPE, SetRecipeTagPayload.CODEC) { payload, context ->
             context.enqueueWork {
-                val player = context.player()
-                val menu = player.containerMenu as? TagEditorMenu ?: return@enqueueWork
-                if (menu.containerId == payload.containerId) menu.applyTag(player, payload.recipeTag)
+                AdvancedProcessingSet.applyTag(context.player(), payload.containerId, payload.recipeTag)
             }
         }
-        registrar.playToServer(ResetSetPayload.TYPE, ResetSetPayload.CODEC) { payload, context ->
-            context.enqueueWork {
-                val player = context.player()
-                val menu = player.containerMenu as? TagEditorMenu ?: return@enqueueWork
-                if (menu.containerId == payload.containerId) menu.reset(player)
-            }
+        registrar.playToClient(RecipeTagsPayload.TYPE, RecipeTagsPayload.CODEC) { payload, context ->
+            context.enqueueWork { alsderda.advancednodes.client.AnClient.showTags(payload) }
         }
         registrar.playToClient(AdvancedHandlerStateSyncPayload.TYPE, AdvancedHandlerStateSyncPayload.CODEC) { payload, context ->
             context.enqueueWork { alsderda.advancednodes.client.AnClient.applyStateSync(payload) }

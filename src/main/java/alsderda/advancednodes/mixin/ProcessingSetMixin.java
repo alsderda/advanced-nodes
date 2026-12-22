@@ -20,14 +20,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.function.Consumer;
 
 /** The Advanced Processing Set (a Nodeworks Processing Set item registered by Advanced
- *  Nodes): sneak + use opens the tag editor, and the tooltip shows the tag. */
+ *  Nodes): the recipe editor includes a tag row, and the tooltip shows the tag. */
 @Mixin(value = ProcessingSet.class, remap = false)
 public abstract class ProcessingSetMixin {
 
-    @Inject(method = "use", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "use", at = @At("RETURN"))
     private void advancedNodes$use(Level level, Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResult> cir) {
-        InteractionResult result = AdvancedProcessingSet.use(level, player, hand);
-        if (result != null) cir.setReturnValue(result);
+        AdvancedProcessingSet.menuOpened(player, hand);
     }
 
     @Inject(method = "appendHoverText", at = @At("TAIL"))

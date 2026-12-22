@@ -19,7 +19,7 @@ add a tag. Use the Set to edit its recipe as usual.
 
 ## Recipe tags
 
-**Sneak + use** to edit the tag for the whole stack. Type a name like
+Right-click the Set. In the **Tag** field below Timeout, type a name like
 `smelting` and press **+**, or pick a suggestion. Use letters, numbers,
 `_` or `-`. Tags are saved in lowercase.
 
@@ -31,5 +31,5 @@ Put the Set in [Advanced Processing Storage](./advanced_processing_storage.md)
 and select its tag on an [Advanced Handler](./advanced_multi_processing_handler.md).
 Ordinary storage ignores tags.
 
-**Reset clears both the recipe and the tag.** To keep the recipe and return to
+Right-click the field to clear just the tag. **Sneak + use clears the recipe and tag on the whole stack.** To keep the recipe and return to
 an ordinary Set, craft it with paper.
