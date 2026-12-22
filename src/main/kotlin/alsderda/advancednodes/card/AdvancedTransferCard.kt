@@ -1,5 +1,7 @@
 package alsderda.advancednodes.card
 
+import alsderda.advancednodes.craft.CraftOrder
+import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
@@ -16,7 +18,6 @@ import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.platform.ScanCursor
 import damien.nodeworks.script.BlockCraftSubmitter
-import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkRateLimits
 import damien.nodeworks.script.NetworkStorageHelper
@@ -97,7 +98,7 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
  *  while loaded: after a reload a finished order's items are in storage and get used. */
 private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private val side: Direction) : CardRuntime {
 
-    private class Order(var job: CraftingHelper.PendingHandlerJob? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: String? = null)
+    private class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: String? = null)
 
     private var settings = TransferSettings()
     private var channel: ChannelFilter = ChannelFilter.All
@@ -218,9 +219,10 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val order = orders.getOrPut(entry.item) { Order() }
         val now = run.level.gameTime
         order.job?.let { job ->
-            if (!job.isComplete) return
+            val gone = job.cpuIsGone(run.level)
+            if (!job.isComplete && !gone) return
             order.job = null
-            if (job.success) order.failures = 0 else fail(order, now, CraftingHelper.lastFailReason ?: "The craft failed")
+            if (job.success) order.failures = 0 else fail(order, now, if (gone) CraftProblems.CPU_REMOVED else job.problem)
         }
         if (amount <= moved || now < order.retryAt) return
         val item = entry.item.create()
@@ -231,12 +233,12 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (count <= 0) return
         when (val result = BlockCraftSubmitter.submit(run.level, node.blockPos, item, count, channel)) {
             is BlockCraftSubmitter.Result.Submitted -> {
-                order.job = result.pending
+                order.job = CraftOrder(run.level, result)
                 order.problem = null
             }
-            BlockCraftSubmitter.Result.NoNetwork -> fail(order, now, "Crafting needs a Network Controller")
-            BlockCraftSubmitter.Result.NoCpu -> fail(order, now, "No Crafting CPU on the network")
-            is BlockCraftSubmitter.Result.Failed -> fail(order, now, result.reason)
+            BlockCraftSubmitter.Result.NoNetwork -> fail(order, now, CraftProblems.NO_CONTROLLER)
+            BlockCraftSubmitter.Result.NoCpu -> fail(order, now, CraftProblems.NO_CPU)
+            is BlockCraftSubmitter.Result.Failed -> fail(order, now, CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf))
         }
     }
 

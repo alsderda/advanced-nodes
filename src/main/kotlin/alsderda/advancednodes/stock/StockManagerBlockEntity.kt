@@ -1,6 +1,8 @@
 package alsderda.advancednodes.stock
 
 import alsderda.advancednodes.card.TransferRules
+import alsderda.advancednodes.craft.CraftOrder
+import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.registry.AnBlockEntities
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.compat.getBlockPosList
@@ -65,7 +67,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         var state = StockState.UNKNOWN
         var stored = 0L
         var problem = ""
-        internal var job: CraftingHelper.PendingHandlerJob? = null
+        internal var job: CraftOrder? = null
         internal var failures = 0
         internal var retryAt = 0L
     }
@@ -151,12 +153,18 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             level, snapshot, { it.`is`(item.item()) && it.componentsPatch == components }, items = setOf(item.item().value()),
         )
         status.job?.let { job ->
-            if (!job.isComplete) {
+            if (!job.isComplete && !job.isLost(level)) {
                 status.state = StockState.CRAFTING
                 return
             }
             status.job = null
-            if (job.success) status.failures = 0 else fail(status, now, CraftingHelper.lastFailReason ?: "The craft failed")
+            when {
+                job.cpuIsGone(level) -> fail(status, now, CraftProblems.CPU_REMOVED)
+                // The CPU loaded anew and goes on with it, its plan is found below.
+                !job.isComplete -> {}
+                job.success -> status.failures = 0
+                else -> fail(status, now, job.problem)
+            }
         }
         val id = BuiltInRegistries.ITEM.getKey(item.item().value()).toString()
         if (plans.any { it.rootItemId == id }) {
@@ -171,7 +179,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             return
         }
         if (now < status.retryAt) return
-        if (item !in craftable) return fail(status, now, "Nothing on the network crafts it")
+        if (item !in craftable) return fail(status, now, CraftProblems.NO_RECIPE)
         if (!StockRules.mayOrder(running, settings.maxCpus)) {
             status.state = StockState.WAITING
             return
@@ -183,13 +191,18 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         }
         when (val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), amount, ChannelFilter.All)) {
             is BlockCraftSubmitter.Result.Submitted -> {
-                status.job = result.pending
+                status.job = CraftOrder(level, result)
                 status.state = StockState.CRAFTING
                 running++
             }
-            BlockCraftSubmitter.Result.NoNetwork -> fail(status, now, "Crafting needs a Network Controller")
-            BlockCraftSubmitter.Result.NoCpu -> fail(status, now, "No Crafting CPU on the network")
-            is BlockCraftSubmitter.Result.Failed -> fail(status, now, result.reason)
+            BlockCraftSubmitter.Result.NoNetwork -> fail(status, now, CraftProblems.NO_CONTROLLER)
+            BlockCraftSubmitter.Result.NoCpu -> fail(status, now, CraftProblems.NO_CPU)
+            is BlockCraftSubmitter.Result.Failed ->
+                if (result.reason == CraftingHelper.ALL_CPUS_BUSY) {
+                    // Nothing is wrong, others are first.
+                    status.state = StockState.WAITING
+                    status.retryAt = now + StockRules.BUSY_TICKS
+                } else fail(status, now, CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf))
         }
     }
 

@@ -160,7 +160,7 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void advancedNodes$click(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
         StockPanel panel = advancedNodes$active();
-        if (panel != null && panel.clicked(event, scrollOffset)) cir.setReturnValue(true);
+        if (panel != null && panel.clicked(event, doubleClick, scrollOffset)) cir.setReturnValue(true);
     }
 
     @Inject(method = "mouseDragged", at = @At("HEAD"), cancellable = true)

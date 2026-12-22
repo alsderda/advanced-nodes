@@ -16,6 +16,9 @@ object StockRules {
     /** Wait after loading before the first order, for the rest of the network to load. */
     const val SETTLE_TICKS = 40L
 
+    /** Wait before trying again when all CPUs were busy. */
+    const val BUSY_TICKS = 40L
+
     /** How many to order: a whole batch once storage holds less than the stock. */
     fun order(stored: Long, stock: Int, batch: Int): Int = if (stored < stock) batch else 0
 

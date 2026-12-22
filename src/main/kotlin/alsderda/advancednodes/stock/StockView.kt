@@ -18,7 +18,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
     data class Item(val item: ItemStackTemplate, val state: StockState, val stored: Long, val problem: String)
 
     companion object {
-        private const val MAX_PROBLEM = 200
+        private const val MAX_PROBLEM = 400
 
         val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, StockView> = StreamCodec.of(
             { buf, v ->

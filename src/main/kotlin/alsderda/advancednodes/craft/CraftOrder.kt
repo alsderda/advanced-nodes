@@ -1,0 +1,44 @@
+package alsderda.advancednodes.craft
+
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.script.BlockCraftSubmitter
+import damien.nodeworks.script.cpu.Operation
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.resources.Identifier
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.item.ItemStack
+
+/** A craft that a block or card ordered and waits for. */
+class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submitted) {
+    private val pending = submitted.pending
+    private val cpu = submitted.cpuPos?.let { level.getBlockEntity(it) as? CraftingCoreBlockEntity }
+
+    /** Why it failed. Only the CPU knows, and only until its next craft, so it is asked right then. */
+    var problem = CraftProblems.explain(null)
+        private set
+
+    val isComplete get() = pending.isComplete
+    val success get() = pending.success
+
+    init {
+        pending.onCompleteCallback = { ok -> if (!ok) problem = ask() }
+    }
+
+    private fun ask(): String {
+        val scheduler = cpu?.scheduler ?: return problem
+        val reason = scheduler.currentFailureReason
+        val step = scheduler.currentPlan?.ops?.filterIsInstance<Operation.Process>()
+            ?.firstOrNull { it.processingApiName.isNotEmpty() && reason?.contains(it.processingApiName) == true }
+        return CraftProblems.explain(reason, step?.processingApiName, step?.outputs?.firstOrNull()?.let { nameOf(it.first) }, ::nameOf)
+    }
+
+    /** Nobody will hear of it again: its CPU was broken, or loaded anew with its chunk. */
+    fun isLost(level: ServerLevel): Boolean = !isComplete && cpu != null && cpu.isRemoved && level.isLoaded(cpu.blockPos)
+
+    fun cpuIsGone(level: ServerLevel): Boolean = isLost(level) && level.getBlockEntity(cpu!!.blockPos) !is CraftingCoreBlockEntity
+
+    companion object {
+        fun nameOf(id: String): String =
+            Identifier.tryParse(id)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }?.let { ItemStack(it).hoverName.string } ?: id
+    }
+}

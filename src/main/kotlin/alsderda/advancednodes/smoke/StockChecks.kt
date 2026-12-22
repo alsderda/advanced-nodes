@@ -2,6 +2,7 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.card.CraftingCardRuntime
 import alsderda.advancednodes.card.CraftingCardSettings
+import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.network.StockActionPayload
 import alsderda.advancednodes.network.StockViewPayload
 import alsderda.advancednodes.registry.AnBlocks
@@ -154,10 +155,39 @@ internal object StockChecks {
         check("two groups are kept in stock", done) { left() }
         check("no more CPUs are used than allowed", most == 1 && waited) { "$most at once, waited $waited" }
 
+        problems(net)
+
         (net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity).setItem(0, ItemStack.EMPTY)
         net.storage.clearContent()
-        check("an item without a recipe is reported", net.runUntil(100) { state(PLANKS) == StockState.PROBLEM }) { left() }
-        check("it says why", problem(PLANKS) == "Nothing on the network crafts it") { left() }
+        check("an item without a recipe is reported", net.runUntil(200) { state(PLANKS) == StockState.PROBLEM && problem(PLANKS) == CraftProblems.NO_RECIPE }) { left() }
+    }
+
+    /** Each way a craft goes wrong says what it was. */
+    private fun problems(net: LiveNetwork) {
+        val entity = manager(net)
+        fun title() = entity.status(key(PLANKS))?.takeIf { it.state == StockState.PROBLEM }?.let { CraftProblems.title(it.problem) }
+        fun told() = entity.status(key(PLANKS))?.let { "${it.state} ${it.problem}" }
+        fun keep(batch: Int) {
+            entity.change(StockSettings())
+            entity.change(StockSettings(listOf(StockGroup(1, "Wood", stock = 1, batch = batch, items = listOf(key(PLANKS))))))
+        }
+        net.storage.clearContent()
+        keep(4)
+        check("missing ingredients are named", net.runUntil(100) { title() == "Missing 1× Oak Log" }) { told() }
+        repeat(20) { net.storage.setItem(it, ItemStack(LOG, 64)) }
+        keep(4000)
+        check("a CPU with too little storage is reported", net.runUntil(100) { title() == "CPU storage too small" }) { told() }
+        keep(4)
+        check("an order starts again", net.runUntil(100) { entity.running == 1 }) { told() }
+        net.storage.clearContent()
+        check("a craft that fails on the CPU says why", net.runUntil(400) { title() == "Missing 1× Oak Log" }) { told() }
+        net.storage.setItem(0, ItemStack(LOG, 16))
+        keep(4)
+        net.runUntil(100) { entity.running == 1 }
+        val cpu = NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus.single().pos
+        net.level.removeBlock(cpu, false)
+        check("a CPU broken during a craft is reported", net.runUntil(100) { title() == CraftProblems.title(CraftProblems.CPU_REMOVED) }) { told() }
+        net.placeCpu()
     }
 
     private fun plans(net: LiveNetwork) = NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus.map { info ->

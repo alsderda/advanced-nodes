@@ -1,5 +1,6 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
@@ -147,8 +148,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         label(graphics, "ticks", PAD + 66, ROW2_Y + 4)
         if (amountField != null) label(graphics, if (settings.mode == TransferMode.STOCK) "Keep" else "Craft", PAD + 100, ROW2_Y + 4)
         status()?.let { (text, color) ->
-            label(graphics, fit(text, WIDTH - 2 * PAD - 2), PAD + 1, STATUS_Y, color)
-            if (mouseY in topPos + STATUS_Y - 1..topPos + STATUS_Y + 9 && mouseX in leftPos + PAD until leftPos + WIDTH - PAD) tooltip(text.chunked(60))
+            label(graphics, fit(CraftProblems.title(text), WIDTH - 2 * PAD - 2), PAD + 1, STATUS_Y, color)
+            if (mouseY in topPos + STATUS_Y - 1..topPos + STATUS_Y + 9 && mouseX in leftPos + PAD until leftPos + WIDTH - PAD) tooltip(CraftProblems.lines(text))
         }
         NineSlice.drawPlayerInventory(graphics, leftPos + AdvancedTransferCardMenu.INVENTORY_X - 1, topPos + AdvancedTransferCardMenu.INVENTORY_Y - 1)
     }

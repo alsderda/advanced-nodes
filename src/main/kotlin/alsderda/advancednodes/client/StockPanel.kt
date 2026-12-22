@@ -1,5 +1,6 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.network.StockActionPayload
 import alsderda.advancednodes.network.StockViewPayload
 import alsderda.advancednodes.stock.StockAction
@@ -154,6 +155,8 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     /** The highest group id when "+ Group" was pressed: the next one opens when it arrives. */
     private var awaitingNewer: Int? = null
     private var dragged: ItemStack = ItemStack.EMPTY
+    /** The item in the grid that was clicked last. */
+    private var lastClicked: Key? = null
 
     private val widgets = ArrayList<Pair<AbstractWidget, () -> List<String>>>()
     private val maxCpus = SyncedNumber()
@@ -521,7 +524,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         graphics.fill(x, y, x + groupList.w, y + GROUP_H, if (dragged.isEmpty) 0x22FFFFFF else 0x507A86FF)
         tooltip = if (mouseX < x + 17) listOf(if (g.group.enabled) "On" else "Off", "Click to turn it ${if (g.group.enabled) "off" else "on"}")
         else listOf(g.group.name.ifEmpty { "Unnamed" }, "Keeps ${g.group.stock} of each item, crafts ${g.group.batch} at a time", "Items: ${g.items.size}", "Click to edit") +
-            g.items.filter { it.state == StockState.PROBLEM }.take(3).map { "${shown(it.item).name}: ${it.problem}".take(80) }
+            g.items.filter { it.state == StockState.PROBLEM }.take(3).map { "${shown(it.item).name}: ${CraftProblems.title(it.problem)}".take(80) }
     }
 
     private fun drawItems(graphics: GuiGraphicsExtractor, g: StockView.Group, mouseX: Int, mouseY: Int) {
@@ -541,7 +544,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
             graphics.drawString(font, fit(shown.name, removeX - x - 26), x + 22, y + 2, WHITE)
             val (text, color) = when {
                 !g.group.enabled -> "Off" to GRAY
-                item.state == StockState.PROBLEM -> item.problem to RED
+                item.state == StockState.PROBLEM -> CraftProblems.title(item.problem) to RED
                 item.state == StockState.UNKNOWN -> item.state.text to GRAY
                 else -> "${short(item.stored)} / ${short(g.group.stock.toLong())}  ${item.state.text}" to when (item.state) {
                     StockState.STOCKED -> GREEN
@@ -553,11 +556,13 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
             if (i == hovered) {
                 graphics.fill(x, y, x + itemList.w, y + ITEM_H, 0x22FFFFFF)
                 tooltip = if (mouseX >= removeX - 2) listOf("Remove from the group")
-                else listOf(shown.name, "In storage: ${item.stored}") + if (item.state == StockState.PROBLEM) item.problem.chunked(60) else emptyList()
+                else listOf(shown.name, "In storage: ${item.stored}") + if (item.state == StockState.PROBLEM) CraftProblems.lines(item.problem) else emptyList()
             }
         }
         if (rows.isEmpty()) {
-            centered(graphics, if (g.items.isEmpty()) "Drag in items from the left" else "No items with this status", itemList.x, itemList.y, itemList.w, itemList.h)
+            val text = if (g.items.isEmpty()) listOf("Double-click an item on the", "left or drag it in to add it") else listOf("No items with this status")
+            val top = itemList.y + (itemList.h - text.size * 11) / 2
+            text.forEachIndexed { i, line -> centered(graphics, line, itemList.x, top + i * 11, itemList.w, 11) }
         }
         if (!dragged.isEmpty && inPanel(mouseX, mouseY)) {
             graphics.fill(itemList.x, itemList.y, itemList.x + itemList.w, itemList.y + itemList.h, 0x507A86FF)
@@ -594,11 +599,12 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     private fun inPanel(mx: Int, my: Int) = mx in x until x + W && my in y until bottom
 
     /** True when the click was the panel's. [scroll] is the grid's first row. */
-    fun clicked(event: MouseButtonEvent, scroll: Int): Boolean {
+    fun clicked(event: MouseButtonEvent, doubleClick: Boolean, scroll: Int): Boolean {
         val mx = event.mouseX.toInt()
         val my = event.mouseY.toInt()
         (screen.focused as? EditBox)?.let { box -> if (widgets.any { it.first === box } && !over(box, mx, my)) screen.setFocused(null) }
-        if (gridClicked(event, mx, my, scroll)) return true
+        if (gridClicked(event, doubleClick, mx, my, scroll)) return true
+        lastClicked = null
         if (pane.clicked(mx, my)) return true
         val row = pane.rowAt(mx, my) ?: return false
         val open = page
@@ -614,15 +620,28 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         return true
     }
 
-    /** A plain left click picks an item up for a group. With Alt it is the terminal's to craft,
+    /** A plain left click picks an item up for a group, a double click adds it to the open one. With Alt it is the terminal's to craft,
      *  with Shift to take into the inventory. */
-    private fun gridClicked(event: MouseButtonEvent, mx: Int, my: Int, scroll: Int): Boolean {
+    private fun gridClicked(event: MouseButtonEvent, doubleClick: Boolean, mx: Int, my: Int, scroll: Int): Boolean {
         if (event.buttonNum != 0 || hasAltDownCompat() || hasShiftDownCompat() || !screen.menu.carried.isEmpty) return false
         if (mx !in gridX until gridX + columns * CELL || my !in gridY + CELL until gridY + gridRows * CELL) return false
         repo.ensureUpdated()
         val entry = repo.getViewEntry((scroll + (my - gridY) / CELL - 1) * columns + (mx - gridX) / CELL) ?: return false
-        dragged = stackOf(entry)
-        return !dragged.isEmpty
+        val stack = stackOf(entry)
+        if (stack.isEmpty) return false
+        val key = Key(entry.info.itemId, entry.info.componentsPatch)
+        val open = page
+        // An added item leaves the grid and the next one takes its place, so a third quick
+        // click is on another item and must not add that.
+        if (doubleClick && open != null && key == lastClicked) {
+            lastClicked = null
+            send(StockAction.ADD, open, items = listOf(stack))
+            click()
+            return true
+        }
+        lastClicked = key
+        dragged = stack
+        return true
     }
 
     fun dragged(event: MouseButtonEvent): Boolean = !dragged.isEmpty || pane.dragged(event.mouseY.toInt())
