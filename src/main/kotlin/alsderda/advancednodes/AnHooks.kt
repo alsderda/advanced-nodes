@@ -42,6 +42,16 @@ object AnHooks {
     fun storageType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
         if (AnBlocks.isAdvancedStorage(state.block)) AnBlockEntities.ADVANCED_PROCESSING_STORAGE else type
 
+    /** As [handlerType], for the Instruction Storage block entity. */
+    @JvmStatic
+    fun instructionStorageType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
+        if (AnBlocks.isAdvancedInstructionStorage(state.block)) AnBlockEntities.ADVANCED_INSTRUCTION_STORAGE else type
+
+    /** As [handlerType], for the Inventory Terminal block entity. */
+    @JvmStatic
+    fun terminalType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
+        if (AnBlocks.isAdvancedTerminal(state.block)) AnBlockEntities.ADVANCED_TERMINAL else type
+
     // ---- Handler block entity ------------------------------------------------
 
     @JvmStatic

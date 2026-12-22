@@ -37,12 +37,25 @@ object ForkCheck {
         "damien/nodeworks/script/SchedulerImpl" to listOf("pendingJobs"),
         "damien/nodeworks/screen/ProcessingHandlerServerLogic" to listOf("claimedBy()"),
         "damien/nodeworks/item/DiagnosticToolItem" to listOf("useOn()"),
+        "damien/nodeworks/block/entity/InstructionStorageBlockEntity" to listOf("<init>()"),
+        "damien/nodeworks/block/entity/InventoryTerminalBlockEntity" to listOf("<init>()"),
+        "damien/nodeworks/screen/InventoryTerminalMenu" to listOf("source", "crystalHolderProvider", "craftingContainer"),
+    )
+
+    /** As [REQUIRED], for classes only a client can load: screens, and Nodeworks' JEI plugin
+     *  (whose Mixins do nothing without JEI). */
+    internal val CLIENT: Map<String, List<String>> = mapOf(
+        "damien/nodeworks/screen/InventoryTerminalScreen" to
+            listOf("craftX", "craftY", "craftingCollapsed", "init()", "extractBackground()", "extractRenderState()", "mouseClicked()", "mouseScrolled()", "keyPressed()", "charTyped()"),
+        "damien/nodeworks/integration/jei/InventoryTerminalCraftOutputHandler" to listOf("transferRecipe()"),
+        "damien/nodeworks/integration/jei/InventoryTerminalTransferHandler" to listOf("transferRecipe()"),
+        "damien/nodeworks/integration/jei/ChanceOutputs" to listOf("detect()"),
     )
 
     /** Null when the installed Nodeworks will do, otherwise what is wrong. */
     fun problem(loader: ClassLoader = ForkCheck::class.java.classLoader): String? {
         val missing = ArrayList<String>()
-        for ((owner, members) in REQUIRED) {
+        for ((owner, members) in REQUIRED + CLIENT) {
             val found = members(loader, owner)
             if (found == null) {
                 missing += owner.replace('/', '.')

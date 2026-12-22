@@ -103,3 +103,84 @@ data class RecipeTagsPayload(val containerId: Int, val recipeTag: String, val su
     }
     override fun type() = TYPE
 }
+
+// ---- Advanced Terminal -------------------------------------------------------
+
+/** S2C: the Inventory Terminal menu [containerId] belongs to an Advanced Terminal (or not). */
+data class AdvancedTerminalStatePayload(val containerId: Int, val advanced: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<AdvancedTerminalStatePayload> = type("terminal_state")
+        val CODEC: StreamCodec<FriendlyByteBuf, AdvancedTerminalStatePayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeBoolean(p.advanced) },
+            { buf -> AdvancedTerminalStatePayload(buf.readVarInt(), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: save the crafting grid of the open Advanced Terminal as an Instruction Set. */
+data class EncodeCraftingPayload(val containerId: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<EncodeCraftingPayload> = type("terminal_encode_crafting")
+        val CODEC: StreamCodec<FriendlyByteBuf, EncodeCraftingPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId) },
+            { buf -> EncodeCraftingPayload(buf.readVarInt()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: save the Processing tab's recipe as an Advanced Processing Set. Each stack's count
+ *  is the recipe's count for that slot, sent apart since it may exceed a stack. */
+data class EncodeProcessingPayload(
+    val containerId: Int,
+    val inputs: List<net.minecraft.world.item.ItemStack>,
+    val outputs: List<net.minecraft.world.item.ItemStack>,
+    /** Which outputs the machine only sometimes makes, by slot. */
+    val optional: BooleanArray,
+    val recipeTag: String,
+) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<EncodeProcessingPayload> = type("terminal_encode_processing")
+
+        private fun writeStacks(buf: net.minecraft.network.RegistryFriendlyByteBuf, stacks: List<net.minecraft.world.item.ItemStack>) {
+            buf.writeVarInt(stacks.size)
+            for (s in stacks) {
+                net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, if (s.isEmpty) s else s.copyWithCount(1))
+                buf.writeVarInt(if (s.isEmpty) 0 else s.count)
+            }
+        }
+
+        private fun readStacks(buf: net.minecraft.network.RegistryFriendlyByteBuf, max: Int): List<net.minecraft.world.item.ItemStack> {
+            val n = buf.readVarInt()
+            if (n < 0 || n > max) throw IllegalArgumentException("too many stacks: $n")
+            return List(n) {
+                val s = net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.decode(buf)
+                val count = buf.readVarInt()
+                if (s.isEmpty || count <= 0) net.minecraft.world.item.ItemStack.EMPTY else s.copyWithCount(count)
+            }
+        }
+
+        val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, EncodeProcessingPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                writeStacks(buf, p.inputs)
+                writeStacks(buf, p.outputs)
+                var mask = 0
+                p.optional.forEachIndexed { i, on -> if (on) mask = mask or (1 shl i) }
+                buf.writeVarInt(mask)
+                buf.writeUtf(p.recipeTag.take(MAX_TAG_WIRE), MAX_TAG_WIRE)
+            },
+            { buf ->
+                EncodeProcessingPayload(
+                    buf.readVarInt(),
+                    readStacks(buf, alsderda.advancednodes.terminal.EncodeRules.INPUTS),
+                    readStacks(buf, alsderda.advancednodes.terminal.EncodeRules.OUTPUTS),
+                    buf.readVarInt().let { mask -> BooleanArray(alsderda.advancednodes.terminal.EncodeRules.OUTPUTS) { mask and (1 shl it) != 0 } },
+                    buf.readUtf(MAX_TAG_WIRE),
+                )
+            },
+        )
+    }
+    override fun type() = TYPE
+}

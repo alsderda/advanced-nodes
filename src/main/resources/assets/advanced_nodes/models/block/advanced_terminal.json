@@ -1,0 +1,7 @@
+{
+  "parent": "nodeworks:block/inventory_terminal",
+  "textures": {
+    "up": "advanced_nodes:block/advanced_terminal_top",
+    "north": "advanced_nodes:block/advanced_terminal_front"
+  }
+}

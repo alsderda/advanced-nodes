@@ -1,0 +1,6 @@
+{
+  "parent": "nodeworks:block/instruction_storage",
+  "textures": {
+    "up": "advanced_nodes:block/advanced_instruction_storage_top"
+  }
+}

@@ -6,11 +6,16 @@ import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import damien.nodeworks.block.InstructionStorageBlock
+import damien.nodeworks.block.InventoryTerminalBlock
 import damien.nodeworks.block.MultiProcessingHandlerBlock
 import damien.nodeworks.block.ProcessingStorageBlock
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
+import damien.nodeworks.block.entity.InventoryTerminalBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.card.ProcessingSet
+import damien.nodeworks.item.PortableInventoryTerminalItem
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Registry
 import net.minecraft.core.registries.BuiltInRegistries
@@ -41,9 +46,15 @@ object AnBlocks {
         private set
     lateinit var ADVANCED_MULTI_PROCESSING_HANDLER: Block
         private set
+    lateinit var ADVANCED_INSTRUCTION_STORAGE: Block
+        private set
+    lateinit var ADVANCED_TERMINAL: Block
+        private set
 
     fun isAdvancedStorage(block: Block): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && block === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(block: Block): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && block === ADVANCED_MULTI_PROCESSING_HANDLER
+    fun isAdvancedInstructionStorage(block: Block): Boolean = ::ADVANCED_INSTRUCTION_STORAGE.isInitialized && block === ADVANCED_INSTRUCTION_STORAGE
+    fun isAdvancedTerminal(block: Block): Boolean = ::ADVANCED_TERMINAL.isInitialized && block === ADVANCED_TERMINAL
 
     internal fun register() {
         ADVANCED_PROCESSING_STORAGE = block(
@@ -53,6 +64,14 @@ object AnBlocks {
         ADVANCED_MULTI_PROCESSING_HANDLER = block(
             "advanced_multi_processing_handler", ::MultiProcessingHandlerBlock,
             BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops().noOcclusion(),
+        )
+        ADVANCED_INSTRUCTION_STORAGE = block(
+            "advanced_instruction_storage", ::InstructionStorageBlock,
+            BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops(),
+        )
+        ADVANCED_TERMINAL = block(
+            "advanced_terminal", ::InventoryTerminalBlock,
+            BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops(),
         )
     }
 
@@ -74,12 +93,21 @@ object AnItems {
         private set
     lateinit var ADVANCED_UPGRADE: Item
         private set
+    /** Nodeworks' Handheld Inventory Terminal under Advanced Nodes' id, see
+     *  [alsderda.advancednodes.terminal.AdvancedTerminal]. */
+    lateinit var ADVANCED_WIRELESS_TERMINAL: Item
+        private set
 
     fun isAdvancedSet(item: Item): Boolean = ::ADVANCED_PROCESSING_SET.isInitialized && item === ADVANCED_PROCESSING_SET
+    fun isAdvancedWirelessTerminal(item: Item): Boolean = ::ADVANCED_WIRELESS_TERMINAL.isInitialized && item === ADVANCED_WIRELESS_TERMINAL
 
     internal fun register() {
         ADVANCED_PROCESSING_SET = item("advanced_processing_set", ::ProcessingSet, Item.Properties().stacksTo(64))
         ADVANCED_UPGRADE = item("advanced_upgrade", ::AdvancedUpgradeItem, Item.Properties().stacksTo(64))
+        ADVANCED_WIRELESS_TERMINAL = item(
+            "advanced_wireless_terminal", ::PortableInventoryTerminalItem,
+            Item.Properties().stacksTo(1).rarity(net.minecraft.world.item.Rarity.EPIC),
+        )
     }
 
     private fun item(path: String, factory: (Item.Properties) -> Item, properties: Item.Properties): Item {
@@ -99,13 +127,20 @@ object AnBlockEntities {
         private set
     lateinit var ADVANCED_MULTI_PROCESSING_HANDLER: BlockEntityType<MultiProcessingHandlerBlockEntity>
         private set
+    lateinit var ADVANCED_INSTRUCTION_STORAGE: BlockEntityType<InstructionStorageBlockEntity>
+        private set
+    lateinit var ADVANCED_TERMINAL: BlockEntityType<InventoryTerminalBlockEntity>
+        private set
 
     fun isAdvancedStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && type === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(type: BlockEntityType<*>): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && type === ADVANCED_MULTI_PROCESSING_HANDLER
+    fun isAdvancedInstructionStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_INSTRUCTION_STORAGE.isInitialized && type === ADVANCED_INSTRUCTION_STORAGE
 
     internal fun register() {
         ADVANCED_PROCESSING_STORAGE = type("advanced_processing_storage", ::ProcessingStorageBlockEntity, AnBlocks.ADVANCED_PROCESSING_STORAGE)
         ADVANCED_MULTI_PROCESSING_HANDLER = type("advanced_multi_processing_handler", ::MultiProcessingHandlerBlockEntity, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER)
+        ADVANCED_INSTRUCTION_STORAGE = type("advanced_instruction_storage", ::InstructionStorageBlockEntity, AnBlocks.ADVANCED_INSTRUCTION_STORAGE)
+        ADVANCED_TERMINAL = type("advanced_terminal", ::InventoryTerminalBlockEntity, AnBlocks.ADVANCED_TERMINAL)
     }
 
     private fun <T : net.minecraft.world.level.block.entity.BlockEntity> type(
@@ -142,6 +177,9 @@ object AnCreativeTab {
                     output.accept(AnBlocks.ADVANCED_PROCESSING_STORAGE)
                     output.accept(AnItems.ADVANCED_PROCESSING_SET)
                     output.accept(AnItems.ADVANCED_UPGRADE)
+                    output.accept(AnBlocks.ADVANCED_INSTRUCTION_STORAGE)
+                    output.accept(AnBlocks.ADVANCED_TERMINAL)
+                    output.accept(AnItems.ADVANCED_WIRELESS_TERMINAL)
                 }
                 .build(),
         )

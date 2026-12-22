@@ -19,8 +19,7 @@ import net.minecraft.world.level.storage.TagValueInput
 import org.slf4j.LoggerFactory
 
 /**
- * Swaps one Nodeworks Multi-Processing Handler or Processing Storage for its Advanced
- * counterpart in place, keeping everything it saved: links, network ids, bound sets,
+ * Swaps one Nodeworks block for its Advanced counterpart in place, keeping everything it saved: links, network ids, bound sets,
  * channels, Parallel, the old fork's Tags-mode and Distributed settings, and a storage's
  * sets. Sets carrying a tag from an earlier fork build become Advanced Processing Sets
  * (same data), see [MigrationRules.upgradesSet].
@@ -47,10 +46,12 @@ object BlockUpgrade {
         val newBlock: Block = when (target) {
             MigrationRules.Target.MULTI_PROCESSING_HANDLER -> AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER
             MigrationRules.Target.PROCESSING_STORAGE -> AnBlocks.ADVANCED_PROCESSING_STORAGE
+            MigrationRules.Target.INSTRUCTION_STORAGE -> AnBlocks.ADVANCED_INSTRUCTION_STORAGE
+            MigrationRules.Target.INVENTORY_TERMINAL -> AnBlocks.ADVANCED_TERMINAL
         }
-        // The sets move with the saved data. Emptied first, or removing the old block
+        // The contents move with the saved data. Emptied first, or removing the old block
         // would drop them too.
-        (oldEntity as? ProcessingStorageBlockEntity)?.clearContent()
+        (oldEntity as? net.minecraft.world.Clearable)?.clearContent()
         val newState = copyProperties(oldState, newBlock.defaultBlockState())
         val newEntity = if (place(newState)) level.getBlockEntity(pos) else null
         if (newEntity == null) {

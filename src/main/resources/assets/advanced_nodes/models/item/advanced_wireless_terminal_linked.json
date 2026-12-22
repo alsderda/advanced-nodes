@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "advanced_nodes:item/advanced_wireless_terminal_linked",
+    "layer1": "nodeworks:item/portable_inventory_terminal_emissive"
+  }
+}

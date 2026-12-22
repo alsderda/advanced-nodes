@@ -112,6 +112,9 @@ dependencies {
     // Nodeworks' own required client dependency, for dev runs.
     implementation("org.appliedenergistics:guideme:${providers.gradleProperty("guideme_version").get()}")
 
+    // JEI's API only, for the Mixins on Nodeworks' own JEI plugin. Players may run without JEI.
+    compileOnly("mezz.jei:jei-${providers.gradleProperty("minecraft_version").get()}-common-api:${providers.gradleProperty("jei_version").get()}")
+
     val junitVersion = providers.gradleProperty("junit_version").get()
     testImplementation("org.junit.jupiter:junit-jupiter-api:$junitVersion")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:$junitVersion")

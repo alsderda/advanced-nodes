@@ -9,6 +9,11 @@ that used to be built into the fork:
   Sneak + use clears the recipe and tag on the held stack.
 - **Advanced Processing Storage**: a Processing Storage that indexes those tags. It holds
   ordinary sets too and clusters with ordinary storage.
+- **Advanced Terminal** and **Advanced Wireless Terminal**: save the recipe in the crafting
+  grid to an Advanced Instruction Storage on the network with one click. The Processing tab
+  lays out a machine recipe (by hand or from JEI) with a recipe tag and saves it to Advanced
+  Processing Storage. Both use blank sets from the player or the network.
+- **Advanced Instruction Storage**: an Instruction Storage the Advanced Terminals write to.
 - **Advanced Multi-Processing Handler**:
   - **Tags mode**: takes every set with one tag, including sets added later.
   - **Parallel** controls how recipes overlap. **Off** runs one recipe at a time for the
@@ -82,9 +87,10 @@ in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They c
 
 - every Mixin target class loading with its Mixins applied
 - CPU order, on and off
-- survival mining speed, tool tier and actual block drops for both advanced blocks
+- survival mining speed, tool tier and actual block drops for the advanced blocks
 - set tooltips and set edits keeping tags
-- storage and legacy-handler upgrades, the block entity type switch, and settings saved
+- the Advanced Terminal saving crafting and processing recipes, and refusing bad ones
+- storage, terminal and legacy-handler upgrades, the block entity type switch, and settings saved
   under the old keys
 - tag routing: resolution, duplicate claims, name bindings outranking tags, retag,
   removal, mode switches, handler removal, claim labels, Diagnostic Tool lines

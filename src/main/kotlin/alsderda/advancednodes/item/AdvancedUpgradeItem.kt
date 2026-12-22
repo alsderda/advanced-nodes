@@ -16,8 +16,8 @@ import net.minecraft.world.item.context.UseOnContext
 import java.util.function.Consumer
 
 /**
- * Use on a Nodeworks Multi-Processing Handler or Processing Storage to turn it into the
- * Advanced version in place, keeping its links, settings and sets. One Upgrade per block,
+ * Use on a Nodeworks block that has an Advanced version (see [MigrationRules.targetFor]) to
+ * turn it into that version in place, keeping its links, settings and sets. One Upgrade per block,
  * none in creative. Never happens to a block on its own.
  */
 class AdvancedUpgradeItem(properties: Properties) : Item(properties) {
@@ -36,6 +36,8 @@ class AdvancedUpgradeItem(properties: Properties) : Item(properties) {
                 val key = when (result.target) {
                     MigrationRules.Target.MULTI_PROCESSING_HANDLER -> "message.advanced_nodes.upgraded_handler"
                     MigrationRules.Target.PROCESSING_STORAGE -> "message.advanced_nodes.upgraded_storage"
+                    MigrationRules.Target.INSTRUCTION_STORAGE -> "message.advanced_nodes.upgraded_instruction_storage"
+                    MigrationRules.Target.INVENTORY_TERMINAL -> "message.advanced_nodes.upgraded_terminal"
                 }
                 player?.sendSystemMessage(Component.translatable(key, result.setsUpgraded))
             }

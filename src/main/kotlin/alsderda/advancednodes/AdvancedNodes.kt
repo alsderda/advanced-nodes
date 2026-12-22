@@ -66,6 +66,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NeoForge.EVENT_BUS.addListener(::onServerStarted)
         NeoForge.EVENT_BUS.addListener(::onServerStopping)
         NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
+        NeoForge.EVENT_BUS.addListener(::onContainerOpen)
 
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
             alsderda.advancednodes.client.AnClient.register(modBus)
@@ -113,6 +114,11 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         val player = event.entity as? ServerPlayer ?: return
         LegacyMigration.convertSets(player.inventory)
         LegacyMigration.convertSets(player.enderChestInventory)
+    }
+
+    private fun onContainerOpen(event: net.neoforged.neoforge.event.entity.player.PlayerContainerEvent.Open) {
+        val player = event.entity as? ServerPlayer ?: return
+        alsderda.advancednodes.terminal.AdvancedTerminal.menuOpened(player, event.container)
     }
 
     private fun onServerTick(event: ServerTickEvent.Post) {
@@ -166,6 +172,21 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
             context.enqueueWork {
                 AdvancedProcessingSet.applyTag(context.player(), payload.containerId, payload.recipeTag)
             }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.EncodeCraftingPayload.TYPE, alsderda.advancednodes.network.EncodeCraftingPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val player = context.player() as? ServerPlayer ?: return@enqueueWork
+                alsderda.advancednodes.terminal.AdvancedTerminal.encodeCrafting(player, payload.containerId)
+            }
+        }
+        registrar.playToServer(alsderda.advancednodes.network.EncodeProcessingPayload.TYPE, alsderda.advancednodes.network.EncodeProcessingPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val player = context.player() as? ServerPlayer ?: return@enqueueWork
+                alsderda.advancednodes.terminal.AdvancedTerminal.encodeProcessing(player, payload.containerId, payload.inputs, payload.outputs, payload.optional, payload.recipeTag)
+            }
+        }
+        registrar.playToClient(alsderda.advancednodes.network.AdvancedTerminalStatePayload.TYPE, alsderda.advancednodes.network.AdvancedTerminalStatePayload.CODEC) { payload, context ->
+            context.enqueueWork { alsderda.advancednodes.client.AdvancedTerminalClient.applyState(payload) }
         }
         registrar.playToClient(RecipeTagsPayload.TYPE, RecipeTagsPayload.CODEC) { payload, context ->
             context.enqueueWork { alsderda.advancednodes.client.AnClient.showTags(payload) }

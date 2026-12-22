@@ -1,0 +1,132 @@
+package alsderda.advancednodes.smoke
+
+import alsderda.advancednodes.client.GhostSlots
+import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.registry.AnBlockEntities
+import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.registry.AnItems
+import alsderda.advancednodes.smoke.SmokeScenarios.check
+import alsderda.advancednodes.smoke.SmokeScenarios.place
+import alsderda.advancednodes.terminal.AdvancedTerminal
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
+import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
+import damien.nodeworks.card.InstructionSet
+import damien.nodeworks.card.ProcessingSet
+import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.InventoryTerminalMenu
+import damien.nodeworks.screen.NodeBackedSource
+import net.minecraft.core.BlockPos
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+
+/** The Advanced Terminal saving recipes into Advanced storage, in a small network:
+ *  controller, terminal, Advanced Instruction Storage, Advanced Processing Storage. */
+internal object TerminalChecks {
+    private val registries get() = level.registryAccess()
+    private lateinit var level: ServerLevel
+
+    fun ghostSlots() {
+        val dirt = ItemStack(Items.DIRT, 5)
+        check("ghost: click sets item and count", GhostSlots.click(ItemStack.EMPTY, dirt, false).count == 5)
+        check("ghost: right-click places one", GhostSlots.click(ItemStack.EMPTY, dirt, true).count == 1)
+        check("ghost: right-click with the same item adds one", GhostSlots.click(dirt, dirt, true).count == 6)
+        check("ghost: empty right-click takes one", GhostSlots.click(dirt, ItemStack.EMPTY, true).count == 4)
+        check("ghost: empty click clears", GhostSlots.click(dirt, ItemStack.EMPTY, false).isEmpty)
+        check("ghost: scrolling below one clears", GhostSlots.scroll(ItemStack(Items.DIRT), -1).isEmpty)
+        val twelve = List(12) { ItemStack(if (it % 2 == 0) Items.DIRT else Items.SAND) }
+        val fitted = GhostSlots.fit(twelve, 9)
+        check("ghost: a wide recipe is merged", fitted.size == 2 && fitted.all { it.count == 6 }) { fitted }
+        check("ghost: a recipe that fits keeps its shape", GhostSlots.fit(twelve.take(9), 9).size == 9)
+    }
+
+    fun run(level: ServerLevel, origin: BlockPos) {
+        this.level = level
+        val terminalPos = origin.east()
+        val instructionPos = origin.east(2)
+        val processingPos = origin.east(3)
+        place(level, origin, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+        place(level, terminalPos, AnBlocks.ADVANCED_TERMINAL.defaultBlockState())
+        place(level, instructionPos, AnBlocks.ADVANCED_INSTRUCTION_STORAGE.defaultBlockState())
+        place(level, processingPos, AnBlocks.ADVANCED_PROCESSING_STORAGE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        val instructions = level.getBlockEntity(instructionPos) as InstructionStorageBlockEntity
+        val sets = level.getBlockEntity(processingPos) as ProcessingStorageBlockEntity
+        check("instruction storage is Advanced", instructions.type === AnBlockEntities.ADVANCED_INSTRUCTION_STORAGE)
+        check("terminal is Advanced", level.getBlockEntity(terminalPos)?.type === AnBlockEntities.ADVANCED_TERMINAL)
+
+        val player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level)
+        player.inventory.clearContent()
+        val menu = open(player, 71, terminalPos)
+
+        // An ordinary terminal's menu gets nothing.
+        val ordinaryPos = origin.above()
+        place(level, ordinaryPos, ModBlocks.INVENTORY_TERMINAL.defaultBlockState())
+        val ordinary = InventoryTerminalMenu.createServer(70, player.inventory, level, NodeBackedSource(level.dimension(), ordinaryPos), ordinaryPos)
+        check("an ordinary terminal is not Advanced", !AdvancedTerminal.isAdvanced(player, ordinary))
+
+        val log = ItemStack(Items.OAK_LOG)
+        menu.craftingContainer.setItem(4, log.copy())
+        AdvancedTerminal.encodeCrafting(player, 71)
+        check("saving without a blank Instruction Set stores nothing", instructions.isEmpty)
+        player.inventory.add(ItemStack(ModItems.INSTRUCTION_SET, 2))
+        AdvancedTerminal.encodeCrafting(player, 999)
+        check("a request for another menu is ignored", instructions.isEmpty)
+        AdvancedTerminal.encodeCrafting(player, 71)
+        val saved = instructions.getItem(0)
+        check("crafting recipe saved", saved.item === ModItems.INSTRUCTION_SET && InstructionSet.getOutput(saved) == "minecraft:oak_planks") { InstructionSet.getOutput(saved) }
+        check("one blank used", countOf(player, ModItems.INSTRUCTION_SET) == 1) { countOf(player, ModItems.INSTRUCTION_SET) }
+        check("the grid keeps its items", ItemStack.matches(menu.craftingContainer.getItem(4), log))
+        AdvancedTerminal.encodeCrafting(player, 71)
+        check("a stored recipe is not saved twice", instructions.getItem(1).isEmpty && countOf(player, ModItems.INSTRUCTION_SET) == 1)
+
+        val ins = List(9) { if (it == 2) ItemStack(Items.RAW_IRON).copyWithCount(200) else ItemStack.EMPTY }
+        val outs = listOf(ItemStack(Items.IRON_INGOT).copyWithCount(200), ItemStack(Items.IRON_NUGGET), ItemStack.EMPTY)
+        val chance = booleanArrayOf(false, true, false)
+        AdvancedTerminal.encodeProcessing(player, 71, ins, outs, chance, "Smelting")
+        check("saving without a blank Advanced Processing Set stores nothing", sets.isEmpty)
+        player.inventory.add(ItemStack(AnItems.ADVANCED_PROCESSING_SET, 2))
+        AdvancedTerminal.encodeProcessing(player, 71, ins, List(3) { ItemStack.EMPTY }, chance, "")
+        check("a recipe without outputs is refused", sets.isEmpty)
+        AdvancedTerminal.encodeProcessing(player, 71, ins, outs, chance, "Smelting")
+        val set = sets.getItem(0)
+        check("processing recipe saved with its tag", AdvancedProcessingSet.isAdvanced(set) && AdvancedProcessingSet.getRecipeTag(set) == "smelting") { set }
+        val made = ProcessingSet.getOutputs(set, registries)
+        check("counts and chance outputs kept", ProcessingSet.getInputs(set, registries).single().count == 200 &&
+            made.map { it.count to it.optional } == listOf(200 to false, 1 to true)) { made }
+        AdvancedTerminal.encodeProcessing(player, 71, ins, outs, chance, "other")
+        check("the same processing recipe is not saved twice", sets.getItem(1).isEmpty && countOf(player, AnItems.ADVANCED_PROCESSING_SET) == 1)
+        val apis = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, terminalPos)
+        check("the network offers both recipes", apis.crafters.sumOf { it.instructionSets.size } == 1 && apis.processingApis.sumOf { it.apis.size } == 1)
+
+        // The Advanced Wireless Terminal is recognised by the item that opened the menu.
+        val held = ItemStack(AnItems.ADVANCED_WIRELESS_TERMINAL)
+        val wireless = InventoryTerminalMenu.createServer(72, player.inventory, level, null, null, true) { held }
+        check("wireless terminal is Advanced", AdvancedTerminal.isAdvanced(player, wireless))
+        val plain = InventoryTerminalMenu.createServer(73, player.inventory, level, null, null, true) { ItemStack(ModItems.PORTABLE_INVENTORY_TERMINAL) }
+        check("an ordinary handheld is not", !AdvancedTerminal.isAdvanced(player, plain))
+        player.containerMenu = player.inventoryMenu
+        player.inventory.clearContent()
+    }
+
+    fun reloaded(level: ServerLevel, origin: BlockPos) {
+        this.level = level
+        val instructions = level.getBlockEntity(origin.east(2)) as? InstructionStorageBlockEntity
+        check("reload: instruction storage stays Advanced with its recipe", instructions?.type === AnBlockEntities.ADVANCED_INSTRUCTION_STORAGE &&
+            InstructionSet.getOutput(instructions!!.getItem(0)) == "minecraft:oak_planks")
+        check("reload: terminal stays Advanced", level.getBlockEntity(origin.east())?.type === AnBlockEntities.ADVANCED_TERMINAL)
+    }
+
+    private fun open(player: ServerPlayer, id: Int, pos: BlockPos): InventoryTerminalMenu {
+        val menu = InventoryTerminalMenu.createServer(id, player.inventory, level, NodeBackedSource(level.dimension(), pos), pos)
+        player.containerMenu = menu
+        AdvancedTerminal.menuOpened(player, menu)
+        return menu
+    }
+
+    private fun countOf(player: ServerPlayer, item: net.minecraft.world.item.Item): Int =
+        (0 until player.inventory.containerSize).map { player.inventory.getItem(it) }.filter { it.item === item }.sumOf { it.count }
+}

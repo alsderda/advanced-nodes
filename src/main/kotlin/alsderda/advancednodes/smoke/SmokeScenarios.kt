@@ -70,6 +70,7 @@ object SmokeScenarios {
             // A second run on the same world: only check what the first one saved.
             scenario("automatic migration") { checkLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload") { reloadCheck(level, persisted) }
+            scenario("terminal reload") { TerminalChecks.reloaded(level, base.offset(0, 0, 28)) }
         } else {
             scenario("set edit keeps foreign keys") { setEditKeepsTag(level) }
             scenario("set tooltips") { setTooltips(level) }
@@ -78,6 +79,9 @@ object SmokeScenarios {
             scenario("tag routing") { tagRouting(level, base.offset(0, 0, 8)) }
             scenario("survival mining") { mining(level, base.offset(0, 0, 20)) }
             scenario("inline recipe tags") { recipeTagMenu(level) }
+            scenario("ghost slots") { TerminalChecks.ghostSlots() }
+            scenario("advanced terminal") { TerminalChecks.run(level, base.offset(0, 0, 28)) }
+            scenario("storage and terminal upgrades") { simpleUpgrades(level, base.offset(0, 0, 34)) }
             scenario("legacy setup") { saveLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
         }
@@ -94,7 +98,7 @@ object SmokeScenarios {
         }
     }
 
-    private fun check(what: String, ok: Boolean, detail: () -> Any? = { null }) {
+    internal fun check(what: String, ok: Boolean, detail: () -> Any? = { null }) {
         if (ok) {
             passed++
             logger.info("SMOKE PASS {}", what)
@@ -104,7 +108,7 @@ object SmokeScenarios {
         }
     }
 
-    private fun recipe(level: ServerLevel, item: Item, input: Item, output: Item, tag: String? = null): ItemStack {
+    internal fun recipe(level: ServerLevel, item: Item, input: Item, output: Item, tag: String? = null): ItemStack {
         val stack = ItemStack(item)
         ProcessingSet.setRecipe(
             stack, "", listOf(RecipeIngredient(ItemStack(input), 1)), listOf(RecipeIngredient(ItemStack(output), 1)),
@@ -114,7 +118,7 @@ object SmokeScenarios {
         return stack
     }
 
-    private fun place(level: ServerLevel, pos: BlockPos, state: BlockState) {
+    internal fun place(level: ServerLevel, pos: BlockPos, state: BlockState) {
         check("placed ${state.block} at $pos", level.setBlock(pos, state, Block.UPDATE_ALL))
     }
 
@@ -221,6 +225,8 @@ object SmokeScenarios {
         for ((index, pair) in listOf(
             AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER to ModBlocks.MULTI_PROCESSING_HANDLER,
             AnBlocks.ADVANCED_PROCESSING_STORAGE to ModBlocks.PROCESSING_STORAGE,
+            AnBlocks.ADVANCED_INSTRUCTION_STORAGE to ModBlocks.INSTRUCTION_STORAGE,
+            AnBlocks.ADVANCED_TERMINAL to ModBlocks.INVENTORY_TERMINAL,
         ).withIndex()) {
             val (block, original) = pair
             val pos = base.east(index * 5)
@@ -320,6 +326,23 @@ object SmokeScenarios {
         check("tag index", advanced.tagIndex() == listOf(TagResolution.Copy(legacyId, "smelting"))) { advanced.tagIndex() }
         check("ordinary and advanced sets both discovered", now.getProcessingApis().size == 2) { now.getProcessingApis() }
         check("no items dropped", level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity::class.java, net.minecraft.world.phys.AABB(pos).inflate(3.0)).isEmpty())
+    }
+
+    /** The kit on blocks whose saved data simply moves over. */
+    private fun simpleUpgrades(level: ServerLevel, pos: BlockPos) {
+        place(level, pos, ModBlocks.INSTRUCTION_STORAGE.defaultBlockState())
+        val stack = ItemStack(ModItems.INSTRUCTION_SET)
+        damien.nodeworks.card.InstructionSet.setRecipe(stack, List(9) { if (it == 0) "minecraft:oak_log" else "" }, "minecraft:oak_planks", 4, true)
+        (level.getBlockEntity(pos) as net.minecraft.world.Container).setItem(3, stack.copy())
+        check("instruction storage upgrade", BlockUpgrade.upgrade(level, pos) == BlockUpgrade.Result.Upgraded(MigrationRules.Target.INSTRUCTION_STORAGE, 0))
+        val now = level.getBlockEntity(pos)
+        check("instruction storage upgrade keeps its sets", now?.type === AnBlockEntities.ADVANCED_INSTRUCTION_STORAGE &&
+            ItemStack.matches((now as net.minecraft.world.Container).getItem(3), stack))
+        place(level, pos.east(4), ModBlocks.INVENTORY_TERMINAL.defaultBlockState())
+        check("terminal upgrade", BlockUpgrade.upgrade(level, pos.east(4)) is BlockUpgrade.Result.Upgraded &&
+            level.getBlockEntity(pos.east(4))?.type === AnBlockEntities.ADVANCED_TERMINAL)
+        check("upgrades drop nothing", level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity::class.java,
+            net.minecraft.world.phys.AABB(pos).inflate(6.0)).isEmpty())
     }
 
     private fun handlerUpgrade(level: ServerLevel, pos: BlockPos) {
