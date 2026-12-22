@@ -30,6 +30,5 @@ how the Nodeworks patches work: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
   is no CI yet.
 - **Titles:** conventional commit titles in plain language, e.g. `fix(terminal): saved recipes show up right away`.
 - **Body:** the problem in a sentence or two, then how you fixed it. End with the model and harness that did the work.
-- **Evidence:** UI changes need before/after screenshots. Put them in a secret GitHub gist and embed the raw image
-  links in the PR. Never upload them to the PR itself (those images don't load) and never commit them here.
+- **Evidence:** UI changes need before/after screenshots, uploaded to the PR and never committed.
 - **Scope:** one request is one PR. Split it only when the owner asks.
