@@ -2,12 +2,14 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.client.GhostSlots
 import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.network.EncodeProcessingPayload
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import alsderda.advancednodes.smoke.SmokeScenarios.place
 import alsderda.advancednodes.terminal.AdvancedTerminal
+import alsderda.advancednodes.terminal.EncodeRules
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.card.InstructionSet
@@ -85,13 +87,13 @@ internal object TerminalChecks {
         AdvancedTerminal.encodeCrafting(player, 71)
         check("a stored recipe is not saved twice", instructions.getItem(1).isEmpty && countOf(player, ModItems.INSTRUCTION_SET) == 1)
 
-        val ins = List(9) { if (it == 2) ItemStack(Items.RAW_IRON).copyWithCount(200) else ItemStack.EMPTY }
-        val outs = listOf(ItemStack(Items.IRON_INGOT).copyWithCount(200), ItemStack(Items.IRON_NUGGET), ItemStack.EMPTY)
-        val chance = booleanArrayOf(false, true, false)
+        val ins = List(EncodeRules.INPUTS) { if (it == 2) ItemStack(Items.RAW_IRON).copyWithCount(200) else ItemStack.EMPTY }
+        val outs = listOf(ItemStack(Items.IRON_INGOT).copyWithCount(200), ItemStack(Items.IRON_NUGGET)) + List(EncodeRules.OUTPUTS - 2) { ItemStack.EMPTY }
+        val chance = BooleanArray(EncodeRules.OUTPUTS) { it == 1 }
         AdvancedTerminal.encodeProcessing(player, 71, ins, outs, chance, "Smelting")
         check("saving without a blank Advanced Processing Set stores nothing", sets.isEmpty)
         player.inventory.add(ItemStack(AnItems.ADVANCED_PROCESSING_SET, 2))
-        AdvancedTerminal.encodeProcessing(player, 71, ins, List(3) { ItemStack.EMPTY }, chance, "")
+        AdvancedTerminal.encodeProcessing(player, 71, ins, List(EncodeRules.OUTPUTS) { ItemStack.EMPTY }, chance, "")
         check("a recipe without outputs is refused", sets.isEmpty)
         AdvancedTerminal.encodeProcessing(player, 71, ins, outs, chance, "Smelting")
         val set = sets.getItem(0)
@@ -104,6 +106,19 @@ internal object TerminalChecks {
             made.map { it.count to it.optional } == listOf(200 to false, 1 to true)) { made }
         AdvancedTerminal.encodeProcessing(player, 71, ins, outs, chance, "other")
         check("the same processing recipe is not saved twice", sets.getItem(1).isEmpty && countOf(player, AnItems.ADVANCED_PROCESSING_SET) == 1)
+        // Every slot in use, through the packet that carries it.
+        val many = listOf(Items.DIRT, Items.SAND, Items.GRAVEL, Items.CLAY, Items.STONE, Items.GRANITE, Items.DIORITE, Items.ANDESITE, Items.TUFF)
+        val buf = net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), registries, net.neoforged.neoforge.network.connection.ConnectionType.NEOFORGE)
+        EncodeProcessingPayload.CODEC.encode(buf, EncodeProcessingPayload(71, List(EncodeRules.INPUTS) { ItemStack(many[it % 9], it + 1) },
+            many.map { ItemStack(it, 2) }, BooleanArray(EncodeRules.OUTPUTS) { it == 8 }, "sifting"))
+        val sent = EncodeProcessingPayload.CODEC.decode(buf)
+        AdvancedTerminal.encodeProcessing(player, 71, sent.inputs, sent.outputs, sent.optional, sent.recipeTag)
+        val full = sets.getItem(1)
+        val fullOut = ProcessingSet.getOutputs(full, registries)
+        check("a recipe can fill all 27 inputs and nine outputs", ProcessingSet.getInputs(full, registries).map { it.count } == (1..27).toList() &&
+            fullOut.map { it.stack.item } == many && fullOut.map { it.optional } == List(9) { it == 8 }) { fullOut }
+        sets.setItem(1, ItemStack.EMPTY)
+        player.inventory.add(ItemStack(AnItems.ADVANCED_PROCESSING_SET))
         val apis = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, terminalPos)
         check("the network offers both recipes", apis.crafters.sumOf { it.instructionSets.size } == 1 && apis.processingApis.sumOf { it.apis.size } == 1)
 

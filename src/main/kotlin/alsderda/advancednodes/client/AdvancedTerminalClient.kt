@@ -41,7 +41,8 @@ import net.minecraft.world.item.Items
  * **Processing** tab that switch the crafting area, and **Save**, which puts the recipe in
  * Advanced storage on the network. The Processing tab adds the recipe tag and a clear button.
  *
- * The Processing tab lays out up to nine inputs and three outputs as ghost slots: click
+ * The Processing tab lays out up to 27 inputs and nine outputs as ghost slots, three rows of
+ * them on screen at a time and scrolled together as in the Processing Set editor: click
  * with an item to place it (its count), right-click to add one, right-click empty-handed
  * to take one away, click empty-handed to clear, scroll to change a count, middle-click an
  * output to mark it as chance-based. JEI's [+] fills them from any recipe, and items can be
@@ -59,6 +60,12 @@ object AdvancedTerminalClient {
     val outputs: Array<ItemStack> = Array(EncodeRules.OUTPUTS) { ItemStack.EMPTY }
     /** Outputs the machine only sometimes makes, a job never waits for those. */
     val optional = BooleanArray(EncodeRules.OUTPUTS)
+    /** The first row on screen. */
+    private var topRow = 0
+        set(value) {
+            field = value.coerceIn(0, EncodeRules.ROWS - VISIBLE_ROWS)
+        }
+    private var draggingBar = false
     var recipeTag: String = ""
         private set
     var processing: Boolean = false
@@ -74,6 +81,16 @@ object AdvancedTerminalClient {
     /** The two button columns, right of the output slot. */
     private const val SIDE_X = 3 * 18 + 16 + 18 + 4
     private const val SIDE2_X = SIDE_X + BTN + 1
+    private const val VISIBLE_ROWS = 3
+    private const val VISIBLE_INPUTS = VISIBLE_ROWS * EncodeRules.COLUMNS
+    /** Left of the real grid's output slot, to leave room for the bar. */
+    private const val OUTPUT_X = 3 * 18 + 9
+    /** The bar right of the outputs, with room for a chevron at each end. */
+    private const val BAR_X = OUTPUT_X + 18 + 1
+    private const val BAR_Y = 4
+    private const val BAR_W = 6
+    private const val BAR_H = 3 * 18 - 8
+    private const val CHEVRON = 0xFFDDDDDD.toInt()
     private const val LABEL = 0xFFFFFFFF.toInt()
 
     fun applyState(payload: AdvancedTerminalStatePayload) {
@@ -142,6 +159,7 @@ object AdvancedTerminalClient {
         inputs.fill(ItemStack.EMPTY)
         outputs.fill(ItemStack.EMPTY)
         optional.fill(false)
+        topRow = 0
         recipeTag = ""
         tagBox?.value = ""
     }
@@ -153,7 +171,9 @@ object AdvancedTerminalClient {
     /** Lay out a recipe, the tag is kept so a series of recipes can share one. Equal
      *  stacks are merged when there are more than fit. */
     fun layOut(newInputs: List<ItemStack>, newOutputs: List<ItemStack>, chance: BooleanArray) {
-        val ins = GhostSlots.fit(newInputs, EncodeRules.INPUTS)
+        // A recipe that would need scrolling is merged first.
+        val ins = GhostSlots.fit(newInputs, VISIBLE_INPUTS, EncodeRules.INPUTS)
+        topRow = 0
         inputs.indices.forEach { inputs[it] = ins.getOrElse(it) { ItemStack.EMPTY } }
         outputs.indices.forEach {
             outputs[it] = newOutputs.getOrElse(it) { ItemStack.EMPTY }
@@ -216,23 +236,50 @@ object AdvancedTerminalClient {
     // ---- Drawing ------------------------------------------------------------
 
     private fun inputPos(craftX: Int, craftY: Int, i: Int) = intArrayOf(craftX + (i % 3) * 18, craftY + (i / 3) * 18)
-    private fun outputPos(craftX: Int, craftY: Int, i: Int) = intArrayOf(craftX + 3 * 18 + 16, craftY + i * 18)
+    private fun outputPos(craftX: Int, craftY: Int, i: Int) = intArrayOf(craftX + OUTPUT_X, craftY + i * 18)
 
     fun drawBackground(menu: InventoryTerminalMenu, graphics: GuiGraphicsExtractor, font: Font, craftX: Int, craftY: Int, collapsed: Boolean) {
         if (collapsed || !processing || buildFor != true) return
         NineSlice.PANEL_INSET.draw(graphics, craftX - 2, craftY - 2, 3 * 18 + 16 + 18 + 4, 3 * 18 + 4)
-        for (i in inputs.indices) {
-            val (x, y) = inputPos(craftX, craftY, i).toList()
+        for (cell in 0 until VISIBLE_INPUTS) {
+            val (x, y) = inputPos(craftX, craftY, cell).toList()
             NineSlice.SLOT.draw(graphics, x, y, 18, 18)
-            drawGhost(graphics, font, inputs[i], x, y)
+            drawGhost(graphics, font, inputs[inputAt(cell)], x, y)
         }
-        for (i in outputs.indices) {
-            val (x, y) = outputPos(craftX, craftY, i).toList()
+        for (cell in 0 until VISIBLE_ROWS) {
+            val (x, y) = outputPos(craftX, craftY, cell).toList()
+            val i = topRow + cell
             NineSlice.SLOT.draw(graphics, x, y, 18, 18)
             drawGhost(graphics, font, outputs[i], x, y)
             if (optional[i] && !outputs[i].isEmpty) graphics.drawString(font, "?", x + 2, y + 1, 0xFFFFCC44.toInt(), true)
         }
-        graphics.drawString(font, "\u2192", craftX + 3 * 18 + 4, craftY + 18 + 4, 0xFFAAAAAA.toInt())
+        drawBar(graphics, craftX + BAR_X, craftY + BAR_Y)
+        graphics.drawString(font, "\u2192", craftX + 3 * 18 + 1, craftY + 18 + 4, 0xFFAAAAAA.toInt())
+    }
+
+    /** A chevron at an end says that something lies beyond the rows on screen. */
+    private fun drawBar(graphics: GuiGraphicsExtractor, x: Int, y: Int) {
+        NineSlice.SCROLLBAR_TRACK.draw(graphics, x, y, BAR_W, BAR_H)
+        val thumb = BAR_H * VISIBLE_ROWS / EncodeRules.ROWS
+        NineSlice.SCROLLBAR_THUMB.draw(graphics, x, y + (BAR_H - thumb) * topRow / (EncodeRules.ROWS - VISIBLE_ROWS), BAR_W, thumb)
+        fun filled(rows: IntRange) = rows.any { row ->
+            !outputs[row].isEmpty || (0 until EncodeRules.COLUMNS).any { !inputs[row * EncodeRules.COLUMNS + it].isEmpty }
+        }
+        val middle = x + BAR_W / 2
+        for (i in 0 until 3) {
+            if (filled(0 until topRow)) graphics.fill(middle - i, y - 4 + i, middle + i + 1, y - 3 + i, CHEVRON)
+            if (filled(topRow + VISIBLE_ROWS until EncodeRules.ROWS)) graphics.fill(middle - i, y + BAR_H + 3 - i, middle + i + 1, y + BAR_H + 4 - i, CHEVRON)
+        }
+    }
+
+    private fun inputAt(cell: Int) = topRow * EncodeRules.COLUMNS + cell
+
+    private fun overBar(craftX: Int, craftY: Int, mx: Int, my: Int) =
+        mx in craftX + BAR_X until craftX + BAR_X + BAR_W && my in craftY + BAR_Y until craftY + BAR_Y + BAR_H
+
+    private fun scrollTo(craftY: Int, my: Int) {
+        val at = ((my - craftY - BAR_Y).toFloat() / BAR_H).coerceIn(0f, 0.999f)
+        topRow = (at * (EncodeRules.ROWS - VISIBLE_ROWS + 1)).toInt()
     }
 
     private fun drawGhost(graphics: GuiGraphicsExtractor, font: Font, stack: ItemStack, x: Int, y: Int) {
@@ -243,15 +290,15 @@ object AdvancedTerminalClient {
 
     private fun compact(n: Int): String = if (n >= 1000) "${n / 1000}k" else n.toString()
 
-    /** Which ghost slot the mouse is over: 0..8 inputs, 100..102 outputs, -1 none. */
+    /** Which ghost slot the mouse is over, scrolling counted in: inputs from 0, outputs from 100, -1 none. */
     private fun slotAt(craftX: Int, craftY: Int, mx: Int, my: Int): Int {
-        for (i in inputs.indices) {
-            val (x, y) = inputPos(craftX, craftY, i).toList()
-            if (mx in x until x + 18 && my in y until y + 18) return i
+        for (cell in 0 until VISIBLE_INPUTS) {
+            val (x, y) = inputPos(craftX, craftY, cell).toList()
+            if (mx in x until x + 18 && my in y until y + 18) return inputAt(cell)
         }
-        for (i in outputs.indices) {
-            val (x, y) = outputPos(craftX, craftY, i).toList()
-            if (mx in x until x + 18 && my in y until y + 18) return 100 + i
+        for (cell in 0 until VISIBLE_ROWS) {
+            val (x, y) = outputPos(craftX, craftY, cell).toList()
+            if (mx in x until x + 18 && my in y until y + 18) return 100 + topRow + cell
         }
         return -1
     }
@@ -259,8 +306,27 @@ object AdvancedTerminalClient {
     private fun inArea(craftX: Int, craftY: Int, mx: Int, my: Int): Boolean =
         mx in craftX - 2 until craftX + 3 * 18 + 16 + 18 + 2 && my in craftY - 2 until craftY + 3 * 18 + 2
 
+    /** Whether the Processing tab's slots are there, over those of the real crafting grid. */
+    fun coversGrid(craftX: Int, craftY: Int, collapsed: Boolean, mx: Int, my: Int): Boolean =
+        !collapsed && processing && buildFor == true && inArea(craftX, craftY, mx, my)
+
+    fun drawHover(graphics: GuiGraphicsExtractor, craftX: Int, craftY: Int, collapsed: Boolean, mx: Int, my: Int) {
+        if (!coversGrid(craftX, craftY, collapsed, mx, my) || overTagField(mx, my)) return
+        val slot = slotAt(craftX, craftY, mx, my)
+        if (slot < 0) return
+        val (x, y) = (if (slot >= 100) outputPos(craftX, craftY, slot - 100 - topRow) else inputPos(craftX, craftY, slot - inputAt(0))).toList()
+        graphics.fill(x + 1, y + 1, x + 17, y + 17, 0x80FFFFFF.toInt())
+    }
+
+    fun drawCarried(graphics: GuiGraphicsExtractor, font: Font, carried: ItemStack, mouseX: Int, mouseY: Int) {
+        if (carried.isEmpty) return
+        graphics.nextStratum()
+        graphics.renderItem(carried, mouseX - 8, mouseY - 8)
+        graphics.renderItemDecorations(font, carried, mouseX - 8, mouseY - 8)
+    }
+
     fun drawTooltips(graphics: GuiGraphicsExtractor, font: Font, craftX: Int, craftY: Int, collapsed: Boolean, mouseX: Int, mouseY: Int) {
-        if (collapsed || buildFor != true) return
+        if (collapsed || buildFor != true || overTagField(mouseX, mouseY)) return
         fun over(x: Int, y: Int) = mouseX in x until x + BTN && mouseY in y until y + BTN
         val col1 = craftX + SIDE_X
         val col2 = craftX + SIDE2_X
@@ -313,6 +379,11 @@ object AdvancedTerminalClient {
             if (!overTagButton(craftX, craftY, mx, my)) closeTagBox()
         }
         if (!processing || !inArea(craftX, craftY, mx, my)) return false
+        if (overBar(craftX, craftY, mx, my)) {
+            draggingBar = true
+            scrollTo(craftY, my)
+            return true
+        }
         val slot = slotAt(craftX, craftY, mx, my)
         if (slot < 0) return true
         val array = if (slot >= 100) outputs else inputs
@@ -329,7 +400,16 @@ object AdvancedTerminalClient {
     private fun overTagButton(craftX: Int, craftY: Int, mx: Int, my: Int) =
         mx in craftX + SIDE2_X until craftX + SIDE2_X + BTN && my in craftY + 1 until craftY + 1 + BTN
 
-    fun mouseReleased(): Boolean = tagList.release()
+    fun mouseDragged(craftY: Int, event: MouseButtonEvent): Boolean {
+        if (draggingBar) scrollTo(craftY, event.mouseY.toInt())
+        return draggingBar
+    }
+
+    fun mouseReleased(): Boolean {
+        val dragged = draggingBar
+        draggingBar = false
+        return tagList.release() || dragged
+    }
 
     /** A ghost slot an item can be dropped on, by its top left corner (18 wide). */
     class DropSlot(val x: Int, val y: Int, val drop: (ItemStack) -> Unit)
@@ -338,12 +418,13 @@ object AdvancedTerminalClient {
      *  there, the same item again adds one. */
     fun dropSlots(craftX: Int, craftY: Int, collapsed: Boolean): List<DropSlot> {
         if (collapsed || buildFor != true || !processing) return emptyList()
-        return inputs.indices.map { i ->
-            val (x, y) = inputPos(craftX, craftY, i).toList()
-            DropSlot(x, y) { inputs[i] = GhostSlots.click(inputs[i], it, true) }
-        } + outputs.indices.map { i ->
-            val (x, y) = outputPos(craftX, craftY, i).toList()
-            DropSlot(x, y) { outputs[i] = GhostSlots.click(outputs[i], it, true) }
+        // Where a drop goes is read when it lands, the rows may have been scrolled by then.
+        return (0 until VISIBLE_INPUTS).map { cell ->
+            val (x, y) = inputPos(craftX, craftY, cell).toList()
+            DropSlot(x, y) { inputs[inputAt(cell)] = GhostSlots.click(inputs[inputAt(cell)], it, true) }
+        } + (0 until VISIBLE_ROWS).map { cell ->
+            val (x, y) = outputPos(craftX, craftY, cell).toList()
+            DropSlot(x, y) { outputs[topRow + cell] = GhostSlots.click(outputs[topRow + cell], it, true) }
         }
     }
 
@@ -351,10 +432,16 @@ object AdvancedTerminalClient {
         if (collapsed || buildFor != true || !processing) return false
         if (tagList.scroll(mouseX.toInt(), mouseY.toInt(), scrollY)) return true
         val slot = slotAt(craftX, craftY, mouseX.toInt(), mouseY.toInt())
-        if (slot < 0) return inArea(craftX, craftY, mouseX.toInt(), mouseY.toInt())
+        if (slot < 0 && !inArea(craftX, craftY, mouseX.toInt(), mouseY.toInt())) return false
         val array = if (slot >= 100) outputs else inputs
         val index = if (slot >= 100) slot - 100 else slot
+        // Over an item it changes the count, anywhere else it scrolls the rows.
+        if (slot < 0 || array[index].isEmpty) {
+            topRow += if (scrollY > 0) -1 else 1
+            return true
+        }
         array[index] = GhostSlots.scroll(array[index], if (scrollY > 0) 1 else -1)
+        if (slot >= 100 && outputs[index].isEmpty) optional[index] = false
         return true
     }
 

@@ -14,9 +14,9 @@ object GhostSlots {
         else -> carried.copyWithCount(carried.count.coerceIn(1, EncodeRules.MAX_COUNT))
     }
 
-    /** [stacks] in at most [slots] slots: as they are when they fit, equal ones merged and
-     *  gaps closed when they don't. Anything past that is left out. */
-    fun fit(stacks: List<ItemStack>, slots: Int): List<ItemStack> {
+    /** [stacks] as they are when they fit [slots] slots, equal ones merged and gaps closed
+     *  when they don't. Anything past [max] is left out. */
+    fun fit(stacks: List<ItemStack>, slots: Int, max: Int = slots): List<ItemStack> {
         if (stacks.size <= slots) return stacks
         val merged = ArrayList<ItemStack>()
         for (stack in stacks) {
@@ -25,7 +25,7 @@ object GhostSlots {
             if (i < 0) merged += stack.copy()
             else merged[i] = merged[i].copyWithCount((merged[i].count + stack.count).coerceAtMost(EncodeRules.MAX_COUNT))
         }
-        return merged.take(slots)
+        return merged.take(max)
     }
 
     fun scroll(current: ItemStack, delta: Int): ItemStack {

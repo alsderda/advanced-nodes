@@ -30,12 +30,13 @@ The items in the grid stay where they are.
 
 ## Saving a processing recipe
 
-Click the **Processing** tab. The crafting grid becomes nine inputs and three outputs
-that only show items:
+Click the **Processing** tab. The crafting grid becomes up to 27 inputs and nine outputs
+that only show items, three rows at a time:
 
 - Click with an item to set it, right-click to add one
 - Click with an empty hand to clear it, right-click to take one away
-- Scroll to change the count
+- Scroll over an item to change its count
+- Scroll anywhere else there, or drag the bar, to reach the other rows
 - Middle-click an output the machine only sometimes makes
 
 With JEI, the **+** on any recipe fills the slots. You can also drag items from JEI into

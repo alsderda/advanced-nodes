@@ -14,6 +14,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
@@ -36,6 +37,9 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
     private int craftY;
     @Shadow
     private boolean craftingCollapsed;
+    /** Where the mouse really is this frame. */
+    @Unique
+    private int advancedNodes$mouseX;
 
     private InventoryTerminalScreenMixin(InventoryTerminalMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title, 176, 166);
@@ -63,21 +67,34 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
         AdvancedTerminalClient.INSTANCE.drawBackground(menu, graphics, font, craftX, craftY, craftingCollapsed);
     }
 
-    /** Items under the open tag field aren't hovered. */
+    /** Nodeworks doesn't see the mouse over the tag field or the Processing tab's slots, so
+     *  nothing underneath is hovered. */
     @ModifyVariable(method = "extractRenderState", at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private int advancedNodes$hover(int mouseX, GuiGraphicsExtractor graphics, int originalX, int mouseY, float partialTick) {
-        return AdvancedTerminalClient.INSTANCE.overTagField(mouseX, mouseY) ? -1000 : mouseX;
+        advancedNodes$mouseX = mouseX;
+        boolean covered = AdvancedTerminalClient.INSTANCE.overTagField(mouseX, mouseY)
+            || AdvancedTerminalClient.INSTANCE.coversGrid(craftX, craftY, craftingCollapsed, mouseX, mouseY);
+        return covered ? -1000 : mouseX;
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))
-    private void advancedNodes$tooltips(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+    private void advancedNodes$tooltips(GuiGraphicsExtractor graphics, int seenX, int mouseY, float partialTick, CallbackInfo ci) {
+        int mouseX = advancedNodes$mouseX;
+        AdvancedTerminalClient.INSTANCE.drawHover(graphics, craftX, craftY, craftingCollapsed, mouseX, mouseY);
         AdvancedTerminalClient.INSTANCE.drawTagField(graphics, mouseX, mouseY, partialTick);
         AdvancedTerminalClient.INSTANCE.drawTooltips(graphics, font, craftX, craftY, craftingCollapsed, mouseX, mouseY);
+        // The held item went wherever Nodeworks thought the mouse was.
+        if (seenX != mouseX) AdvancedTerminalClient.INSTANCE.drawCarried(graphics, font, menu.getCarried(), mouseX, mouseY);
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void advancedNodes$click(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
         if (AdvancedTerminalClient.INSTANCE.mouseClicked(menu, craftX, craftY, craftingCollapsed, event, doubleClick)) cir.setReturnValue(true);
+    }
+
+    @Inject(method = "mouseDragged", at = @At("HEAD"), cancellable = true)
+    private void advancedNodes$drag(MouseButtonEvent event, double dragX, double dragY, CallbackInfoReturnable<Boolean> cir) {
+        if (AdvancedTerminalClient.INSTANCE.mouseDragged(craftY, event)) cir.setReturnValue(true);
     }
 
     @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true)
