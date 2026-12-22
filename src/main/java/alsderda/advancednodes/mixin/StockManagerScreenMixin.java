@@ -56,6 +56,8 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
     @Unique private static final int ADVANCED_NODES$AWAY = -9999;
     /** Height of the window above and below the grid. */
     @Unique private static final int ADVANCED_NODES$AROUND_GRID = 53;
+    /** Width of the window left and right of the grid, without the panel, and of the buttons outside it. */
+    @Unique private static final int ADVANCED_NODES$BESIDE_GRID = 26 + 2 * 24;
     @Unique @Nullable private StockPanel advancedNodes$panel;
 
     private StockManagerScreenMixin(InventoryTerminalMenu menu, Inventory inventory, Component title) {
@@ -92,6 +94,17 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
         if (advancedNodes$panel != null) craftingCollapsed = false;
     }
 
+    /** As many of the layout's columns as leave the buttons on both sides on the screen. */
+    @Redirect(
+        method = {"getMAX_PINNED", "computeLayout", "init", "extractBackground", "extractRenderState", "mouseClicked", "mouseDragged", "handleDropAtCursor"},
+        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/screen/InventoryTerminalScreen$Layout;getCols()I")
+    )
+    private int advancedNodes$cols(InventoryTerminalScreen.Layout layout) {
+        int cols = layout.getCols();
+        if (advancedNodes$panel == null) return cols;
+        return Math.clamp((width - ADVANCED_NODES$BESIDE_GRID - StockPanel.WIDTH) / 18, Math.min(cols, 9), cols);
+    }
+
     /** As many more rows as fit on the screen. */
     @Redirect(
         method = {"computeLayout", "init", "extractBackground", "extractRenderState", "mouseClicked", "mouseDragged"},
@@ -122,7 +135,7 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
         if (searchBox.getValue().isEmpty()) searchBox.setValue(panel.getKeptSearch());
         searchW -= 18;
         searchBox.setWidth(searchW);
-        panel.place(gridX, gridY, layout.getCols(), advancedNodes$rows(layout));
+        panel.place(gridX, gridY, advancedNodes$cols(layout), advancedNodes$rows(layout));
         craftX = ADVANCED_NODES$AWAY;
         playerMainGrid.moveTo(ADVANCED_NODES$AWAY, ADVANCED_NODES$AWAY);
         playerHotbarGrid.moveTo(ADVANCED_NODES$AWAY, ADVANCED_NODES$AWAY);

@@ -34,6 +34,22 @@ object BlockUpgrade {
         data object Failed : Result
     }
 
+    /** The block [state] becomes, null if it has no Advanced version. */
+    fun upgraded(state: BlockState): BlockState? =
+        MigrationRules.targetFor(BuiltInRegistries.BLOCK.getKey(state.block).toString())?.let { upgraded(state, it) }
+
+    private fun upgraded(state: BlockState, target: MigrationRules.Target): BlockState {
+        val block: Block = when (target) {
+            MigrationRules.Target.MULTI_PROCESSING_HANDLER -> AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER
+            MigrationRules.Target.PROCESSING_STORAGE -> AnBlocks.ADVANCED_PROCESSING_STORAGE
+            MigrationRules.Target.INSTRUCTION_STORAGE -> AnBlocks.ADVANCED_INSTRUCTION_STORAGE
+            MigrationRules.Target.INVENTORY_TERMINAL -> AnBlocks.ADVANCED_TERMINAL
+            MigrationRules.Target.NODE -> AnBlocks.ADVANCED_NODE
+            MigrationRules.Target.BROADCAST_ANTENNA -> AnBlocks.ADVANCED_BROADCAST_ANTENNA
+        }
+        return copyProperties(state, block.defaultBlockState())
+    }
+
     fun upgrade(level: ServerLevel, pos: BlockPos): Result =
         replace(level, pos) { state ->
             if (AnBlocks.isAdvancedAntenna(state.block)) AdvancedAntenna.replaceBase(level, pos, state)
@@ -48,18 +64,10 @@ object BlockUpgrade {
         val registries = level.registryAccess()
         closeMenus(level, pos)
         val saved = oldEntity.saveWithoutMetadata(registries)
-        val newBlock: Block = when (target) {
-            MigrationRules.Target.MULTI_PROCESSING_HANDLER -> AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER
-            MigrationRules.Target.PROCESSING_STORAGE -> AnBlocks.ADVANCED_PROCESSING_STORAGE
-            MigrationRules.Target.INSTRUCTION_STORAGE -> AnBlocks.ADVANCED_INSTRUCTION_STORAGE
-            MigrationRules.Target.INVENTORY_TERMINAL -> AnBlocks.ADVANCED_TERMINAL
-            MigrationRules.Target.NODE -> AnBlocks.ADVANCED_NODE
-            MigrationRules.Target.BROADCAST_ANTENNA -> AnBlocks.ADVANCED_BROADCAST_ANTENNA
-        }
         // The contents move with the saved data. Emptied first, or removing the old block
         // would drop them too.
         (oldEntity as? net.minecraft.world.Clearable)?.clearContent()
-        val newState = copyProperties(oldState, newBlock.defaultBlockState())
+        val newState = upgraded(oldState, target)
         val newEntity = if (place(newState)) level.getBlockEntity(pos) else null
         if (newEntity == null) {
             // A rejected placement leaves the emptied original in the world. If
@@ -111,7 +119,7 @@ object BlockUpgrade {
             BlockHandlerRegistry.syncFromBE(newEntity)
         }
         level.sendBlockUpdated(pos, newState, newState, Block.UPDATE_ALL)
-        logger.info("Advanced Upgrade at {}: {} -> {}, {} sets upgraded", pos, id, BuiltInRegistries.BLOCK.getKey(newBlock), setsUpgraded)
+        logger.info("Advanced Upgrade at {}: {} -> {}, {} sets upgraded", pos, id, BuiltInRegistries.BLOCK.getKey(newState.block), setsUpgraded)
         return Result.Upgraded(target, setsUpgraded)
     }
 

@@ -104,20 +104,43 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
     }
 
     private fun insertFluid(level: ServerLevel, network: NetworkSnapshot, id: String, amount: Long, simulate: Boolean): Long {
-        if (!simulate) return NetworkStorageHelper.insertFluidAcrossNetwork(level, network, id, amount, NetworkInventoryCache.existing(network.networkId))
         val resource = FluidResource.of(fluid(id) ?: return 0)
-        var sure = 0L
-        val tanks = ArrayList<ResourceHandler<FluidResource>>()
+        val cache = NetworkInventoryCache.existing(network.networkId)
+        val mes = ArrayList<Triple<CardSnapshot, Ae2FluidStorageHandle, Long>>()
+        val tanks = ArrayList<Pair<CardSnapshot, ResourceHandler<FluidResource>>>()
         for (card in NetworkStorageHelper.getDedupedStorageCards(network)) {
             val me = NetworkStorageHelper.getFluidStorage(level, card) as? Ae2FluidStorageHandle
-            if (me != null) sure = maxOf(sure, storage.simulateInsertFluid(me, id, amount))
-            else tank(level, card)?.let { tanks += it }
+            if (me != null) mes += Triple(card, me, storage.simulateInsertFluid(me, id, amount))
+            else tank(level, card)?.let { tanks += card to it }
         }
-        Transaction.openRoot().use { rolledBack ->
-            var left = amount
-            for (tank in tanks) if (left > 0) left -= tank.insert(resource, left.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), rolledBack)
-            return maxOf(sure, amount - left).coerceIn(0, amount)
+        fun fill(most: Long, transaction: Transaction, took: (CardSnapshot, Long) -> Unit): Long {
+            var left = most
+            for ((card, tank) in tanks) if (left > 0) {
+                val n = tank.insert(resource, left.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), transaction).toLong()
+                left -= n
+                if (n > 0) took(card, n)
+            }
+            return most - left
         }
+        val inMe = mes.maxOfOrNull { it.third } ?: 0L
+        val inTanks = Transaction.openRoot().use { rolledBack -> fill(amount, rolledBack) { _, _ -> } }
+        if (simulate) return maxOf(inMe, inTanks).coerceIn(0, amount)
+        // The usual order, unless it could put in less than was promised: see [extractFluid].
+        if (mes.isEmpty() || tanks.isEmpty() || inMe >= amount) return NetworkStorageHelper.insertFluidAcrossNetwork(level, network, id, amount, cache)
+        var left = amount
+        fun took(card: CardSnapshot, n: Long) {
+            left -= n
+            cache?.onChannelFluidDelta(card.channel, id, n)
+        }
+        fun fillTanks() = Transaction.openRoot().use { transaction ->
+            fill(left, transaction, ::took)
+            transaction.commit()
+        }
+        if (inTanks > inMe) fillTanks()
+        for ((card, me) in mes.sortedByDescending { it.third }) if (left > 0) took(card, storage.insertFluid(me, id, left))
+        if (inTanks <= inMe && left > 0) fillTanks()
+        cache?.onFluidInserted(id, amount - left)
+        return amount - left
     }
 
     private fun fluid(id: String): Fluid? = Identifier.tryParse(id)?.let { BuiltInRegistries.FLUID.getOptional(it).orElse(null) }
@@ -135,14 +158,14 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
             else if (networks.add(me.me)) mes += card to me.me
         }
         val key = AEFluidKey.of(fluid)
-        if (simulate) {
-            val inMe = mes.maxOfOrNull { (_, me) -> me.extract(key, amount, Actionable.SIMULATE, IActionSource.empty()) } ?: 0L
-            Transaction.openRoot().use { rolledBack ->
-                var left = amount
-                for ((_, tank) in tanks) left -= Takeable.take(tank, FluidResource.of(fluid), left, rolledBack)
-                return maxOf(inMe, amount - left)
-            }
+        val shares = mes.map { it to it.second.extract(key, amount, Actionable.SIMULATE, IActionSource.empty()) }
+        val inMe = shares.maxOfOrNull { it.second } ?: 0L
+        val inTanks = Transaction.openRoot().use { rolledBack ->
+            var left = amount
+            for ((_, tank) in tanks) left -= Takeable.take(tank, FluidResource.of(fluid), left, rolledBack)
+            amount - left
         }
+        if (simulate) return maxOf(inMe, inTanks)
         var left = amount
         fun taken(card: CardSnapshot, n: Long) {
             left -= n
@@ -150,11 +173,15 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
             cache?.onChannelFluidDelta(card.channel, id, -n)
             cache?.onFluidExtracted(id, n)
         }
-        for ((card, me) in mes) if (left > 0) taken(card, me.extract(key, left, Actionable.MODULATE, IActionSource.empty()))
-        Transaction.openRoot().use { transaction ->
+        fun drainTanks() = Transaction.openRoot().use { transaction ->
             for ((card, tank) in tanks) taken(card, Takeable.take(tank, FluidResource.of(fluid), left, transaction))
             transaction.commit()
         }
+        // Whichever has more goes first. A cauldron gives all or nothing, and would keep what was
+        // promised if the others had already given a part of it.
+        if (inTanks > inMe) drainTanks()
+        for ((from, _) in shares.sortedByDescending { it.second }) if (left > 0) taken(from.first, from.second.extract(key, left, Actionable.MODULATE, IActionSource.empty()))
+        if (inTanks <= inMe && left > 0) drainTanks()
         return amount - left
     }
 

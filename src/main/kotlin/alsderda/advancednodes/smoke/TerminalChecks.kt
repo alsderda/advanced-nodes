@@ -173,6 +173,10 @@ internal object TerminalChecks {
         player.inventory.add(ItemStack(ModItems.INSTRUCTION_SET))
         val menu = open(player, 74, net.freePos)
         for (slot in listOf(0, 3)) menu.craftingContainer.setItem(slot, ItemStack(Items.OAK_PLANKS))
+        player.setPos(net.freePos.x + 40.5, net.freePos.y.toDouble(), net.freePos.z + 0.5)
+        AdvancedTerminal.encodeCrafting(player, 74)
+        check("nothing is saved from far away", countOf(player, ModItems.INSTRUCTION_SET) == 1)
+        player.setPos(net.freePos.x + 0.5, net.freePos.y + 1.0, net.freePos.z + 0.5)
         AdvancedTerminal.encodeCrafting(player, 74)
         check("the recipe is saved while the terminal is open", countOf(player, ModItems.INSTRUCTION_SET) == 0)
         menu.handleCraftRequest(player, "minecraft:stick", 4)
@@ -204,6 +208,7 @@ internal object TerminalChecks {
     }
 
     private fun open(player: ServerPlayer, id: Int, pos: BlockPos): InventoryTerminalMenu {
+        player.setPos(pos.x + 0.5, pos.y + 1.0, pos.z + 0.5)
         val menu = InventoryTerminalMenu.createServer(id, player.inventory, level, NodeBackedSource(level.dimension(), pos), pos)
         player.containerMenu = menu
         AdvancedTerminal.menuOpened(player, menu)

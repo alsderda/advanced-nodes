@@ -28,8 +28,11 @@ import appeng.blockentity.storage.DriveBlockEntity
 import com.google.common.collect.ImmutableSet
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
+import damien.nodeworks.card.InstructionSet
+import damien.nodeworks.card.StorageCard
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
@@ -198,6 +201,34 @@ internal object Ae2AntennaChecks {
             net.run(5)
             check("ae2: its $name come out again", grid.stored(key) == put && grid.extract(key, 100_000_000, Actionable.SIMULATE) == put && grid.extract(key, 100_000_000) == put) { grid.stored(key) }
         }
+        // A cauldron takes and gives a bucket at once or nothing, the ME network whatever there is.
+        val cauldron = net.origin.east().below()
+        val node = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        place(net.level, cauldron, Blocks.CAULDRON.defaultBlockState())
+        node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setPriority(it, 5) })
+        node.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        net.run(5)
+        val all = grid.insert(lava, 100_000_000, Actionable.SIMULATE)
+        grid.insert(lava, all - 500)
+        net.level.setBlockAndUpdate(cauldron, Blocks.CAULDRON.defaultBlockState())
+        net.run(5)
+        val fits = grid.insert(lava, 1000, Actionable.SIMULATE)
+        val put = grid.insert(lava, 1000)
+        check("ae2: a cauldron and the last of an ME network's room take what was promised", fits == 1000L && put == fits) { "$fits promised, $put taken" }
+        net.level.setBlockAndUpdate(cauldron, Blocks.CAULDRON.defaultBlockState())
+        net.run(5)
+        grid.extract(lava, 100_000_000)
+        grid.insert(lava, 500)
+        net.level.setBlockAndUpdate(cauldron, Blocks.LAVA_CAULDRON.defaultBlockState())
+        net.run(5)
+        val there = grid.extract(lava, 1000, Actionable.SIMULATE)
+        val out = grid.extract(lava, 1000)
+        check("ae2: a cauldron and a little in an ME network give what was promised", there == 1000L && out == there) { "$there promised, $out given" }
+        node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+        net.level.removeBlock(cauldron, false)
+        net.run(5)
+        grid.extract(lava, 100_000_000)
         // One with a stock of its own shows only that, the other still the whole network.
         grid.insert(dirt, 64)
         grid.insert(stone, 10)
@@ -259,11 +290,17 @@ internal object Ae2AntennaChecks {
         place(net.level, sets, ModBlocks.PROCESSING_STORAGE.defaultBlockState())
         (net.level.getBlockEntity(sets) as ProcessingStorageBlockEntity).setItem(0, SmokeScenarios.recipe(net.level, ModItems.PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT))
         NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
-        net.storage.setItem(0, ItemStack(Items.RAW_IRON, 5))
+        net.storage.setItem(0, ItemStack(Items.RAW_IRON, 64))
         net.run(30)
         val ingot = AEItemKey.of(Items.IRON_INGOT)
-        val unhandled = plan(grid, ingot, 1)
-        check("ae2: a recipe without a handler counts as missing", unhandled.simulation() && unhandled.missingItems().get(ingot) == 1L) { "${unhandled.missingItems()}, craftable ${grid.craftingService.isCraftable(ingot)}" }
+        val bars = ItemStack(ModItems.INSTRUCTION_SET)
+        InstructionSet.setRecipe(bars, List(6) { "minecraft:iron_ingot" } + List(3) { "" }, "minecraft:iron_bars", outputCount = 16)
+        val instructions = net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity
+        instructions.setItem(1, bars)
+        net.run(30)
+        val unhandled = plan(grid, AEItemKey.of(Items.IRON_BARS), 16)
+        check("ae2: what has a recipe but no handler counts as missing", !grid.craftingService.isCraftable(ingot) && unhandled.simulation() && (unhandled.missingItems().get(ingot) ?: 0L) > 0L) { "${unhandled.missingItems()}" }
+        instructions.setItem(1, ItemStack.EMPTY)
         net.storage.clearContent()
         net.level.removeBlock(sets, false)
         net.run(30)

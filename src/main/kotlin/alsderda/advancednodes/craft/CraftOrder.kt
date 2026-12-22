@@ -48,12 +48,17 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
     /** After [isLost]: the CPU loaded anew and still has this craft. */
     fun goesOn(level: ServerLevel): Boolean {
         val scheduler = (level.getBlockEntity(cpu?.blockPos ?: return false) as? CraftingCoreBlockEntity)?.scheduler ?: return false
-        val now = (listOfNotNull(scheduler.currentPlan) + scheduler.queuedPlans).firstOrNull {
+        val same = (listOfNotNull(scheduler.currentPlan) + scheduler.queuedPlans).filter {
             it.requester == plan?.requester && it.rootItemId == plan?.rootItemId && it.rootCount == plan.rootCount
-        } ?: return false
-        if (resumed?.plan !== now) resumed = PlanWatch.on(now)
+        }
+        if (same.any { it === resumed?.plan }) return true
+        // One that something else waits for already is another order for the same.
+        resumed = PlanWatch.on(same.firstOrNull { !PlanWatch.isWatched(it) } ?: return false)
         return true
     }
+
+    /** Whether [other] is this order, also after its CPU loaded anew. */
+    fun owns(other: CraftPlan, level: ServerLevel): Boolean = other === plan || (isLost(level) && goesOn(level) && other === resumed?.plan)
 
     /** The craft as the CPU loaded it again. */
     private var resumed: PlanWatch? = null

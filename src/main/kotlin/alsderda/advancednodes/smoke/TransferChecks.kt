@@ -24,9 +24,11 @@ import damien.nodeworks.screen.NodeSideScreenHandler
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.NbtOps
 import net.minecraft.nbt.TagParser
 import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
@@ -165,6 +167,12 @@ internal object TransferChecks {
         fun rule(rule: String, amount: Int) = TransferSettings.Entry(rule, amount)
         fun set(mode: TransferMode, vararg entries: TransferSettings.Entry) =
             net.node.setStack(Direction.UP, 0, card(TransferSettings(mode, interval = 1, entries = entries.toList())))
+        val slow = TransferSettings.Entry("/(([a-z_:]+)+)+Z/", 1).matcher(net.level.registryAccess())
+        val since = System.nanoTime()
+        val matched = listOf(Items.OAK_LOG, Items.POLISHED_BLACKSTONE_PRESSURE_PLATE).count { slow(ItemStack(it)) }
+        check("a pattern without end is given up on", matched == 0 && System.nanoTime() - since < 5_000_000_000L) { "$matched in ${(System.nanoTime() - since) / 1_000_000} ms" }
+        val plain = TransferSettings.Entry("/minecraft:(oak|birch)_log/", 1).matcher(net.level.registryAccess())
+        check("a usual pattern still works", plain(ItemStack(Items.OAK_LOG)) && plain(ItemStack(Items.BIRCH_LOG)) && !plain(ItemStack(Items.SPRUCE_LOG)))
         fun logs(c: Container) = c.count(Items.OAK_LOG) + c.count(Items.BIRCH_LOG)
         net.storage.clearContent()
         net.storage.setItem(0, ItemStack(Items.OAK_LOG, 6))
@@ -269,6 +277,15 @@ internal object TransferChecks {
         check("always craft makes what storage has", net.runUntil(4000) { net.target.count(PLANKS) == 10 }, ::state)
         net.run(100)
         check("and leaves that in storage", net.storage.count(LOG) == 13 && net.storage.count(PLANKS) == 22, ::state)
+        // Planks with a name are planks too, but not the ones that were made.
+        reset(16)
+        val named = ItemStack(PLANKS, 20).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("keep")) }
+        net.storage.setItem(1, ItemStack(Items.DIRT))
+        net.storage.setItem(2, named.copy())
+        net.run(100)
+        net.node.setStack(Direction.UP, 0, card(stock.copy(craft = CraftMode.ALWAYS)))
+        fun kept(c: Container) = (0 until c.containerSize).map(c::getItem).filter { it.`is`(PLANKS) && it.has(DataComponents.CUSTOM_NAME) }.sumOf { it.count }
+        check("always craft brings what was made", net.runUntil(4000) { net.target.count(PLANKS) == 10 } && kept(net.target) == 0 && kept(net.storage) == 20) { "${state()}, ${kept(net.target)} of them named" }
         // Three of the four planks a log makes are left each time, they are used up before the next craft.
         reset(3)
         net.run(1)
@@ -333,6 +350,19 @@ internal object TransferChecks {
         check("two cards both get theirs after a reload", net.runUntil(6000) { net.target.count(PLANKS) == 10 && other.count(PLANKS) == 10 }) { "${state()}, ${other.count(PLANKS)} for the other" }
         net.run(100)
         check("one craft counts for one card", net.storage.count(PLANKS) == 24 && net.storage.count(LOG) == 10, ::state)
+
+        // Only the CPU loads anew, the second card comes while it still works.
+        net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        other.clearContent()
+        reset(16)
+        net.run(100)
+        net.node.setStack(Direction.UP, 0, always.copy())
+        net.runUntil(4000) { net.storage.count(LOG) == 13 }
+        for (info in NetworkDiscovery.discoverNetwork(net.level, net.nodePos).cpus) net.reload(info.pos)
+        net.node.setStack(Direction.DOWN, 0, always.copy())
+        check("two cards both get theirs after the CPU reloads", net.runUntil(6000) { net.target.count(PLANKS) == 10 && other.count(PLANKS) == 10 }) { "${state()}, ${other.count(PLANKS)} for the other" }
+        net.run(100)
+        check("each from its own craft", net.storage.count(PLANKS) == 24 && net.storage.count(LOG) == 10, ::state)
         net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         other.clearContent()
         net.level.removeBlock(second, false)

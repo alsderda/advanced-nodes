@@ -18,6 +18,7 @@ import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.PlatformServices
@@ -33,6 +34,7 @@ import damien.nodeworks.script.NetworkTransfer
 import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
@@ -107,6 +109,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: String? = null) {
         /** Always craft: made for this card and not brought over yet. */
         var made = 0L
+        /** The data of what is made, once such an item was in storage. */
+        var data: DataComponentPatch? = null
         /** Whether [job] counts for [made]. One from another mode may have been brought over already. */
         var counts = false
         /** An order from before a reload, and the CPU it is on, while it runs. */
@@ -152,7 +156,10 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         idle = 0
     }
 
-    override fun ordered(plan: CraftPlan): Boolean = orders.values.any { it.job?.plan === plan || it.earlier?.second?.plan === plan }
+    override fun ordered(plan: CraftPlan): Boolean {
+        val level = node.level as? ServerLevel ?: return false
+        return orders.values.any { it.job?.owns(plan, level) == true || it.earlier?.second?.plan === plan }
+    }
 
     override fun problem(): Component? = orders.entries.firstOrNull { it.value.problem != null }
         ?.let { (item, order) -> item.create().hoverName.copy().append(": ${order.problem}") }
@@ -172,6 +179,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     /** The storage the run may trade with, and what it needs to report moves. */
     private class Run(
         val level: ServerLevel,
+        val network: NetworkSnapshot,
         val target: ItemStorageHandle,
         val pos: BlockPos,
         val face: Direction,
@@ -196,7 +204,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         // move the block's items in circles.
         val excluded = sameInventory(level, pos)
         val run = Run(
-            level, target, pos, face,
+            level, snapshot, target, pos, face,
             NetworkTransfer.destinationCards(snapshot, channel, excluded)
                 .mapNotNull { card -> NetworkStorageHelper.getStorage(level, card)?.let { card to it } },
             NetworkInventoryCache.existing(snapshot.networkId),
@@ -261,19 +269,39 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val always = order != null && settings.craft == CraftMode.ALWAYS
         var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
         if (always) wanted = minOf(wanted, order.made)
+        val takes = if (always && order.made > 0) crafted(run, order, entry.item!!, matches) else matches
         val id = entry.item?.let { BuiltInRegistries.ITEM.getKey(it.item().value()).toString() }
         var moved = 0L
         for ((card, source) in run.cards) {
             if (moved >= wanted || MoveDeadline.expired()) break
             val cap = card.capability as? StorageSideCapability ?: continue
             moved += storage.moveItems(
-                source, run.target, { id == null || it == id }, wanted - moved, cursor(index, cap.adjacentPos), matches,
+                source, run.target, { id == null || it == id }, wanted - moved, cursor(index, cap.adjacentPos), takes,
             ) { stack, n -> note(run, stack, n, card.channel, intoNetwork = false) }
         }
         run.left -= moved
         if (always) order.made -= moved
-        if (order != null) order(run, order, entry.item!!, matches, (entry.amount - inBlock).coerceAtLeast(0L), moved)
+        if (order != null) order(run, order, entry.item!!, matches, takes, (entry.amount - inBlock).coerceAtLeast(0L), moved)
     }
+
+    /** What was made for this card, not an item of the same kind with a name or enchantments. A recipe
+     *  may not know its item's data, or not get it right, so it is only trusted once storage had such an item. */
+    private fun crafted(run: Run, order: Order, template: ItemStackTemplate, matches: (ItemStack) -> Boolean): (ItemStack) -> Boolean {
+        if (!template.components().isEmpty) return matches
+        val id = BuiltInRegistries.ITEM.getKey(template.item().value()).toString()
+        val set = run.network.findInstructionSet(id)?.instructionSet
+        val data = (if (set != null) set.outputComponents // none from an old version, which is mostly right
+            else run.network.findProcessingApi(id)?.api?.outputs?.firstOrNull { !it.optional && it.itemId == id }?.stack?.componentsPatch) ?: return matches
+        val exact = { stack: ItemStack -> stack.`is`(template.item()) && stack.componentsPatch == data }
+        if (order.data != data) {
+            if (stored(run, template, exact) == 0L) return matches
+            order.data = data
+        }
+        return exact
+    }
+
+    private fun stored(run: Run, template: ItemStackTemplate, matches: (ItemStack) -> Boolean): Long =
+        distinctInventories(run.level, run.cards).sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(template.item().value()), matches) }
 
     /** Takes note of an order that ended. */
     private fun settle(run: Run, order: Order) {
@@ -291,7 +319,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     }
 
     /** Craft what is still missing, one order per item at a time. */
-    private fun order(run: Run, order: Order, template: ItemStackTemplate, matches: (ItemStack) -> Boolean, amount: Long, moved: Long) {
+    private fun order(run: Run, order: Order, template: ItemStackTemplate, matches: (ItemStack) -> Boolean, takes: (ItemStack) -> Boolean, amount: Long, moved: Long) {
         val now = run.level.gameTime
         if (order.job != null || amount <= moved || !node.settled) return
         val item = template.create()
@@ -311,10 +339,9 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (now < order.retryAt) return
         val room = room(run, item, (amount - moved).toInt())
         if (room < amount - moved) return
-        val stored = distinctInventories(run.level, run.cards).sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(item.item), matches) }
         // What was made may have been taken by someone else.
-        order.made = minOf(order.made, stored)
-        val inStorage = if (settings.craft == CraftMode.ALWAYS) order.made else stored
+        if (order.made > 0) order.made = minOf(order.made, stored(run, template, takes))
+        val inStorage = if (settings.craft == CraftMode.ALWAYS) order.made else stored(run, template, matches)
         val count = TransferRules.toCraft(amount, moved, inStorage, room)
         if (count <= 0) return
         when (val result = BlockCraftSubmitter.submit(run.level, node.blockPos, item, count, channel)) {

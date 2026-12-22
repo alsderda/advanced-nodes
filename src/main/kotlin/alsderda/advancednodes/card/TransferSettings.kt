@@ -3,9 +3,11 @@ package alsderda.advancednodes.card
 import alsderda.advancednodes.AdvancedNodes
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
+import damien.nodeworks.platform.ResourceKind
 import damien.nodeworks.screen.widget.RelDir
 import damien.nodeworks.script.FilterRule
 import damien.nodeworks.script.matches
+import java.util.regex.Pattern
 import net.minecraft.core.HolderLookup
 import net.minecraft.core.component.DataComponentType
 import net.minecraft.core.registries.BuiltInRegistries
@@ -14,6 +16,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.chat.Component
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.resources.Identifier
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import java.util.Optional
@@ -58,7 +61,16 @@ data class TransferSettings(
         fun matcher(registries: HolderLookup.Provider): (ItemStack) -> Boolean {
             if (item != null) return { it.`is`(item.item()) && (item.components().isEmpty || it.componentsPatch == item.components()) }
             val filter = FilterRule.parse(rule, registries)
-            return { filter.matches(it) }
+            val pattern = regexOf(filter) ?: return { filter.matches(it) }
+            // A pattern may try the same id in endless ways, so there is a limit, and each item is asked once.
+            val known = HashMap<Item, Boolean>()
+            return { stack -> !stack.isEmpty && known.getOrPut(stack.item) { PatternLimit.matches(pattern, BuiltInRegistries.ITEM.getKey(stack.item).toString()) } }
+        }
+
+        private fun regexOf(filter: FilterRule): Pattern? = when (filter) {
+            is FilterRule.Regex -> filter.pattern
+            is FilterRule.Kinded -> if (filter.kind == ResourceKind.ITEM) regexOf(filter.inner) else null
+            else -> null
         }
 
         /** The item's name, or the rule as typed. */

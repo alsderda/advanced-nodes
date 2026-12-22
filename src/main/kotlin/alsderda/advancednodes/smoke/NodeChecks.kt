@@ -50,7 +50,11 @@ internal object NodeChecks {
         val player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level)
         player.setPos(pos.x + 0.5, pos.y + 1.5, pos.z + 0.5)
         // A protection mod's no comes while the item is used, and must leave everything as it is.
-        val no = Consumer<BlockEvent.EntityPlaceEvent> { it.isCanceled = true }
+        var asked: BlockEvent.EntityPlaceEvent? = null
+        val no = Consumer<BlockEvent.EntityPlaceEvent> {
+            it.isCanceled = true
+            asked = it
+        }
         val kit = ItemStack(AnItems.ADVANCED_UPGRADE, 2)
         player.setItemInHand(InteractionHand.MAIN_HAND, kit)
         fun use() = kit.useOn(UseOnContext(player, InteractionHand.MAIN_HAND, BlockHitResult(pos.center, Direction.UP, pos, false)))
@@ -59,6 +63,10 @@ internal object NodeChecks {
         NeoForge.EVENT_BUS.unregister(no)
         check("a refused upgrade changes nothing", refused == InteractionResult.FAIL && kit.count == 2 && level.getBlockEntity(pos) === old &&
             old.getStack(Direction.EAST, 0).item === ModItems.STORAGE_CARD) { "$refused ${level.getBlockState(pos)}" }
+        check("it was asked for the block it would become", asked?.placedBlock?.block === AnBlocks.ADVANCED_NODE && asked?.state === asked?.placedBlock &&
+            asked?.blockSnapshot?.state?.block === ModBlocks.NODE) { "${asked?.placedBlock}" }
+        intoPipe(level, pos.above(2), player, no)
+        player.setItemInHand(InteractionHand.MAIN_HAND, kit)
         openNode(player, level, old, 79)
         // Only players in the level's own list are found.
         @Suppress("UNCHECKED_CAST") val players = level.players() as MutableList<ServerPlayer>
@@ -150,6 +158,24 @@ internal object NodeChecks {
         player.containerMenu = player.inventoryMenu
         player.inventory.clearContent()
         NodeCardEdit.reset()
+    }
+
+    /** A Node put into a Pipe gives the Pipe back, but not when it may not be placed there. */
+    private fun intoPipe(level: ServerLevel, pos: BlockPos, player: ServerPlayer, no: Consumer<BlockEvent.EntityPlaceEvent>) {
+        place(level, pos, ModBlocks.PIPE.defaultBlockState())
+        player.inventory.clearContent()
+        val nodes = ItemStack(AnBlocks.ADVANCED_NODE, 2)
+        player.setItemInHand(InteractionHand.MAIN_HAND, nodes)
+        fun use() = nodes.useOn(UseOnContext(player, InteractionHand.MAIN_HAND, BlockHitResult(pos.center, Direction.UP, pos, false)))
+        fun pipes() = player.inventory.countItem(ModBlocks.PIPE.asItem())
+        NeoForge.EVENT_BUS.addListener(BlockEvent.EntityPlaceEvent::class.java, no)
+        use()
+        NeoForge.EVENT_BUS.unregister(no)
+        check("a refused node leaves the pipe and gives none", level.getBlockState(pos).block === ModBlocks.PIPE && pipes() == 0 && nodes.count == 2) { "${level.getBlockState(pos)}, ${pipes()} pipes, ${nodes.count} nodes" }
+        use()
+        check("an allowed one gives the pipe back", level.getBlockState(pos).block === AnBlocks.ADVANCED_NODE && pipes() == 1 && nodes.count == 1) { "${level.getBlockState(pos)}, ${pipes()} pipes, ${nodes.count} nodes" }
+        level.removeBlock(pos, false)
+        player.inventory.clearContent()
     }
 
     fun reloaded(level: ServerLevel, origin: BlockPos) {

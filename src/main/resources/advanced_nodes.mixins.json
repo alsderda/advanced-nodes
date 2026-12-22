@@ -28,6 +28,7 @@
 		"MultiProcessingHandlerBlockMixin",
 		"NetworkDiscoveryMixin",
 		"NetworkSnapshotMixin",
+		"NodeBlockItemMixin",
 		"NodeCardRulesMixin",
 		"NodeCardSlotMixin",
 		"NodeQuickPlaceMixin",

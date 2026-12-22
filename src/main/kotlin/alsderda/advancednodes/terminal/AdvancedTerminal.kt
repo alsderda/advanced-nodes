@@ -16,6 +16,7 @@ import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.screen.InventoryTerminalMenu
 import net.minecraft.ChatFormatting
@@ -74,6 +75,13 @@ object AdvancedTerminal {
         return menu
     }
 
+    /** Nodeworks keeps a placed terminal's menu open however far its player goes. */
+    private fun inReach(player: ServerPlayer, menu: InventoryTerminalMenu): Boolean {
+        val source = (menu as InventoryTerminalMenuAccessor).advancedNodesSource() as? NodeBackedSource ?: return true
+        return player.level().dimension() == source.dimension && player.isWithinBlockInteractionRange(source.entryPoint, 4.0) &&
+            AnBlocks.isAdvancedTerminal(player.level().getBlockState(source.entryPoint).block)
+    }
+
     private fun network(player: ServerPlayer, menu: InventoryTerminalMenu): Pair<ServerLevel, NetworkSnapshot>? {
         val source = (menu as InventoryTerminalMenuAccessor).advancedNodesSource() ?: return null
         val level = player.level().server.getLevel(source.dimension) ?: return null
@@ -93,6 +101,7 @@ object AdvancedTerminal {
         val menu = openMenu(player, containerId) ?: return
         val laid = List(9) { menu.craftingContainer.getItem(it).copyWithCount(1).takeIf { s -> !s.isEmpty } ?: ItemStack.EMPTY }
         (EncodeRules.checkCrafting(laid.map { it.isEmpty }) as? EncodeRules.Check.Refused)?.let { return tell(player, it.reason, false) }
+        if (!inReach(player, menu)) return tell(player, "The terminal is too far away", false)
         val (level, snapshot) = network(player, menu) ?: return tell(player, "The terminal is not connected to a network", false)
         val input = menu.craftingContainer.asCraftInput()
         val recipe = craftingCheck.getRecipeFor(input, level).orElse(null)
@@ -143,6 +152,7 @@ object AdvancedTerminal {
         val inCounts = inputs.map { if (it.isEmpty) 0 else it.count }
         val outCounts = outputs.map { if (it.isEmpty) 0 else it.count }
         (EncodeRules.checkProcessing(inCounts, outCounts, optional.toList()) as? EncodeRules.Check.Refused)?.let { return tell(player, it.reason, false) }
+        if (!inReach(player, menu)) return tell(player, "The terminal is too far away", false)
         val (level, snapshot) = network(player, menu) ?: return tell(player, "The terminal is not connected to a network", false)
         val registries = level.registryAccess()
 

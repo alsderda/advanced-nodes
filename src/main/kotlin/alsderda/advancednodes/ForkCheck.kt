@@ -44,6 +44,7 @@ object ForkCheck {
         "damien/nodeworks/script/SchedulerImpl" to listOf("pendingJobs"),
         "damien/nodeworks/screen/ProcessingHandlerServerLogic" to listOf("claimedBy()"),
         "damien/nodeworks/item/DiagnosticToolItem" to listOf("useOn()"),
+        "damien/nodeworks/item/NodeBlockItem" to listOf("useOn()"),
         "damien/nodeworks/block/entity/InstructionStorageBlockEntity" to listOf("<init>()"),
         "damien/nodeworks/block/entity/InventoryTerminalBlockEntity" to listOf("<init>()"),
         "damien/nodeworks/block/entity/BroadcastAntennaBlockEntity" to listOf("<init>()", "setItem()"),
@@ -67,7 +68,7 @@ object ForkCheck {
         "damien/nodeworks/screen/InventoryTerminalScreen" to
             listOf("craftX", "craftY", "craftingCollapsed", "computeLayout()", "init()", "extractBackground()", "extractRenderState()", "mouseClicked()", "mouseScrolled()", "keyPressed()", "charTyped()",
                 "repo", "layout", "gridX", "gridY", "scrollOffset", "searchBox", "searchW", "playerMainGrid", "playerHotbarGrid", "channelPicker", "channelBtnX",
-                "craftDialogueItemId", "onNetworkSynced()", "sideButtonTooltip()", "mouseDragged()", "mouseReleased()", "getCraftSlotAt()", "isCraftOutputAt()"),
+                "craftDialogueItemId", "onNetworkSynced()", "sideButtonTooltip()", "mouseDragged()", "mouseReleased()", "getCraftSlotAt()", "isCraftOutputAt()", "getMAX_PINNED()", "handleDropAtCursor()"),
         "damien/nodeworks/screen/InventoryRepo" to listOf("entries", "viewDirty", "matchesKindMode()", "matchesSearch()"),
         "damien/nodeworks/screen/widget/ScrollableCountField" to listOf("mouseScrolled()", "getCurrentValue()", "setCurrentValue()"),
         "damien/nodeworks/screen/NodeSideScreen" to listOf("mouseClicked()"),

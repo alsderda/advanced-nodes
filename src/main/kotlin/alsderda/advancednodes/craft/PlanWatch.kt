@@ -16,6 +16,8 @@ class PlanWatch private constructor(plan: CraftPlan) {
 
         fun on(plan: CraftPlan): PlanWatch = PlanWatch(plan).also { watches += it }
 
+        fun isWatched(plan: CraftPlan): Boolean = watches.any { it.plan === plan }
+
         /** From the CPU, once it made all of [plan]. */
         @JvmStatic
         fun completed(plan: CraftPlan) {
