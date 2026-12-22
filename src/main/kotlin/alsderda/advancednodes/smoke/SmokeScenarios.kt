@@ -247,12 +247,21 @@ object SmokeScenarios {
                 && ItemStack(Items.STONE_PICKAXE).isCorrectToolForDrops(state) && pick.isCorrectToolForDrops(state))
             check("$block matches original mining speed", state.getDestroyProgress(player, level, pos) ==
                 original.defaultBlockState().getDestroyProgress(player, level, pos))
-            check("$block breaks in survival", player.gameMode.destroyBlock(pos))
-            val drops = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity::class.java,
-                net.minecraft.world.phys.AABB(pos).inflate(1.0))
-            check("$block drops exactly one copy", drops.singleOrNull()?.item?.let {
+            // Seen as they spawn: a new world's chunk may not show its entities yet.
+            val drops = ArrayList<ItemStack>()
+            val listener = java.util.function.Consumer<net.neoforged.neoforge.event.entity.EntityJoinLevelEvent> { event ->
+                (event.entity as? net.minecraft.world.entity.item.ItemEntity)?.let { drops += it.item.copy() }
+            }
+            val bus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS
+            bus.addListener(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent::class.java, listener)
+            try {
+                check("$block breaks in survival", player.gameMode.destroyBlock(pos))
+            } finally {
+                bus.unregister(listener)
+            }
+            check("$block drops exactly one copy", drops.singleOrNull()?.let {
                 it.item === block.asItem() && it.count == 1
-            } == true) { drops.map { it.item } }
+            } == true) { drops }
         }
     }
 
