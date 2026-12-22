@@ -14,12 +14,18 @@ import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.NodeBlock
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.CardChannel
+import damien.nodeworks.card.TransferCard
+import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.NodeSideScreenHandler
+import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.nbt.NbtOps
+import net.minecraft.nbt.TagParser
+import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.Container
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.inventory.ContainerLevelAccess
@@ -28,6 +34,7 @@ import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.Blocks
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 
 /** Where add-on cards fit, and the Advanced Transfer Card in a running network. */
@@ -35,7 +42,7 @@ internal object TransferChecks {
 
     private val UP_SLOT = Direction.UP.ordinal * NodeBlockEntity.SLOTS_PER_SIDE
 
-    private fun entry(slot: Int, item: Item, amount: Int) = TransferSettings.Entry(slot, ItemStackTemplate(item), amount)
+    private fun entry(item: Item, amount: Int) = TransferSettings.Entry(ItemStackTemplate(item), amount)
 
     fun card(settings: TransferSettings): ItemStack = ItemStack(AnItems.ADVANCED_TRANSFER_CARD).also { TransferSettings.set(it, settings) }
 
@@ -74,13 +81,13 @@ internal object TransferChecks {
         player.containerMenu = NodeSideScreenHandler(91, player.inventory, net.node, Direction.UP, net.nodePos, ContainerLevelAccess.create(level, net.nodePos))
         check("an Advanced Transfer Card opens in place", NodeCardEdit.begin(player, 91, UP_SLOT) != null)
         val menu = AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, 92, player.inventory, InteractionHand.MAIN_HAND, TransferCardOpenData(TransferSettings(), -1, null))
-        val wild = TransferSettings(TransferMode.STOCK, true, 999_999, null, listOf(entry(3, PLANKS, 50_000), entry(3, LOG, 1), entry(77, LOG, -5)))
+        val wild = TransferSettings(TransferMode.STOCK, true, 999_999, null, redstone = 9, entries = listOf(entry(PLANKS, 50_000), entry(LOG, -5)) + List(40) { entry(LOG, 1) })
         menu.apply(player, wild, DyeColor.RED.id)
         menu.removed(player)
         player.containerMenu = player.inventoryMenu
         val saved = net.node.getStack(Direction.UP, 0)
         check("its settings are saved in range", TransferSettings.of(saved) ==
-            TransferSettings(TransferMode.STOCK, true, TransferSettings.MAX_INTERVAL, null, listOf(entry(3, PLANKS, TransferSettings.MAX_AMOUNT))) &&
+            TransferSettings(TransferMode.STOCK, true, TransferSettings.MAX_INTERVAL, null, redstone = 2, entries = listOf(entry(PLANKS, TransferSettings.MAX_AMOUNT)) + List(TransferSettings.MAX_RULES - 1) { entry(LOG, 1) }) &&
             CardChannel.get(saved) == DyeColor.RED) { TransferSettings.of(saved) }
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val reread = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, saved).getOrThrow()).getOrThrow()
@@ -92,23 +99,25 @@ internal object TransferChecks {
     private fun moves(net: LiveNetwork) {
         net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 64))
         net.storage.setItem(1, ItemStack(Items.DIRT, 64))
-        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.STOCK, interval = 1, entries = listOf(entry(0, Items.COBBLESTONE, 10)))))
+        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.STOCK, interval = 1, entries = listOf(entry(Items.COBBLESTONE, 10)))))
         check("stock brings the set amount", net.runUntil(40) { net.target.count(Items.COBBLESTONE) >= 10 })
         net.run(30)
         check("stock stops at the set amount", net.target.count(Items.COBBLESTONE) == 10 && net.storage.count(Items.COBBLESTONE) == 54) { net.target.count(Items.COBBLESTONE) }
 
-        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(entry(0, Items.COBBLESTONE, 1)))))
+        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(entry(Items.COBBLESTONE, 1)))))
         check("insert brings all of the listed item", net.runUntil(40) { net.target.count(Items.COBBLESTONE) == 64 })
         check("insert leaves other items", net.storage.count(Items.DIRT) == 64 && net.target.count(Items.DIRT) == 0)
 
         net.target.setItem(5, ItemStack(Items.DIAMOND, 3))
-        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.EXTRACT, interval = 1, entries = listOf(entry(0, Items.DIAMOND, 1)))))
+        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.EXTRACT, interval = 1, entries = listOf(entry(Items.DIAMOND, 1)))))
         check("extract takes the listed item", net.runUntil(40) { net.storage.count(Items.DIAMOND) == 3 })
         check("extract leaves other items", net.target.count(Items.COBBLESTONE) == 64)
         net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.EXTRACT, interval = 1)))
         check("extract without items takes everything", net.runUntil(40) { net.target.isEmpty && net.storage.count(Items.COBBLESTONE) == 64 })
 
-        val blue = card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(entry(0, Items.DIRT, 1))))
+        rules(net)
+
+        val blue = card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(entry(Items.DIRT, 1))))
         CardChannel.set(blue, DyeColor.BLUE)
         net.node.setStack(Direction.UP, 0, blue)
         net.run(20)
@@ -117,9 +126,85 @@ internal object TransferChecks {
         net.storage.clearContent()
     }
 
+    /** Tags and patterns in place of an item. */
+    private fun rules(net: LiveNetwork) {
+        fun rule(rule: String, amount: Int) = TransferSettings.Entry(rule, amount)
+        fun set(mode: TransferMode, vararg entries: TransferSettings.Entry) =
+            net.node.setStack(Direction.UP, 0, card(TransferSettings(mode, interval = 1, entries = entries.toList())))
+        fun logs(c: Container) = c.count(Items.OAK_LOG) + c.count(Items.BIRCH_LOG)
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.OAK_LOG, 6))
+        net.storage.setItem(1, ItemStack(Items.BIRCH_LOG, 20))
+        net.storage.setItem(2, ItemStack(Items.DIRT, 64))
+        set(TransferMode.STOCK, rule("#minecraft:logs", 10))
+        net.run(40)
+        check("a tag stocks its items together", logs(net.target) == 10 && logs(net.storage) == 16 && net.target.count(Items.DIRT) == 0) { "${logs(net.target)} logs" }
+        set(TransferMode.INSERT, rule("#minecraft:logs", 1))
+        check("insert brings everything in a tag", net.runUntil(40) { logs(net.target) == 26 } && net.target.count(Items.DIRT) == 0)
+        net.target.setItem(20, ItemStack(Items.DIAMOND, 3))
+        set(TransferMode.EXTRACT, rule("#minecraft:logs", 1), rule("#not a tag", 1))
+        check("extract takes everything in a tag", net.runUntil(40) { logs(net.storage) == 26 })
+        net.run(20)
+        check("extract leaves what isn't in the tag", net.target.count(Items.DIAMOND) == 3)
+        set(TransferMode.EXTRACT, rule("minecraft:*", 1))
+        check("a pattern works too", net.runUntil(40) { net.target.isEmpty })
+
+        // The options of the chests. The signal comes from a block on the node's free side.
+        val signal = net.nodePos.south()
+        val coal = ItemStack(Items.COAL, 4)
+        fun powered(on: Boolean) = SmokeScenarios.place(net.level, signal, (if (on) Blocks.REDSTONE_BLOCK else Blocks.AIR).defaultBlockState())
+        net.storage.clearContent()
+        net.target.setItem(0, coal.copy())
+        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.EXTRACT, interval = 1, redstone = 2)))
+        net.run(20)
+        check("Active High waits for a signal", net.target.count(Items.COAL) == 4)
+        powered(true)
+        check("Active High runs with one", net.runUntil(40) { net.storage.count(Items.COAL) == 4 })
+        net.target.setItem(0, coal.copy())
+        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.EXTRACT, interval = 1, redstone = 1)))
+        net.run(20)
+        check("Active Low waits while there is a signal", net.target.count(Items.COAL) == 4)
+        powered(false)
+        check("Active Low runs without one", net.runUntil(40) { net.storage.count(Items.COAL) == 8 })
+
+        val second = net.origin.east().below()
+        SmokeScenarios.place(net.level, second, Blocks.BARREL.defaultBlockState())
+        val firstNode = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        firstNode.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        val other = net.level.getBlockEntity(second) as Container
+        net.storage.clearContent()
+        net.target.setItem(0, ItemStack(Items.COAL, 32))
+        net.run(TransferCard.SNAPSHOT_MAX_AGE_TICKS.toInt() + 5)
+        net.storage.clearContent()
+        other.clearContent()
+        net.target.setItem(0, ItemStack(Items.COAL, 32))
+        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.EXTRACT, interval = 1, roundRobin = true)))
+        net.runUntil(40) { net.target.isEmpty }
+        check("round-robin spreads a stack over the Storage Cards", net.storage.count(Items.COAL) == 16 && other.count(Items.COAL) == 16) {
+            "${net.storage.count(Items.COAL)} and ${other.count(Items.COAL)}"
+        }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        other.clearContent()
+        net.level.removeBlock(second, false)
+
+        val ops = net.level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
+        val old = TagParser.parseCompoundFully("{mode:STOCK,entries:[{slot:4,item:{id:\"minecraft:oak_log\"},amount:7}]}")
+        check("a card saved with item slots keeps its items", TransferSettings.CODEC.parse(ops, old).getOrThrow() ==
+            TransferSettings(TransferMode.STOCK, entries = listOf(entry(Items.OAK_LOG, 7))))
+        val mixed = TransferSettings(redstone = 1, roundRobin = true, entries = listOf(entry(LOG, 5), rule("#minecraft:logs", 7)))
+        val saved = TransferSettings.CODEC.parse(ops, TransferSettings.CODEC.encodeStart(ops, mixed).getOrThrow()).getOrThrow()
+        val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), net.level.registryAccess())
+        TransferSettings.STREAM_CODEC.encode(buf, mixed)
+        check("a tag survives saving and sending", saved == mixed && TransferSettings.STREAM_CODEC.decode(buf) == mixed) { saved }
+        check("an empty or endless rule is dropped", TransferSettings(entries = listOf(rule("  ", 1), rule("x".repeat(300), 1))).sane().entries.isEmpty())
+        net.storage.clearContent()
+        net.storage.setItem(1, ItemStack(Items.DIRT, 64))
+    }
+
     private fun crafts(net: LiveNetwork) {
         net.storage.setItem(0, ItemStack(LOG, 16))
-        val stock = TransferSettings(TransferMode.STOCK, interval = 1, entries = listOf(entry(0, PLANKS, 10)))
+        val stock = TransferSettings(TransferMode.STOCK, interval = 1, entries = listOf(entry(PLANKS, 10)))
         net.node.setStack(Direction.UP, 0, card(stock))
         net.run(30)
         check("without crafting nothing is ordered", net.storage.count(LOG) == 16 && net.node.runtime(Direction.UP, 0)?.problem() == null)

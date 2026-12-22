@@ -54,6 +54,9 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     /** Add the widgets, called whenever the screen is laid out. */
     protected abstract fun build()
 
+    protected open fun drawFrame(graphics: GuiGraphicsExtractor) =
+        NineSlice.WINDOW_FRAME.draw(graphics, leftPos, topPos, imageWidth, imageHeight)
+
     /** Draw behind the slots, inside the window frame and title bar. */
     protected abstract fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int)
 
@@ -98,7 +101,7 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.extractBackground(graphics, mouseX, mouseY, partialTick)
         tooltip = emptyList()
-        NineSlice.WINDOW_FRAME.draw(graphics, leftPos, topPos, imageWidth, imageHeight)
+        drawFrame(graphics)
         NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TITLE_H)
         // Every element is compared with all before it in its stratum, and the window is many tiles.
         graphics.nextStratum()
@@ -106,14 +109,21 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     }
 
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick)
+        // What a list lies over neither lights up nor shows its tooltip. A held item is drawn at
+        // the mouse there, so it keeps the real one.
+        val hidden = covered(mouseX, mouseY)
+        if (hidden && menu.carried.isEmpty) super.extractRenderState(graphics, -1, -1, partialTick)
+        else super.extractRenderState(graphics, mouseX, mouseY, partialTick)
         drawOver(graphics, mouseX, mouseY)
         for (p in channelPickers) p.renderOverlay(graphics, mouseX, mouseY)
         for (p in facePickers) p.renderOverlay(graphics, mouseX, mouseY)
-        if (pickerOpen()) return
+        if (pickerOpen() || hidden) return
         tips.firstOrNull { (w, _) -> w.visible && mouseX in w.x until w.x + w.width && mouseY in w.y until w.y + w.height }?.let { tooltip(it.second()) }
         if (tooltip.isNotEmpty()) graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY)
     }
+
+    /** Whether something drawn by [drawOver] is under the mouse. */
+    protected open fun covered(mouseX: Int, mouseY: Int): Boolean = false
 
     /** Draw over widgets and slots. */
     protected open fun drawOver(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {}

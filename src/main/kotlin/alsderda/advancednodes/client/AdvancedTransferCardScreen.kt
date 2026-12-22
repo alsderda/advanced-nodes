@@ -1,60 +1,108 @@
 package alsderda.advancednodes.client
 
-import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.network.SetTransferCardPayload
+import damien.nodeworks.card.ItemTagLookup
+import damien.nodeworks.client.RegistryIdCache
 import damien.nodeworks.compat.buttonNum
-import damien.nodeworks.compat.hasControlDownCompat
+import damien.nodeworks.compat.drawString
 import damien.nodeworks.compat.hasShiftDownCompat
 import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
 import damien.nodeworks.compat.renderItem
-import damien.nodeworks.compat.renderItemDecorations
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.ChannelPickerWidget
 import damien.nodeworks.screen.widget.FacePickerWidget
+import damien.nodeworks.screen.widget.FilterRuleIcons
+import damien.nodeworks.screen.widget.RedstoneCycleButton
 import damien.nodeworks.screen.widget.ScrollableCountField
+import damien.nodeworks.script.FilterRule
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.components.events.GuiEventListener
+import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
+import net.minecraft.client.renderer.Rect2i
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.DyeColor
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 
 /**
- * Settings of an Advanced Transfer Card: the mode, where missing items come from, nine item
- * slots with an amount each, and the channel, block side and interval. The item slots only
- * show items: click with one in hand or shift-click it below to add it, click it to edit
- * its amount, right-click to take it off.
+ * Settings of an Advanced Transfer Card, laid out as Nodeworks' Export Chest: a strip with
+ * channel, side, redstone and ticks, the list of rules, and the player's inventory in a panel
+ * of its own. Above them the mode with its option, and in the list an amount where it counts.
  */
 class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inventory, title: Component) :
     AnScreen<AdvancedTransferCardMenu>(menu, inventory, title, WIDTH, HEIGHT) {
 
     companion object {
-        private const val WIDTH = 178
-        private const val HEIGHT = AdvancedTransferCardMenu.INVENTORY_Y + 4 * 18 + 4 + 7
-        private const val PAD = 7
-        private const val MODE_Y = 24
-        private const val MODE_W = 54
-        private const val SOURCE_Y = 43
-        private const val ITEMS_Y = 63
-        private const val ROW_Y = 87
-        private const val ROW2_Y = 107
-        private const val STATUS_Y = 128
+        private const val WIDTH = 220
+        private const val PAD = 8
+        private const val MODE_Y = 23
+        private const val MODE_W = 42
+        private const val OPTION_X = PAD + 3 * (MODE_W + 1) + 3
+        private const val STRIP_Y = 43
+        private const val STEP_W = 14
+        private const val TICKS_W = 30
+
+        // The rule list, as the Export Chest's.
+        private const val LIST_X = 4
+        private const val LIST_Y = 63
+        private const val LIST_W = WIDTH - 2 * LIST_X
+        private const val LIST_PAD = 2
+        private const val ROW_H = 18
+        private const val ROWS = 3
+        private const val LIST_H = ROWS * ROW_H + 2 * LIST_PAD
+        private const val ICON = 16
+        private const val DELETE = 11
+        private const val AMOUNT_W = 34
+        private const val ADD_W = 80
+        private const val ADD_Y = LIST_Y + LIST_H + 2
+
+        private const val TOP_H = ADD_Y + 14 + 4
+        private const val INVENTORY_PANEL_Y = TOP_H + 2
+        private const val HEIGHT = INVENTORY_PANEL_Y + 96
+        /** The amount a typed rule starts with. */
+        private const val TYPED_AMOUNT = 64
+        private const val ON = 0xFF80FF80.toInt()
+        private const val DIMMED = 0x80000000.toInt()
     }
+
+    /** A line of the list, blank while it waits to be typed. */
+    private class Row(var text: String, var amount: Int)
+
+    /** The widgets of a line on screen. */
+    private class Shown(val row: Row, val box: EditBox, val amount: ScrollableCountField)
 
     private var settings = menu.data.settings
     private var channel = menu.data.channel
     private val problem: String? = menu.data.problem?.string
-    private var selected = settings.entries.firstOrNull()?.slot ?: -1
-    private var amountField: ScrollableCountField? = null
+    private val registries get() = Minecraft.getInstance().level!!.registryAccess()
+    private val rows: MutableList<Row> = settings.entries.map { e ->
+        Row(e.item?.let { FilterRule.format(it.create(), registries) } ?: e.rule, e.amount)
+    }.toMutableList()
+    private var shown: List<Shown> = emptyList()
+    private val list = ScrollPane(ROW_H)
+    override val panes = listOf(list)
+    private var redstone: RedstoneCycleButton? = null
 
-    private val usesAmounts get() = settings.mode == TransferMode.STOCK || (settings.mode == TransferMode.INSERT && settings.craft)
+    private val suggestions = TagDropdown(
+        font, header = { suggestionHeader() }, box = { focusedRule()?.box },
+        suggest = { _, typed -> suggest(typed) }, onPick = { setFocused(null) },
+    )
+
+    private fun focusedRule(): Shown? = focused?.let { f -> shown.firstOrNull { it.box === f } }
 
     private fun change(next: TransferSettings) {
         if (next == settings) return
@@ -64,151 +112,345 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     private fun send() = PlatformServices.clientNetworking.sendToServer(SetTransferCardPayload(menu.containerId, settings, channel))
 
-    private fun entry(slot: Int) = settings.entries.firstOrNull { it.slot == slot }
+    /** Takes over the list, with what is typed. */
+    private fun commit() {
+        for (s in shown) s.row.text = s.box.value
+        change(settings.copy(entries = rows.filter { it.text.isNotBlank() }.map { row ->
+            itemOf(row.text)?.let { TransferSettings.Entry(ItemStackTemplate.fromNonEmptyStack(it), row.amount) }
+                ?: TransferSettings.Entry(row.text.trim(), row.amount)
+        }))
+    }
 
-    private fun put(slot: Int, entry: TransferSettings.Entry?) =
-        change(settings.copy(entries = (settings.entries.filter { it.slot != slot } + listOfNotNull(entry)).sortedBy { it.slot }))
+    /** The one item [text] names, null for a tag, a pattern or an unknown item. */
+    private fun itemOf(text: String): ItemStack? {
+        val rule = FilterRule.parse(text.trim(), registries) as? FilterRule.Item ?: return null
+        val item = Identifier.tryParse(rule.itemId)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return null
+        val stack = ItemStack(item)
+        rule.componentsPatch?.let(stack::applyComponents)
+        return stack.takeIf { !it.isEmpty }
+    }
+
+    private fun matchesNothing(text: String): Boolean = text.isNotBlank() &&
+        FilterRule.parse(text.trim(), registries) !is FilterRule.Any && FilterRuleIcons.exampleStack(text.trim(), registries).isEmpty
+
+    /** Stock keeps an amount of everything. A craft needs one for items, a tag or pattern doesn't say what to craft. */
+    private fun showsAmount(text: String) =
+        settings.mode == TransferMode.STOCK || (settings.mode == TransferMode.INSERT && settings.craft && itemOf(text) != null)
+
+    // ---- Suggestions ----
+
+    /** With an item in the field its own tags, otherwise all ids and tags with the typed text. */
+    private fun suggest(typed: String): List<String> {
+        ownItem(typed)?.let { item -> return ItemTagLookup.tagsOf(item).sorted().map { "#$it" } }
+        val ids = RegistryIdCache.get()
+        return FilterSuggestions.of(ids.itemIds, ids.itemTags, typed)
+    }
+
+    /** The item that was in the field before it was clicked. */
+    private fun ownItem(typed: String): Item? = focusedRule()?.takeIf { it.row.text == typed }?.let { itemOf(typed)?.item }
+
+    private fun suggestionHeader(): String {
+        val typed = focusedRule()?.box?.value.orEmpty()
+        val item = ownItem(typed) ?: return if (typed.isBlank() || typed.startsWith("#")) "Tags" else "Items and tags"
+        return "Tags of ${ItemStack(item).hoverName.string}"
+    }
+
+    // ---- The list ----
+
+    private fun showRow(index: Int) {
+        if (index < list.first) list.first = index
+        if (index >= list.first + ROWS) list.first = index - ROWS + 1
+    }
+
+    private fun addRow(row: Row) {
+        rows.add(row)
+        list.rows = rows.size
+        showRow(rows.size - 1)
+    }
+
+    /** Where JEI may drop an item, null once the list is full. */
+    fun dropArea(): Rect2i? = if (rows.size >= TransferSettings.MAX_RULES && rows.none { it.text.isBlank() }) null
+        else Rect2i(list.x, list.y, list.w, list.h)
+
+    /** Lists an item, in the first blank line if there is one. */
+    fun drop(stack: ItemStack) {
+        commit()
+        val text = FilterRule.format(stack, registries)
+        val there = rows.indexOfFirst { it.text == text }
+        val blank = rows.indexOfFirst { it.text.isBlank() }
+        when {
+            there >= 0 -> showRow(there)
+            blank >= 0 -> { fill(rows[blank], stack); showRow(blank) }
+            rows.size < TransferSettings.MAX_RULES -> addRow(Row(text, stack.count))
+        }
+        relist()
+    }
+
+    private fun fill(row: Row, stack: ItemStack) {
+        row.text = FilterRule.format(stack, registries)
+        row.amount = stack.count
+    }
+
+    /** Shows [rows] after they changed other than by typing. */
+    private fun relist() {
+        shown = emptyList()
+        commit()
+        rebuildWidgets()
+    }
+
+    /** Takes over what was typed once the field is left. */
+    override fun setFocused(focused: GuiEventListener?) {
+        val before = this.focused
+        super.setFocused(focused)
+        if (before === focused) return
+        if (shown.any { it.box === before }) commit()
+        focusedRule()?.let {
+            // All selected, so typing replaces it.
+            it.box.moveCursorToEnd(false)
+            it.box.setHighlightPos(0)
+            suggestions.typed()
+        }
+    }
+
+    // ---- Layout ----
 
     override fun build() {
         TransferMode.entries.forEachIndexed { i, mode ->
             add(ChoiceButton(leftPos + PAD + i * (MODE_W + 1), topPos + MODE_Y, MODE_W, 16, mode.title, settings.mode == mode) {
                 change(settings.copy(mode = mode))
-                rebuild()
+                rebuildWidgets()
             }) {
                 when (mode) {
                     TransferMode.INSERT -> listOf("Insert", "Network to block, as much as fits")
                     TransferMode.EXTRACT -> listOf("Extract", "Block to network")
-                    TransferMode.STOCK -> listOf("Stock", "Keep an amount of each item in the block")
+                    TransferMode.STOCK -> listOf("Stock", "Keep an amount of each rule in the block")
                 }
             }
         }
-        if (settings.mode != TransferMode.EXTRACT) {
-            add(ChoiceButton(leftPos + PAD, topPos + SOURCE_Y, 3 * MODE_W + 2, 16, if (settings.craft) "Storage, craft what is missing" else "Only from storage", settings.craft) {
+        val optionW = WIDTH - PAD - OPTION_X
+        if (settings.mode == TransferMode.EXTRACT) {
+            add(ChoiceButton(leftPos + OPTION_X, topPos + MODE_Y, optionW, 16, "Round-robin", settings.roundRobin, ON) {
+                change(settings.copy(roundRobin = !settings.roundRobin))
+                rebuildWidgets()
+            }) { listOf("Round-robin: ${if (settings.roundRobin) "On" else "Off"}", "Spreads items across Storage Cards.", "Click to toggle.") }
+        } else {
+            add(ChoiceButton(leftPos + OPTION_X, topPos + MODE_Y, optionW, 16, "Craft missing", settings.craft, ON) {
                 change(settings.copy(craft = !settings.craft))
-                rebuild()
+                rebuildWidgets()
             }) {
-                if (settings.craft) listOf("Requests crafts", "Items missing in storage are ordered", "from the network's Crafting CPUs. Click to change.")
-                else listOf("Uses items from storage", "Click to also request crafts for missing items.")
+                if (settings.craft) listOf("Craft missing: On", "Items missing in storage are ordered", "from the network's Crafting CPUs.", "Tags and patterns only use storage.", "Click to toggle.")
+                else listOf("Craft missing: Off", "Only uses items from storage.", "Click to toggle.")
             }
         }
 
         val color = (ChannelFilter.fromNbtInt(channel) as? ChannelFilter.Color)?.color
-        add(ChannelPickerWidget(leftPos + PAD + 46, topPos + ROW_Y, color ?: DyeColor.WHITE, canBeNone = true, initialIsNone = color == null,
+        add(ChannelPickerWidget(leftPos + PAD, topPos + STRIP_Y, color ?: DyeColor.WHITE, canBeNone = true, initialIsNone = color == null,
             tooltipPrefix = "Storage Cards to use") { picked ->
             channel = (picked?.let { ChannelFilter.Color(it) } ?: ChannelFilter.All).toNbtInt()
             send()
         })
-        add(FacePickerWidget(leftPos + PAD + 118, topPos + ROW_Y, settings.face) { change(settings.copy(face = it)) }) {
+        add(FacePickerWidget(leftPos + PAD + 20, topPos + STRIP_Y, settings.face) { change(settings.copy(face = it)) }) {
             listOf("Block side: ${settings.face?.displayName ?: "the one the card touches"}", "Click to change")
         }
-        add(ScrollableCountField(font, leftPos + PAD + 34, topPos + ROW2_Y, 28, 14, settings.interval) { change(settings.copy(interval = it)) }.also {
+        redstone = add(RedstoneCycleButton(leftPos + PAD + 40, topPos + STRIP_Y, settings.redstone) { change(settings.copy(redstone = it)) })
+
+        val plusX = WIDTH - PAD - STEP_W
+        val ticksX = plusX - 2 - TICKS_W
+        val ticks = add(ScrollableCountField(font, leftPos + ticksX, topPos + STRIP_Y + 1, TICKS_W, 14, settings.interval) { change(settings.copy(interval = it)) }.also {
             it.setValueBounds(1, TransferSettings.MAX_INTERVAL)
         }) { listOf("Ticks between runs", "An idle card waits up to four times as long") }
+        fun step(by: Int) = ticks.setCurrentValue(ticks.currentValue + if (hasShiftDownCompat()) 5 * by else by)
+        add(ChoiceButton(leftPos + ticksX - 2 - STEP_W, topPos + STRIP_Y + 1, STEP_W, STEP_W, "-") { step(-1) })
+        add(ChoiceButton(leftPos + plusX, topPos + STRIP_Y + 1, STEP_W, STEP_W, "+") { step(1) })
 
-        amountField = null
-        val chosen = entry(selected)
-        if (usesAmounts && chosen != null) {
-            amountField = add(ScrollableCountField(font, leftPos + PAD + 132, topPos + ROW2_Y, 32, 14, chosen.amount) { n ->
-                entry(selected)?.let { put(selected, it.copy(amount = n)) }
-            }.also { it.setValueBounds(1, TransferSettings.MAX_AMOUNT) }) {
-                listOf(if (settings.mode == TransferMode.STOCK) "Keep this many in the block" else "Craft this many at a time", "Scroll to change, Shift 10, Ctrl 64")
+        list.place(leftPos + LIST_X + LIST_PAD, topPos + LIST_Y + LIST_PAD, LIST_W - 2 * LIST_PAD, ROWS)
+        list.rows = rows.size
+        val now = ArrayList<Shown>()
+        list.forEachShown { i, y ->
+            val row = rows[i]
+            val box = EditBox(font, list.x + ICON + 4, y + 2, 10, 12, Component.literal("Rule"))
+            box.setMaxLength(TransferSettings.MAX_RULE_LENGTH)
+            box.setHint(Component.literal("item id / tag / pattern").withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
+            box.value = row.text
+            box.moveCursorToStart(false)
+            box.setResponder { suggestions.typed() }
+            val amount = ScrollableCountField(font, deleteX() - 3 - AMOUNT_W, y + 2, AMOUNT_W, 12, row.amount) { row.amount = it; commit() }
+            amount.setValueBounds(1, TransferSettings.MAX_AMOUNT)
+            add(box)
+            add(amount) {
+                listOfNotNull(
+                    if (settings.mode == TransferMode.STOCK) "Keep this many in the block" else "Craft this many at a time",
+                    if (settings.mode == TransferMode.STOCK && itemOf(row.text) == null) "All items the rule matches count together" else null,
+                    "Scroll to change, Shift 10, Ctrl 64",
+                )
             }
+            now += Shown(row, box, amount)
+        }
+        shown = now
+        fitRows()
+
+        val full = rows.size >= TransferSettings.MAX_RULES
+        add(ChoiceButton(leftPos + (WIDTH - ADD_W) / 2, topPos + ADD_Y, ADD_W, 14, if (full) "Rule list full" else "+ Add rule") {
+            commit()
+            addRow(Row("", TYPED_AMOUNT))
+            relist()
+        }.also { it.active = !full }) {
+            listOf("Rules", "minecraft:stick - one item", "#minecraft:logs - an item tag", "minecraft:* - everything from a mod", "/^.*_ore$/ - a regex",
+                "Items can also be dragged onto the list or shift-clicked below.")
         }
     }
 
-    private fun rebuild() = rebuildWidgets()
+    private fun deleteX() = list.x + list.w - DELETE - 2
+
+    /** The amount comes and goes with the mode and with what is typed, the text gets the rest. */
+    private fun fitRows() {
+        for (s in shown) {
+            s.amount.visible = showsAmount(s.box.value)
+            s.box.setWidth((if (s.amount.visible) s.amount.x else deleteX()) - 3 - s.box.x)
+            s.box.setTextColor(if (matchesNothing(s.box.value) && focused !== s.box) PROBLEM else WHITE)
+        }
+    }
+
+    // ---- Drawing ----
+
+    override fun drawFrame(graphics: GuiGraphicsExtractor) {
+        NineSlice.WINDOW_FRAME.draw(graphics, leftPos, topPos, WIDTH, TOP_H)
+        NineSlice.WINDOW_FRAME.draw(graphics, leftPos, topPos + INVENTORY_PANEL_Y, WIDTH, HEIGHT - INVENTORY_PANEL_Y)
+    }
 
     override fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
-        if (settings.mode == TransferMode.EXTRACT) {
-            label(graphics, if (settings.entries.isEmpty()) "Extracts everything" else "Extracts only these items:", PAD + 1, SOURCE_Y + 5)
+        fitRows()
+        label(graphics, "Ticks:", WIDTH - PAD - 2 * STEP_W - TICKS_W - 8 - font.width("Ticks:"), STRIP_Y + 4)
+
+        NineSlice.PANEL_INSET.draw(graphics, leftPos + LIST_X, topPos + LIST_Y, LIST_W, LIST_H)
+        for (i in 0 until ROWS) {
+            val y = list.y + i * ROW_H
+            (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).draw(graphics, list.x, y, list.w, ROW_H)
+            if (i < ROWS - 1) NineSlice.SEPARATOR.draw(graphics, list.x, y + ROW_H - 2, list.w, 3)
         }
-        NineSlice.drawSlotGrid(graphics, leftPos + PAD, topPos + ITEMS_Y, TransferSettings.SLOTS, 1)
-        for (e in settings.entries) {
-            val x = leftPos + PAD + e.slot * 18 + 1
-            val y = topPos + ITEMS_Y + 1
-            val stack = e.item.create()
-            graphics.renderItem(stack, x, y)
-            if (usesAmounts) graphics.renderItemDecorations(font, stack, x, y, if (e.amount >= 1000) "${e.amount / 1000}k" else e.amount.toString())
+        list.forEachShown { i, y -> drawRow(graphics, i, y, mouseX, mouseY) }
+        if (rows.isEmpty()) {
+            graphics.fill(list.x, list.y, list.x + list.w + 1, list.y + list.h, DIMMED)
+            val text = when (settings.mode) {
+                TransferMode.INSERT -> "No Rules, inserts nothing"
+                TransferMode.EXTRACT -> "No Rules, extracts everything"
+                TransferMode.STOCK -> "No Rules, stocks nothing"
+            }
+            graphics.drawString(font, text, list.x + (list.w - font.width(text)) / 2, list.y + (list.h - font.lineHeight) / 2, WHITE)
         }
-        if (usesAmounts && entry(selected) != null) outline(graphics, leftPos + PAD + selected * 18, topPos + ITEMS_Y)
-        slotAt(mouseX, mouseY)?.let { slot ->
-            val x = leftPos + PAD + slot * 18 + 1
-            graphics.fill(x, topPos + ITEMS_Y + 1, x + 16, topPos + ITEMS_Y + 17, 0x40FFFFFF)
-            val e = entry(slot)
-            if (e == null) tooltip(listOf("Item slot", "Click with an item, or shift-click one below"))
-            else tooltip(listOfNotNull(
-                (if (usesAmounts) "${e.amount} × " else "") + e.item.create().hoverName.string,
-                if (usesAmounts) "Click to edit the amount, scroll to change it" else null,
-                "Right-click to remove",
-            ))
-        }
-        label(graphics, "Channel", PAD + 1, ROW_Y + 5)
-        label(graphics, "Block side", PAD + 66, ROW_Y + 5)
-        label(graphics, "Every", PAD + 1, ROW2_Y + 4)
-        label(graphics, "ticks", PAD + 66, ROW2_Y + 4)
-        if (amountField != null) label(graphics, if (settings.mode == TransferMode.STOCK) "Keep" else "Craft", PAD + 100, ROW2_Y + 4)
-        status()?.let { (text, color) ->
-            label(graphics, fit(CraftProblems.title(text), WIDTH - 2 * PAD - 2), PAD + 1, STATUS_Y, color)
-            if (mouseY in topPos + STATUS_Y - 1..topPos + STATUS_Y + 9 && mouseX in leftPos + PAD until leftPos + WIDTH - PAD) tooltip(CraftProblems.lines(text))
+        list.drawBar(graphics, mouseX, mouseY)
+
+        // A problem takes the place of the inventory's label.
+        val labelX = AdvancedTransferCardMenu.INVENTORY_X - 1
+        val labelY = INVENTORY_PANEL_Y + 4
+        label(graphics, problem?.let { fit(CraftProblems.title(it), 9 * 18) } ?: "Inventory", labelX, labelY, if (problem == null) LABEL_GRAY else PROBLEM)
+        if (problem != null && mouseY in topPos + labelY - 1..topPos + labelY + 9 && mouseX in leftPos + labelX until leftPos + labelX + 9 * 18) {
+            tooltip(CraftProblems.lines(problem))
         }
         NineSlice.drawPlayerInventory(graphics, leftPos + AdvancedTransferCardMenu.INVENTORY_X - 1, topPos + AdvancedTransferCardMenu.INVENTORY_Y - 1)
     }
 
-    private fun status(): Pair<String, Int>? = when {
-        problem != null -> problem to PROBLEM
-        settings.mode != TransferMode.EXTRACT && settings.entries.isEmpty() -> "Moves nothing until items are set" to LABEL_GRAY
-        else -> null
+    private fun drawRow(graphics: GuiGraphicsExtractor, index: Int, y: Int, mouseX: Int, mouseY: Int) {
+        val row = shown.getOrNull(index - list.first) ?: return
+        val text = row.box.value.trim()
+        val slotX = list.x + 2
+        NineSlice.SLOT.draw(graphics, slotX, y, ICON, ICON)
+        val icon = if (text.isEmpty()) ItemStack.EMPTY else FilterRuleIcons.exampleStack(text, registries)
+        if (!icon.isEmpty) {
+            graphics.pose().pushMatrix()
+            graphics.pose().translate(slotX + 1f, y + 1f)
+            graphics.pose().scale(14 / 16f, 14 / 16f)
+            graphics.renderItem(icon, 0, 0)
+            graphics.pose().popMatrix()
+        }
+        val hover = overDelete(y, mouseX, mouseY)
+        (if (hover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, deleteX(), y + 3, DELETE, DELETE)
+        graphics.drawString(font, "x", deleteX() + (DELETE - font.width("x")) / 2 + 1, y + 4, WHITE)
+        when {
+            hover -> tooltip(listOf("Delete rule"))
+            mouseX !in list.x until list.x + list.w || mouseY !in y until y + ROW_H || text.isEmpty() -> Unit
+            focused === row.box -> Unit
+            matchesNothing(text) -> tooltip(listOf(text, "No item matches this"))
+            overIcon(y, mouseX, mouseY) -> tooltip(listOf(itemOf(text)?.hoverName?.string ?: text, "Click with an item to change it"))
+        }
     }
 
-    private fun outline(graphics: GuiGraphicsExtractor, x: Int, y: Int) {
-        val c = 0xFF7A86FF.toInt()
-        graphics.fill(x, y, x + 18, y + 1, c)
-        graphics.fill(x, y + 17, x + 18, y + 18, c)
-        graphics.fill(x, y, x + 1, y + 18, c)
-        graphics.fill(x + 17, y, x + 18, y + 18, c)
+    private fun overDelete(y: Int, mx: Int, my: Int) = mx in deleteX() until deleteX() + DELETE && my in y + 3 until y + 3 + DELETE
+
+    private fun overIcon(y: Int, mx: Int, my: Int) = mx in list.x + 2 until list.x + 2 + ICON && my in y until y + ICON
+
+    override fun covered(mouseX: Int, mouseY: Int) = suggestions.covers(mouseX, mouseY)
+
+    override fun drawOver(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        if (suggestions.isOpen) {
+            graphics.nextStratum()
+            suggestions.draw(graphics, mouseX, mouseY)
+        } else redstone?.renderTooltip(graphics, mouseX, mouseY)
     }
 
-    private fun slotAt(mx: Int, my: Int): Int? {
-        val x = mx - leftPos - PAD
-        val y = my - topPos - ITEMS_Y
-        return if (y in 0 until 18 && x in 0 until TransferSettings.SLOTS * 18) x / 18 else null
+    // ---- Input ----
+
+    /** Runs [input], with new widgets if it scrolled the list. */
+    private fun scrolling(input: () -> Boolean): Boolean {
+        val before = list.first
+        val used = input()
+        if (list.first != before) {
+            commit()
+            rebuildWidgets()
+        }
+        return used
     }
 
-    private fun set(slot: Int, stack: ItemStack) {
-        val item = ItemStackTemplate.fromNonEmptyStack(stack.copyWithCount(1))
-        // The same item twice would be served twice.
-        settings.entries.firstOrNull { it.item == item }?.let { selected = it.slot; rebuild(); return }
-        put(slot, TransferSettings.Entry(slot, item, stack.count))
-        selected = slot
-        rebuild()
-    }
+    override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean =
+        suggestions.click(event.mouseX.toInt(), event.mouseY.toInt()) || scrolling { super.mouseClicked(event, doubleClick) }
+
+    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean =
+        scrolling { super.mouseDragged(event, dragX, dragY) }
+
+    override fun mouseReleased(event: MouseButtonEvent): Boolean = suggestions.release() || super.mouseReleased(event)
+
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean =
+        suggestions.scroll(mouseX.toInt(), mouseY.toInt(), scrollY) ||
+            // The amounts lie in the list, which would take the wheel first.
+            shown.any { it.amount.visible && it.amount.mouseScrolled(mouseX, mouseY, scrollX, scrollY) } ||
+            scrolling { super.mouseScrolled(mouseX, mouseY, scrollX, scrollY) }
+
+    override fun keyPressed(event: KeyEvent): Boolean =
+        (focusedRule() != null && suggestions.key(event.key)) || super.keyPressed(event)
 
     override fun panelClicked(event: MouseButtonEvent): Boolean {
-        // Shift-clicking an item below adds it to the first free slot, the item stays where it is.
+        // Shift-clicking an item below lists it, the item stays where it is.
         val below = hoveredSlot
         if (hasShiftDownCompat() && below != null) {
-            val free = (0 until TransferSettings.SLOTS).firstOrNull { entry(it) == null }
-            if (below.hasItem() && free != null) set(free, below.item)
+            if (below.hasItem() && dropArea() != null) drop(below.item)
             return true
         }
-        val slot = slotAt(event.mouseX.toInt(), event.mouseY.toInt()) ?: return false
-        click()
-        val carried = menu.carried
+        val mx = event.mouseX.toInt()
+        val my = event.mouseY.toInt()
+        if (mx !in list.x until list.x + list.w || my !in list.y until list.y + list.h) return false
+        val index = list.rowAt(mx, my)
+        val y = index?.let { list.y + (it - list.first) * ROW_H } ?: 0
+        val held = menu.carried.let { if (event.buttonNum == 1 && !it.isEmpty) it.copyWithCount(1) else it }
         when {
-            !carried.isEmpty -> set(slot, if (event.buttonNum == 1) carried.copyWithCount(1) else carried)
-            event.buttonNum == 1 -> { put(slot, null); rebuild() }
-            entry(slot) != null -> { selected = slot; rebuild() }
+            index != null && overDelete(y, mx, my) -> {
+                commit()
+                rows.removeAt(index)
+                relist()
+            }
+            held.isEmpty -> return false
+            index != null && overIcon(y, mx, my) -> {
+                commit()
+                fill(rows[index], held)
+                relist()
+            }
+            dropArea() != null -> drop(held)
         }
+        click()
         return true
     }
 
-    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
-        val e = slotAt(mouseX.toInt(), mouseY.toInt())?.let { entry(it) }
-        if (e == null || !usesAmounts) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
-        val step = if (hasControlDownCompat()) 64 else if (hasShiftDownCompat()) 10 else 1
-        val amount = (e.amount + if (scrollY > 0) step else -step).coerceIn(1, TransferSettings.MAX_AMOUNT)
-        if (e.slot == selected) amountField?.setCurrentValue(amount)
-        put(e.slot, e.copy(amount = amount))
-        return true
+    override fun onClose() {
+        setFocused(null)
+        super.onClose()
     }
 }

@@ -4,14 +4,19 @@ import alsderda.advancednodes.AdvancedNodes
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import damien.nodeworks.screen.widget.RelDir
+import damien.nodeworks.script.FilterRule
+import damien.nodeworks.script.matches
+import net.minecraft.core.HolderLookup
 import net.minecraft.core.component.DataComponentType
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.Registry
 import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.chat.Component
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.resources.Identifier
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
+import java.util.Optional
 
 enum class TransferMode(val title: String) {
     /** Network to block, as much as fits. */
@@ -30,25 +35,46 @@ data class TransferSettings(
     val interval: Int = DEFAULT_INTERVAL,
     /** The side of the block to use, null for the one the card touches. */
     val face: RelDir? = null,
-    /** By slot of the settings screen, so gaps stay where the player left them. */
+    /** 0 ignored, 1 only without a signal, 2 only with one, as on Nodeworks' chests. */
+    val redstone: Int = 0,
+    /** Extract: spread each stack over the Storage Cards. */
+    val roundRobin: Boolean = false,
     val entries: List<Entry> = emptyList(),
 ) {
-    /** One item, and the amount to stock or to craft at a time. */
-    data class Entry(val slot: Int, val item: ItemStackTemplate, val amount: Int) {
-        fun matches(stack: ItemStack): Boolean =
-            stack.`is`(item.item()) && (item.components().isEmpty || stack.componentsPatch == item.components())
+    /** One line of the list, and the amount to stock or to craft at a time. Either one [item],
+     *  or a [rule] as Nodeworks' chests take them, such as `#minecraft:logs`. The amount of a
+     *  rule counts everything it matches together. */
+    data class Entry(val item: ItemStackTemplate?, val amount: Int, val rule: String = "") {
+        constructor(rule: String, amount: Int) : this(null, amount, rule)
+
+        fun matcher(registries: HolderLookup.Provider): (ItemStack) -> Boolean {
+            if (item != null) return { it.`is`(item.item()) && (item.components().isEmpty || it.componentsPatch == item.components()) }
+            val filter = FilterRule.parse(rule, registries)
+            return { filter.matches(it) }
+        }
+
+        /** The item's name, or the rule as typed. */
+        fun name(): Component = item?.create()?.hoverName ?: Component.literal(rule)
+
+        internal fun sane(): Entry? {
+            val amount = amount.coerceIn(1, MAX_AMOUNT)
+            if (item != null) return Entry(item.withCount(1), amount)
+            val rule = rule.trim()
+            return if (rule.isEmpty() || rule.length > MAX_RULE_LENGTH) null else Entry(rule, amount)
+        }
     }
 
     /** The settings with everything a client could have made up brought into range. */
     fun sane(): TransferSettings = copy(
         interval = interval.coerceIn(1, MAX_INTERVAL),
-        entries = entries.filter { it.slot in 0 until SLOTS }.distinctBy { it.slot }.sortedBy { it.slot }
-            .map { it.copy(item = it.item.withCount(1), amount = it.amount.coerceIn(1, MAX_AMOUNT)) },
+        redstone = redstone.coerceIn(0, 2),
+        entries = entries.mapNotNull(Entry::sane).take(MAX_RULES),
     )
 
     companion object {
-        const val SLOTS = 9
+        const val MAX_RULES = 32
         const val MAX_AMOUNT = 9999
+        const val MAX_RULE_LENGTH = 256
         const val DEFAULT_INTERVAL = 20
         const val MAX_INTERVAL = 600
 
@@ -57,10 +83,10 @@ data class TransferSettings(
 
         private val ENTRY_CODEC: Codec<Entry> = RecordCodecBuilder.create { i ->
             i.group(
-                Codec.INT.fieldOf("slot").forGetter(Entry::slot),
-                ItemStackTemplate.CODEC.fieldOf("item").forGetter(Entry::item),
+                ItemStackTemplate.CODEC.optionalFieldOf("item").forGetter { Optional.ofNullable(it.item) },
                 Codec.INT.fieldOf("amount").forGetter(Entry::amount),
-            ).apply(i, ::Entry)
+                Codec.STRING.optionalFieldOf("rule", "").forGetter(Entry::rule),
+            ).apply(i) { item, amount, rule -> Entry(item.orElse(null), amount, rule) }
         }
 
         val CODEC: Codec<TransferSettings> = RecordCodecBuilder.create { i ->
@@ -69,10 +95,12 @@ data class TransferSettings(
                 Codec.BOOL.optionalFieldOf("craft", false).forGetter(TransferSettings::craft),
                 Codec.INT.optionalFieldOf("interval", DEFAULT_INTERVAL).forGetter(TransferSettings::interval),
                 Codec.STRING.optionalFieldOf("face", "").forGetter { it.face?.name.orEmpty() },
+                Codec.INT.optionalFieldOf("redstone", 0).forGetter(TransferSettings::redstone),
+                Codec.BOOL.optionalFieldOf("round_robin", false).forGetter(TransferSettings::roundRobin),
                 ENTRY_CODEC.listOf().optionalFieldOf("entries", emptyList()).forGetter(TransferSettings::entries),
-            ).apply(i) { mode, craft, interval, face, entries ->
+            ).apply(i) { mode, craft, interval, face, redstone, roundRobin, entries ->
                 TransferSettings(MODES.firstOrNull { it.name == mode } ?: TransferMode.INSERT, craft, interval,
-                    FACES.firstOrNull { it.name == face }, entries).sane()
+                    FACES.firstOrNull { it.name == face }, redstone, roundRobin, entries).sane()
             }
         }
 
@@ -82,10 +110,12 @@ data class TransferSettings(
                 buf.writeBoolean(s.craft)
                 buf.writeVarInt(s.interval)
                 buf.writeVarInt((s.face?.ordinal ?: -1) + 1)
+                buf.writeVarInt(s.redstone)
+                buf.writeBoolean(s.roundRobin)
                 buf.writeVarInt(s.entries.size)
                 for (e in s.entries) {
-                    buf.writeVarInt(e.slot)
-                    ItemStackTemplate.STREAM_CODEC.encode(buf, e.item)
+                    buf.writeBoolean(e.item != null)
+                    if (e.item != null) ItemStackTemplate.STREAM_CODEC.encode(buf, e.item) else buf.writeUtf(e.rule, MAX_RULE_LENGTH)
                     buf.writeVarInt(e.amount)
                 }
             },
@@ -94,10 +124,16 @@ data class TransferSettings(
                 val craft = buf.readBoolean()
                 val interval = buf.readVarInt()
                 val face = FACES.getOrNull(buf.readVarInt() - 1)
+                val redstone = buf.readVarInt()
+                val roundRobin = buf.readBoolean()
                 val n = buf.readVarInt()
-                require(n in 0..SLOTS) { "too many items: $n" }
-                TransferSettings(mode, craft, interval, face,
-                    List(n) { Entry(buf.readVarInt(), ItemStackTemplate.STREAM_CODEC.decode(buf), buf.readVarInt()) }).sane()
+                require(n in 0..MAX_RULES) { "too many rules: $n" }
+                TransferSettings(mode, craft, interval, face, redstone, roundRobin,
+                    List(n) {
+                        val item = if (buf.readBoolean()) ItemStackTemplate.STREAM_CODEC.decode(buf) else null
+                        val rule = if (item == null) buf.readUtf(MAX_RULE_LENGTH) else ""
+                        Entry(item, buf.readVarInt(), rule)
+                    }).sane()
             },
         )
 

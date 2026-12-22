@@ -6,10 +6,16 @@ import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
 
-/** The list of known recipe tags under a tag field: a header line, then the tags that fit
- *  what is typed. It lies over whatever is below, so its screen draws it last and hands it
+/** The list of known tags under a tag field: a header line, then the tags that fit what is
+ *  typed, recipe tags unless [suggest] says otherwise. It lies over whatever is below, so its screen draws it last and hands it
  *  clicks first. */
-class TagDropdown(private val font: Font, private val header: () -> String, private val box: () -> EditBox?) {
+class TagDropdown(
+    private val font: Font,
+    private val header: () -> String,
+    private val box: () -> EditBox?,
+    private val suggest: (known: List<String>, typed: String) -> List<String> = RecipeTags::suggest,
+    private val onPick: (String) -> Unit = {},
+) {
     private companion object {
         const val ROW_H = 11
         const val VISIBLE = 6
@@ -55,7 +61,7 @@ class TagDropdown(private val font: Font, private val header: () -> String, priv
     }
 
     private fun refresh() {
-        rows = RecipeTags.suggest(known, box()?.value.orEmpty())
+        rows = suggest(known, box()?.value.orEmpty())
         scroll = 0
         selected = -1
     }
@@ -83,9 +89,10 @@ class TagDropdown(private val font: Font, private val header: () -> String, priv
     /** Puts [tag] in the field as typed text and closes the list. */
     private fun accept(tag: String) {
         val box = box() ?: return
-        box.setValue(RecipeTags.normalize(tag))
+        box.setValue(tag)
         box.moveCursorToEnd(false)
         dismissed = true
+        onPick(tag)
     }
 
     fun draw(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {

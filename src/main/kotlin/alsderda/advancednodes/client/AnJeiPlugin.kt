@@ -24,6 +24,7 @@ class AnJeiPlugin : IModPlugin {
                 (screen as StockTerminalHost).advancedNodesStockPanel()?.sideAreas().orEmpty()
         })
         registration.addGhostIngredientHandler(InventoryTerminalScreen::class.java, ProcessingTabDrop)
+        registration.addGhostIngredientHandler(AdvancedTransferCardScreen::class.java, TransferCardDrop)
     }
 }
 
@@ -39,6 +40,22 @@ private object ProcessingTabDrop : IGhostIngredientHandler<InventoryTerminalScre
                 }
             }
         }
+    }
+
+    override fun onComplete() = Unit
+}
+
+/** Items dragged from JEI into the Advanced Transfer Card's list, as on the Export Chest. */
+private object TransferCardDrop : IGhostIngredientHandler<AdvancedTransferCardScreen> {
+    override fun <I : Any> getTargetsTyped(gui: AdvancedTransferCardScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
+        val area = gui.dropArea()
+        if (ingredient.ingredient !is ItemStack || area == null) return emptyList()
+        return listOf(object : IGhostIngredientHandler.Target<I> {
+            override fun getArea() = area
+            override fun accept(ingredient: I) {
+                if (ingredient is ItemStack && !ingredient.isEmpty) gui.drop(ingredient)
+            }
+        })
     }
 
     override fun onComplete() = Unit

@@ -7,6 +7,7 @@ import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.registry.AnMenus
+import damien.nodeworks.block.entity.ImportChestBlockEntity
 import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.card.TransferCard
@@ -16,6 +17,7 @@ import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.platform.RoundRobinTarget
 import damien.nodeworks.platform.ScanCursor
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.NetworkInventoryCache
@@ -88,7 +90,7 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
         tooltip.accept(Component.literal("Mode: ${s.mode.title}$crafts").withStyle(ChatFormatting.GRAY))
         for (e in s.entries.take(4)) {
             val amount = if (s.mode == TransferMode.STOCK) "${e.amount} × " else ""
-            tooltip.accept(Component.literal("    $amount").append(e.item.create().hoverName).withStyle(ChatFormatting.DARK_GRAY))
+            tooltip.accept(Component.literal("    $amount").append(e.name()).withStyle(ChatFormatting.DARK_GRAY))
         }
         if (s.entries.size > 4) tooltip.accept(Component.literal("    ...").withStyle(ChatFormatting.DARK_GRAY))
     }
@@ -107,6 +109,12 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private var idle = 0
     private val orders = HashMap<ItemStackTemplate, Order>()
     private val cursors = HashMap<Pair<Int, BlockPos>, ScanCursor>()
+    /** What each entry matches, read from its rule once. */
+    private var matchers: List<(ItemStack) -> Boolean>? = null
+    /** Round robin: the Storage Card the next run starts at. */
+    private var nextCard = 0
+    /** The line the next run starts at, past the first if the last run ran out of time. */
+    private var nextEntry = 0
 
     override fun configure(stack: ItemStack) {
         settings = TransferSettings.of(stack)
@@ -114,7 +122,9 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         countdown = 0
         idle = 0
         cursors.clear()
-        val wanted = if (settings.craft && settings.mode != TransferMode.EXTRACT) settings.entries.map { it.item }.toSet() else emptySet()
+        matchers = null
+        nextEntry = 0
+        val wanted = if (settings.craft && settings.mode != TransferMode.EXTRACT) settings.entries.mapNotNull { it.item }.toSet() else emptySet()
         orders.keys.retainAll(wanted)
         orders.values.forEach { it.retryAt = 0L; it.problem = null }
     }
@@ -129,6 +139,11 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
 
     override fun tick(level: ServerLevel) {
         if (countdown-- > 0) return
+        if (!ImportChestBlockEntity.shouldRunForRedstone(settings.redstone, level.hasNeighborSignal(node.blockPos))) {
+            // Runs right away once the signal changes.
+            suspend()
+            return
+        }
         val moved = node.networkId != null && run(level)
         idle = if (moved) 0 else (idle + 1).coerceAtMost(2)
         countdown = (settings.interval shl idle).coerceAtMost(TransferSettings.MAX_INTERVAL) - 1
@@ -168,9 +183,20 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             snapshot.storageCards.firstOrNull { (it.capability as? StorageSideCapability)?.adjacentPos in excluded }?.channel,
             cap,
         )
+        val matchers = matchers ?: settings.entries.map { it.matcher(level.registryAccess()) }.also { matchers = it }
         NetworkRateLimits.forTransferCards(node.networkId).timedMove(tick, atomic = false) {
-            if (settings.mode == TransferMode.EXTRACT) extract(run)
-            else settings.entries.forEachIndexed { i, entry -> bring(run, i, entry) }
+            if (settings.mode == TransferMode.EXTRACT) extract(run, matchers)
+            else {
+                val from = nextEntry
+                nextEntry = 0
+                for (i in from until settings.entries.size) {
+                    if (i > from && MoveDeadline.expired()) {
+                        nextEntry = i
+                        break
+                    }
+                    bring(run, i, settings.entries[i], matchers[i])
+                }
+            }
         }
         val moved = cap - run.left
         if (moved > 0L) itemCap.noteItemsMoved(tick, moved)
@@ -185,38 +211,54 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
 
     private fun cursor(entry: Int, pos: BlockPos) = cursors.getOrPut(entry to pos) { ScanCursor() }
 
-    private fun extract(run: Run) {
+    private fun extract(run: Run, matchers: List<(ItemStack) -> Boolean>) {
         val registries = run.level.registryAccess()
+        val wanted: (ItemStack) -> Boolean = { stack -> matchers.isEmpty() || matchers.any { it(stack) } }
+        if (settings.roundRobin) {
+            val result = PlatformServices.storage.moveItemsRoundRobin(
+                run.target, run.cards.size,
+                { i ->
+                    val (card, storage) = run.cards[i]
+                    val cap = card.capability as? StorageSideCapability
+                    RoundRobinTarget({ storage }, cap?.let { c -> { stack: ItemStack -> c.acceptsItem(stack, registries) } }, card)
+                },
+                wanted, run.left, cursor(-1, run.pos), nextCard, TransferCard.ROUND_ROBIN_WINDOW,
+            ) { to, stack, n -> note(run, stack, n, (to.tag as CardSnapshot).channel, intoNetwork = true) }
+            nextCard = result.nextIndex
+            run.left -= result.moved
+            return
+        }
         for ((card, storage) in run.cards) {
             if (run.left <= 0L || MoveDeadline.expired()) return
             val cap = card.capability as? StorageSideCapability ?: continue
             run.left -= PlatformServices.storage.moveItems(
                 run.target, storage, { true }, run.left, cursor(-1, cap.adjacentPos),
-                { stack -> (settings.entries.isEmpty() || settings.entries.any { it.matches(stack) }) && cap.acceptsItem(stack, registries) },
+                { stack -> wanted(stack) && cap.acceptsItem(stack, registries) },
             ) { stack, n -> note(run, stack, n, card.channel, intoNetwork = true) }
         }
     }
 
-    private fun bring(run: Run, index: Int, entry: TransferSettings.Entry) {
+    private fun bring(run: Run, index: Int, entry: TransferSettings.Entry, matches: (ItemStack) -> Boolean) {
         val storage = PlatformServices.storage
-        val inBlock = if (settings.mode == TransferMode.STOCK) storage.countStacksByPredicate(run.target, entry::matches) else 0L
+        val inBlock = if (settings.mode == TransferMode.STOCK) storage.countStacksByPredicate(run.target, matches) else 0L
         val wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
-        val id = BuiltInRegistries.ITEM.getKey(entry.item.item().value()).toString()
+        val id = entry.item?.let { BuiltInRegistries.ITEM.getKey(it.item().value()).toString() }
         var moved = 0L
         for ((card, source) in run.cards) {
             if (moved >= wanted || MoveDeadline.expired()) break
             val cap = card.capability as? StorageSideCapability ?: continue
             moved += storage.moveItems(
-                source, run.target, { it == id }, wanted - moved, cursor(index, cap.adjacentPos), entry::matches,
+                source, run.target, { id == null || it == id }, wanted - moved, cursor(index, cap.adjacentPos), matches,
             ) { stack, n -> note(run, stack, n, card.channel, intoNetwork = false) }
         }
         run.left -= moved
-        if (settings.craft) order(run, entry, (entry.amount - inBlock).coerceAtLeast(0L), moved)
+        // A rule doesn't say which of its items to craft.
+        if (settings.craft && entry.item != null) order(run, entry.item, matches, (entry.amount - inBlock).coerceAtLeast(0L), moved)
     }
 
     /** Craft what is still missing, one order per item at a time. */
-    private fun order(run: Run, entry: TransferSettings.Entry, amount: Long, moved: Long) {
-        val order = orders.getOrPut(entry.item) { Order() }
+    private fun order(run: Run, template: ItemStackTemplate, matches: (ItemStack) -> Boolean, amount: Long, moved: Long) {
+        val order = orders.getOrPut(template) { Order() }
         val now = run.level.gameTime
         order.job?.let { job ->
             val gone = job.cpuIsGone(run.level)
@@ -225,10 +267,10 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             if (job.success) order.failures = 0 else fail(order, now, if (gone) CraftProblems.CPU_REMOVED else job.problem)
         }
         if (amount <= moved || now < order.retryAt) return
-        val item = entry.item.create()
+        val item = template.create()
         val room = room(run, item, (amount - moved).toInt())
         if (room <= 0L) return
-        val inStorage = run.cards.sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(item.item), entry::matches) }
+        val inStorage = run.cards.sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(item.item), matches) }
         val count = TransferRules.toCraft(amount, moved, inStorage, room)
         if (count <= 0) return
         when (val result = BlockCraftSubmitter.submit(run.level, node.blockPos, item, count, channel)) {

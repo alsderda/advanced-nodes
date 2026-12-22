@@ -68,8 +68,8 @@ class AdvancedTransferCardMenu(type: MenuType<*>, id: Int, inventory: Inventory,
     AddonCardMenu(type, id, inventory, hand, INVENTORY_X to INVENTORY_Y) {
 
     companion object {
-        const val INVENTORY_X = 8
-        const val INVENTORY_Y = 143
+        const val INVENTORY_X = 30
+        const val INVENTORY_Y = 158
     }
 
     override fun isCard(stack: ItemStack): Boolean = stack.item is AdvancedTransferCard
