@@ -17,6 +17,7 @@ import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
+import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.PlatformServices
 import net.minecraft.core.BlockPos
 import net.minecraft.core.GlobalPos
@@ -27,9 +28,12 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
 import java.util.UUID
+import net.minecraft.world.level.storage.ValueInput
+import net.minecraft.world.level.storage.ValueOutput
 
 /**
  * What Advanced Nodes' Mixins (Java, `alsderda.advancednodes.mixin`) call into. Each hook
@@ -92,14 +96,14 @@ object AnHooks {
     fun handles(entity: MultiProcessingHandlerBlockEntity, apiName: String): Boolean? = AdvancedHandler.of(entity)?.handles(apiName)
 
     @JvmStatic
-    fun saveHandler(entity: MultiProcessingHandlerBlockEntity, output: net.minecraft.world.level.storage.ValueOutput) {
+    fun saveHandler(entity: MultiProcessingHandlerBlockEntity, output: ValueOutput) {
         AdvancedHandler.of(entity)?.save(output)
     }
 
     /** True when [entity] is Advanced: its settings were read, the caller clears the
      *  copies Nodeworks keeps as legacy settings so they aren't written twice. */
     @JvmStatic
-    fun loadHandler(entity: MultiProcessingHandlerBlockEntity, input: net.minecraft.world.level.storage.ValueInput): Boolean {
+    fun loadHandler(entity: MultiProcessingHandlerBlockEntity, input: ValueInput): Boolean {
         val advanced = AdvancedHandler.of(entity) ?: return false
         advanced.load(input)
         return true
@@ -133,7 +137,7 @@ object AnHooks {
     }
 
     @JvmStatic
-    fun afterUnregister(pos: BlockPos) = AnTagRegistry.unregisterByPos(pos)
+    fun afterUnregister(pos: GlobalPos) = AnTagRegistry.unregisterByPos(pos)
 
     @JvmStatic
     fun afterRegistryReset() = AnTagRegistry.reset()
@@ -152,23 +156,26 @@ object AnHooks {
         val bound = AnTagRegistry.findBound(networkId, apiName)
         val owner = bound ?: AnTagRegistry.findDerived(networkId, apiName) ?: return label
         // Nodeworks names a card by the made-up position it is registered under.
-        if (owner is CardHandlerPos && label.startsWith("a handler")) {
-            return owner.handler.ownerLabel() + (owner.handler.activeTag.takeIf { bound == null && it.isNotEmpty() }?.let { " (tag $it)" } ?: "")
+        if (owner is CardHandlerPos && label.startsWith(NodeworksTexts.HANDLER)) {
+            val tag = owner.handler.activeTag.takeIf { bound == null }.orEmpty()
+            return noted(owner.handler.ownerLabel(), if (tag.isEmpty()) "" else tr("owner.tag", tag))
         }
         if (bound != null) return label
         val note = AdvancedHandler.of(level.getBlockEntity(owner))?.claimNote().orEmpty()
-        return if (note.isEmpty()) label else "$label ($note)"
+        return noted(label, note)
     }
+
+    private fun noted(label: String, note: String) = if (note.isEmpty()) label else tr("owner.noted", label, note)
 
     // ---- Crafting Cards ------------------------------------------------------
 
     /** What handles recipes at [pos]: a Crafting Card isn't a block, its handler comes with its position. */
     @JvmStatic
-    fun handlerAt(pos: BlockPos): net.minecraft.world.level.block.entity.BlockEntity? = (pos as? CardHandlerPos)?.handler
+    fun handlerAt(pos: BlockPos): BlockEntity? = (pos as? CardHandlerPos)?.handler
 
     /** The one-block network a Crafting Card works on, null for every other position. */
     @JvmStatic
-    fun cardNetwork(pos: BlockPos): damien.nodeworks.network.NetworkSnapshot? = (pos as? CardHandlerPos)?.handler?.cardNetwork()
+    fun cardNetwork(pos: BlockPos): NetworkSnapshot? = (pos as? CardHandlerPos)?.handler?.cardNetwork()
 
     /** Cards on one machine share its reservation, which is saved under the machine's position. */
     @JvmStatic
@@ -189,12 +196,12 @@ object AnHooks {
         return (names + advanced.derivedSetNames()).distinct()
     }
 
-    /** Swaps Nodeworks' binding line ("Recipes: n" or "Not bound") for the one
+    /** Swaps Nodeworks' binding line for the one
      *  [diagnosticNames] prepared, once. */
     @JvmStatic
     fun diagnosticDetail(detail: Any?): Any? {
         val line = pendingDiagnosticLine.get() ?: return detail
-        if (detail !is String || !(detail.startsWith("Recipes: ") || detail == "Not bound")) return detail
+        if (detail !is String || !(detail.startsWith(NodeworksTexts.RECIPES) || detail == NodeworksTexts.NOT_BOUND)) return detail
         pendingDiagnosticLine.remove()
         return line
     }

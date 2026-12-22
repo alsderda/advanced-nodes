@@ -3,16 +3,20 @@ package alsderda.advancednodes.screen
 import alsderda.advancednodes.handler.NetworkTags
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.tag.RecipeTags
+import damien.nodeworks.block.entity.NetworkControllerBlockEntity
+import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.screen.CrystalBackedSource
 import damien.nodeworks.item.PortableInventoryTerminalItem
 import damien.nodeworks.item.PortableTerminalOpener
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSnapshot
+import io.netty.handler.codec.DecoderException
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.ItemStack
+import org.slf4j.LoggerFactory
 
 /**
  * The recipe tags the Advanced Processing Set tag editor suggests. A set is edited in the hand, away
@@ -31,12 +35,14 @@ data class RecipeTagSuggestions(
     companion object {
         val NONE = RecipeTagSuggestions(false, "", emptyList())
         private const val MAX_NETWORK_NAME = 64
+        private val logger = LoggerFactory.getLogger("advanced_nodes-tags")
 
         fun forPlayer(player: ServerPlayer): RecipeTagSuggestions {
             val network = try {
                 resolve(player)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // Suggestions are a convenience, a lookup that fails must not stop the editor opening.
+                logger.warn("Could not look up the recipe tags on the network of {}'s terminal", player.scoreboardName, e)
                 NONE
             }
             return network.copy(tags = withCarried(network.tags, player))
@@ -54,7 +60,7 @@ data class RecipeTagSuggestions(
             val inv = player.inventory
             return ((0 until 36) + Inventory.SLOT_OFFHAND).asSequence()
                 .map { inv.getItem(it) }
-                .filter { it.item is damien.nodeworks.card.ProcessingSet }
+                .filter { it.item is ProcessingSet }
                 .map { AdvancedProcessingSet.getRecipeTag(it) }
                 .filter { it.isNotEmpty() }
                 .toList()
@@ -75,7 +81,7 @@ data class RecipeTagSuggestions(
                 .sorted()
                 .take(RecipeTags.MAX_SUGGESTIONS)
             val name = snapshot.controller?.pos
-                ?.let { level.getBlockEntity(it) as? damien.nodeworks.block.entity.NetworkControllerBlockEntity }
+                ?.let { level.getBlockEntity(it) as? NetworkControllerBlockEntity }
                 ?.networkName.orEmpty()
             return RecipeTagSuggestions(true, name.take(MAX_NETWORK_NAME), tags)
         }
@@ -105,7 +111,7 @@ data class RecipeTagSuggestions(
             val name = buf.readUtf(MAX_NETWORK_NAME)
             val count = buf.readVarInt()
             if (count < 0 || count > RecipeTags.MAX_SUGGESTIONS) {
-                throw io.netty.handler.codec.DecoderException("Recipe tag suggestions list $count entries, at most ${RecipeTags.MAX_SUGGESTIONS} allowed")
+                throw DecoderException("Recipe tag suggestions list $count entries, at most ${RecipeTags.MAX_SUGGESTIONS} allowed")
             }
             val tags = List(count) { buf.readUtf(RecipeTags.MAX_LENGTH) }
             return RecipeTagSuggestions(found, name, tags)

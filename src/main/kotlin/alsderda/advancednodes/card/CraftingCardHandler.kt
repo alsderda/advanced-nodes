@@ -1,5 +1,6 @@
 package alsderda.advancednodes.card
 
+import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.handler.AnTagRegistry
@@ -8,6 +9,8 @@ import alsderda.advancednodes.handler.TagHandler
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
 import alsderda.advancednodes.tag.TagResolution
+import alsderda.advancednodes.text
+import alsderda.advancednodes.tr
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
 import damien.nodeworks.card.StorageSideCapability
@@ -19,14 +22,19 @@ import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.registry.ModBlockEntities
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.screen.ProcessingHandlerServerLogic
+import damien.nodeworks.screen.widget.RelDir
 import damien.nodeworks.script.BufferKey
 import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
+import java.util.UUID
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.Level
 
 /**
  * The position Nodeworks' registries know a Crafting Card's handler by. No block can be
@@ -83,7 +91,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     override val activeTag: String get() = if (settings.tagMode) settings.tag else ""
 
     override fun ownerLabel(): String =
-        "${if (advanced) "an Advanced Crafting Card" else "a Crafting Card"} at ${node.blockPos.x}, ${node.blockPos.y}, ${node.blockPos.z}"
+        tr(if (advanced) "owner.advanced_crafting_card" else "owner.crafting_card", node.blockPos.x, node.blockPos.y, node.blockPos.z)
 
     fun configure(settings: CraftingCardSettings) {
         this.settings = settings
@@ -106,7 +114,8 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     }
 
     override val registeredAt: BlockPos get() = blockPos
-    override val ownNetwork: java.util.UUID? get() = networkId
+    override val dimension: ResourceKey<Level>? get() = level?.dimension()
+    override val ownNetwork: UUID? get() = networkId
     override val gone: Boolean get() = networkId == null
 
     fun network(maxAge: Long): NetworkSnapshot? =
@@ -126,37 +135,37 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
         BlockHandlerRegistry.syncFromBE(this)
     }
 
-    private fun face(chosen: damien.nodeworks.screen.widget.RelDir?): Direction = chosen?.resolve(side) ?: side.opposite
+    private fun face(chosen: RelDir?): Direction = chosen?.resolve(side) ?: side.opposite
 
     /** What stands in for the network in front of a Handler: the machine, with one Storage
      *  Card for inputs and one for outputs, on the channels every Handler starts with. */
     fun cardNetwork(): NetworkSnapshot {
         val machine = (worldPosition as CardHandlerPos).machine
         val cards = listOf(
-            CardSnapshot(StorageSideCapability(machine, face(settings.insertFace)), null, 0, net.minecraft.world.item.DyeColor.BLUE),
+            CardSnapshot(StorageSideCapability(machine, face(settings.insertFace)), null, 0, DyeColor.BLUE),
             CardSnapshot(StorageSideCapability(machine, face(settings.extractFace)), null, 1, outputChannel),
         )
         return NetworkSnapshot(nodes = listOf(NodeSnapshot(node.blockPos, mapOf(side to cards))))
     }
 
     /** What keeps the card from handling something it is set to. */
-    fun problem(): String? {
+    fun problem(): Component? {
         val level = level as? ServerLevel
-        if (level == null || networkId == null) return if (node.networkId == null) "The node is on no network" else "The card faces no machine"
+        if (level == null || networkId == null) return text(if (node.networkId == null) "crafting_card.no_network" else "crafting_card.no_machine")
         val machine = (worldPosition as CardHandlerPos).machine
         for (chosen in listOf(settings.insertFace, settings.extractFace)) {
-            if (PlatformServices.storage.getItemStorage(level, machine, face(chosen)) == null) return "The block has no inventory on its ${face(chosen).name.lowercase()} side"
+            if (PlatformServices.storage.getItemStorage(level, machine, face(chosen)) == null) return text("crafting_card.no_inventory.${face(chosen).serializedName}")
         }
         val snapshot = network(0L) ?: return null
         if (settings.tagMode) {
             if (settings.tag.isEmpty()) return null
-            AdvancedHandlerServerLogic.tagClaimedBy(this, settings.tag, snapshot)?.let { return "The tag is taken by $it" }
-            return if (names.isEmpty()) "No recipe on the network has the tag" else null
+            AdvancedHandlerServerLogic.tagClaimedBy(this, settings.tag, snapshot)?.let { return text("crafting_card.tag_taken", it) }
+            return if (names.isEmpty()) text("crafting_card.no_tagged_recipe") else null
         }
         val known = snapshot.processingApis.filter(NetworkTags::isLocal).flatMapTo(HashSet()) { s -> s.apis.map { it.name } }
         for (name in settings.recipes) {
-            if (name !in known) return "A recipe is no longer on the network"
-            ProcessingHandlerServerLogic.claimedBy(level, this, name, snapshot)?.let { return "A recipe is taken by $it" }
+            if (name !in known) return text("crafting_card.recipe_missing")
+            ProcessingHandlerServerLogic.claimedBy(level, this, name, snapshot)?.let { return text("crafting_card.recipe_taken", it) }
         }
         return null
     }
@@ -175,5 +184,5 @@ internal class CraftingCardRuntime(node: AdvancedNodeBlockEntity, side: Directio
 
     override fun suspend() = handler.update(null, works = false)
 
-    override fun problem(): Component? = handler.problem()?.let { Component.literal(it) }
+    override fun problem(): Problem? = handler.problem()?.let { Problem(it) }
 }

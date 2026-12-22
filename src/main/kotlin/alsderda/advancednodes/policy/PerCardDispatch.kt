@@ -12,10 +12,13 @@ import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.cpu.HandlerReservations
+import java.util.concurrent.ConcurrentHashMap
+import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
 import net.minecraft.server.level.ServerLevel
 import java.util.IdentityHashMap
+import org.slf4j.LoggerFactory
 
 /**
  * The dispatch of an Advanced Multi-Processing Handler with Parallel per input card, for
@@ -41,6 +44,9 @@ object PerCardDispatch {
     }
 
     private val current = ThreadLocal<Call?>()
+    private val logger = LoggerFactory.getLogger("advanced_nodes-handler")
+    /** Blocks already logged by [fits]. */
+    private val failing: MutableSet<BlockPos> = ConcurrentHashMap.newKeySet()
 
     /**
      * A Handler call starts. True when it has to wait: a job sent under another Parallel
@@ -136,7 +142,9 @@ object PerCardDispatch {
         val need = slots.sumOf { it.advancedNodesPerBatch() }.coerceAtMost(Int.MAX_VALUE.toLong())
         return try {
             PlatformServices.storage.simulateInsertStack(storage, slots.first().advancedNodesIngredient().stack.copyWithCount(need.toInt())) >= need
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // Some other mod's inventory. It is asked again on every retry, so it is logged once.
+            if (failing.add(card.capability.adjacentPos)) logger.warn("Could not ask the block at {} whether it takes a batch", card.capability.adjacentPos, e)
             false
         }
     }

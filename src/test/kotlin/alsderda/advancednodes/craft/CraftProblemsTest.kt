@@ -1,12 +1,23 @@
 package alsderda.advancednodes.craft
 
+import alsderda.advancednodes.EnglishTexts
 import damien.nodeworks.script.cpu.CpuSelection
+import net.minecraft.network.chat.Component
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 
 class CraftProblemsTest {
-    private fun title(reason: String?) = CraftProblems.title(CraftProblems.explain(reason, "3fa9", "Iron Ingot") { if (it == "minecraft:oak_log") "Oak Log" else it })
+    companion object {
+        @JvmStatic
+        @BeforeAll
+        fun texts() = EnglishTexts.use()
+    }
+
+    private fun title(reason: String?) = CraftProblems.explain(reason, "3fa9", Component.literal("Iron Ingot")) {
+        Component.literal(if (it == "minecraft:oak_log") "Oak Log" else it)
+    }.title.string
 
     @Test
     fun `reasons get a title that says what is wrong`() {
@@ -33,19 +44,20 @@ class CraftProblemsTest {
 
     @Test
     fun `details have the numbers`() {
-        val text = CraftProblems.explain("Craft needs up to 900 items in buffer at once, CPU only holds 256. Add more Buffer blocks or upgrade tiers.")
+        val text = CraftProblems.explain("Craft needs up to 900 items in buffer at once, CPU only holds 256. Add more Buffer blocks or upgrade tiers.").details!!.string
         assertTrue("900" in text && "256" in text, text)
     }
 
     @Test
     fun `an unknown reason is passed on without the recipe's id`() {
-        assertEquals("Craft failed\nHandler 'Iron Ingot' broke", CraftProblems.explain("Handler '3fa9' broke\nat line 3", "3fa9", "Iron Ingot"))
+        assertEquals(listOf("Craft failed", "Handler 'Iron Ingot' broke"), CraftProblems.explain("Handler '3fa9' broke\nat line 3", "3fa9", Component.literal("Iron Ingot")).lines())
     }
 
     @Test
     fun `long texts are broken between words`() {
-        val lines = CraftProblems.lines(CraftProblems.NO_RECIPE, 30)
+        val text = CraftProblems.NO_RECIPE.details!!.string
+        val lines = Problem.wrap(text, 30)
         assertTrue(lines.all { it.length <= 30 }, "$lines")
-        assertEquals(CraftProblems.NO_RECIPE.replace('\n', ' '), lines.joinToString(" "))
+        assertEquals(text, lines.joinToString(" "))
     }
 }

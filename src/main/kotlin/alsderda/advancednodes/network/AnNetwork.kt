@@ -1,0 +1,105 @@
+package alsderda.advancednodes.network
+
+import alsderda.advancednodes.card.AdvancedTransferCardMenu
+import alsderda.advancednodes.card.CraftingCardMenu
+import alsderda.advancednodes.handler.AdvancedHandler
+import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
+import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.node.NodeCardEdit
+import alsderda.advancednodes.screen.AdvancedHandlerMenu
+import alsderda.advancednodes.stock.StockViewer
+import alsderda.advancednodes.terminal.AdvancedTerminal
+import net.minecraft.core.BlockPos
+import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent
+import net.neoforged.neoforge.network.registration.PayloadRegistrar
+
+/** Advanced Nodes' packets, and what the server does with those of a client. The client's side
+ *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
+object AnNetwork {
+    /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
+    private const val VERSION = "4"
+
+    fun register(event: RegisterPayloadHandlersEvent) {
+        val registrar = event.registrar(VERSION)
+        toClient(registrar)
+        handler(registrar)
+        terminal(registrar)
+        screens(registrar)
+    }
+
+    private fun toClient(registrar: PayloadRegistrar) {
+        registrar.playToClient(AdvancedHandlerStateSyncPayload.TYPE, AdvancedHandlerStateSyncPayload.CODEC)
+        registrar.playToClient(RecipeTagsPayload.TYPE, RecipeTagsPayload.CODEC)
+        registrar.playToClient(AdvancedTerminalStatePayload.TYPE, AdvancedTerminalStatePayload.CODEC)
+        registrar.playToClient(TerminalTagsPayload.TYPE, TerminalTagsPayload.CODEC)
+        registrar.playToClient(StockViewPayload.TYPE, StockViewPayload.CODEC)
+    }
+
+    /** The Advanced Multi-Processing Handler's settings. */
+    private fun handler(registrar: PayloadRegistrar) {
+        registrar.toServer(ToggleTagPayload.TYPE, ToggleTagPayload.CODEC) { payload, player ->
+            changeHandler(player, payload.pos) { level, handler -> AdvancedHandlerServerLogic.toggleTag(level, handler, payload.recipeTag, payload.selected) }
+        }
+        registrar.toServer(SetTagModePayload.TYPE, SetTagModePayload.CODEC) { payload, player ->
+            changeHandler(player, payload.pos) { level, handler -> AdvancedHandlerServerLogic.setTagMode(level, handler, payload.tagMode) }
+        }
+        registrar.toServer(SetDistributedPayload.TYPE, SetDistributedPayload.CODEC) { payload, player ->
+            openHandler(player, payload.pos)?.setDistributed(payload.enabled)
+        }
+        registrar.toServer(SetParallelModePayload.TYPE, SetParallelModePayload.CODEC) { payload, player ->
+            ParallelMode.byId(payload.modeId)?.let { openHandler(player, payload.pos)?.setParallelMode(it) }
+        }
+    }
+
+    private fun terminal(registrar: PayloadRegistrar) {
+        registrar.toServer(RequestTerminalTagsPayload.TYPE, RequestTerminalTagsPayload.CODEC) { payload, player ->
+            AdvancedTerminal.knownTags(player, payload.containerId)?.let { player.connection.send(TerminalTagsPayload(payload.containerId, it)) }
+        }
+        registrar.toServer(EncodeCraftingPayload.TYPE, EncodeCraftingPayload.CODEC) { payload, player ->
+            AdvancedTerminal.encodeCrafting(player, payload.containerId)
+        }
+        registrar.toServer(EncodeProcessingPayload.TYPE, EncodeProcessingPayload.CODEC) { payload, player ->
+            AdvancedTerminal.encodeProcessing(player, payload.containerId, payload.inputs, payload.outputs, payload.optional, payload.recipeTag)
+        }
+    }
+
+    private fun screens(registrar: PayloadRegistrar) {
+        registrar.toServer(SetRecipeTagPayload.TYPE, SetRecipeTagPayload.CODEC) { payload, player ->
+            AdvancedProcessingSet.applyTag(player, payload.containerId, payload.recipeTag)
+        }
+        registrar.toServer(OpenNodeCardPayload.TYPE, OpenNodeCardPayload.CODEC) { payload, player ->
+            NodeCardEdit.open(player, payload.containerId, payload.slot)
+        }
+        registrar.toServer(StockActionPayload.TYPE, StockActionPayload.CODEC) { payload, player -> StockViewer.act(player, payload) }
+        registrar.toServer(SetCraftingCardPayload.TYPE, SetCraftingCardPayload.CODEC) { payload, player ->
+            (player.containerMenu as? CraftingCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings)
+        }
+        registrar.toServer(SetTransferCardPayload.TYPE, SetTransferCardPayload.CODEC) { payload, player ->
+            (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings, payload.channel)
+        }
+    }
+
+    private fun <T : CustomPacketPayload> PayloadRegistrar.toServer(type: CustomPacketPayload.Type<T>, codec: StreamCodec<in RegistryFriendlyByteBuf, T>, act: (T, ServerPlayer) -> Unit) {
+        playToServer(type, codec) { payload, context -> act(payload, context.player() as ServerPlayer) }
+    }
+
+    /** The Handler at [pos], only for a [player] who has its screen open. */
+    fun openHandler(player: ServerPlayer, pos: BlockPos): AdvancedHandler? {
+        val menu = player.containerMenu as? AdvancedHandlerMenu ?: return null
+        if (menu.devicePos != pos || player.isSpectator || !menu.stillValid(player)) return null
+        return menu.handlerFor(player)
+    }
+
+    private fun changeHandler(player: ServerPlayer, pos: BlockPos, change: (ServerLevel, AdvancedHandler) -> Unit) {
+        val handler = openHandler(player, pos) ?: return
+        val level = player.level()
+        change(level, handler)
+        AdvancedHandlerServerLogic.pushStateSyncIfOpen(level, player, handler)
+    }
+}

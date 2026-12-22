@@ -95,8 +95,8 @@ internal object StockChecks {
 
         val found = Craftables.on(level, NetworkDiscovery.discoverNetwork(level, net.freePos))
         check("it lists what the network crafts", found == setOf(key(PLANKS), key(Items.STICK))) { found }
-        act(StockAction.NEW)
-        act(StockAction.NEW)
+        act(StockAction.NEW, name = "Group 1")
+        act(StockAction.NEW, name = "Group 2")
         check("groups are added", groups().map { it.id to it.name } == listOf(1 to "Group 1", 2 to "Group 2")) { groups() }
         act(StockAction.EDIT, 1, "  Wood  ", 5_000_000, -3)
         check("a group's numbers stay in range", groups()[0] == StockGroup(1, "Wood", true, StockRules.MAX_STOCK, 1)) { groups()[0] }
@@ -122,11 +122,11 @@ internal object StockChecks {
         act(StockAction.DELETE, 2)
         check("a group is deleted", groups().map { it.id } == listOf(1))
         val before = entity.settings
-        StockViewer.act(player, StockActionPayload(96, StockAction.NEW))
+        StockViewer.act(player, StockActionPayload(96, StockAction.NEW, name = "Group 3"))
         check("a request for another menu is ignored", entity.settings == before)
         check("the screen stays open nearby", StockViewer(entity, player, menu).tick(level) && player.containerMenu === menu)
         player.setPos(net.freePos.x + 50.0, net.freePos.y + 1.0, net.freePos.z + 0.5)
-        act(StockAction.NEW)
+        act(StockAction.NEW, name = "Group 3")
         check("a player far away changes nothing", entity.settings == before)
         check("the screen closes far away", !StockViewer(entity, player, menu).tick(level) && player.containerMenu !== menu)
         check("the groups don't go to every client", !entity.getUpdateTag(level.registryAccess()).contains("stock"))
@@ -155,6 +155,17 @@ internal object StockChecks {
         check("planks are crafted up to the stock", net.runUntil(6000) { net.storage.count(PLANKS) == 8 && state(PLANKS) == StockState.STOCKED }) { left() }
         net.run(200)
         check("in whole batches, and no more", net.storage.count(PLANKS) == 8 && net.storage.count(LOG) == 14 && entity.running == 0) { left() }
+
+        val at = net.level.gameTime
+        entity.change(StockSettings(listOf(wood.copy(enabled = true, stock = 9))))
+        net.run(StockRules.EDIT_TICKS.toInt() - 5)
+        check("a changed number isn't ordered at once", net.storage.count(PLANKS) == 8 && entity.running == 0) { left() }
+        check("but once nobody types any more", net.runUntil(60) { entity.running == 1 }) { "${net.level.gameTime - at} ticks, ${left()}" }
+        entity.change(StockSettings())
+        net.runUntil(4000) { plans(net).all { it.isEmpty() } }
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(LOG, 14))
+        net.storage.setItem(1, ItemStack(PLANKS, 8))
 
         // Two items short at once and one CPU allowed.
         entity.change(StockSettings(listOf(wood.copy(enabled = true, stock = 12), StockGroup(2, "Sticks", stock = 4, batch = 4, items = listOf(key(Items.STICK))))))
@@ -189,7 +200,7 @@ internal object StockChecks {
     /** Each way a craft goes wrong says what it was. */
     private fun problems(net: LiveNetwork) {
         val entity = manager(net)
-        fun title() = entity.status(key(PLANKS))?.takeIf { it.state == StockState.PROBLEM }?.let { CraftProblems.title(it.problem) }
+        fun title() = entity.status(key(PLANKS))?.takeIf { it.state == StockState.PROBLEM }?.problem?.title?.string
         fun told() = entity.status(key(PLANKS))?.let { "${it.state} ${it.problem}" }
         fun keep(batch: Int) {
             entity.change(StockSettings())
@@ -211,7 +222,7 @@ internal object StockChecks {
         net.runUntil(100) { entity.running == 1 }
         val cpu = NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus.single().pos
         net.level.removeBlock(cpu, false)
-        check("a CPU broken during a craft is reported", net.runUntil(100) { title() == CraftProblems.title(CraftProblems.CPU_REMOVED) }) { told() }
+        check("a CPU broken during a craft is reported", net.runUntil(100) { title() == CraftProblems.CPU_REMOVED.title.string }) { told() }
         net.placeCpu()
         net.run(40)
         net.storage.setItem(0, ItemStack(LOG, 16))

@@ -19,6 +19,10 @@ object StockRules {
     /** Wait before trying again when all CPUs were busy. */
     const val BUSY_TICKS = 40L
 
+    /** Wait after the numbers of a group were changed: they are sent with every key typed, and
+     *  half a number shouldn't be ordered. */
+    const val EDIT_TICKS = 100L
+
     /** How many to order: a whole batch once storage holds less than the stock. */
     fun order(stored: Long, stock: Int, batch: Int): Int = if (stored < stock) batch else 0
 
@@ -31,8 +35,8 @@ object StockRules {
         return (if (byStatus) sorted.sortedBy { StockState.BY_URGENCY.indexOf(state(it.first)) } else sorted).map { it.first }
     }
 
-    /** A name not used yet, for a group just made. */
-    fun newName(taken: Collection<String>): String = generateSequence(1) { it + 1 }.map { "Group $it" }.first { it !in taken }
+    /** A name not used yet, for a group just made. [name] is the one with a number. */
+    fun newName(taken: Collection<String>, name: (Int) -> String): String = generateSequence(1) { it + 1 }.map(name).first { it !in taken }
 
     /** Every word of [query] in [text], in any order. Both lower case. */
     fun matches(text: String, query: String): Boolean = query.split(' ').all { it in text }

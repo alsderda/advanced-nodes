@@ -2,13 +2,15 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.bridge.AdvancedStateHolder
 import alsderda.advancednodes.handler.AdvancedHandler
-import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
+import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.network.AnNetwork
 import alsderda.advancednodes.policy.CpuOrder
-import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnBlockEntities
+import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
+import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.storage.AdvancedStorage
 import alsderda.advancednodes.tag.TagResolution
 import alsderda.advancednodes.upgrade.BlockUpgrade
@@ -21,27 +23,30 @@ import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
 import damien.nodeworks.script.cpu.CpuFeasibility
 import damien.nodeworks.script.cpu.CpuSelection
-import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.contents.TranslatableContents
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.state.BlockState
+import net.neoforged.neoforge.common.util.FakePlayerFactory
 import org.slf4j.LoggerFactory
 
 /**
- * In-world checks run by `./gradlew runSmokeServer` (system property
- * `advanced_nodes.smoke=true`) on the throwaway world in `run/smoke`, before the server
- * stops. Each check logs `SMOKE PASS` or `SMOKE FAIL`, and the last line is
- * `SMOKE RESULT: <passed> passed, <failed> failed`. Never runs in a normal game.
+ * In-world checks run by `./gradlew runSmokeServer` on the throwaway world in `run/smoke`,
+ * before the server stops. Each check logs `SMOKE PASS` or `SMOKE FAIL`, and the last line is
+ * `SMOKE RESULT: <passed> passed, <failed> failed`.
  */
 object SmokeScenarios {
     private val logger = LoggerFactory.getLogger("advanced_nodes-smoke")
@@ -113,6 +118,9 @@ object SmokeScenarios {
             logger.error("SMOKE FAIL {} ({})", what, detail())
         }
     }
+
+    /** The language key of [text], null for one that isn't translated. */
+    internal fun keyOf(text: Component): String? = (text.contents as? TranslatableContents)?.key
 
     internal fun recipe(level: ServerLevel, item: Item, input: Item, output: Item, tag: String? = null): ItemStack {
         val stack = ItemStack(item)
@@ -191,10 +199,10 @@ object SmokeScenarios {
     }
 
     private fun tooltipKeys(stack: ItemStack): List<String> {
-        val lines = ArrayList<net.minecraft.network.chat.Component>()
+        val lines = ArrayList<Component>()
         @Suppress("DEPRECATION")
         stack.item.appendHoverText(stack, Item.TooltipContext.EMPTY, net.minecraft.world.item.component.TooltipDisplay.DEFAULT, { lines += it }, net.minecraft.world.item.TooltipFlag.NORMAL)
-        return lines.mapNotNull { (it.contents as? net.minecraft.network.chat.contents.TranslatableContents)?.key }
+        return lines.mapNotNull { (it.contents as? TranslatableContents)?.key }
     }
 
     private fun setTooltips(level: ServerLevel) {
@@ -207,7 +215,7 @@ object SmokeScenarios {
     }
 
     private fun recipeTagMenu(level: ServerLevel) {
-        val player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level)
+        val player = FakePlayerFactory.getMinecraft(level)
         val hand = net.minecraft.world.InteractionHand.MAIN_HAND
         val blanks = ItemStack(AnItems.ADVANCED_PROCESSING_SET, 3)
         player.setItemInHand(hand, blanks)
@@ -238,7 +246,7 @@ object SmokeScenarios {
     }
 
     private fun mining(level: ServerLevel, base: BlockPos) {
-        val player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level)
+        val player = FakePlayerFactory.getMinecraft(level)
         check("miner is in survival", player.gameMode.gameModeForPlayer == net.minecraft.world.level.GameType.SURVIVAL)
         for ((index, pair) in listOf(
             AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER to ModBlocks.MULTI_PROCESSING_HANDLER,
@@ -430,10 +438,30 @@ object SmokeScenarios {
         handler.setTagMode(false)
         check("recipes mode drops tag claims", BlockHandlerRegistry.find(net, ironId) == null)
 
-        // Removing the handler frees everything it held.
         handler.setTagMode(true)
         check("tag mode restores claims", BlockHandlerRegistry.find(net, ironId) == handlerPos)
+
+        // A Handler at the same place in another dimension.
+        val nether = level.server.getLevel(Level.NETHER)!!
+        place(nether, handlerPos, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER.defaultBlockState())
+        nether.removeBlock(handlerPos, false)
+        check("a Handler removed at the same place in the Nether frees nothing here", BlockHandlerRegistry.find(net, ironId) == handlerPos)
+
+        val player = FakePlayerFactory.getMinecraft(level)
+        player.setPos(handlerPos.center)
+        player.containerMenu = player.inventoryMenu
+        check("a Handler can't be changed without its screen open", AnNetwork.openHandler(player, handlerPos) == null)
+        player.containerMenu = AdvancedHandlerMenu.createServer(98, player.inventory, handler)
+        check("it can with it open", AnNetwork.openHandler(player, handlerPos) === handler)
+        check("but not another one", AnNetwork.openHandler(player, rivalPos) == null)
+        player.setPos(handlerPos.center.add(50.0, 0.0, 0.0))
+        check("nor from far away", AnNetwork.openHandler(player, handlerPos) == null)
+        player.setPos(handlerPos.center)
+
+        // Removing the handler frees everything it held.
         level.removeBlock(handlerPos, false)
+        check("the screen closes with the block", !player.containerMenu.stillValid(player))
+        player.containerMenu = player.inventoryMenu
         check("removed handler frees its claims", BlockHandlerRegistry.find(net, ironId) == null)
     }
 

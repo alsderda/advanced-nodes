@@ -43,10 +43,10 @@ data class StockSettings(val groups: List<StockGroup> = emptyList(), val maxCpus
     fun group(id: Int): StockGroup? = groups.firstOrNull { it.id == id }
     fun groupOf(item: ItemStackTemplate): StockGroup? = groups.firstOrNull { item in it.items }
 
-    /** With a new empty group at the end, or unchanged when there is no room for one. */
-    fun withNewGroup(): StockSettings {
+    /** With a new empty group called [name] at the end, or unchanged when there is no room for one. */
+    fun withNewGroup(name: String): StockSettings {
         if (groups.size >= StockRules.MAX_GROUPS) return this
-        return copy(groups = groups + StockGroup((groups.maxOfOrNull { it.id } ?: 0) + 1, StockRules.newName(groups.map { it.name })))
+        return copy(groups = groups + StockGroup((groups.maxOfOrNull { it.id } ?: 0) + 1, name).sane())
     }
 
     fun without(id: Int) = copy(groups = groups.filter { it.id != id })

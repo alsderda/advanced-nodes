@@ -4,11 +4,15 @@ import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.network.SetRecipeTagPayload
 import alsderda.advancednodes.screen.RecipeTagSuggestions
 import alsderda.advancednodes.tag.RecipeTags
+import alsderda.advancednodes.text
+import alsderda.advancednodes.tr
+import alsderda.advancednodes.trLines
 import damien.nodeworks.screen.ProcessingSetScreen
 import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.compat.*
+import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
@@ -30,8 +34,8 @@ class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayl
     private var recipeTag = data.recipeTag
     private val tagSuggestions = data.suggestions
     private val tips = mutableListOf<Component>()
-    private fun queueTooltip(vararg lines: String) {
-        tips.addAll(lines.map { Component.literal(it) })
+    private fun queueTooltip(key: String) {
+        tips.addAll(trLines(key).map { Component.literal(it) })
     }
 
     companion object {
@@ -49,20 +53,20 @@ class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayl
     private var tagBox: EditBox? = null
     private val dropdown = TagDropdown(
         font,
-        header = { if (tagSuggestions.found) "Network + inventory" else "From inventory" },
+        header = { tr(if (tagSuggestions.found) "tag_list.network" else "tag_list.inventory") },
         box = { tagBox },
     ).also { it.known = tagSuggestions.tags }
 
     fun initBox(): EditBox {
-        val tagBoxX = TAG_LABEL_X + font.width("Tag") + 4
+        val tagBoxX = TAG_LABEL_X + font.width(tr("tag_row")) + 4
         tagBox = EditBox(
             font,
             leftPos + tagBoxX, topPos + TAG_ROW_Y + 1,
-            tagFieldRight() - tagBoxX, TAG_BTN_SIZE - 2, Component.literal("Tag"),
+            tagFieldRight() - tagBoxX, TAG_BTN_SIZE - 2, text("tag_row"),
         ).also {
             it.setMaxLength(RecipeTags.MAX_LENGTH)
             it.setValue(recipeTag)
-            it.setHint(Component.literal("none").withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
+            it.setHint(text("tag_row.none").withStyle(ChatFormatting.DARK_GRAY))
             it.setResponder { value ->
                 // Only what a tag can hold gets typed, the rest is dropped as it arrives.
                 val clean = value.filter { c -> c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '-' || c == ' ' }
@@ -104,35 +108,24 @@ class InlineTagRow(private val screen: ProcessingSetScreen, data: RecipeTagsPayl
     fun drawTagRow(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         tips.clear()
         val y = topPos + TAG_ROW_Y
-        graphics.drawString(font, "Tag", leftPos + TAG_LABEL_X, y + (TAG_BTN_SIZE - font.lineHeight) / 2 + 1, LABEL_COLOR)
+        graphics.drawString(font, tr("tag_row"), leftPos + TAG_LABEL_X, y + (TAG_BTN_SIZE - font.lineHeight) / 2 + 1, LABEL_COLOR)
         tagBox?.let { box ->
             val overBox = mouseX in box.x until box.x + box.width && mouseY in box.y until box.y + box.height
-            if (overBox && !dropdown.isOpen) queueTooltip(
-                "Recipe tag",
-                "A Multi-Processing Handler in Tags mode",
-                "handles every set with its tag.",
-                "Right-click to clear.",
-            )
+            if (overBox && !dropdown.isOpen) queueTooltip("tag_row.tip")
         }
 
         val plusX = leftPos + plusButtonX()
         val plusHover = mouseX in plusX until plusX + TAG_BTN_SIZE && mouseY in y until y + TAG_BTN_SIZE
         (if (plusHover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, plusX, y, TAG_BTN_SIZE, TAG_BTN_SIZE)
         graphics.drawString(font, "+", plusX + (TAG_BTN_SIZE - font.width("+")) / 2, y + (TAG_BTN_SIZE - font.lineHeight) / 2 + 1, WHITE)
-        if (plusHover) queueTooltip("Use the typed text as a new tag")
+        if (plusHover) queueTooltip("tag_row.new.tip")
 
         if (!tagSuggestions.found) {
             val helpX = leftPos + helpButtonX()
             val helpHover = mouseX in helpX until helpX + TAG_BTN_SIZE && mouseY in y until y + TAG_BTN_SIZE
             (if (helpHover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, helpX, y, TAG_BTN_SIZE, TAG_BTN_SIZE)
             Icons.QUESTION_9.drawTopLeft(graphics, helpX + (TAG_BTN_SIZE - 9) / 2, y + (TAG_BTN_SIZE - 9) / 2, 9, 9)
-            if (helpHover) queueTooltip(
-                "No network for tag suggestions",
-                "Carry a Portable Inventory Terminal linked",
-                "to a network in range, and this field",
-                "suggests the tags already used there.",
-                "Tags on sets you carry are suggested too.",
-            )
+            if (helpHover) queueTooltip("tag_row.no_network.tip")
         }
     }
 

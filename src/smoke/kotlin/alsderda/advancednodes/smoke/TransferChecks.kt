@@ -255,7 +255,7 @@ internal object TransferChecks {
         check("a missing CPU is reported", net.node.runtime(Direction.UP, 0)?.problem() != null)
         net.placeCpu()
         check("the missing items are crafted and brought", net.runUntil(4000) { net.target.count(PLANKS) == 10 }) {
-            "${net.target.count(PLANKS)} planks, ${net.storage.count(LOG)} logs, ${net.node.runtime(Direction.UP, 0)?.problem()?.string}"
+            "${net.target.count(PLANKS)} planks, ${net.storage.count(LOG)} logs, ${net.node.runtime(Direction.UP, 0)?.problem()?.title?.string}"
         }
         net.run(100)
         check("only what is missing is crafted", net.storage.count(LOG) == 13 && net.storage.count(PLANKS) == 2 && net.target.count(PLANKS) == 10) {

@@ -1,12 +1,11 @@
 package alsderda.advancednodes.card
 
+import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.node.NodeCardEdit
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.ChannelFilter
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.network.RegistryFriendlyByteBuf
-import net.minecraft.network.chat.Component
-import net.minecraft.network.chat.ComponentSerialization
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.player.Inventory
@@ -18,20 +17,18 @@ import net.minecraft.world.item.ItemStack
 
 /** What the Advanced Transfer Card's screen starts from. Menu data always travels in a
  *  registry-aware buffer, the Nodeworks menu service just doesn't say so. [channel] is a [ChannelFilter.toNbtInt]. */
-data class TransferCardOpenData(val settings: TransferSettings, val channel: Int, val problem: Component?) {
+data class TransferCardOpenData(val settings: TransferSettings, val channel: Int, val problem: Problem?) {
     companion object {
         val STREAM_CODEC: StreamCodec<FriendlyByteBuf, TransferCardOpenData> = StreamCodec.of(
             { b, d ->
                 val buf = b as RegistryFriendlyByteBuf
                 TransferSettings.STREAM_CODEC.encode(buf, d.settings)
                 buf.writeVarInt(d.channel + 1)
-                buf.writeBoolean(d.problem != null)
-                d.problem?.let { ComponentSerialization.STREAM_CODEC.encode(buf, it) }
+                Problem.writeOptional(buf, d.problem)
             },
             { b ->
                 val buf = b as RegistryFriendlyByteBuf
-                TransferCardOpenData(TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1,
-                    if (buf.readBoolean()) ComponentSerialization.STREAM_CODEC.decode(buf) else null)
+                TransferCardOpenData(TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1, Problem.readOptional(buf))
             },
         )
     }

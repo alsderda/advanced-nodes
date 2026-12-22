@@ -25,7 +25,8 @@ group's items puts everything the search finds right now into the group. Items t
 are not added by themselves.
 
 When storage holds fewer of an item than **Keep**, one batch is crafted, then the next until
-there are enough. The last batch can go over the number.
+there are enough. The last batch can go over the number. After you change **Keep** or **Batch**,
+the group waits 5 seconds before it orders anything new.
 
 The left of the screen is an Inventory Terminal that only shows what the network can craft and
 no group has yet. The buttons at its left change the size and the sorting, as in any terminal,

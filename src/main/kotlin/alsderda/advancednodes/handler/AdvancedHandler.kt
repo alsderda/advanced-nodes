@@ -4,11 +4,15 @@ import alsderda.advancednodes.bridge.AdvancedStateHolder
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.tag.RecipeTags
 import alsderda.advancednodes.tag.TagResolution
+import alsderda.advancednodes.tr
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
+import java.util.UUID
 import net.minecraft.core.BlockPos
+import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.storage.ValueInput
@@ -70,12 +74,13 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     private var derivedSet: Set<String> = emptySet()
 
     val blockPos: BlockPos get() = entity.blockPos
-    val networkId: java.util.UUID? get() = entity.networkId
+    val networkId: UUID? get() = entity.networkId
     override val registeredAt: BlockPos get() = blockPos
-    override val ownNetwork: java.util.UUID? get() = networkId
+    override val dimension: ResourceKey<Level>? get() = entity.level?.dimension()
+    override val ownNetwork: UUID? get() = networkId
     override val gone: Boolean get() = entity.isRemoved
     override val activeTag: String get() = if (tagMode) boundTag else ""
-    override fun ownerLabel(): String = "a handler at ${blockPos.x}, ${blockPos.y}, ${blockPos.z}"
+    override fun ownerLabel(): String = tr("owner.handler", blockPos.x, blockPos.y, blockPos.z)
 
     fun savedSetNames(): List<String> = entity.savedSetNames()
 
@@ -92,13 +97,13 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     override fun derivedSetNames(): Collection<String> = if (tagMode) derived else emptyList()
 
     /** Why this Handler holds a set by its rule, shown to players whose bind it refuses. */
-    fun claimNote(): String = if (tagMode && boundTag.isNotEmpty()) "tag $boundTag" else ""
+    fun claimNote(): String = if (tagMode && boundTag.isNotEmpty()) tr("owner.tag", boundTag) else ""
 
     /** The Diagnostic Tool's binding line, null for Nodeworks' own. */
     fun diagnosticLine(): String? = when {
         !tagMode -> null
-        boundTag.isEmpty() -> "Tags mode, no tag"
-        else -> "Tag: $boundTag (${derived.size} sets)"
+        boundTag.isEmpty() -> tr("diagnostic.no_tag")
+        else -> tr("diagnostic.tag", boundTag, derived.size)
     }
 
     fun setTagMode(enabled: Boolean) {

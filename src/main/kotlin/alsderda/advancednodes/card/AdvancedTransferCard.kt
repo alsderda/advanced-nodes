@@ -3,6 +3,7 @@ package alsderda.advancednodes.card
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.craft.PlanWatch
+import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
@@ -11,6 +12,7 @@ import alsderda.advancednodes.node.distinctInventories
 import alsderda.advancednodes.node.sameInventory
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.stock.StockRules
+import alsderda.advancednodes.text
 import damien.nodeworks.block.entity.ImportChestBlockEntity
 import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.StorageSideCapability
@@ -80,7 +82,7 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
         return InteractionResult.CONSUME
     }
 
-    private fun open(player: ServerPlayer, hand: InteractionHand, stack: ItemStack, problem: Component?) {
+    private fun open(player: ServerPlayer, hand: InteractionHand, stack: ItemStack, problem: Problem?) {
         val data = TransferCardOpenData(TransferSettings.of(stack), TransferCard.getChannelFilter(stack).toNbtInt(), problem)
         PlatformServices.menu.openExtendedMenu(
             player, Component.translatable("container.advanced_nodes.advanced_transfer_card"), data, TransferCardOpenData.STREAM_CODEC,
@@ -92,8 +94,9 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
         super.appendHoverText(stack, context, display, tooltip, flag)
         val s = TransferSettings.of(stack)
         tooltip.accept(Component.translatable("tooltip.advanced_nodes.advanced_node_only").withStyle(ChatFormatting.DARK_AQUA))
-        val crafts = if (s.craft != CraftMode.NEVER && s.mode != TransferMode.EXTRACT) ", ${s.craft.title.lowercase()}" else ""
-        tooltip.accept(Component.literal("Mode: ${s.mode.title}$crafts").withStyle(ChatFormatting.GRAY))
+        val crafts = s.craft != CraftMode.NEVER && s.mode != TransferMode.EXTRACT
+        val mode = if (crafts) text("transfer_card.item.mode_crafting", s.mode.title, s.craft.title) else text("transfer_card.item.mode", s.mode.title)
+        tooltip.accept(mode.withStyle(ChatFormatting.GRAY))
         for (e in s.entries.take(4)) {
             val amount = if (s.mode == TransferMode.STOCK) "${e.amount} × " else ""
             tooltip.accept(Component.literal("    $amount").append(e.name()).withStyle(ChatFormatting.DARK_GRAY))
@@ -106,7 +109,7 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
  *  loaded, after a reload they are found on the CPUs. */
 private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private val side: Direction) : CardRuntime {
 
-    private class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: String? = null) {
+    private class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: Problem? = null) {
         /** Always craft: made for this card and not brought over yet. */
         var made = 0L
         /** The data of what is made, once such an item was in storage. */
@@ -161,8 +164,9 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         return orders.values.any { it.job?.owns(plan, level) == true || it.earlier?.second?.plan === plan }
     }
 
-    override fun problem(): Component? = orders.entries.firstOrNull { it.value.problem != null }
-        ?.let { (item, order) -> item.create().hoverName.copy().append(": ${order.problem}") }
+    override fun problem(): Problem? = orders.firstNotNullOfOrNull { (item, order) ->
+        order.problem?.let { Problem(text("transfer_card.item_problem", item.create().hoverName, it.title), it.details) }
+    }
 
     override fun tick(level: ServerLevel) {
         if (countdown-- > 0) return
@@ -363,7 +367,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         }
     }
 
-    private fun fail(order: Order, now: Long, reason: String) {
+    private fun fail(order: Order, now: Long, reason: Problem) {
         order.failures++
         order.problem = reason
         order.retryAt = now + TransferRules.retryDelay(order.failures)

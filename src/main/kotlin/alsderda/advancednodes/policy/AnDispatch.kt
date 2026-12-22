@@ -7,6 +7,7 @@ import alsderda.advancednodes.mixin.StepSlotAccessor
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.script.ResumeScheduler
+import net.minecraft.core.BlockPos
 import net.minecraft.core.GlobalPos
 import net.minecraft.resources.ResourceKey
 import net.minecraft.world.level.Level
@@ -54,7 +55,7 @@ object AnDispatch {
     }
 
     /** The block a machine group's cards face: every card of a group faces the same one. */
-    private fun machinePos(machine: Any?): net.minecraft.core.BlockPos? {
+    private fun machinePos(machine: Any?): BlockPos? {
         val slot = (machine as MachineAccessor).advancedNodesSlots().firstOrNull() ?: return null
         val card = (slot as StepSlotAccessor).advancedNodesCards().firstOrNull() as CardSnapshot? ?: return null
         return card.capability.adjacentPos

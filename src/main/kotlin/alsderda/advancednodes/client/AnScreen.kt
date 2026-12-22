@@ -4,11 +4,13 @@ import damien.nodeworks.compat.drawString
 import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
 import damien.nodeworks.compat.renderComponentTooltip
+import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.ChannelPickerWidget
 import damien.nodeworks.screen.widget.FacePickerWidget
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.EditBox
@@ -57,6 +59,9 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     protected open fun drawFrame(graphics: GuiGraphicsExtractor) =
         NineSlice.WINDOW_FRAME.draw(graphics, leftPos, topPos, imageWidth, imageHeight)
 
+    /** The stripe over the title bar, null for the plain one. */
+    protected open val titleColor: Int? get() = null
+
     /** Draw behind the slots, inside the window frame and title bar. */
     protected abstract fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int)
 
@@ -89,11 +94,8 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
         tooltip = lines
     }
 
-    protected fun click() = Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f))
-
     /** [text] cut to [width] pixels. */
-    protected fun fit(text: String, width: Int): String =
-        if (font.width(text) <= width) text else font.plainSubstrByWidth(text, width - font.width("...")) + "..."
+    protected fun fit(text: String, width: Int): String = font.fit(text, width)
 
     protected fun label(graphics: GuiGraphicsExtractor, text: String, x: Int, y: Int, color: Int = LABEL_GRAY) =
         graphics.drawString(font, text, leftPos + x, topPos + y, color)
@@ -102,7 +104,9 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
         super.extractBackground(graphics, mouseX, mouseY, partialTick)
         tooltip = emptyList()
         drawFrame(graphics)
-        NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TITLE_H)
+        val color = titleColor
+        if (color == null) NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TITLE_H)
+        else NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TITLE_H, color)
         // Every element is compared with all before it in its stratum, and the window is many tiles.
         graphics.nextStratum()
         drawPanel(graphics, mouseX, mouseY)
@@ -173,6 +177,30 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     }
 }
 
+/** [text] cut to [width] pixels. */
+internal fun Font.fit(text: String, width: Int): String =
+    if (width(text) <= width) text else plainSubstrByWidth(text, width - width("...")) + "..."
+
+internal fun click() = Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f))
+
+/** A small button with a question mark. */
+class HelpButton(x: Int, y: Int, name: Component, private val onPress: () -> Unit) : AbstractWidget(x, y, SIZE, SIZE, name) {
+
+    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        (if (isHovered) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, x, y, width, height)
+        Icons.QUESTION_9.drawTopLeft(graphics, x + (width - ICON) / 2, y + (height - ICON) / 2, ICON, ICON)
+    }
+
+    override fun onClick(event: MouseButtonEvent, doubleClick: Boolean) = onPress()
+
+    override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
+
+    companion object {
+        const val SIZE = 14
+        private const val ICON = 9
+    }
+}
+
 /** A Nodeworks-style text button that can stay pressed. */
 class ChoiceButton(x: Int, y: Int, w: Int, h: Int, var text: String, var selected: Boolean = false, private val selectedColor: Int = 0xFFFFFFFF.toInt(), private val onPress: () -> Unit) :
     AbstractWidget(x, y, w, h, Component.literal(text)) {
@@ -195,7 +223,7 @@ class ChoiceButton(x: Int, y: Int, w: Int, h: Int, var text: String, var selecte
 }
 
 /** Nodeworks' on/off toggle. */
-class ToggleButton(x: Int, y: Int, name: String, private var on: Boolean, private val onChange: (Boolean) -> Unit) :
+class ToggleButton(x: Int, y: Int, name: String, var on: Boolean, private val onChange: (Boolean) -> Unit) :
     AbstractWidget(x, y, 48, 16, Component.literal(name)) {
 
     override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) =

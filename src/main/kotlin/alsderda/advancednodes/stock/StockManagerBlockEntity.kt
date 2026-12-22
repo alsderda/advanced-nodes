@@ -3,6 +3,7 @@ package alsderda.advancednodes.stock
 import alsderda.advancednodes.card.TransferRules
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
+import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.node.distinctStorages
 import alsderda.advancednodes.registry.AnBlockEntities
 import damien.nodeworks.compat.getBlockPosList
@@ -43,12 +44,12 @@ import net.minecraft.world.level.storage.ValueOutput
 import java.util.UUID
 
 /** How an item in a group is doing. */
-enum class StockState(val text: String) {
-    UNKNOWN("Not counted yet"),
-    STOCKED("In stock"),
-    CRAFTING("Crafting"),
-    WAITING("Waiting for a CPU"),
-    PROBLEM("Problem");
+enum class StockState {
+    UNKNOWN,
+    STOCKED,
+    CRAFTING,
+    WAITING,
+    PROBLEM;
 
     companion object {
         val BY_URGENCY = listOf(PROBLEM, WAITING, CRAFTING, UNKNOWN, STOCKED)
@@ -68,7 +69,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
     class Status {
         var state = StockState.UNKNOWN
         var stored = 0L
-        var problem = ""
+        var problem: Problem? = null
         internal var job: CraftOrder? = null
         internal var failures = 0
         internal var retryAt = 0L
@@ -88,6 +89,8 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
     private var craftable: Set<ItemStackTemplate> = emptySet()
     private var next = 0
     private var nextRoundAt = 0L
+    /** When each group whose numbers were just changed may order again, by its id. */
+    private val editedUntil = HashMap<Int, Long>()
     /** When orders may start, some time after loading. */
     private var settledAt = -1L
 
@@ -95,6 +98,12 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
 
     fun change(to: StockSettings) {
         if (to == settings) return
+        val now = level?.gameTime ?: 0L
+        for (group in to.groups) {
+            val before = settings.group(group.id) ?: continue
+            if (before.stock != group.stock || before.batch != group.batch) editedUntil[group.id] = now + StockRules.EDIT_TICKS
+        }
+        editedUntil.keys.retainAll(to.groups.mapTo(HashSet()) { it.id })
         settings = to
         revision++
         val items = to.groups.flatMapTo(HashSet()) { it.items }
@@ -181,7 +190,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             status.retryAt = 0L
             return
         }
-        if (now < status.retryAt) return
+        if (now < status.retryAt || now < (editedUntil[group.id] ?: 0L)) return
         if (item !in craftable) return fail(status, now, CraftProblems.NO_RECIPE)
         if (!StockRules.mayOrder(running, settings.maxCpus)) {
             status.state = StockState.WAITING
@@ -209,7 +218,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         }
     }
 
-    private fun fail(status: Status, now: Long, reason: String) {
+    private fun fail(status: Status, now: Long, reason: Problem) {
         status.failures++
         status.state = StockState.PROBLEM
         status.problem = reason

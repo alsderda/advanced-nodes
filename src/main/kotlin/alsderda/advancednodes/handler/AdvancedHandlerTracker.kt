@@ -1,5 +1,6 @@
 package alsderda.advancednodes.handler
 
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -45,7 +46,7 @@ object AdvancedHandlerTracker {
     }
 
     /** The loaded handlers in Tags mode on [networkId] holding [tag], for the claim rule. */
-    fun tagOwners(networkId: java.util.UUID?, tag: String): List<TagHandler> {
+    fun tagOwners(networkId: UUID?, tag: String): List<TagHandler> {
         if (networkId == null || tag.isEmpty()) return emptyList()
         return loaded.filter { !it.gone && it.activeTag == tag && it.ownNetwork == networkId }
     }

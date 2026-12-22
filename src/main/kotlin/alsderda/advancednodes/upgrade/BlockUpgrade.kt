@@ -9,6 +9,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.ProblemReporter
+import net.minecraft.world.Clearable
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.Property
@@ -47,7 +48,7 @@ object BlockUpgrade {
         val saved = oldEntity.saveWithoutMetadata(registries)
         // The contents move with the saved data. Emptied first, or removing the old block
         // would drop them too.
-        (oldEntity as? net.minecraft.world.Clearable)?.clearContent()
+        (oldEntity as? Clearable)?.clearContent()
         val newState = copyProperties(oldState, target.to.defaultBlockState())
         val newEntity = if (place(newState)) level.getBlockEntity(pos) else null
         if (newEntity == null) {

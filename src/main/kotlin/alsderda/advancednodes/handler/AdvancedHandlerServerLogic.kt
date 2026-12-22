@@ -9,6 +9,7 @@ import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.screen.MultiProcessingHandlerServerLogic
 import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 
@@ -104,7 +105,7 @@ object AdvancedHandlerServerLogic {
         val menu = player.containerMenu as? AdvancedHandlerMenu ?: return
         if (menu.devicePos != entity.blockPos) return
         player.connection.send(
-            net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket(
+            ClientboundCustomPayloadPacket(
                 AdvancedHandlerStateSyncPayload(buildOpenData(level, entity))
             )
         )

@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 21:44:15 +0100
+Subject: [PATCH] Only change a Handler from its own open GUI
+
+The Handler settings packets name a position and were accepted from anyone within 8 blocks,
+spectators included. They now need that Handler's GUI to be open.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/BlockBackedMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/BlockBackedMenu.kt
+index cc5a3686bda5c745588b7a8a17194841490a5745..d9c06be41509e1b1e338426ddf32c4131876a6f9 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/BlockBackedMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/BlockBackedMenu.kt
+@@ -1,6 +1,7 @@
+ package damien.nodeworks.screen
+ 
+ import net.minecraft.core.BlockPos
++import net.minecraft.world.entity.player.Player
+ 
+ /**
+  * Marker for menus whose lifetime is tied to a specific block in the world. The
+@@ -22,3 +23,9 @@ interface BlockBackedMenu {
+      *  linked controller), in which case the break-event listener skips it. */
+     val blockBackingPos: BlockPos?
+ }
++
++/** Whether this player may change the block at [pos] through its GUI: it's the one they
++ *  have open, they're in range and not a spectator. Settings payloads name the block
++ *  themselves, so a client could otherwise change any block nearby. */
++fun Player.hasOpen(pos: BlockPos): Boolean =
++    !isSpectator && blockPosition().closerThan(pos, 8.0) && (containerMenu as? BlockBackedMenu)?.blockBackingPos == pos
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+index 7c301fb2033c786a2c00f94c7b12e13e7430f792..0d4992f88ec9b5f9de8e02330d7358b2e7bc406d 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+@@ -736,8 +736,8 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+             }
+         }
+ 
+-        // Processing Handler GUI -> server messages. All four share the same
+-        // 8 m proximity gate as the other device settings payloads.
++        // Processing Handler GUI -> server messages. They only count from a
++        // player who has that Handler's GUI open.
+         registrar.playToServer(
+             damien.nodeworks.network.ProcessingHandlerBindPayload.TYPE,
+             damien.nodeworks.network.ProcessingHandlerBindPayload.CODEC,
+@@ -745,7 +745,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+             context.enqueueWork {
+                 val player = context.player() as? net.minecraft.server.level.ServerPlayer ?: return@enqueueWork
+                 val level = player.level() as ServerLevel
+-                if (!player.blockPosition().closerThan(payload.pos, 8.0)) return@enqueueWork
++                if (!player.hasOpen(payload.pos)) return@enqueueWork
+                 val entity = level.getBlockEntity(payload.pos) as? damien.nodeworks.block.entity.ProcessingHandlerBlockEntity ?: return@enqueueWork
+                 damien.nodeworks.screen.ProcessingHandlerServerLogic.bind(level, entity, payload.processingApiName)
+                 damien.nodeworks.screen.ProcessingHandlerServerLogic.pushStateSyncIfOpen(level, player, entity)
+@@ -758,7 +758,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+             context.enqueueWork {
+                 val player = context.player() as? net.minecraft.server.level.ServerPlayer ?: return@enqueueWork
+                 val level = player.level() as ServerLevel
+-                if (!player.blockPosition().closerThan(payload.pos, 8.0)) return@enqueueWork
++                if (!player.hasOpen(payload.pos)) return@enqueueWork
+                 val entity = level.getBlockEntity(payload.pos) as? damien.nodeworks.block.entity.ProcessingHandlerBlockEntity ?: return@enqueueWork
+                 entity.unbind()
+                 damien.nodeworks.screen.ProcessingHandlerServerLogic.pushStateSyncIfOpen(level, player, entity)
+@@ -771,7 +771,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+             context.enqueueWork {
+                 val player = context.player()
+                 val level = player.level() as? ServerLevel ?: return@enqueueWork
+-                if (!player.blockPosition().closerThan(payload.pos, 8.0)) return@enqueueWork
++                if (!player.hasOpen(payload.pos)) return@enqueueWork
+                 val entity = level.getBlockEntity(payload.pos) as? damien.nodeworks.block.entity.ProcessingHandlerBlockEntity ?: return@enqueueWork
+                 val color = runCatching { net.minecraft.world.item.DyeColor.byId(payload.channelId) }.getOrNull() ?: return@enqueueWork
+                 entity.setInputChannel(damien.nodeworks.script.BufferKey.Key(payload.itemId, payload.componentsHash), color)
+@@ -784,7 +784,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+             context.enqueueWork {
+                 val player = context.player()
+                 val level = player.level() as? ServerLevel ?: return@enqueueWork
+-                if (!player.blockPosition().closerThan(payload.pos, 8.0)) return@enqueueWork
++                if (!player.hasOpen(payload.pos)) return@enqueueWork
+                 val entity = level.getBlockEntity(payload.pos) as? damien.nodeworks.block.entity.ProcessingHandlerBlockEntity ?: return@enqueueWork
+                 val color = runCatching { net.minecraft.world.item.DyeColor.byId(payload.channelId) }.getOrNull() ?: return@enqueueWork
+                 entity.setAllInputChannels(color)
+@@ -797,14 +797,14 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+             context.enqueueWork {
+                 val player = context.player()
+                 val level = player.level() as? ServerLevel ?: return@enqueueWork
+-                if (!player.blockPosition().closerThan(payload.pos, 8.0)) return@enqueueWork
++                if (!player.hasOpen(payload.pos)) return@enqueueWork
+                 val entity = level.getBlockEntity(payload.pos) as? damien.nodeworks.block.entity.ProcessingHandlerBlockEntity ?: return@enqueueWork
+                 val color = runCatching { net.minecraft.world.item.DyeColor.byId(payload.channelId) }.getOrNull() ?: return@enqueueWork
+                 entity.setOutputChannel(color)
+             }
+         }
+ 
+-        // Multi-Processing Handler GUI -> server messages, same 8 m gate.
++        // Multi-Processing Handler GUI -> server messages, same gate.
+         registrar.playToServer(
+             damien.nodeworks.network.MultiProcessingHandlerTogglePayload.TYPE,
+             damien.nodeworks.network.MultiProcessingHandlerTogglePayload.CODEC,
+@@ -812,7 +812,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+             context.enqueueWork {
+                 val player = context.player() as? net.minecraft.server.level.ServerPlayer ?: return@enqueueWork
+                 val level = player.level() as ServerLevel
+-                if (!player.blockPosition().closerThan(payload.pos, 8.0)) return@enqueueWork
++                if (!player.hasOpen(payload.pos)) return@enqueueWork
+                 val entity = level.getBlockEntity(payload.pos) as? damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity ?: return@enqueueWork
+                 // The block entity sync carries the new bound list, the screen reads it live.
+                 damien.nodeworks.screen.MultiProcessingHandlerServerLogic.toggle(level, entity, payload.processingApiName, payload.selected)
+@@ -825,7 +825,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+             context.enqueueWork {
+                 val player = context.player()
+                 val level = player.level() as? ServerLevel ?: return@enqueueWork
+-                if (!player.blockPosition().closerThan(payload.pos, 8.0)) return@enqueueWork
++                if (!player.hasOpen(payload.pos)) return@enqueueWork
+                 val entity = level.getBlockEntity(payload.pos) as? damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity ?: return@enqueueWork
+                 val color = runCatching { net.minecraft.world.item.DyeColor.byId(payload.channelId) }.getOrNull() ?: return@enqueueWork
+                 if (payload.output) entity.setOutputChannel(color) else entity.setInputChannel(color)
+@@ -838,7 +838,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+             context.enqueueWork {
+                 val player = context.player()
+                 val level = player.level() as? ServerLevel ?: return@enqueueWork
+-                if (!player.blockPosition().closerThan(payload.pos, 8.0)) return@enqueueWork
++                if (!player.hasOpen(payload.pos)) return@enqueueWork
+                 val entity = level.getBlockEntity(payload.pos) as? damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity ?: return@enqueueWork
+                 entity.setParallel(payload.enabled)
+             }

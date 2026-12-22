@@ -27,6 +27,16 @@ kotlin {
     }
 }
 
+/** In-game checks, a mod of its own that only the smoke server loads. */
+val smoke: SourceSet by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+kotlin.target.compilations.named("smoke") { associateWith(kotlin.target.compilations.getByName("main")) }
+configurations.named(smoke.compileOnlyConfigurationName) { extendsFrom(configurations.compileOnly.get()) }
+configurations.named(smoke.implementationConfigurationName) { extendsFrom(configurations.implementation.get()) }
+configurations.named(smoke.runtimeOnlyConfigurationName) { extendsFrom(configurations.runtimeOnly.get()) }
+
 /** Nodeworks with the patches of :nodeworks-patches applied, see there. */
 val patchedNodeworks: Configuration by configurations.creating { isTransitive = false }
 /** The Nodeworks texts and guide pages those patches change. */
@@ -59,8 +69,19 @@ neoForge {
 
     // Minecraft on the unit-test classpath too, the tests use vanilla types.
     addModdingDependenciesTo(sourceSets.test.get())
+    addModdingDependenciesTo(smoke)
+
+    val addon = mods.register(modId) {
+        sourceSet(sourceSets.main.get())
+    }
+    val smokeChecks = mods.register("${modId}_smoke") {
+        sourceSet(smoke)
+    }
 
     runs {
+        configureEach {
+            loadedMods = listOf(addon.get())
+        }
         register("client") {
             client()
         }
@@ -68,21 +89,16 @@ neoForge {
             server()
             programArgument("--nogui")
         }
-        // Boots a dedicated server, waits for it to finish loading and stops it, see
+        // Boots a dedicated server, runs the checks in src/smoke and stops it, see
         // docs/DEVELOPMENT.md.
         register("smokeServer") {
             server()
             programArgument("--nogui")
-            systemProperty("advanced_nodes.smoke", "true")
+            sourceSet = smoke
+            loadedMods.add(smokeChecks)
             // Writes every class a Mixin changed to run/smoke/.mixin.out, to inspect what applied.
             systemProperty("mixin.debug.export", "true")
             gameDirectory = layout.projectDirectory.dir("run/smoke")
-        }
-    }
-
-    mods {
-        register(modId) {
-            sourceSet(sourceSets.main.get())
         }
     }
 }

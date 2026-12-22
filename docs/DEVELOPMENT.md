@@ -9,8 +9,12 @@ rm -rf run/smoke/world
 ./gradlew runSmokeServer   # again: checks after a reload
 ```
 
-The smoke server stops by itself and prints `SMOKE RESULT: <n> passed, 0 failed`. Add `-Pae2` to
-include the AE2 checks. The build needs git, and downloads Nodeworks the first time.
+The checks are in `src/smoke`, a small mod only the smoke server loads. The server stops by itself
+and prints `SMOKE RESULT: <n> passed, 0 failed`. Add `-Pae2` to include the AE2 checks. The build
+needs git, and downloads Nodeworks the first time.
+
+Texts go in `assets/advanced_nodes/lang/en_us.json`, read with `text`, `tr` or `trLines`. A unit test
+finds missing ones. Another checks that Nodeworks still has the texts the add-on looks for.
 
 ## Two kinds of changes to Nodeworks
 

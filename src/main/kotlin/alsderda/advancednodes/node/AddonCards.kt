@@ -1,10 +1,10 @@
 package alsderda.advancednodes.node
 
+import alsderda.advancednodes.craft.Problem
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.NodeCard
 import damien.nodeworks.script.cpu.CraftPlan
 import net.minecraft.core.Direction
-import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.Container
@@ -38,7 +38,7 @@ interface CardRuntime {
     fun suspend()
 
     /** What keeps the card from working, for its settings screen. */
-    fun problem(): Component? = null
+    fun problem(): Problem? = null
 
     /** Whether [plan] is an order this card waits for. */
     fun ordered(plan: CraftPlan): Boolean = false

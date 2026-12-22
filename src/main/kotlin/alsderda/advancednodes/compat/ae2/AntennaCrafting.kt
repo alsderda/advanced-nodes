@@ -1,5 +1,6 @@
 package alsderda.advancednodes.compat.ae2
 
+import alsderda.advancednodes.NodeworksTexts
 import alsderda.advancednodes.stock.Craftables
 import appeng.api.config.Actionable
 import appeng.api.crafting.IPatternDetails
@@ -24,6 +25,7 @@ import com.google.common.collect.ImmutableSet
 import damien.nodeworks.script.CraftTreeBuilder
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkInventoryCache
+import damien.nodeworks.script.cpu.CpuSelection
 import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
@@ -210,9 +212,9 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
         fun errorFor(reason: String?): CraftingSubmitErrorCode = when {
             reason == null -> CraftingSubmitErrorCode.INCOMPLETE_PLAN
             reason == CraftingHelper.ALL_CPUS_BUSY -> CraftingSubmitErrorCode.CPU_BUSY
-            "CPU only holds" in reason -> CraftingSubmitErrorCode.CPU_TOO_SMALL
-            reason.startsWith("The only Crafting CPUs") -> CraftingSubmitErrorCode.CPU_OFFLINE
-            reason.startsWith("No Crafting CPU") || reason.startsWith("No formed Crafting CPU") -> CraftingSubmitErrorCode.NO_CPU_FOUND
+            NodeworksTexts.CPU_TOO_SMALL in reason -> CraftingSubmitErrorCode.CPU_TOO_SMALL
+            reason == CpuSelection.NOT_TICKING -> CraftingSubmitErrorCode.CPU_OFFLINE
+            reason == NodeworksTexts.NO_CPU || reason == CpuSelection.NO_FORMED_CPU -> CraftingSubmitErrorCode.NO_CPU_FOUND
             else -> CraftingSubmitErrorCode.INCOMPLETE_PLAN
         }
     }

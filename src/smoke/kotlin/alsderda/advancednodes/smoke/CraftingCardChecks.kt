@@ -28,6 +28,7 @@ import damien.nodeworks.script.cpu.HandlerReservations
 import java.util.UUID
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.GlobalPos
 import net.minecraft.nbt.NbtOps
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.server.MinecraftServer
@@ -36,6 +37,7 @@ import net.minecraft.world.InteractionHand
 import net.minecraft.world.inventory.ContainerLevelAccess
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.Level
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
 import net.neoforged.neoforge.common.util.FakePlayerFactory
@@ -102,10 +104,10 @@ internal object CraftingCardChecks {
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.run(2)
         check("taking the card out frees the recipe", find(net, ironName) == null)
-        val taken = net.origin.above(9)
+        val taken = GlobalPos.of(net.level.dimension(), net.origin.above(9))
         BlockHandlerRegistry.register(net.node.networkId!!, ironName, taken)
         put(net, AnItems.CRAFTING_CARD, CraftingCardSettings(listOf(ironName)))
-        check("the card leaves a taken recipe alone", find(net, ironName) == taken && handler(net).problem()?.contains("taken") == true) { handler(net).problem() }
+        check("the card leaves a taken recipe alone", find(net, ironName) == taken.pos && handler(net).problem()?.let(SmokeScenarios::keyOf) == "gui.advanced_nodes.crafting_card.recipe_taken") { handler(net).problem() }
         BlockHandlerRegistry.unregisterByPos(taken)
         check("the card takes the recipe once it is free", net.runUntil(60) { find(net, ironName) is CardHandlerPos })
 
@@ -115,19 +117,19 @@ internal object CraftingCardChecks {
         BlockHandlerRegistry.register(net.node.networkId!!, ironName, taken)
         SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
         net.run(5)
-        check("a card back at work leaves a recipe taken meanwhile alone", find(net, ironName) == taken && handler(net).problem()?.contains("taken") == true) { find(net, ironName) }
+        check("a card back at work leaves a recipe taken meanwhile alone", find(net, ironName) == taken.pos && handler(net).problem()?.let(SmokeScenarios::keyOf) == "gui.advanced_nodes.crafting_card.recipe_taken") { find(net, ironName) }
         BlockHandlerRegistry.unregisterByPos(taken)
         net.level.setBlockAndUpdate(net.targetPos, Blocks.AIR.defaultBlockState())
         net.run(2)
 
         // The same place in two dimensions.
-        val here = CardHandlerPos(net.targetPos, 3)
-        val there = CardHandlerPos(net.targetPos, 3)
+        val here = GlobalPos.of(Level.OVERWORLD, CardHandlerPos(net.targetPos, 3))
+        val there = GlobalPos.of(Level.NETHER, CardHandlerPos(net.targetPos, 3))
         val ids = List(2) { UUID.randomUUID() }
         BlockHandlerRegistry.register(ids[0], ironName, here)
         BlockHandlerRegistry.register(ids[1], ironName, there)
         BlockHandlerRegistry.unregisterByPos(here)
-        check("a card leaves the one at the same place in another dimension alone", BlockHandlerRegistry.find(ids[0], ironName) == null && BlockHandlerRegistry.find(ids[1], ironName) === there)
+        check("a card leaves the one at the same place in another dimension alone", BlockHandlerRegistry.find(ids[0], ironName) == null && BlockHandlerRegistry.find(ids[1], ironName) === there.pos)
         BlockHandlerRegistry.unregisterByPos(there)
     }
 
