@@ -125,6 +125,17 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
         if (AdvancedTerminalClient.INSTANCE.mouseDragged(craftY, event)) cir.setReturnValue(true);
     }
 
+    /** Drags and the drop key look for the real crafting grid on their own. */
+    @Inject(method = "getCraftSlotAt", at = @At("HEAD"), cancellable = true)
+    private void advancedNodes$noGrid(int mouseX, int mouseY, CallbackInfoReturnable<Integer> cir) {
+        if (AdvancedTerminalClient.INSTANCE.hidesGrid()) cir.setReturnValue(-1);
+    }
+
+    @Inject(method = "isCraftOutputAt", at = @At("HEAD"), cancellable = true)
+    private void advancedNodes$noOutput(int mouseX, int mouseY, CallbackInfoReturnable<Boolean> cir) {
+        if (AdvancedTerminalClient.INSTANCE.hidesGrid()) cir.setReturnValue(false);
+    }
+
     @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true)
     private void advancedNodes$release(MouseButtonEvent event, CallbackInfoReturnable<Boolean> cir) {
         if (AdvancedTerminalClient.INSTANCE.mouseReleased()) cir.setReturnValue(true);

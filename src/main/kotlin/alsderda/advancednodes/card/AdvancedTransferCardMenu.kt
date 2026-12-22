@@ -49,8 +49,11 @@ abstract class AddonCardMenu(type: MenuType<*>, id: Int, inventory: Inventory, p
         }
     }
 
+    /** The card in hand this was opened for. Server only, and not for a card in a node. */
+    private val opened: ItemStack = inventory.player.getItemInHand(hand)
+
     /** The card being set up, empty once it is gone. Server only. */
-    protected fun card(player: Player): ItemStack = NodeCardEdit.held(player, player.getItemInHand(hand))
+    protected fun card(player: Player): ItemStack = NodeCardEdit.held(player, player.getItemInHand(hand).takeIf { it === opened } ?: ItemStack.EMPTY)
 
     protected abstract fun isCard(stack: ItemStack): Boolean
 

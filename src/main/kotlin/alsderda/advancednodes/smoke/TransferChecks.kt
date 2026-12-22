@@ -16,6 +16,8 @@ import damien.nodeworks.block.NodeBlock
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.TransferCard
+import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.NodeSideScreenHandler
 import io.netty.buffer.Unpooled
@@ -52,6 +54,8 @@ internal object TransferChecks {
         net.build(cpu = false)
         onlyInAdvancedNodes(net)
         settingsInPlace(net)
+        settingsInHand(net)
+        takenOut(net)
         moves(net)
         crafts(net)
         net.clear()
@@ -95,6 +99,34 @@ internal object TransferChecks {
         check("its settings survive saving", ItemStack.matches(saved, reread)) { reread.components }
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         NodeCardEdit.reset()
+    }
+
+    /** Another card can end up in the hand while the screen is open. */
+    private fun settingsInHand(net: LiveNetwork) {
+        val player = FakePlayerFactory.getMinecraft(net.level)
+        val first = card(TransferSettings(interval = 7))
+        val second = card(TransferSettings(interval = 9))
+        player.setItemInHand(InteractionHand.MAIN_HAND, first)
+        val menu = AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, 93, player.inventory, InteractionHand.MAIN_HAND, TransferCardOpenData(TransferSettings(), -1, null))
+        check("a card in hand can be set up", menu.stillValid(player))
+        player.setItemInHand(InteractionHand.MAIN_HAND, second)
+        check("its screen closes when another card is in hand", !menu.stillValid(player))
+        menu.apply(player, TransferSettings(interval = 50), -1)
+        check("the other card keeps its settings", TransferSettings.of(second).interval == 9 && TransferSettings.of(first).interval == 7) { TransferSettings.of(second) }
+        player.setItemInHand(InteractionHand.MAIN_HAND, first)
+        menu.apply(player, TransferSettings(interval = 50), -1)
+        check("the card it was opened for is set up", TransferSettings.of(first).interval == 50)
+        menu.removed(player)
+        player.inventory.clearContent()
+    }
+
+    private fun takenOut(net: LiveNetwork) {
+        net.node.setStack(Direction.UP, 0, card(TransferSettings()))
+        net.run(3)
+        check("a card in the node works", net.node.runtime(Direction.UP, 0) != null)
+        val taken = net.node.removeItem(UP_SLOT, 1)
+        net.run(3)
+        check("a card a hopper took out stops", taken.count == 1 && net.node.runtime(Direction.UP, 0) == null)
     }
 
     private fun moves(net: LiveNetwork) {
@@ -255,6 +287,26 @@ internal object TransferChecks {
             net.target.clearContent()
             check("$mode orders again after that", net.runUntil(4000) { net.target.count(PLANKS) == 10 } && net.storage.count(LOG) in 10..11, ::state)
         }
+
+        // A second CPU, so that nothing but the card itself keeps it from ordering twice.
+        val cpu = net.origin.below()
+        SmokeScenarios.place(net.level, cpu.west(), ModBlocks.CRAFTING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(net.level, cpu, ModBlocks.CRAFTING_CORE.defaultBlockState())
+        net.run(40)
+        check("there are two CPUs", NetworkDiscovery.discoverNetwork(net.level, net.nodePos).cpus.size == 2)
+        for (mode in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
+            reset(16)
+            net.storage.setItem(1, ItemStack.EMPTY)
+            net.run(100)
+            net.node.setStack(Direction.UP, 0, card(stock.copy(craft = mode)))
+            check("$mode has an order running before the node reloads", net.runUntil(4000) { net.storage.count(LOG) == 13 }, ::state)
+            net.reload(net.nodePos)
+            check("$mode gets what was ordered before", net.runUntil(4000) { net.target.count(PLANKS) == 10 }, ::state)
+            net.run(300)
+            check("$mode doesn't order it again", net.storage.count(LOG) == 13 && net.storage.count(PLANKS) == 2, ::state)
+        }
+        net.level.removeBlock(cpu, false)
+        net.level.removeBlock(cpu.west(), false)
 
         for (always in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
             reset(16)

@@ -25,6 +25,7 @@ import damien.nodeworks.screen.widget.RelDir
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
 import damien.nodeworks.script.cpu.HandlerReservations
+import java.util.UUID
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.nbt.NbtOps
@@ -111,6 +112,23 @@ internal object CraftingCardChecks {
         net.level.setBlockAndUpdate(net.targetPos, Blocks.AIR.defaultBlockState())
         net.run(2)
         check("a card facing air handles nothing", find(net, ironName) == null)
+        BlockHandlerRegistry.register(net.node.networkId!!, ironName, taken)
+        SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        net.run(5)
+        check("a card back at work leaves a recipe taken meanwhile alone", find(net, ironName) == taken && handler(net).problem()?.contains("taken") == true) { find(net, ironName) }
+        BlockHandlerRegistry.unregisterByPos(taken)
+        net.level.setBlockAndUpdate(net.targetPos, Blocks.AIR.defaultBlockState())
+        net.run(2)
+
+        // The same place in two dimensions.
+        val here = CardHandlerPos(net.targetPos, 3)
+        val there = CardHandlerPos(net.targetPos, 3)
+        val ids = List(2) { UUID.randomUUID() }
+        BlockHandlerRegistry.register(ids[0], ironName, here)
+        BlockHandlerRegistry.register(ids[1], ironName, there)
+        BlockHandlerRegistry.unregisterByPos(here)
+        check("a card leaves the one at the same place in another dimension alone", BlockHandlerRegistry.find(ids[0], ironName) == null && BlockHandlerRegistry.find(ids[1], ironName) === there)
+        BlockHandlerRegistry.unregisterByPos(there)
     }
 
     private fun settings(net: LiveNetwork, names: List<String>) {

@@ -27,6 +27,7 @@ import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import net.minecraft.core.Direction
@@ -36,9 +37,12 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.Container
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.ChestBlock
+import net.minecraft.world.level.block.state.properties.ChestType
 import net.minecraft.world.level.material.Fluids
 
 /**
@@ -139,6 +143,30 @@ internal object Ae2AntennaChecks {
         }
         check("ae2: what it does give out is", grid.extract(iron, 9, Actionable.SIMULATE) == 5L && grid.extract(iron, 9) == 5L)
         net.storage.clearContent()
+        net.level.removeBlock(net.storagePos, false)
+
+        // Both halves of a double chest with a Storage Card each are still one chest.
+        val second = net.origin.east().south()
+        val chest = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.EAST)
+        place(net.level, second, ModBlocks.NODE.defaultBlockState())
+        place(net.level, net.storagePos, chest.setValue(ChestBlock.TYPE, ChestType.LEFT))
+        place(net.level, second.above(), chest.setValue(ChestBlock.TYPE, ChestType.RIGHT))
+        (net.level.getBlockEntity(second) as NodeBlockEntity).setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
+        net.run(5)
+        check("ae2: a double chest has two Storage Cards", NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.size == 2 &&
+            net.level.getBlockState(net.storagePos).getValue(ChestBlock.TYPE) == ChestType.LEFT) {
+            "${NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.map { it.capability }}, ${net.level.getBlockState(net.storagePos)}, ${(net.level.getBlockEntity(second) as NodeBlockEntity).networkId}"
+        }
+        net.storage.setItem(0, ItemStack(Items.STONE, 10))
+        check("ae2: it is listed once", grid.stored(stone) == 10L) { grid.stored(stone) }
+        check("ae2: it promises what it has", grid.extract(stone, 64, Actionable.SIMULATE) == 10L) { grid.extract(stone, 64, Actionable.SIMULATE) }
+        val got = grid.extract(stone, 64)
+        check("ae2: and gives no more", got == 10L && net.storage.count(Items.STONE) == 0) { got }
+        val space = grid.insert(stone, 5000, Actionable.SIMULATE)
+        check("ae2: its room counts once", space == 54L * 64 && grid.insert(stone, 5000) == space) { space }
+        for (at in listOf(net.storagePos, second.above())) (net.level.getBlockEntity(at) as Container).clearContent()
+        for (at in listOf(second.above(), second, net.storagePos)) net.level.removeBlock(at, false)
         place(net.level, net.storagePos, barrel)
     }
 

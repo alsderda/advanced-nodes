@@ -327,6 +327,9 @@ object AdvancedTerminalClient {
     fun coversGrid(craftX: Int, craftY: Int, collapsed: Boolean, mx: Int, my: Int): Boolean =
         !collapsed && processing && buildFor == true && inArea(craftX, craftY, mx, my)
 
+    /** Whether the real crafting grid is hidden under the Processing tab. */
+    fun hidesGrid(): Boolean = processing && buildFor == true
+
     fun drawHover(graphics: GuiGraphicsExtractor, craftX: Int, craftY: Int, collapsed: Boolean, mx: Int, my: Int) {
         if (jeiDrag || !coversGrid(craftX, craftY, collapsed, mx, my) || overTagField(mx, my)) return
         val slot = slotAt(craftX, craftY, mx, my)

@@ -1,9 +1,12 @@
 package alsderda.advancednodes.craft
 
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.cpu.CraftPlan
 import damien.nodeworks.script.cpu.Operation
+import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
@@ -11,7 +14,7 @@ import net.minecraft.world.item.ItemStack
 
 /** A craft that a block or card ordered and waits for. */
 class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submitted) {
-    private val plan = CraftingHelper.currentPlan
+    val plan: CraftPlan? = CraftingHelper.currentPlan
     private val pending = submitted.pending
     private val cpu = submitted.cpuPos?.let { level.getBlockEntity(it) as? CraftingCoreBlockEntity }
 
@@ -51,6 +54,12 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
     }
 
     companion object {
+        /** The orders of the block at [requester] on the network's CPUs, from before a reload too. */
+        fun plansOf(level: ServerLevel, network: NetworkSnapshot, requester: BlockPos): List<CraftPlan> = network.cpus.flatMap { info ->
+            val cpu = (if (level.isLoaded(info.pos)) level.getBlockEntity(info.pos) else null) as? CraftingCoreBlockEntity ?: return@flatMap emptyList()
+            (listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans).filter { it.requester == requester }
+        }
+
         fun nameOf(id: String): String =
             Identifier.tryParse(id)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }?.let { ItemStack(it).hoverName.string } ?: id
     }

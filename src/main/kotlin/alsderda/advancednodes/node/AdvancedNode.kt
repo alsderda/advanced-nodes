@@ -1,9 +1,11 @@
 package alsderda.advancednodes.node
 
 import alsderda.advancednodes.registry.AnBlockEntities
+import alsderda.advancednodes.stock.StockRules
 import com.mojang.serialization.MapCodec
 import damien.nodeworks.block.NodeBlock
 import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.script.cpu.CraftPlan
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
@@ -48,12 +50,22 @@ class AdvancedNodeBlockEntity(pos: BlockPos, state: BlockState) : NodeBlockEntit
     /** A hopper would otherwise add to a card that is there, it only looks at the item's own limit. */
     override fun canPlaceItem(slot: Int, stack: ItemStack): Boolean = getItem(slot).isEmpty && super.canPlaceItem(slot, stack)
 
+    /** When cards may order crafts, some time after loading: chunks load one by one, and an order
+     *  from before may be on a CPU that isn't there yet. */
+    private var settledAt = -1L
+    val settled: Boolean get() = settledAt in 0..(level?.gameTime ?: -1L)
+
+    /** Whether a card in here waits for [plan]. */
+    fun ordered(plan: CraftPlan): Boolean = runtimes.any { it?.ordered(plan) == true }
+
     fun runtime(side: Direction, slot: Int): CardRuntime? = runtimes[side.ordinal * SLOTS_PER_SIDE + slot]
 
     fun tickCards(level: ServerLevel) {
+        if (settledAt < 0) settledAt = level.gameTime + StockRules.SETTLE_TICKS
         for (i in 0 until TOTAL_SLOTS) {
             val stack = getItem(i)
-            if (stack !== seen[i]) slotChanged(i, stack)
+            // A hopper takes the last item out of the stack and leaves it there, empty.
+            if (stack !== seen[i] || (stack.isEmpty && runtimes[i] != null)) slotChanged(i, stack)
         }
         if (!anyRuntime) return
         for (side in Direction.entries) {
@@ -84,6 +96,7 @@ class AdvancedNodeBlockEntity(pos: BlockPos, state: BlockState) : NodeBlockEntit
         runtimes.fill(null)
         seen.fill(null)
         anyRuntime = false
+        settledAt = -1L
         super.setRemoved()
     }
 }

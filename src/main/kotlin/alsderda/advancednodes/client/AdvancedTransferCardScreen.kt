@@ -124,7 +124,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         for (s in shown) s.row.text = s.box.value
         change(settings.copy(entries = rows.mapNotNull { row ->
             itemOf(row.text)?.let { TransferSettings.Entry(ItemStackTemplate.fromNonEmptyStack(it), row.amount) }
-                ?: TransferSettings.Entry(row.text, row.amount).sane()
+                // Never left out for its length: a list without rules lets everything through.
+                ?: TransferSettings.Entry(row.text.trim().take(TransferSettings.MAX_RULE_LENGTH), row.amount).sane()
         }))
     }
 
@@ -284,7 +285,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         list.forEachShown { i, y ->
             val row = rows[i]
             val box = EditBox(font, list.x + ICON + 4, y + 2, 10, 12, Component.literal("Rule"))
-            box.setMaxLength(MAX_TEXT)
+            box.setMaxLength(if (itemOf(row.text) != null) MAX_TEXT else TransferSettings.MAX_RULE_LENGTH)
             box.setHint(Component.literal("item id / tag / pattern").withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
             box.value = row.text
             box.moveCursorToStart(false)

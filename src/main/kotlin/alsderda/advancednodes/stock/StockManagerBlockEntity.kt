@@ -4,7 +4,6 @@ import alsderda.advancednodes.card.TransferRules
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.registry.AnBlockEntities
-import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.compat.getBlockPosList
 import damien.nodeworks.compat.getStringOrNull
 import damien.nodeworks.compat.putBlockPosList
@@ -137,16 +136,12 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         }
     }
 
-    /** The orders of this block on the network's CPUs. */
-    private fun plans(level: ServerLevel, snapshot: NetworkSnapshot): List<CraftPlan> = snapshot.cpus.flatMap { info ->
-        val cpu = (if (level.isLoaded(info.pos)) level.getBlockEntity(info.pos) else null) as? CraftingCoreBlockEntity ?: return@flatMap emptyList()
-        (listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans).filter { it.requester == worldPosition }
-    }
+    private fun plans(level: ServerLevel, snapshot: NetworkSnapshot) = CraftOrder.plansOf(level, snapshot, worldPosition)
 
     /** An order on a CPU that just unloaded is only in memory, one from before a reload only on its CPU.
      *  One whose CPU is gone doesn't count, also while its group is off and nobody looks at it. */
     private fun count(level: ServerLevel, plans: List<CraftPlan>): Int =
-        maxOf(plans.size, statuses.values.count { status -> status.job?.let { !it.isComplete && !it.isLost(level) } == true })
+        plans.size + statuses.values.count { s -> s.job?.let { job -> !job.isComplete && !job.isLost(level) && plans.none { it === job.plan } } == true }
 
     private fun look(level: ServerLevel, snapshot: NetworkSnapshot, group: StockGroup, item: ItemStackTemplate, plans: List<CraftPlan>, now: Long) {
         val status = statuses.getOrPut(item) { Status() }

@@ -42,14 +42,20 @@ internal object NodeChecks {
         NodeConnectionHelper.propagateNetworkId(level, origin)
         val old = level.getBlockEntity(pos) as NodeBlockEntity
         old.setStack(Direction.EAST, 0, ItemStack(ModItems.STORAGE_CARD))
+        val player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level)
+        player.setPos(pos.x + 0.5, pos.y + 1.5, pos.z + 0.5)
+        openNode(player, level, old, 79)
+        // Only players in the level's own list are found.
+        @Suppress("UNCHECKED_CAST") val players = level.players() as MutableList<ServerPlayer>
+        players.add(player)
         check("node upgrade", BlockUpgrade.upgrade(level, pos) is BlockUpgrade.Result.Upgraded)
+        players.remove(player)
+        check("a screen open during the upgrade closes", player.containerMenu === player.inventoryMenu)
         val node = level.getBlockEntity(pos) as AdvancedNodeBlockEntity
         check("advanced node keeps its card and network", node.type === AnBlockEntities.ADVANCED_NODE &&
             node.getStack(Direction.EAST, 0).item === ModItems.STORAGE_CARD && node.networkId != null)
         check("the network sees the advanced node's Storage Card", NetworkDiscovery.discoverNetwork(level, origin).storageCards.size == 1)
 
-        val player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level)
-        player.setPos(pos.x + 0.5, pos.y + 1.5, pos.z + 0.5)
         val inHand = ItemStack(Items.STICK)
         player.setItemInHand(InteractionHand.MAIN_HAND, inHand)
 

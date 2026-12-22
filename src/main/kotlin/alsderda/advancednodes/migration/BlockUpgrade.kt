@@ -46,6 +46,7 @@ object BlockUpgrade {
         val target = MigrationRules.targetFor(id) ?: return Result.NotUpgradable
         val oldEntity = level.getBlockEntity(pos) ?: return Result.NotUpgradable
         val registries = level.registryAccess()
+        closeMenus(level, pos)
         val saved = oldEntity.saveWithoutMetadata(registries)
         val newBlock: Block = when (target) {
             MigrationRules.Target.MULTI_PROCESSING_HANDLER -> AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER
@@ -112,6 +113,13 @@ object BlockUpgrade {
         level.sendBlockUpdated(pos, newState, newState, Block.UPDATE_ALL)
         logger.info("Advanced Upgrade at {}: {} -> {}, {} sets upgraded", pos, id, BuiltInRegistries.BLOCK.getKey(newBlock), setsUpgraded)
         return Result.Upgraded(target, setsUpgraded)
+    }
+
+    /** An open screen would go on with the old block entity, and what is put in there is lost. Nodeworks'
+     *  menus don't all tell which block they are for, so every player near enough to use it is asked to look again. */
+    private fun closeMenus(level: ServerLevel, pos: BlockPos) {
+        for (player in level.players().toList())
+            if (player.containerMenu !== player.inventoryMenu && player.distanceToSqr(pos.center) < 16.0 * 16.0) player.closeContainer()
     }
 
     /** [to] with every property [from] shares with it (facing, waterlogged). */

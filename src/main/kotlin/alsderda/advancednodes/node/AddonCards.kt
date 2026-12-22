@@ -2,6 +2,7 @@ package alsderda.advancednodes.node
 
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.NodeCard
+import damien.nodeworks.script.cpu.CraftPlan
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
@@ -38,6 +39,9 @@ interface CardRuntime {
 
     /** What keeps the card from working, for its settings screen. */
     fun problem(): Component? = null
+
+    /** Whether [plan] is an order this card waits for. */
+    fun ordered(plan: CraftPlan): Boolean = false
 }
 
 /** Which Nodes take which cards. */

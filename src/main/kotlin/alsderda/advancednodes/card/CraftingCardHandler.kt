@@ -41,6 +41,10 @@ class CardHandlerPos(val machine: BlockPos, index: Int) : BlockPos(machine.x, ma
     lateinit var handler: CraftingCardHandler
         internal set
 
+    /** Only itself: the same machine position in another dimension is another card's. */
+    override fun equals(other: Any?): Boolean = if (other is CardHandlerPos) other === this else super.equals(other)
+    override fun hashCode(): Int = super.hashCode()
+
     override fun relative(direction: Direction): BlockPos = this
 
     private companion object {
@@ -94,6 +98,8 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
         if (level != null) this.level = level
         val id = if (works) node.networkId else null
         if (id == networkId) return
+        // What it handled before may be another handler's by now.
+        names = emptySet()
         // Taken out of the registries under the old id and put in under the new one.
         networkId = id
         if (id != null) refreshDerived(fresh = true) else AdvancedHandlerTracker.remove(this)
