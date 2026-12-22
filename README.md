@@ -19,5 +19,4 @@ A NeoForge add-on for Nodeworks (Minecraft 26.1.2). It needs the
 
 Details are in the in-game Nodeworks guide, under *Advanced Nodes*.
 
-- [Moving a world from an older fork build](docs/MIGRATION.md)
-- [Building and testing](docs/DEVELOPMENT.md)
+[Building and testing](docs/DEVELOPMENT.md)

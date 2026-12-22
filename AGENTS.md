@@ -12,7 +12,7 @@ Advanced Nodes is a NeoForge add-on for the alsderda fork of Nodeworks. Build an
 
 ## Code and docs
 
-- **Saved data:** existing worlds must keep loading. Don't rename ids or saved keys without a migration.
+- **Saved data:** don't rename ids or saved keys, or existing worlds lose them.
 - **In-game guide:** update its page in `src/main/resources/assets/nodeworks/nodeworksguide/advanced_nodes/` when a
   feature changes.
 - **README:** keep it short. Details go in the in-game guide or `docs/`. No plan files or
