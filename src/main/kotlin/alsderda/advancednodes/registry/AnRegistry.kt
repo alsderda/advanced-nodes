@@ -5,6 +5,9 @@ package alsderda.advancednodes.registry
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.card.AdvancedTransferCard
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
+import alsderda.advancednodes.card.CraftingCard
+import alsderda.advancednodes.card.CraftingCardMenu
+import alsderda.advancednodes.card.CraftingCardOpenData
 import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.node.AdvancedNodeBlock
@@ -117,12 +120,17 @@ object AnItems {
 
     lateinit var ADVANCED_TRANSFER_CARD: Item
         private set
+    lateinit var CRAFTING_CARD: Item
+        private set
+    lateinit var ADVANCED_CRAFTING_CARD: Item
+        private set
 
     fun isAdvancedSet(item: Item): Boolean = ::ADVANCED_PROCESSING_SET.isInitialized && item === ADVANCED_PROCESSING_SET
     fun isAdvancedWirelessTerminal(item: Item): Boolean = ::ADVANCED_WIRELESS_TERMINAL.isInitialized && item === ADVANCED_WIRELESS_TERMINAL
 
     internal fun register() {
         alsderda.advancednodes.card.TransferSettings.register()
+        alsderda.advancednodes.card.CraftingCardSettings.register()
         ADVANCED_PROCESSING_SET = item("advanced_processing_set", ::ProcessingSet, Item.Properties().stacksTo(64))
         ADVANCED_UPGRADE = item("advanced_upgrade", ::AdvancedUpgradeItem, Item.Properties().stacksTo(64))
         ADVANCED_WIRELESS_TERMINAL = item(
@@ -130,6 +138,8 @@ object AnItems {
             Item.Properties().stacksTo(1).rarity(net.minecraft.world.item.Rarity.EPIC),
         )
         ADVANCED_TRANSFER_CARD = item("advanced_transfer_card", ::AdvancedTransferCard, Item.Properties().stacksTo(64))
+        CRAFTING_CARD = item("crafting_card", { CraftingCard(it, advanced = false) }, Item.Properties().stacksTo(64))
+        ADVANCED_CRAFTING_CARD = item("advanced_crafting_card", { CraftingCard(it, advanced = true) }, Item.Properties().stacksTo(64))
     }
 
     private fun item(path: String, factory: (Item.Properties) -> Item, properties: Item.Properties): Item {
@@ -181,12 +191,20 @@ object AnMenus {
         private set
     lateinit var ADVANCED_TRANSFER_CARD: MenuType<AdvancedTransferCardMenu>
         private set
+    lateinit var CRAFTING_CARD: MenuType<CraftingCardMenu>
+        private set
 
     internal fun register() {
         ADVANCED_MULTI_PROCESSING_HANDLER = Registry.register(
             BuiltInRegistries.MENU, id("advanced_multi_processing_handler"),
             IMenuTypeExtension.create { syncId, inv, buf ->
                 AdvancedHandlerMenu.clientFactory(syncId, inv, AdvancedHandlerOpenData.STREAM_CODEC.decode(buf))
+            },
+        )
+        CRAFTING_CARD = Registry.register(
+            BuiltInRegistries.MENU, id("crafting_card"),
+            IMenuTypeExtension.create { syncId, inv, buf ->
+                CraftingCardMenu(CRAFTING_CARD, syncId, inv, InteractionHand.MAIN_HAND, CraftingCardOpenData.STREAM_CODEC.decode(buf))
             },
         )
         ADVANCED_TRANSFER_CARD = Registry.register(
@@ -214,6 +232,8 @@ object AnCreativeTab {
                     output.accept(AnBlocks.ADVANCED_TERMINAL)
                     output.accept(AnItems.ADVANCED_WIRELESS_TERMINAL)
                     output.accept(AnBlocks.ADVANCED_NODE)
+                    output.accept(AnItems.CRAFTING_CARD)
+                    output.accept(AnItems.ADVANCED_CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_TRANSFER_CARD)
                 }
                 .build(),

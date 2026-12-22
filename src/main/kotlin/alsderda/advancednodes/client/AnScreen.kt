@@ -33,6 +33,8 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     private var tooltip: List<Component> = emptyList()
     private val channelPickers = ArrayList<ChannelPickerWidget>()
     private val facePickers = ArrayList<FacePickerWidget>()
+    /** Lists that scroll with the wheel and their bar, set up by the subclass. */
+    protected open val panes: List<ScrollPane> get() = emptyList()
     private val tips = ArrayList<Pair<AbstractWidget, () -> List<String>>>()
 
     init {
@@ -62,6 +64,16 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
         if (widget is FacePickerWidget) facePickers += widget
         return widget
     }
+
+    /** A text field that keeps [value] over a re-layout through [onChange]. */
+    protected fun textField(x: Int, y: Int, w: Int, hint: String, value: String, max: Int = 64, onChange: (String) -> Unit): EditBox =
+        add(EditBox(font, leftPos + x, topPos + y, w, 14, Component.literal(hint)).also {
+            it.setMaxLength(max)
+            it.setTextColor(WHITE)
+            it.setHint(Component.literal(hint).withStyle(ChatFormatting.DARK_GRAY))
+            it.value = value
+            it.setResponder(onChange)
+        })
 
     private fun pickerOpen() = channelPickers.any { it.expanded } || facePickers.any { it.expanded }
 
@@ -108,9 +120,21 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
         for (p in channelPickers) if (p.expanded && p.handleOverlayClick(event.mouseX, event.mouseY)) return true
         for (p in facePickers) if (p.expanded && p.handleOverlayClick(event.mouseX, event.mouseY)) return true
         (focused as? EditBox)?.let { if (!it.isMouseOver(event.mouseX, event.mouseY)) setFocused(null) }
+        if (panes.any { it.clicked(event.mouseX.toInt(), event.mouseY.toInt()) }) return true
         if (panelClicked(event)) return true
         return super.mouseClicked(event, doubleClick)
     }
+
+    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean =
+        panes.any { it.dragged(event.mouseY.toInt()) } || super.mouseDragged(event, dragX, dragY)
+
+    override fun mouseReleased(event: MouseButtonEvent): Boolean {
+        panes.forEach { it.released() }
+        return super.mouseReleased(event)
+    }
+
+    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean =
+        panes.any { it.scrolled(mouseX.toInt(), mouseY.toInt(), scrollY) } || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
 
     /** A click no picker took, before widgets and slots see it. True to keep it. */
     protected open fun panelClicked(event: MouseButtonEvent): Boolean = false

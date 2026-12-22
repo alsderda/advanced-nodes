@@ -193,6 +193,12 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
                 alsderda.advancednodes.node.NodeCardEdit.open(player, payload.containerId, payload.slot)
             }
         }
+        registrar.playToServer(alsderda.advancednodes.network.SetCraftingCardPayload.TYPE, alsderda.advancednodes.network.SetCraftingCardPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val menu = context.player().containerMenu as? alsderda.advancednodes.card.CraftingCardMenu ?: return@enqueueWork
+                if (menu.containerId == payload.containerId) menu.apply(context.player(), payload.settings)
+            }
+        }
         registrar.playToServer(alsderda.advancednodes.network.SetTransferCardPayload.TYPE, alsderda.advancednodes.network.SetTransferCardPayload.CODEC) { payload, context ->
             context.enqueueWork {
                 val menu = context.player().containerMenu as? alsderda.advancednodes.card.AdvancedTransferCardMenu ?: return@enqueueWork

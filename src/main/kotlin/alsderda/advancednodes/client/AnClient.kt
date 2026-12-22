@@ -21,6 +21,7 @@ object AnClient {
 
     private fun onScreens(event: RegisterMenuScreensEvent) {
         event.register(AnMenus.ADVANCED_MULTI_PROCESSING_HANDLER) { menu, inventory, title -> AdvancedHandlerScreen(menu, inventory, title) }
+        event.register(AnMenus.CRAFTING_CARD) { menu, inventory, title -> CraftingCardScreen(menu, inventory, title) }
         event.register(AnMenus.ADVANCED_TRANSFER_CARD) { menu, inventory, title -> AdvancedTransferCardScreen(menu, inventory, title) }
     }
 
@@ -42,6 +43,8 @@ object AnClient {
     private fun colorCards() {
         val colors = alsderda.advancednodes.mixin.NodeRendererAccessor.`advancedNodes$cardColors`()
         colors["advanced_transfer"] = Triple(0x5B, 0x6C, 0xFF)
+        colors["crafting"] = Triple(0x5B, 0xD9, 0x6B)
+        colors["advanced_crafting"] = Triple(0x3F, 0xC8, 0xD8)
     }
 
     fun applyStateSync(payload: AdvancedHandlerStateSyncPayload) {

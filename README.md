@@ -16,6 +16,9 @@ that used to be built into the fork:
 - **Advanced Instruction Storage**: an Instruction Storage the Advanced Terminals write to.
 - **Advanced Node**: a Node whose cards open their settings with a right-click in its screen,
   without taking them out. Advanced Nodes' own cards only fit here.
+- **Crafting Card**: a Processing Handler for one machine in one card. Inputs go in and outputs
+  come out on the side it touches. The **Advanced Crafting Card** can also handle recipes by
+  tag, and use a different side for each direction.
 - **Advanced Transfer Card**: Insert, Extract or Stock between a block and the network. Insert
   and Stock can also order crafts for what storage lacks.
 - **Advanced Multi-Processing Handler**:
@@ -96,6 +99,8 @@ in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They c
 - the Advanced Terminal saving crafting and processing recipes, and refusing bad ones
 - configuring cards inside an Advanced Node, and dropping the edit when the card is gone
 - in a running network: the Advanced Transfer Card's modes, and it ordering a real craft
+- in a running network: real crafts through a Crafting Card, and through an Advanced one by
+  tag in a furnace, using two sides
 - storage, terminal, node and legacy-handler upgrades, the block entity type switch, and settings saved
   under the old keys
 - tag routing: resolution, duplicate claims, name bindings outranking tags, retag,
@@ -160,6 +165,12 @@ Advanced Nodes changes the fork with NeoForge Mixins declared in
   before the next, stop probing once enough fits, and skip waiting for peers.
 - **CPU order.** A Mixin on `CpuSelection.select` swaps its order for smallest fitting first
   while `smallestCpuFirst` is on. Eligibility stays with Nodeworks.
+
+- **Crafting Cards.** A card owns an ordinary Processing Handler that is never placed. It is
+  registered under a position no block can have, and Mixins on the CPU's handler lookup and on
+  `NetworkDiscovery` answer for that position: the handler, and a network with just its
+  machine. Nodeworks does the rest. Cards on one machine share its job reservation, which is
+  saved under the machine's position.
 
 No access transformers are used. Item movement, execution and recovery stay in Nodeworks.
 

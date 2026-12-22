@@ -37,13 +37,16 @@ data class TransferCardOpenData(val settings: TransferSettings, val channel: Int
     }
 }
 
-/** A menu with the player's inventory and one add-on card, in the hand or in an Advanced Node. */
-abstract class AddonCardMenu(type: MenuType<*>, id: Int, inventory: Inventory, private val hand: InteractionHand, inventoryX: Int, inventoryY: Int) :
+/** A menu for one add-on card, with the player's inventory at [inventoryAt] if it needs that, in the hand or in an Advanced Node. */
+abstract class AddonCardMenu(type: MenuType<*>, id: Int, inventory: Inventory, private val hand: InteractionHand, inventoryAt: Pair<Int, Int>?) :
     AbstractContainerMenu(type, id) {
 
     init {
-        for (row in 0 until 3) for (col in 0 until 9) addSlot(Slot(inventory, col + row * 9 + 9, inventoryX + col * 18, inventoryY + row * 18))
-        for (col in 0 until 9) addSlot(Slot(inventory, col, inventoryX + col * 18, inventoryY + 3 * 18 + 4))
+        if (inventoryAt != null) {
+            val (x, y) = inventoryAt
+            for (row in 0 until 3) for (col in 0 until 9) addSlot(Slot(inventory, col + row * 9 + 9, x + col * 18, y + row * 18))
+            for (col in 0 until 9) addSlot(Slot(inventory, col, x + col * 18, y + 3 * 18 + 4))
+        }
     }
 
     /** The card being set up, empty once it is gone. Server only. */
@@ -62,7 +65,7 @@ abstract class AddonCardMenu(type: MenuType<*>, id: Int, inventory: Inventory, p
 }
 
 class AdvancedTransferCardMenu(type: MenuType<*>, id: Int, inventory: Inventory, hand: InteractionHand, val data: TransferCardOpenData) :
-    AddonCardMenu(type, id, inventory, hand, INVENTORY_X, INVENTORY_Y) {
+    AddonCardMenu(type, id, inventory, hand, INVENTORY_X to INVENTORY_Y) {
 
     companion object {
         const val INVENTORY_X = 8

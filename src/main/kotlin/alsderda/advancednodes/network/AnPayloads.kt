@@ -199,6 +199,18 @@ data class OpenNodeCardPayload(val containerId: Int, val slot: Int) : CustomPack
     override fun type() = TYPE
 }
 
+/** C2S: all settings of the Crafting Card whose screen [containerId] is open. */
+data class SetCraftingCardPayload(val containerId: Int, val settings: alsderda.advancednodes.card.CraftingCardSettings) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetCraftingCardPayload> = type("crafting_card_settings")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetCraftingCardPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); alsderda.advancednodes.card.CraftingCardSettings.STREAM_CODEC.encode(buf, p.settings) },
+            { buf -> SetCraftingCardPayload(buf.readVarInt(), alsderda.advancednodes.card.CraftingCardSettings.STREAM_CODEC.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 /** C2S: all settings of the Advanced Transfer Card whose screen [containerId] is open. */
 data class SetTransferCardPayload(val containerId: Int, val settings: alsderda.advancednodes.card.TransferSettings, val channel: Int) : CustomPacketPayload {
     companion object {

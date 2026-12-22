@@ -18,7 +18,7 @@ Open the Advanced Node and right-click a card to open that card's settings. Clos
 save and go back to the node. This works for every card, and you can rename them there too.
 
 It is also the only place for cards that do their work by themselves, such as the
-[Advanced Transfer Card](./advanced_transfer_card.md).
+[Crafting Card](./crafting_card.md) and the [Advanced Transfer Card](./advanced_transfer_card.md).
 
 To take a card out, left-click or shift-click it.
 

@@ -39,7 +39,7 @@ import net.minecraft.world.level.storage.ValueOutput
  * Its settings live under the keys earlier fork builds used on the Multi-Processing
  * Handler (`tagMode`, `recipeTag`, `distributed`), so an upgraded block keeps them.
  */
-class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBlockEntity) {
+class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBlockEntity) : TagHandler {
 
     /** Recipes mode (false) binds sets one by one, Tags mode one recipe tag. Each mode
      *  keeps its own choice, only the active one counts. */
@@ -72,7 +72,11 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
 
     val blockPos: BlockPos get() = entity.blockPos
     val networkId: java.util.UUID? get() = entity.networkId
-    val isRemoved: Boolean get() = entity.isRemoved
+    override val registeredAt: BlockPos get() = blockPos
+    override val ownNetwork: java.util.UUID? get() = networkId
+    override val gone: Boolean get() = entity.isRemoved
+    override val activeTag: String get() = if (tagMode) boundTag else ""
+    override fun ownerLabel(): String = "a handler at ${blockPos.x}, ${blockPos.y}, ${blockPos.z}"
 
     fun savedSetNames(): List<String> = entity.savedSetNames()
 
@@ -86,7 +90,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         if (tagMode) apiName.isNotEmpty() && apiName in derivedSet else apiName in entity.savedSetNames()
 
     /** The rule-picked sets registered in [AnTagRegistry]. */
-    fun derivedSetNames(): Collection<String> = if (tagMode) derived else emptyList()
+    override fun derivedSetNames(): Collection<String> = if (tagMode) derived else emptyList()
 
     /** Why this Handler holds a set by its rule, shown to players whose bind it refuses. */
     fun claimNote(): String = if (tagMode && boundTag.isNotEmpty()) "tag $boundTag" else ""
@@ -134,7 +138,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
      * Re-resolve [boundTag] against the parent network. [fresh] walks the network now,
      * otherwise a walk up to a second old will do. Registers the result when it changed.
      */
-    fun refreshDerived(fresh: Boolean) {
+    override fun refreshDerived(fresh: Boolean) {
         val serverLevel = entity.level as? ServerLevel ?: return
         val names = if (!tagMode || boundTag.isEmpty()) emptyList() else {
             val snapshot = NetworkDiscovery.discoverNetwork(serverLevel, blockPos.relative(entity.backFace), if (fresh) 0L else 20L)

@@ -21,9 +21,9 @@ object AnTagRegistry {
     private val byNetwork: MutableMap<UUID, MutableMap<String, BlockPos>> = HashMap()
 
     /** After Nodeworks re-registered [handler]'s name bindings. */
-    fun sync(handler: AdvancedHandler) = synchronized(BlockHandlerRegistry) {
-        val netId = handler.networkId ?: return
-        register(netId, handler.derivedSetNames(), handler.blockPos)
+    fun sync(handler: TagHandler) = synchronized(BlockHandlerRegistry) {
+        val netId = handler.ownNetwork ?: return
+        register(netId, handler.derivedSetNames(), handler.registeredAt)
     }
 
     /** Record [names] for the Handler at [pos]. A name another Handler picked stays with it. */

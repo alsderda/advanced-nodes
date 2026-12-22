@@ -1,9 +1,12 @@
 package alsderda.advancednodes
 
+import alsderda.advancednodes.card.CardHandlerPos
+import alsderda.advancednodes.card.CraftingCardHandler
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.handler.AnTagRegistry
+import alsderda.advancednodes.handler.TagHandler
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
@@ -96,9 +99,9 @@ object AnHooks {
     /** Nodeworks re-registered [handler]'s name bindings. */
     @JvmStatic
     fun afterRegistrySync(handler: ProcessingHandlerBlockEntity) {
-        val advanced = AdvancedHandler.of(handler) ?: return
+        val advanced: TagHandler = AdvancedHandler.of(handler) ?: handler as? CraftingCardHandler ?: return
         AnTagRegistry.sync(advanced)
-        if (handler.level is ServerLevel) AdvancedHandlerTracker.add(advanced)
+        if (handler.level is ServerLevel && !advanced.gone) AdvancedHandlerTracker.add(advanced)
     }
 
     @JvmStatic
@@ -117,11 +120,31 @@ object AnHooks {
     /** Nodeworks' claim label for [apiName], with the tag added when a tag holds the set. */
     @JvmStatic
     fun claimLabel(level: ServerLevel, networkId: UUID?, apiName: String, label: String?): String? {
-        if (label == null || AnTagRegistry.findBound(networkId, apiName) != null) return label
-        val owner = AnTagRegistry.findDerived(networkId, apiName) ?: return label
+        if (label == null) return null
+        val bound = AnTagRegistry.findBound(networkId, apiName)
+        val owner = bound ?: AnTagRegistry.findDerived(networkId, apiName) ?: return label
+        // Nodeworks names a card by the made-up position it is registered under.
+        if (owner is CardHandlerPos && label.startsWith("a handler")) {
+            return owner.handler.ownerLabel() + (owner.handler.activeTag.takeIf { bound == null && it.isNotEmpty() }?.let { " (tag $it)" } ?: "")
+        }
+        if (bound != null) return label
         val note = AdvancedHandler.of(level.getBlockEntity(owner))?.claimNote().orEmpty()
         return if (note.isEmpty()) label else "$label ($note)"
     }
+
+    // ---- Crafting Cards ------------------------------------------------------
+
+    /** What handles recipes at [pos]: a Crafting Card isn't a block, its handler comes with its position. */
+    @JvmStatic
+    fun handlerAt(pos: BlockPos): net.minecraft.world.level.block.entity.BlockEntity? = (pos as? CardHandlerPos)?.handler
+
+    /** The one-block network a Crafting Card works on, null for every other position. */
+    @JvmStatic
+    fun cardNetwork(pos: BlockPos): damien.nodeworks.network.NetworkSnapshot? = (pos as? CardHandlerPos)?.handler?.cardNetwork()
+
+    /** Cards on one machine share its reservation, which is saved under the machine's position. */
+    @JvmStatic
+    fun reservationPos(pos: BlockPos): BlockPos = (pos as? CardHandlerPos)?.machine ?: pos
 
     // ---- Diagnostic Tool -----------------------------------------------------
 
