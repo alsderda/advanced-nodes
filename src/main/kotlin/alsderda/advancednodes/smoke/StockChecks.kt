@@ -1,0 +1,192 @@
+package alsderda.advancednodes.smoke
+
+import alsderda.advancednodes.card.CraftingCardRuntime
+import alsderda.advancednodes.card.CraftingCardSettings
+import alsderda.advancednodes.network.StockActionPayload
+import alsderda.advancednodes.network.StockCraftablesPayload
+import alsderda.advancednodes.network.StockViewPayload
+import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.registry.AnItems
+import alsderda.advancednodes.registry.AnMenus
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.LOG
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.PLANKS
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
+import alsderda.advancednodes.smoke.SmokeScenarios.check
+import alsderda.advancednodes.stock.Craftable
+import alsderda.advancednodes.stock.Craftables
+import alsderda.advancednodes.stock.StockAction
+import alsderda.advancednodes.stock.StockGroup
+import alsderda.advancednodes.stock.StockManagerBlockEntity
+import alsderda.advancednodes.stock.StockManagerMenu
+import alsderda.advancednodes.stock.StockRules
+import alsderda.advancednodes.stock.StockSettings
+import alsderda.advancednodes.stock.StockState
+import alsderda.advancednodes.stock.StockView
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
+import damien.nodeworks.card.InstructionSet
+import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.registry.ModItems
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.core.registries.Registries
+import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceKey
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.neoforged.neoforge.common.util.FakePlayerFactory
+import net.neoforged.neoforge.network.connection.ConnectionType
+
+/** The Stock Manager in a running network, and one left for the reload run. */
+internal object StockChecks {
+    private fun key(item: Item) = StockSettings.key(ItemStack(item))
+    private fun manager(net: LiveNetwork) = net.level.getBlockEntity(net.freePos) as StockManagerBlockEntity
+
+    private fun start(net: LiveNetwork, cpu: Boolean = true) {
+        net.build(cpu)
+        SmokeScenarios.place(net.level, net.freePos, AnBlocks.STOCK_MANAGER.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
+    }
+
+    fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        for (name in listOf("stock_manager", "crafting_card", "advanced_crafting_card", "advanced_transfer_card", "advanced_node", "advanced_terminal")) {
+            val id = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath("advanced_nodes", name))
+            check("the recipe $name loads", server.recipeManager.byKey(id).isPresent)
+        }
+        val net = LiveNetwork(server, level, origin)
+        start(net, cpu = false)
+        val set = ItemStack(ModItems.INSTRUCTION_SET)
+        InstructionSet.setRecipe(set, listOf("minecraft:oak_planks", "", "", "minecraft:oak_planks") + List(5) { "" }, "minecraft:stick", outputCount = 4)
+        (level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity).setItem(1, set)
+        actions(net)
+        stocks(net)
+        net.clear()
+    }
+
+    private fun actions(net: LiveNetwork) {
+        val level = net.level
+        val entity = manager(net)
+        val player = FakePlayerFactory.getMinecraft(level)
+        player.setPos(net.freePos.x + 0.5, net.freePos.y + 1.0, net.freePos.z + 0.5)
+        val menu = StockManagerMenu(AnMenus.STOCK_MANAGER, 97, player.inventory, entity)
+        fun act(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, batch: Int = 0, item: Item = Items.AIR) =
+            menu.act(player, StockActionPayload(97, action, group, name, number, batch, ItemStack(item, if (item === Items.AIR) 0 else 5)))
+        fun groups() = entity.settings.groups
+
+        val found = Craftables.on(level, NetworkDiscovery.discoverNetwork(level, net.freePos))
+        check("it lists what the network crafts", found == setOf(key(PLANKS), key(Items.STICK))) { found }
+        act(StockAction.NEW)
+        act(StockAction.NEW)
+        check("groups are added", groups().map { it.id to it.name } == listOf(1 to "Group 1", 2 to "Group 2")) { groups() }
+        act(StockAction.EDIT, 1, "  Wood  ", 5_000_000, -3)
+        check("a group's numbers stay in range", groups()[0] == StockGroup(1, "Wood", true, StockRules.MAX_STOCK, 1)) { groups()[0] }
+        act(StockAction.ADD, 1, item = PLANKS)
+        act(StockAction.ADD, 2, item = PLANKS)
+        act(StockAction.ADD, 2, item = Items.DIAMOND)
+        act(StockAction.ADD, 99, item = Items.STICK)
+        check("an item joins one group, and only if it can be crafted", groups().map { it.items } == listOf(listOf(key(PLANKS)), emptyList())) { groups() }
+        act(StockAction.TOGGLE, 1)
+        check("a group turns off", !groups()[0].enabled)
+        act(StockAction.CPUS, number = 9999)
+        check("the CPU number stays in range", entity.settings.maxCpus == StockRules.MAX_CPUS)
+
+        val view = StockView.of(entity, 3)
+        check("the screen's data survives the network", passed(net, StockViewPayload.CODEC, StockViewPayload(97, view)).view == view)
+        val list = StockCraftablesPayload(97, listOf(Craftable(key(PLANKS), 5_000_000_000)))
+        check("the item list survives the network", passed(net, StockCraftablesPayload.CODEC, list) == list)
+        val sent = passed(net, StockActionPayload.CODEC, StockActionPayload(97, StockAction.EDIT, 2, "Name", 7, 8, ItemStack(LOG)))
+        check("an action survives the network", sent.action == StockAction.EDIT && sent.group == 2 && sent.name == "Name" && sent.number == 7 && sent.batch == 8 && sent.item.`is`(LOG)) { sent }
+
+        act(StockAction.REMOVE, 1, item = PLANKS)
+        check("an item is removed", groups()[0].items.isEmpty())
+        act(StockAction.DELETE, 2)
+        check("a group is deleted", groups().map { it.id } == listOf(1))
+        val before = entity.settings
+        player.setPos(net.freePos.x + 50.0, net.freePos.y + 1.0, net.freePos.z + 0.5)
+        act(StockAction.NEW)
+        check("a player far away changes nothing", entity.settings == before)
+        check("the groups don't go to every client", !entity.getUpdateTag(level.registryAccess()).contains("stock"))
+    }
+
+    private fun <T : Any> passed(net: LiveNetwork, codec: StreamCodec<RegistryFriendlyByteBuf, T>, value: T): T {
+        val buf = RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), net.level.registryAccess(), ConnectionType.NEOFORGE)
+        codec.encode(buf, value)
+        return codec.decode(buf).also { check("nothing is left over", !buf.isReadable) }
+    }
+
+    private fun stocks(net: LiveNetwork) {
+        val entity = manager(net)
+        fun state(item: Item) = entity.status(key(item))?.state
+        fun problem(item: Item) = entity.status(key(item))?.problem
+        fun left() = "${net.storage.count(LOG)} logs, ${net.storage.count(PLANKS)} planks, ${net.storage.count(Items.STICK)} sticks, ${state(PLANKS)} ${problem(PLANKS)}, ${state(Items.STICK)} ${problem(Items.STICK)}"
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(LOG, 16))
+        val wood = StockGroup(1, "Wood", enabled = false, stock = 5, batch = 4, items = listOf(key(PLANKS)))
+        entity.change(StockSettings(listOf(wood)))
+        net.run(60)
+        check("a group that is off orders nothing", entity.running == 0 && state(PLANKS) == null) { left() }
+        entity.change(StockSettings(listOf(wood.copy(enabled = true))))
+        check("a missing CPU is reported", net.runUntil(60) { state(PLANKS) == StockState.PROBLEM }) { left() }
+        net.placeCpu()
+        check("planks are crafted up to the stock", net.runUntil(6000) { net.storage.count(PLANKS) == 8 && state(PLANKS) == StockState.STOCKED }) { left() }
+        net.run(200)
+        check("in whole batches, and no more", net.storage.count(PLANKS) == 8 && net.storage.count(LOG) == 14 && entity.running == 0) { left() }
+
+        // Two items short at once and one CPU allowed.
+        entity.change(StockSettings(listOf(wood.copy(enabled = true, stock = 12), StockGroup(2, "Sticks", stock = 4, batch = 4, items = listOf(key(Items.STICK))))))
+        var most = 0
+        var waited = false
+        val done = net.runUntil(8000) {
+            most = maxOf(most, entity.running)
+            waited = waited || state(PLANKS) == StockState.WAITING || state(Items.STICK) == StockState.WAITING
+            net.storage.count(PLANKS) >= 12 && net.storage.count(Items.STICK) >= 4 && entity.running == 0
+        }
+        check("two groups are kept in stock", done) { left() }
+        check("no more CPUs are used than allowed", most == 1 && waited) { "$most at once, waited $waited" }
+
+        (net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity).setItem(0, ItemStack.EMPTY)
+        net.storage.clearContent()
+        check("an item without a recipe is reported", net.runUntil(100) { state(PLANKS) == StockState.PROBLEM }) { left() }
+        check("it says why", problem(PLANKS) == "Nothing on the network crafts it") { left() }
+    }
+
+    private fun plans(net: LiveNetwork) = NetworkDiscovery.discoverNetwork(net.level, net.freePos).cpus.map { info ->
+        val cpu = net.level.getBlockEntity(info.pos) as CraftingCoreBlockEntity
+        (listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans).map { "${it.rootItemId} x${it.rootCount}, ${cpu.scheduler.completedOpIds.size} of ${it.ops.size} steps" }
+    }
+
+    // ---- Reload -------------------------------------------------------------
+
+    /** Leaves a network with an order running, and a Crafting Card on its barrel. */
+    fun leaveRunning(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        val net = LiveNetwork(server, level, origin)
+        start(net)
+        net.node.setStack(Direction.UP, 0, ItemStack(AnItems.CRAFTING_CARD).also { CraftingCardSettings.set(it, CraftingCardSettings(listOf("kept"))) })
+        net.storage.setItem(0, ItemStack(LOG, 16))
+        manager(net).change(StockSettings(listOf(StockGroup(1, "Wood", stock = 1, batch = 4, items = listOf(key(PLANKS)))), 2))
+        check("an order runs when the server stops", net.runUntil(100) { manager(net).running == 1 } && net.storage.count(PLANKS) == 0)
+    }
+
+    fun reloaded(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        val net = LiveNetwork(server, level, origin)
+        net.resume()
+        val entity = manager(net)
+        check("reload: the Stock Manager keeps its groups", entity.settings ==
+            StockSettings(listOf(StockGroup(1, "Wood", stock = 1, batch = 4, items = listOf(key(PLANKS)))), 2)) { entity.settings }
+        check("reload: the Crafting Card keeps its recipes", net.runUntil(20) { net.node.runtime(Direction.UP, 0) is CraftingCardRuntime } &&
+            CraftingCardSettings.of(net.node.getStack(Direction.UP, 0)).recipes == listOf("kept"))
+        // On a third run the order is long done and the counts are the same.
+        check("reload: the running order finishes", net.runUntil(4000) { net.storage.count(PLANKS) == 4 }) { "${net.storage.count(PLANKS)} planks, ${net.storage.count(LOG)} logs" }
+        check("reload: the CPU is done with it", net.runUntil(4000) { entity.running == 0 }) { plans(net) }
+        net.run(100)
+        check("reload: nothing is ordered twice", net.storage.count(PLANKS) == 4 && net.storage.count(LOG) == 15 && entity.running == 0) {
+            "${net.storage.count(PLANKS)} planks, ${net.storage.count(LOG)} logs, ${entity.running} running, plans ${plans(net)}"
+        }
+    }
+}

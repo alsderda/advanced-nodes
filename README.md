@@ -21,6 +21,8 @@ that used to be built into the fork:
   tag, and use a different side for each direction.
 - **Advanced Transfer Card**: Insert, Extract or Stock between a block and the network. Insert
   and Stock can also order crafts for what storage lacks.
+- **Stock Manager**: keeps craftable items in stock, in groups with their own amount, batch
+  size and on/off switch. It uses no more Crafting CPUs at once than you allow.
 - **Advanced Multi-Processing Handler**:
   - **Tags mode**: takes every set with one tag, including sets added later.
   - **Parallel** controls how recipes overlap. **Off** runs one recipe at a time for the
@@ -51,7 +53,7 @@ The fork needs nothing from Advanced Nodes and runs fine without it.
 
 | Repo | Revision |
 | --- | --- |
-| Nodeworks fork (`alsderda/nodeworks`, branch `t3/split-fixes-and-addon`) | `399713e` |
+| Nodeworks fork (`alsderda/nodeworks`, branch `t3/split-fixes-and-addon`) | `c86bb58` |
 | Advanced Nodes | this revision |
 
 ## Building
@@ -101,13 +103,15 @@ in-world checks and stops. Look for `SMOKE RESULT: <n> passed, 0 failed`. They c
 - in a running network: the Advanced Transfer Card's modes, and it ordering a real craft
 - in a running network: real crafts through a Crafting Card, and through an Advanced one by
   tag in a furnace, using two sides
+- in a running network: the Stock Manager's groups, its CPU limit and the problems it reports
 - storage, terminal, node and legacy-handler upgrades, the block entity type switch, and settings saved
   under the old keys
 - tag routing: resolution, duplicate claims, name bindings outranking tags, retag,
   removal, mode switches, handler removal, claim labels, Diagnostic Tool lines
 - the real `MachineBank` with Distributed on (spread) and off (fill first, early probe stop,
   no waiting for peers, overflow)
-- on the second run: Advanced blocks reloading as Advanced with their settings
+- on the second run: Advanced blocks reloading as Advanced with their settings, and a Stock
+  Manager's order finishing without being placed twice
 
 The smoke server also writes every class a Mixin changed to `run/smoke/.mixin.out`, so you
 can inspect what applied with `javap`.
@@ -165,12 +169,14 @@ Advanced Nodes changes the fork with NeoForge Mixins declared in
   before the next, stop probing once enough fits, and skip waiting for peers.
 - **CPU order.** A Mixin on `CpuSelection.select` swaps its order for smallest fitting first
   while `smallestCpuFirst` is on. Eligibility stays with Nodeworks.
-
 - **Crafting Cards.** A card owns an ordinary Processing Handler that is never placed. It is
   registered under a position no block can have, and Mixins on the CPU's handler lookup and on
   `NetworkDiscovery` answer for that position: the handler, and a network with just its
   machine. Nodeworks does the rest. Cards on one machine share its job reservation, which is
   saved under the machine's position.
+- **Stock Manager.** It orders like a Craft Requester. What it has running is read from the
+  plans on the CPUs, which name the block that ordered them, so a reload doesn't order twice.
+  Two Stock Managers on one network don't know about each other's items.
 
 No access transformers are used. Item movement, execution and recovery stay in Nodeworks.
 
@@ -178,20 +184,21 @@ No access transformers are used. Item movement, execution and recovery stay in N
 
 What was checked for the tested pair:
 
-- Fork: 349 unit tests, jar build, fork-only server on a fresh world and on a reload, and
-  fork-only on a world saved with Advanced Nodes (loads and saves, warns that
-  `advanced_nodes` is missing).
-- Advanced Nodes passed 28 unit tests, 112 fresh-world checks and 46 checks on each of two reloads.
+- Fork at `399713e` (`c86bb58` only changes guide texts): 349 unit tests, jar build, and a
+  world saved with Advanced Nodes loading without it (warns that `advanced_nodes` is missing).
+- Fork at `c86bb58`: fork-only server on a fresh world and on a reload.
+- Advanced Nodes: 46 unit tests, 317 fresh-world checks and 68 checks on each of two reloads.
 - In a disposable client world, the inline tag field completed `sm` to `smelting` with Tab.
   The server saved the tag on close. A newly placed Advanced Handler switched from Recipes
   to Tags and saved a selected tag.
 
 Not yet verified in game:
 
+- the screens of the Advanced Terminals, Advanced Node, cards and Stock Manager in a client
 - JEI interaction with the tag field and suggestions from a linked Portable Inventory Terminal
 - a real craft through a tag-routed handler
 - Distributed off with real machines and a real craft (checked on `MachineBank` directly)
 - the Diagnostic Tool used on a block (checked through its hooks)
 - wireless (Receiver Antenna) networks
-- reloading during a running job
+- reloading while a machine works on a job (a crafting-table job was reloaded)
 - upgrading a copy of a real world from an earlier fork build

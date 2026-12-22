@@ -226,3 +226,75 @@ data class SetTransferCardPayload(val containerId: Int, val settings: alsderda.a
     }
     override fun type() = TYPE
 }
+
+// ---- Stock Manager -----------------------------------------------------------
+
+/** S2C: the groups of the Stock Manager screen [containerId], when they or their stock changed. */
+data class StockViewPayload(val containerId: Int, val view: alsderda.advancednodes.stock.StockView) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<StockViewPayload> = type("stock_view")
+        val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, StockViewPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); alsderda.advancednodes.stock.StockView.STREAM_CODEC.encode(buf, p.view) },
+            { buf -> StockViewPayload(buf.readVarInt(), alsderda.advancednodes.stock.StockView.STREAM_CODEC.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: what the network of the Stock Manager screen [containerId] can craft. */
+data class StockCraftablesPayload(val containerId: Int, val craftables: List<alsderda.advancednodes.stock.Craftable>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<StockCraftablesPayload> = type("stock_craftables")
+        val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, StockCraftablesPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeVarInt(p.craftables.size)
+                for (c in p.craftables) {
+                    net.minecraft.world.item.ItemStackTemplate.STREAM_CODEC.encode(buf, c.item)
+                    buf.writeVarLong(c.stored)
+                }
+            },
+            { buf ->
+                StockCraftablesPayload(buf.readVarInt(), List(buf.readVarInt().coerceIn(0, alsderda.advancednodes.stock.StockManagerMenu.MAX_CRAFTABLES)) {
+                    alsderda.advancednodes.stock.Craftable(net.minecraft.world.item.ItemStackTemplate.STREAM_CODEC.decode(buf), buf.readVarLong())
+                })
+            },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: a change made in the Stock Manager screen [containerId], see [alsderda.advancednodes.stock.StockAction].
+ *  [number] is the stock amount, or the number of CPUs. */
+data class StockActionPayload(
+    val containerId: Int,
+    val action: alsderda.advancednodes.stock.StockAction,
+    val group: Int = 0,
+    val name: String = "",
+    val number: Int = 0,
+    val batch: Int = 0,
+    val item: net.minecraft.world.item.ItemStack = net.minecraft.world.item.ItemStack.EMPTY,
+) : CustomPacketPayload {
+    companion object {
+        private const val MAX_NAME = 64
+        val TYPE: CustomPacketPayload.Type<StockActionPayload> = type("stock_action")
+        val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, StockActionPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeEnum(p.action)
+                buf.writeVarInt(p.group)
+                buf.writeUtf(p.name.take(MAX_NAME), MAX_NAME)
+                buf.writeVarInt(p.number)
+                buf.writeVarInt(p.batch)
+                net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, p.item)
+            },
+            { buf ->
+                StockActionPayload(
+                    buf.readVarInt(), buf.readEnum(alsderda.advancednodes.stock.StockAction::class.java), buf.readVarInt(), buf.readUtf(MAX_NAME),
+                    buf.readVarInt(), buf.readVarInt(), net.minecraft.world.item.ItemStack.OPTIONAL_STREAM_CODEC.decode(buf),
+                )
+            },
+        )
+    }
+    override fun type() = TYPE
+}

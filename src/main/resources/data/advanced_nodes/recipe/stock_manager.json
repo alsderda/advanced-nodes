@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "CTC",
+    "RUR",
+    "CPC"
+  ],
+  "key": {
+    "C": "nodeworks:storage_card",
+    "T": "advanced_nodes:advanced_terminal",
+    "R": "minecraft:comparator",
+    "U": "nodeworks:craft_requester",
+    "P": "advanced_nodes:advanced_upgrade"
+  },
+  "result": {
+    "id": "advanced_nodes:stock_manager",
+    "count": 1
+  }
+}

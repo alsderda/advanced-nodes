@@ -5,6 +5,7 @@
     "advanced_nodes:advanced_processing_storage",
     "advanced_nodes:advanced_instruction_storage",
     "advanced_nodes:advanced_terminal",
-    "advanced_nodes:advanced_node"
+    "advanced_nodes:advanced_node",
+    "advanced_nodes:stock_manager"
   ]
 }

@@ -21,6 +21,7 @@ object AnClient {
 
     private fun onScreens(event: RegisterMenuScreensEvent) {
         event.register(AnMenus.ADVANCED_MULTI_PROCESSING_HANDLER) { menu, inventory, title -> AdvancedHandlerScreen(menu, inventory, title) }
+        event.register(AnMenus.STOCK_MANAGER) { menu, inventory, title -> StockManagerScreen(menu, inventory, title) }
         event.register(AnMenus.CRAFTING_CARD) { menu, inventory, title -> CraftingCardScreen(menu, inventory, title) }
         event.register(AnMenus.ADVANCED_TRANSFER_CARD) { menu, inventory, title -> AdvancedTransferCardScreen(menu, inventory, title) }
     }

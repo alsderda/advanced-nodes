@@ -72,6 +72,7 @@ object SmokeScenarios {
             scenario("reload") { reloadCheck(level, persisted) }
             scenario("node reload") { NodeChecks.reloaded(level, base.offset(0, 0, 40)) }
             scenario("terminal reload") { TerminalChecks.reloaded(level, base.offset(0, 0, 28)) }
+            scenario("running order reload") { StockChecks.reloaded(server, level, base.offset(0, 0, 72)) }
         } else {
             scenario("set edit keeps foreign keys") { setEditKeepsTag(level) }
             scenario("set tooltips") { setTooltips(level) }
@@ -85,9 +86,12 @@ object SmokeScenarios {
             scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }
             scenario("transfer card") { TransferChecks.run(server, level, base.offset(0, 0, 48)) }
             scenario("crafting card") { CraftingCardChecks.run(server, level, base.offset(0, 0, 56)) }
+            scenario("stock manager") { StockChecks.run(server, level, base.offset(0, 0, 64)) }
             scenario("storage and terminal upgrades") { simpleUpgrades(level, base.offset(0, 0, 34)) }
             scenario("legacy setup") { saveLegacy(level, base.offset(6, 0, 0)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
+            // Last, so its order is still running when the server stops.
+            scenario("running order setup") { StockChecks.leaveRunning(server, level, base.offset(0, 0, 72)) }
         }
         logger.info("SMOKE RESULT: {} passed, {} failed", passed, failed)
         return failed == 0

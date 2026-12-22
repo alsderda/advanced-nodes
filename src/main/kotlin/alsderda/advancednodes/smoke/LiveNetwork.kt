@@ -55,6 +55,12 @@ internal class LiveNetwork(private val server: MinecraftServer, val level: Serve
         waitForTicking()
     }
 
+    /** Goes on with a network an earlier run built and left loaded. */
+    fun resume() {
+        keepLoaded(true)
+        waitForTicking()
+    }
+
     fun placeCpu() = SmokeScenarios.place(level, origin.east(4), ModBlocks.CRAFTING_CORE.defaultBlockState())
 
     fun keepLoaded(on: Boolean) {

@@ -193,6 +193,22 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
                 alsderda.advancednodes.node.NodeCardEdit.open(player, payload.containerId, payload.slot)
             }
         }
+        registrar.playToServer(alsderda.advancednodes.network.StockActionPayload.TYPE, alsderda.advancednodes.network.StockActionPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                val menu = context.player().containerMenu as? alsderda.advancednodes.stock.StockManagerMenu ?: return@enqueueWork
+                if (menu.containerId == payload.containerId) menu.act(context.player(), payload)
+            }
+        }
+        registrar.playToClient(alsderda.advancednodes.network.StockViewPayload.TYPE, alsderda.advancednodes.network.StockViewPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                (context.player().containerMenu as? alsderda.advancednodes.stock.StockManagerMenu)?.takeIf { it.containerId == payload.containerId }?.receive(payload.view)
+            }
+        }
+        registrar.playToClient(alsderda.advancednodes.network.StockCraftablesPayload.TYPE, alsderda.advancednodes.network.StockCraftablesPayload.CODEC) { payload, context ->
+            context.enqueueWork {
+                (context.player().containerMenu as? alsderda.advancednodes.stock.StockManagerMenu)?.takeIf { it.containerId == payload.containerId }?.receive(payload.craftables)
+            }
+        }
         registrar.playToServer(alsderda.advancednodes.network.SetCraftingCardPayload.TYPE, alsderda.advancednodes.network.SetCraftingCardPayload.CODEC) { payload, context ->
             context.enqueueWork {
                 val menu = context.player().containerMenu as? alsderda.advancednodes.card.CraftingCardMenu ?: return@enqueueWork

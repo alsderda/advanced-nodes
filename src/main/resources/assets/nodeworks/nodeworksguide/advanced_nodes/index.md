@@ -18,5 +18,7 @@ An [Advanced Terminal](./advanced_terminal.md) writes the Sets and puts them in 
 New Sets with that tag join automatically. Use an [Advanced Upgrade Kit](./advanced_upgrade.md)
 to keep your existing blocks and settings.
 
+The [Stock Manager](./stock_manager.md) keeps items your network can craft in stock.
+
 Advanced Nodes also picks the smallest idle CPU that fits each craft by default,
 leaving larger CPUs free for big orders.

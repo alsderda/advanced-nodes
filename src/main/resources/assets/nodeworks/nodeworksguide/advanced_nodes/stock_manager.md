@@ -1,0 +1,34 @@
+---
+navigation:
+  parent: advanced_nodes/index.md
+  icon: advanced_nodes:stock_manager
+  title: Stock Manager
+description: keep crafted items in stock, in groups
+item_ids:
+- advanced_nodes:stock_manager
+---
+
+# Stock Manager
+
+<BlockImage id="advanced_nodes:stock_manager" scale="4" p:facing="south" />
+
+Keeps items your network can craft in stock. Connect it to a network with a Network Controller
+and a Crafting CPU, then right-click it.
+
+1. Click **+ Group**. Name the group and set **Keep**, how many of each item to have in storage,
+   and **Batch**, how many to craft at a time.
+2. Type an item's name in the group and pick it from the list. Or go **Back** and drag items
+   from the top of the screen onto the group.
+
+When storage holds fewer of an item than **Keep**, one batch is crafted, then the next until
+there are enough. The last batch can go over the number.
+
+The top of the screen shows what the network can craft and no group has yet. The **G** button
+next to the search makes it search the groups too.
+
+- The box at the left of a group turns it on and off. Crafts that already run are finished.
+- **Max CPUs** is how many Crafting CPUs it may use at once. Each batch takes one.
+- A group with a problem says so in red. Open it to see what's wrong with which item.
+- An item can be in one group.
+
+<Recipe id="advanced_nodes:stock_manager" />

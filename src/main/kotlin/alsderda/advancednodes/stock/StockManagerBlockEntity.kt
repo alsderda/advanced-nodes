@@ -1,0 +1,256 @@
+package alsderda.advancednodes.stock
+
+import alsderda.advancednodes.card.TransferRules
+import alsderda.advancednodes.registry.AnBlockEntities
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.compat.getBlockPosList
+import damien.nodeworks.compat.getStringOrNull
+import damien.nodeworks.compat.putBlockPosList
+import damien.nodeworks.network.ChannelFilter
+import damien.nodeworks.network.Connectable
+import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NetworkSettingsRegistry
+import damien.nodeworks.network.NetworkSnapshot
+import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.render.NodeConnectionRenderer
+import damien.nodeworks.script.BlockCraftSubmitter
+import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.NetworkStorageHelper
+import damien.nodeworks.script.cpu.CraftPlan
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.core.HolderLookup
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.protocol.Packet
+import net.minecraft.network.protocol.game.ClientGamePacketListener
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.ItemStackTemplate
+import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.entity.BlockEntity
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.storage.ValueInput
+import net.minecraft.world.level.storage.ValueOutput
+import java.util.UUID
+
+/** How an item in a group is doing. */
+enum class StockState(val text: String) {
+    UNKNOWN("Not counted yet"),
+    STOCKED("In stock"),
+    CRAFTING("Crafting"),
+    WAITING("Waiting for a CPU"),
+    PROBLEM("Problem"),
+}
+
+/**
+ * The Stock Manager: keeps the items of its groups in the network's storage by ordering
+ * crafts, a batch at a time, with no more than [StockSettings.maxCpus] running at once.
+ *
+ * It goes round its items a few per tick, so many items cost no more per tick than a few.
+ * Running orders are read from the plans on the network's CPUs, which are saved with them
+ * and name the block that ordered them. So nothing is ordered twice after a reload.
+ */
+class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(AnBlockEntities.STOCK_MANAGER, pos, state), Connectable {
+
+    class Status {
+        var state = StockState.UNKNOWN
+        var stored = 0L
+        var problem = ""
+        internal var job: CraftingHelper.PendingHandlerJob? = null
+        internal var failures = 0
+        internal var retryAt = 0L
+    }
+
+    var settings = StockSettings()
+        private set
+    /** Goes up with every change of [settings]. */
+    var revision = 0
+        private set
+    /** Orders running when they were last counted. */
+    var running = 0
+        private set
+
+    private val statuses = HashMap<ItemStackTemplate, Status>()
+    private var round: List<Pair<StockGroup, ItemStackTemplate>> = emptyList()
+    private var craftable: Set<ItemStackTemplate> = emptySet()
+    private var next = 0
+    private var nextRoundAt = 0L
+    /** When orders may start, some time after loading. */
+    private var settledAt = -1L
+
+    fun status(item: ItemStackTemplate): Status? = statuses[item]
+
+    fun change(to: StockSettings) {
+        if (to == settings) return
+        settings = to
+        revision++
+        val items = to.groups.flatMapTo(HashSet()) { it.items }
+        statuses.keys.retainAll(items)
+        // New numbers deserve a new try.
+        statuses.values.forEach { it.retryAt = 0L }
+        round = emptyList()
+        next = 0
+        nextRoundAt = 0L
+        setChanged()
+    }
+
+    fun serverTick(level: ServerLevel) {
+        if (settings.groups.isEmpty() || networkId == null) {
+            running = 0
+            return
+        }
+        val now = level.gameTime
+        // Chunks load one by one. An order from before may be on a CPU that isn't there yet.
+        if (settledAt < 0) settledAt = now + StockRules.SETTLE_TICKS
+        if (now < settledAt) return
+        val snapshot = NetworkDiscovery.discoverNetwork(level, worldPosition, StockRules.ROUND_TICKS)
+        if (next >= round.size) {
+            if (now < nextRoundAt) return
+            nextRoundAt = now + StockRules.ROUND_TICKS
+            next = 0
+            round = settings.groups.filter { it.enabled }.flatMap { g -> g.items.map { g to it } }
+            craftable = if (round.isEmpty()) emptySet() else Craftables.on(level, snapshot)
+        }
+        val plans = plans(level, snapshot)
+        running = count(plans)
+        repeat(minOf(StockRules.ITEMS_PER_TICK, round.size - next)) {
+            val (group, item) = round[next++]
+            look(level, snapshot, group, item, plans, now)
+        }
+    }
+
+    /** The orders of this block on the network's CPUs. */
+    private fun plans(level: ServerLevel, snapshot: NetworkSnapshot): List<CraftPlan> = snapshot.cpus.flatMap { info ->
+        val cpu = (if (level.isLoaded(info.pos)) level.getBlockEntity(info.pos) else null) as? CraftingCoreBlockEntity ?: return@flatMap emptyList()
+        (listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans).filter { it.requester == worldPosition }
+    }
+
+    /** An order on a CPU that just unloaded is only in memory, one from before a reload only on its CPU. */
+    private fun count(plans: List<CraftPlan>): Int = maxOf(plans.size, statuses.values.count { it.job?.isComplete == false })
+
+    private fun look(level: ServerLevel, snapshot: NetworkSnapshot, group: StockGroup, item: ItemStackTemplate, plans: List<CraftPlan>, now: Long) {
+        val status = statuses.getOrPut(item) { Status() }
+        val components = item.components()
+        status.stored = NetworkStorageHelper.countItems(
+            level, snapshot, { it.`is`(item.item()) && it.componentsPatch == components }, items = setOf(item.item().value()),
+        )
+        status.job?.let { job ->
+            if (!job.isComplete) {
+                status.state = StockState.CRAFTING
+                return
+            }
+            status.job = null
+            if (job.success) status.failures = 0 else fail(status, now, CraftingHelper.lastFailReason ?: "The craft failed")
+        }
+        val id = BuiltInRegistries.ITEM.getKey(item.item().value()).toString()
+        if (plans.any { it.rootItemId == id }) {
+            status.state = StockState.CRAFTING
+            return
+        }
+        val amount = StockRules.order(status.stored, group.stock, group.batch)
+        if (amount == 0) {
+            status.state = StockState.STOCKED
+            status.failures = 0
+            status.retryAt = 0L
+            return
+        }
+        if (now < status.retryAt) return
+        if (item !in craftable) return fail(status, now, "Nothing on the network crafts it")
+        if (!StockRules.mayOrder(running, settings.maxCpus)) {
+            status.state = StockState.WAITING
+            return
+        }
+        // [plans] can be from a slightly older look at the network than the order will use.
+        if (plans(level, NetworkDiscovery.discoverNetwork(level, worldPosition)).any { it.rootItemId == id }) {
+            status.state = StockState.CRAFTING
+            return
+        }
+        when (val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), amount, ChannelFilter.All)) {
+            is BlockCraftSubmitter.Result.Submitted -> {
+                status.job = result.pending
+                status.state = StockState.CRAFTING
+                running++
+            }
+            BlockCraftSubmitter.Result.NoNetwork -> fail(status, now, "Crafting needs a Network Controller")
+            BlockCraftSubmitter.Result.NoCpu -> fail(status, now, "No Crafting CPU on the network")
+            is BlockCraftSubmitter.Result.Failed -> fail(status, now, result.reason)
+        }
+    }
+
+    private fun fail(status: Status, now: Long, reason: String) {
+        status.failures++
+        status.state = StockState.PROBLEM
+        status.problem = reason
+        status.retryAt = now + TransferRules.retryDelay(status.failures)
+    }
+
+    fun stillValid(player: Player): Boolean =
+        !isRemoved && level?.getBlockEntity(worldPosition) === this && player.distanceToSqr(worldPosition.center) <= 64.0
+
+    // ---- Network ------------------------------------------------------------
+
+    private val connections = LinkedHashSet<BlockPos>()
+    override var blockDestroyed: Boolean = false
+    override var networkId: UUID? = null
+    /** One bit per direction, set where a wrench cut the pipe connection. */
+    private var blockedPipes = 0
+
+    private fun sync() {
+        setChanged()
+        level?.sendBlockUpdated(worldPosition, blockState, blockState, Block.UPDATE_CLIENTS)
+    }
+
+    override fun getConnections(): Collection<BlockPos> = connections
+    override fun hasConnection(pos: BlockPos): Boolean = pos in connections
+    override fun addConnection(pos: BlockPos): Boolean = connections.add(pos).also { if (it) sync() }
+    override fun removeConnection(pos: BlockPos): Boolean = connections.remove(pos).also { if (it) sync() }
+    override fun forcedPipeBlocked(side: Direction): Boolean = blockedPipes shr side.ordinal and 1 != 0
+    override fun toggleForcedPipeBlock(side: Direction) {
+        blockedPipes = blockedPipes xor (1 shl side.ordinal)
+        sync()
+    }
+
+    override fun setLevel(level: Level) {
+        super.setLevel(level)
+        if (level is ServerLevel) {
+            NodeConnectionHelper.trackNode(level, worldPosition)
+            NodeConnectionHelper.queueRevalidation(level, worldPosition)
+        }
+        NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+    }
+
+    override fun setRemoved() {
+        NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+        (level as? ServerLevel)?.let {
+            NodeConnectionHelper.removeAllConnections(it, this)
+            NodeConnectionHelper.untrackNode(it, worldPosition)
+        }
+        super.setRemoved()
+    }
+
+    override fun saveAdditional(output: ValueOutput) {
+        super.saveAdditional(output)
+        output.putBlockPosList("connections", connections)
+        networkId?.let { output.putString("networkId", it.toString()) }
+        if (blockedPipes != 0) output.putInt("forcedPipeBlocked", blockedPipes)
+        output.store("stock", StockSettings.CODEC, settings)
+    }
+
+    override fun loadAdditional(input: ValueInput) {
+        super.loadAdditional(input)
+        connections.clear()
+        connections.addAll(input.getBlockPosList("connections"))
+        networkId = input.getStringOrNull("networkId")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        blockedPipes = input.getIntOr("forcedPipeBlocked", 0) and 0x3F
+        if (level != null) NetworkSettingsRegistry.notifyBlockSynced(worldPosition)
+        settings = input.read("stock", StockSettings.CODEC).orElse(StockSettings())
+        revision++
+    }
+
+    /** What clients draw. The groups go to whoever has the screen open. */
+    override fun getUpdateTag(registries: HolderLookup.Provider): CompoundTag = saveWithoutMetadata(registries).also { it.remove("stock") }
+    override fun getUpdatePacket(): Packet<ClientGamePacketListener> = ClientboundBlockEntityDataPacket.create(this)
+}

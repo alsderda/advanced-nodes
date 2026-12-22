@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/orientable_with_bottom",
+  "textures": {
+    "front": "advanced_nodes:block/stock_manager_front",
+    "side": "advanced_nodes:block/stock_manager_side",
+    "top": "advanced_nodes:block/stock_manager_top",
+    "bottom": "advanced_nodes:block/stock_manager_bottom"
+  }
+}

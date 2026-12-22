@@ -14,6 +14,9 @@ import alsderda.advancednodes.node.AdvancedNodeBlock
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import alsderda.advancednodes.stock.StockManagerBlock
+import alsderda.advancednodes.stock.StockManagerBlockEntity
+import alsderda.advancednodes.stock.StockManagerMenu
 import damien.nodeworks.block.InstructionStorageBlock
 import damien.nodeworks.block.InventoryTerminalBlock
 import damien.nodeworks.block.MultiProcessingHandlerBlock
@@ -62,6 +65,8 @@ object AnBlocks {
         private set
     lateinit var ADVANCED_NODE: Block
         private set
+    lateinit var STOCK_MANAGER: Block
+        private set
 
     fun isAdvancedStorage(block: Block): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && block === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(block: Block): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && block === ADVANCED_MULTI_PROCESSING_HANDLER
@@ -89,6 +94,10 @@ object AnBlocks {
             "advanced_node", ::AdvancedNodeBlock,
             BlockBehaviour.Properties.of().strength(2.0f, 6.0f).requiresCorrectToolForDrops().noOcclusion(),
             ::NodeBlockItem,
+        )
+        STOCK_MANAGER = block(
+            "stock_manager", ::StockManagerBlock,
+            BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops(),
         )
     }
 
@@ -165,6 +174,8 @@ object AnBlockEntities {
         private set
     lateinit var ADVANCED_NODE: BlockEntityType<AdvancedNodeBlockEntity>
         private set
+    lateinit var STOCK_MANAGER: BlockEntityType<StockManagerBlockEntity>
+        private set
 
     fun isAdvancedStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && type === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(type: BlockEntityType<*>): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && type === ADVANCED_MULTI_PROCESSING_HANDLER
@@ -176,6 +187,7 @@ object AnBlockEntities {
         ADVANCED_INSTRUCTION_STORAGE = type("advanced_instruction_storage", ::InstructionStorageBlockEntity, AnBlocks.ADVANCED_INSTRUCTION_STORAGE)
         ADVANCED_TERMINAL = type("advanced_terminal", ::InventoryTerminalBlockEntity, AnBlocks.ADVANCED_TERMINAL)
         ADVANCED_NODE = type("advanced_node", ::AdvancedNodeBlockEntity, AnBlocks.ADVANCED_NODE)
+        STOCK_MANAGER = type("stock_manager", ::StockManagerBlockEntity, AnBlocks.STOCK_MANAGER)
     }
 
     private fun <T : net.minecraft.world.level.block.entity.BlockEntity> type(
@@ -193,6 +205,8 @@ object AnMenus {
         private set
     lateinit var CRAFTING_CARD: MenuType<CraftingCardMenu>
         private set
+    lateinit var STOCK_MANAGER: MenuType<StockManagerMenu>
+        private set
 
     internal fun register() {
         ADVANCED_MULTI_PROCESSING_HANDLER = Registry.register(
@@ -200,6 +214,10 @@ object AnMenus {
             IMenuTypeExtension.create { syncId, inv, buf ->
                 AdvancedHandlerMenu.clientFactory(syncId, inv, AdvancedHandlerOpenData.STREAM_CODEC.decode(buf))
             },
+        )
+        STOCK_MANAGER = Registry.register(
+            BuiltInRegistries.MENU, id("stock_manager"),
+            IMenuTypeExtension.create { syncId, inv, _ -> StockManagerMenu(STOCK_MANAGER, syncId, inv, null) },
         )
         CRAFTING_CARD = Registry.register(
             BuiltInRegistries.MENU, id("crafting_card"),
@@ -232,6 +250,7 @@ object AnCreativeTab {
                     output.accept(AnBlocks.ADVANCED_TERMINAL)
                     output.accept(AnItems.ADVANCED_WIRELESS_TERMINAL)
                     output.accept(AnBlocks.ADVANCED_NODE)
+                    output.accept(AnBlocks.STOCK_MANAGER)
                     output.accept(AnItems.CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_TRANSFER_CARD)
