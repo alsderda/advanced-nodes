@@ -18,7 +18,8 @@ works: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 - **Saved data:** existing worlds must keep loading. Don't rename ids or saved keys without a migration.
 - **In-game guide:** update its page in `src/main/resources/assets/nodeworks/nodeworksguide/advanced_nodes/` when a
   feature changes.
-- **README:** keep it short. Details go in the in-game guide or `docs/`. No plan files in the repo.
+- **README:** keep it short. Details go in the in-game guide or `docs/`. No plan files or
+  lists of what was or wasn't tested in the repo; test results go in the PR.
 - **Comments:** write only what the code can't say: why a choice was made, gotchas, the quirk that forced a
   workaround. No restating the code, no issue numbers or history.
 

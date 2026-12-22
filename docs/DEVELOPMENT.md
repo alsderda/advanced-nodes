@@ -117,29 +117,3 @@ Advanced Nodes changes the fork with NeoForge Mixins declared in
   is collected, so a reload doesn't take its items twice.
 
 No access transformers are used. Item movement, execution and recovery stay in Nodeworks.
-
-## Verification status
-
-What was checked for the tested pair:
-
-- Fork at `399713e` (`c86bb58` only changes guide texts): 349 unit tests, jar build, and a
-  world saved with Advanced Nodes loading without it (warns that `advanced_nodes` is missing).
-- Fork at `c86bb58`: fork-only server on a fresh world and on a reload.
-- Advanced Nodes: 61 unit tests, 490 fresh-world checks and 78 checks on a reload (without AE2).
-- In a disposable client world, the inline tag field completed `sm` to `smelting` with Tab.
-  The server saved the tag on close. A newly placed Advanced Handler switched from Recipes
-  to Tags and saved a selected tag.
-- In a disposable client world with AE2 26.1.13-beta, Building Gadgets 2 26.1.2.4 and Logistics
-  Networks 1.14.0: a gadget and a wrench linked in the antenna's screen, the gadget built from
-  the network, and the wrench took items and had some crafted.
-
-Not yet verified in game:
-
-- the screens of the Advanced Terminals, Advanced Node, cards and Stock Manager in a client
-- JEI interaction with the tag field and suggestions from a linked Portable Inventory Terminal
-- a real craft through a tag-routed handler
-- Distributed off with real machines and a real craft (checked on `MachineBank` directly)
-- the Diagnostic Tool used on a block (checked through its hooks)
-- wireless (Receiver Antenna) networks
-- reloading while a machine works on a job (a crafting-table job was reloaded)
-- upgrading a copy of a real world from an earlier fork build
