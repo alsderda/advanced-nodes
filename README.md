@@ -22,7 +22,8 @@ that used to be built into the fork:
 - **Advanced Transfer Card**: Insert, Extract or Stock between a block and the network. Insert
   and Stock can also order crafts for what storage lacks.
 - **Stock Manager**: keeps craftable items in stock, in groups with their own amount, batch
-  size and on/off switch. It uses no more Crafting CPUs at once than you allow.
+  size and on/off switch. It uses no more Crafting CPUs at once than you allow. Its screen is
+  the Inventory Terminal, with its layouts and sorting, and the groups below the grid.
 - **Advanced Multi-Processing Handler**:
   - **Tags mode**: takes every set with one tag, including sets added later.
   - **Parallel** controls how recipes overlap. **Off** runs one recipe at a time for the
@@ -176,7 +177,9 @@ Advanced Nodes changes the fork with NeoForge Mixins declared in
   saved under the machine's position.
 - **Stock Manager.** It orders like a Craft Requester. What it has running is read from the
   plans on the CPUs, which name the block that ordered them, so a reload doesn't order twice.
-  Two Stock Managers on one network don't know about each other's items.
+  Two Stock Managers on one network don't know about each other's items. It opens Nodeworks'
+  own Inventory Terminal menu and screen. Mixins limit the grid to craftable items without a
+  group and put the groups where the crafting grid and player inventory are.
 
 No access transformers are used. Item movement, execution and recovery stay in Nodeworks.
 

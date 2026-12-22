@@ -33,7 +33,7 @@
 		"SchedulerImplAccessor",
 		"StepSlotAccessor"
 	],
-	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
+	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "StockManagerScreenMixin", "InventoryRepoMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	},

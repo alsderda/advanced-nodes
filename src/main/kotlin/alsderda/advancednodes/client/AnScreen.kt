@@ -159,7 +159,7 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
 }
 
 /** A Nodeworks-style text button that can stay pressed. */
-class ChoiceButton(x: Int, y: Int, w: Int, h: Int, var text: String, var selected: Boolean = false, private val onPress: () -> Unit) :
+class ChoiceButton(x: Int, y: Int, w: Int, h: Int, var text: String, var selected: Boolean = false, private val selectedColor: Int = 0xFFFFFFFF.toInt(), private val onPress: () -> Unit) :
     AbstractWidget(x, y, w, h, Component.literal(text)) {
 
     override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
@@ -170,7 +170,7 @@ class ChoiceButton(x: Int, y: Int, w: Int, h: Int, var text: String, var selecte
         }
         slice.draw(graphics, x, y, width, height)
         val font = Minecraft.getInstance().font
-        val color = if (!active) 0xFF777777.toInt() else 0xFFFFFFFF.toInt()
+        val color = if (!active) 0xFF777777.toInt() else if (selected) selectedColor else 0xFFFFFFFF.toInt()
         graphics.drawString(font, text, x + (width - font.width(text)) / 2, y + (height - font.lineHeight) / 2 + 1, color)
     }
 

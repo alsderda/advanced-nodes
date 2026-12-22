@@ -1,18 +1,21 @@
 package alsderda.advancednodes.stock
 
 import alsderda.advancednodes.registry.AnBlockEntities
-import alsderda.advancednodes.registry.AnMenus
 import com.mojang.serialization.MapCodec
 import damien.nodeworks.block.Wrenchable
 import damien.nodeworks.item.DiagnosticToolItem
 import damien.nodeworks.item.NetworkWrenchItem
 import damien.nodeworks.network.ControllerRequired
+import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.screen.InventoryTerminalMenu
+import damien.nodeworks.screen.InventoryTerminalOpenData
+import damien.nodeworks.screen.NodeBackedSource
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionResult
-import net.minecraft.world.SimpleMenuProvider
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.context.BlockPlaceContext
 import net.minecraft.world.level.Level
@@ -53,13 +56,21 @@ class StockManagerBlock(properties: Properties) : BaseEntityBlock(properties), W
     override fun useWithoutItem(state: BlockState, level: Level, pos: BlockPos, player: Player, hit: BlockHitResult): InteractionResult {
         val held = player.mainHandItem.item
         if (held is NetworkWrenchItem || held is DiagnosticToolItem) return InteractionResult.PASS
-        if (level !is ServerLevel) return InteractionResult.SUCCESS
+        if (level !is ServerLevel || player !is ServerPlayer) return InteractionResult.SUCCESS
         val entity = level.getBlockEntity(pos) as? StockManagerBlockEntity ?: return InteractionResult.PASS
-        if (ControllerRequired.check(level, pos, player)) {
-            player.openMenu(SimpleMenuProvider({ id, inventory, _ -> StockManagerMenu(AnMenus.STOCK_MANAGER, id, inventory, entity) },
-                Component.translatable("container.advanced_nodes.stock_manager")))
-        }
+        if (ControllerRequired.check(level, pos, player)) open(level, pos, player, entity)
         return InteractionResult.SUCCESS
+    }
+
+    /** Opens Nodeworks' Inventory Terminal here. A client that sees a terminal at a Stock Manager
+     *  puts the groups below the grid, see `StockPanel`. */
+    private fun open(level: ServerLevel, pos: BlockPos, player: ServerPlayer, entity: StockManagerBlockEntity) {
+        PlatformServices.menu.openExtendedMenu(
+            player, Component.translatable("container.advanced_nodes.stock_manager"),
+            InventoryTerminalOpenData(pos), InventoryTerminalOpenData.STREAM_CODEC,
+            { id, inventory, _ -> InventoryTerminalMenu.createServer(id, inventory, level, NodeBackedSource(level.dimension(), pos), displayPos = pos) },
+        )
+        (player.containerMenu as? InventoryTerminalMenu)?.takeIf { it.terminalPos == pos }?.let { entity.opened(player, it) }
     }
 
     override fun playerWillDestroy(level: Level, pos: BlockPos, state: BlockState, player: Player): BlockState {

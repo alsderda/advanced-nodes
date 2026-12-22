@@ -56,7 +56,10 @@ object ForkCheck {
      *  (whose Mixins do nothing without JEI). */
     internal val CLIENT: Map<String, List<String>> = mapOf(
         "damien/nodeworks/screen/InventoryTerminalScreen" to
-            listOf("craftX", "craftY", "craftingCollapsed", "init()", "extractBackground()", "extractRenderState()", "mouseClicked()", "mouseScrolled()", "keyPressed()", "charTyped()"),
+            listOf("craftX", "craftY", "craftingCollapsed", "init()", "extractBackground()", "extractRenderState()", "mouseClicked()", "mouseScrolled()", "keyPressed()", "charTyped()",
+                "repo", "layout", "gridX", "gridY", "scrollOffset", "searchBox", "searchW", "playerMainGrid", "playerHotbarGrid", "channelPicker", "channelBtnX",
+                "craftDialogueItemId", "onNetworkSynced()", "sideButtonTooltip()", "mouseDragged()", "mouseReleased()"),
+        "damien/nodeworks/screen/InventoryRepo" to listOf("entries", "viewDirty", "matchesKindMode()", "matchesSearch()"),
         "damien/nodeworks/screen/NodeSideScreen" to listOf("mouseClicked()"),
         "damien/nodeworks/render/NodeRenderer" to listOf("CARD_COLORS"),
         "damien/nodeworks/integration/jei/InventoryTerminalCraftOutputHandler" to listOf("transferRecipe()"),

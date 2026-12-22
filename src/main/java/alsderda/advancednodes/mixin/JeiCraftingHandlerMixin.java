@@ -2,6 +2,8 @@ package alsderda.advancednodes.mixin;
 
 import alsderda.advancednodes.client.AdvancedTerminalClient;
 import alsderda.advancednodes.client.JeiProcessingFill;
+import alsderda.advancednodes.client.NoTransfer;
+import alsderda.advancednodes.client.StockPanel;
 import damien.nodeworks.integration.jei.InventoryTerminalTransferHandler;
 import damien.nodeworks.screen.InventoryTerminalMenu;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
@@ -25,6 +27,11 @@ public abstract class JeiCraftingHandlerMixin {
     )
     private void advancedNodes$fillProcessing(InventoryTerminalMenu menu, RecipeHolder<?> recipe, IRecipeSlotsView slots, Player player,
                                               boolean max, boolean doTransfer, CallbackInfoReturnable<IRecipeTransferError> cir) {
+        if (StockPanel.isStockManager(menu)) {
+            // It has no crafting grid to fill.
+            cir.setReturnValue(NoTransfer.INSTANCE);
+            return;
+        }
         if (!AdvancedTerminalClient.INSTANCE.takesRecipes(menu) || !JeiProcessingFill.usable(slots)) return;
         if (doTransfer) JeiProcessingFill.fill(recipe, slots);
         cir.setReturnValue(null);

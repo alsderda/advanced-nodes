@@ -16,7 +16,6 @@ import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import alsderda.advancednodes.stock.StockManagerBlock
 import alsderda.advancednodes.stock.StockManagerBlockEntity
-import alsderda.advancednodes.stock.StockManagerMenu
 import damien.nodeworks.block.InstructionStorageBlock
 import damien.nodeworks.block.InventoryTerminalBlock
 import damien.nodeworks.block.MultiProcessingHandlerBlock
@@ -36,7 +35,6 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.flag.FeatureFlags
 import net.minecraft.world.inventory.MenuType
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.CreativeModeTab
@@ -206,8 +204,6 @@ object AnMenus {
         private set
     lateinit var CRAFTING_CARD: MenuType<CraftingCardMenu>
         private set
-    lateinit var STOCK_MANAGER: MenuType<StockManagerMenu>
-        private set
 
     internal fun register() {
         ADVANCED_MULTI_PROCESSING_HANDLER = Registry.register(
@@ -215,12 +211,6 @@ object AnMenus {
             IMenuTypeExtension.create { syncId, inv, buf ->
                 AdvancedHandlerMenu.clientFactory(syncId, inv, AdvancedHandlerOpenData.STREAM_CODEC.decode(buf))
             },
-        )
-        STOCK_MANAGER = Registry.register(
-            BuiltInRegistries.MENU, id("stock_manager"),
-            // Opened without extra data, so an ordinary menu type: on a client, IMenuTypeExtension's
-            // factory gets a null buffer then, which a Kotlin lambda refuses even when unused.
-            MenuType({ syncId, inv -> StockManagerMenu(STOCK_MANAGER, syncId, inv, null) }, FeatureFlags.DEFAULT_FLAGS),
         )
         CRAFTING_CARD = Registry.register(
             BuiltInRegistries.MENU, id("crafting_card"),

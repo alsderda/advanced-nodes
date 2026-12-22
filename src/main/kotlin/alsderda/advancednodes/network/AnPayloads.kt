@@ -241,29 +241,6 @@ data class StockViewPayload(val containerId: Int, val view: alsderda.advancednod
     override fun type() = TYPE
 }
 
-/** S2C: what the network of the Stock Manager screen [containerId] can craft. */
-data class StockCraftablesPayload(val containerId: Int, val craftables: List<alsderda.advancednodes.stock.Craftable>) : CustomPacketPayload {
-    companion object {
-        val TYPE: CustomPacketPayload.Type<StockCraftablesPayload> = type("stock_craftables")
-        val CODEC: StreamCodec<net.minecraft.network.RegistryFriendlyByteBuf, StockCraftablesPayload> = CustomPacketPayload.codec(
-            { p, buf ->
-                buf.writeVarInt(p.containerId)
-                buf.writeVarInt(p.craftables.size)
-                for (c in p.craftables) {
-                    net.minecraft.world.item.ItemStackTemplate.STREAM_CODEC.encode(buf, c.item)
-                    buf.writeVarLong(c.stored)
-                }
-            },
-            { buf ->
-                StockCraftablesPayload(buf.readVarInt(), List(buf.readVarInt().coerceIn(0, alsderda.advancednodes.stock.StockManagerMenu.MAX_CRAFTABLES)) {
-                    alsderda.advancednodes.stock.Craftable(net.minecraft.world.item.ItemStackTemplate.STREAM_CODEC.decode(buf), buf.readVarLong())
-                })
-            },
-        )
-    }
-    override fun type() = TYPE
-}
-
 /** C2S: a change made in the Stock Manager screen [containerId], see [alsderda.advancednodes.stock.StockAction].
  *  [number] is the stock amount, or the number of CPUs. */
 data class StockActionPayload(

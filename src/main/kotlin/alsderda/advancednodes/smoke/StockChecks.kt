@@ -3,31 +3,30 @@ package alsderda.advancednodes.smoke
 import alsderda.advancednodes.card.CraftingCardRuntime
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.network.StockActionPayload
-import alsderda.advancednodes.network.StockCraftablesPayload
 import alsderda.advancednodes.network.StockViewPayload
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
-import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.LOG
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.PLANKS
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
-import alsderda.advancednodes.stock.Craftable
 import alsderda.advancednodes.stock.Craftables
 import alsderda.advancednodes.stock.StockAction
 import alsderda.advancednodes.stock.StockGroup
 import alsderda.advancednodes.stock.StockManagerBlockEntity
-import alsderda.advancednodes.stock.StockManagerMenu
 import alsderda.advancednodes.stock.StockRules
 import alsderda.advancednodes.stock.StockSettings
 import alsderda.advancednodes.stock.StockState
 import alsderda.advancednodes.stock.StockView
+import alsderda.advancednodes.stock.StockViewer
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.InventoryTerminalMenu
+import damien.nodeworks.screen.NodeBackedSource
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.registries.Registries
@@ -74,12 +73,10 @@ internal object StockChecks {
         val entity = manager(net)
         val player = FakePlayerFactory.getMinecraft(level)
         player.setPos(net.freePos.x + 0.5, net.freePos.y + 1.0, net.freePos.z + 0.5)
-        val menu = StockManagerMenu(AnMenus.STOCK_MANAGER, 97, player.inventory, entity)
-        // What a client does with the plain open packet: no data comes with it.
-        val opened = runCatching { AnMenus.STOCK_MANAGER.create(98, player.inventory) }
-        check("a client can open the screen", opened.getOrNull()?.let { it.containerId == 98 && it.type === AnMenus.STOCK_MANAGER } == true) { opened }
+        val menu = InventoryTerminalMenu.createServer(97, player.inventory, level, NodeBackedSource(level.dimension(), net.freePos), net.freePos)
+        player.containerMenu = menu
         fun act(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, batch: Int = 0, item: Item = Items.AIR) =
-            menu.act(player, StockActionPayload(97, action, group, name, number, batch, ItemStack(item, if (item === Items.AIR) 0 else 5)))
+            StockViewer.act(player, StockActionPayload(97, action, group, name, number, batch, ItemStack(item, if (item === Items.AIR) 0 else 5)))
         fun groups() = entity.settings.groups
 
         val found = Craftables.on(level, NetworkDiscovery.discoverNetwork(level, net.freePos))
@@ -101,8 +98,6 @@ internal object StockChecks {
 
         val view = StockView.of(entity, 3)
         check("the screen's data survives the network", passed(net, StockViewPayload.CODEC, StockViewPayload(97, view)).view == view)
-        val list = StockCraftablesPayload(97, listOf(Craftable(key(PLANKS), 5_000_000_000)))
-        check("the item list survives the network", passed(net, StockCraftablesPayload.CODEC, list) == list)
         val sent = passed(net, StockActionPayload.CODEC, StockActionPayload(97, StockAction.EDIT, 2, "Name", 7, 8, ItemStack(LOG)))
         check("an action survives the network", sent.action == StockAction.EDIT && sent.group == 2 && sent.name == "Name" && sent.number == 7 && sent.batch == 8 && sent.item.`is`(LOG)) { sent }
 
@@ -111,9 +106,13 @@ internal object StockChecks {
         act(StockAction.DELETE, 2)
         check("a group is deleted", groups().map { it.id } == listOf(1))
         val before = entity.settings
+        StockViewer.act(player, StockActionPayload(96, StockAction.NEW))
+        check("a request for another menu is ignored", entity.settings == before)
+        check("the screen stays open nearby", StockViewer(entity, player, menu).tick(level) && player.containerMenu === menu)
         player.setPos(net.freePos.x + 50.0, net.freePos.y + 1.0, net.freePos.z + 0.5)
         act(StockAction.NEW)
         check("a player far away changes nothing", entity.settings == before)
+        check("the screen closes far away", !StockViewer(entity, player, menu).tick(level) && player.containerMenu !== menu)
         check("the groups don't go to every client", !entity.getUpdateTag(level.registryAccess()).contains("stock"))
     }
 
