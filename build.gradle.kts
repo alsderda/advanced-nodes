@@ -159,6 +159,14 @@ tasks.processResources {
     from(patchedResources)
 }
 
+/** The commit in the jar's name tells builds of one version apart, `-dirty` when something isn't committed. */
+val commit = providers.exec {
+    commandLine("git", "describe", "--always", "--dirty", "--exclude=*", "--abbrev=7")
+    // Nothing is added outside a git checkout.
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { it.trim() }
+
 tasks.jar {
+    archiveClassifier = commit
     from("LICENSE")
 }

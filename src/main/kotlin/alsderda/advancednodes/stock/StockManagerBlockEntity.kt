@@ -144,7 +144,6 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
 
     fun opened(player: ServerPlayer, menu: InventoryTerminalMenu) {
         viewers += StockViewer(this, player, menu)
-        nextRoundAt = 0L
     }
 
     fun serverTick(level: ServerLevel) {
@@ -164,7 +163,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         val plans = plans(level, snapshot)
         running = count(level, plans)
         if (starts) {
-            nextRoundAt = now + if (viewers.isEmpty()) StockRules.ROUND_TICKS else StockRules.WATCHED_ROUND_TICKS
+            nextRoundAt = now + StockRules.ROUND_TICKS
             next = 0
             if (entries.isEmpty()) return
             first = lastOrder + 1

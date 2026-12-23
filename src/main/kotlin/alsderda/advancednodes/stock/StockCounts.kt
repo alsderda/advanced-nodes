@@ -3,6 +3,7 @@ package alsderda.advancednodes.stock
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.NeoForgeItemStorageHandle
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.platform.forEachSlot
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap
 import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.world.item.Item
@@ -41,10 +42,7 @@ class StockCounts {
             }
             return
         }
-        for (slot in 0 until slots.size()) {
-            val resource = slots.getResource(slot)
-            add(byItem[resource.item] ?: continue, resource.componentsPatch, slots.getAmountAsInt(slot).toLong())
-        }
+        forEachSlot(slots, byItem::containsKey) { resource, amount -> add(byItem.getValue(resource.item), resource.componentsPatch, amount.toLong()) }
     }
 
     private fun add(variants: List<Count>, patch: DataComponentPatch, amount: Long) {
