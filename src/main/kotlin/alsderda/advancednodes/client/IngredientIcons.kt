@@ -12,10 +12,10 @@ import net.minecraft.network.chat.Component
 
 /** Inputs and outputs of recipes in the add-on's own screens, items and fluids alike. */
 object IngredientIcons {
+    /** A tag input shows its tag's members in turn. */
     fun draw(graphics: GuiGraphicsExtractor, ingredient: RecipeIngredient, x: Int, y: Int) {
-        val resource = ingredient.resource
-        if (resource != null) ResourceIcons.draw(graphics, resource, x, y)
-        else graphics.renderItem(RecipeGridRenderer.shownStack(ingredient), x, y)
+        val shown = RecipeGridRenderer.shown(ingredient)
+        shown.resource?.let { ResourceIcons.draw(graphics, it, x, y) } ?: graphics.renderItem(shown.stack, x, y)
     }
 
     fun drawWithCount(graphics: GuiGraphicsExtractor, font: Font, ingredient: RecipeIngredient, x: Int, y: Int, count: (Int) -> String = Int::toString) {
@@ -26,9 +26,8 @@ object IngredientIcons {
     }
 
     /** `64 × Stone`, `1500 mB × Water` */
-    fun line(ingredient: RecipeIngredient): Component = text(
-        "count_of_item",
-        ingredient.resource?.amountText(ingredient.count.toLong()) ?: ingredient.count,
-        ingredient.resource?.name ?: RecipeGridRenderer.shownStack(ingredient).hoverName,
-    )
+    fun line(ingredient: RecipeIngredient): Component {
+        val shown = RecipeGridRenderer.shown(ingredient)
+        return text("count_of_item", shown.resource?.amountText(shown.count.toLong()) ?: shown.count, shown.resource?.name ?: shown.stack.hoverName)
+    }
 }

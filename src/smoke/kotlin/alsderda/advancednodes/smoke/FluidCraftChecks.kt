@@ -87,13 +87,16 @@ internal object FluidCraftChecks {
     private fun fluid(fluid: Fluid, amount: Int) = RecipeIngredient.of(FluidRules.resource(fluid), amount)
     private fun item(item: Item, count: Int) = RecipeIngredient(ItemStack(item), count)
 
-    private fun recipe(slot: Int, inputs: List<RecipeIngredient>, outputs: List<RecipeIngredient>): String {
+    private fun recipe(slot: Int, inputs: List<RecipeIngredient>, outputs: List<RecipeIngredient>, substitutions: Boolean = false, anyData: Boolean = false): String {
         val sets = net.level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity
         val set = ItemStack(AnItems.ADVANCED_PROCESSING_SET)
-        ProcessingSet.setRecipe(set, "", inputs, outputs, 0, registryAccess = net.level.registryAccess())
+        ProcessingSet.setRecipe(set, "", inputs, outputs, 0, fuzzy = substitutions, registryAccess = net.level.registryAccess(), metadataAny = anyData)
         sets.setItem(slot, set)
         return ProcessingSet.computeRecipeId(set, net.level.registryAccess())
     }
+
+    /** Recipes of the checks before would make the same things. */
+    private fun noRecipes() = (net.level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity).clearContent()
 
     private fun state() = with(TestTanks) {
         "network: water ${tank.count(WATER)}, lava ${tank.count(LAVA)}, ${items(net.storage)}; machine: water ${machine.count(WATER)}, lava ${machine.count(LAVA)}, ${items(net.target)}; " +
@@ -122,6 +125,8 @@ internal object FluidCraftChecks {
         card()
         orderers()
         variants()
+        interchangeable()
+        early()
         handler()
         level.removeBlock(setsPos, false)
         net.clear()
@@ -172,7 +177,7 @@ internal object FluidCraftChecks {
         net.run(5)
         machine.empty()
         machine.put(0, LAVA, 1000)
-        check("a craft with fluids goes on after a reload", net.runUntil(4000) { tank.count(LAVA) == 8000 && cpu.bufferUsed == 0L }, ::state)
+        check("a craft with fluids goes on after a reload", net.runUntil(4000) { tank.count(LAVA) == 8000 && cpu.bufferUsed == 0L && cpu.scheduler.isIdle }, ::state)
         fun queued() = CraftQueueManager.getQueue(player.uuid).singleOrNull { it.itemId == "\$fluid:minecraft:lava" }
         val made = queued()
         check("a finished fluid waits in the terminal's crafting row", made != null && made.isComplete && made.availableCount == 1000) { made }
@@ -281,6 +286,149 @@ internal object FluidCraftChecks {
         net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(TransferMode.STOCK, interval = 1, entries = listOf(TransferSettings.Entry(FluidRules.rule(healingId), 5000)), types = TransferType.entries.toSet())))
         check("a transfer card brings the one it lists", net.runUntil(100) { machine.count(healing) == 5000 } && machine.count(swift) == 0) { variants() }
         tank.put(1, swift, 0)
+        reset()
+    }
+
+    private val TAG = "advanced_nodes_smoke:hot_or_cold"
+
+    /** Inputs that take any fluid of a tag, or one with any data. */
+    private fun interchangeable() = with(TestTanks) {
+        val swift = potion(Potions.SWIFTNESS)
+        val healing = potion(Potions.HEALING)
+        val plain = FluidStack(WATER, 1)
+        fun resource(stack: FluidStack) = FluidRules.resource(FluidStacks.idOf(stack))
+        fun input(stack: FluidStack, amount: Int) = RecipeIngredient.of(resource(stack), amount)
+        fun fluids(at: FluidStacksResourceHandler) = listOf(swift, healing, plain, FluidStack(LAVA, 1)).map { at.count(it) }
+        fun state() = "stored ${fluids(tank)}, machine ${fluids(machine)}, ${this@FluidCraftChecks.state()}"
+        fun stock(first: FluidStack, amount: Int, second: FluidStack = plain, more: Int = 0) {
+            tank.put(0, first, amount)
+            tank.put(1, second, more)
+            net.run(30)
+        }
+        /** Waits for [amount] of one fluid in the machine and finishes that recipe. */
+        fun work(amount: Int, made: Int): List<Int> {
+            net.runUntil(4000) { fluids(machine).sum() == amount }
+            val took = fluids(machine)
+            machine.empty()
+            net.target.setItem(0, ItemStack(Items.OBSIDIAN, made))
+            return took
+        }
+        val obsidian = listOf(item(Items.OBSIDIAN, 1))
+        noRecipes()
+
+        val any = recipe(3, listOf(input(swift, 1000)), obsidian, anyData = true)
+        handle(any)
+        stock(healing, 1500, swift, 600)
+        val tooMany = order(Items.OBSIDIAN, 2)
+        check("fluids with different data are not mixed for one recipe", tooMany is BlockCraftSubmitter.Result.Failed && tooMany.isMissingIngredients) { "$tooMany ${state()}" }
+        val other = order(Items.OBSIDIAN, 1)
+        check("Metadata: Any takes a fluid with other data", cpu.bufferState.anyData("\$fluid:minecraft:water") == 1000L && fluids(tank) == listOf(600, 500, 0, 0)) { "$other ${state()}" }
+        check("which goes into the machine as it is", work(1000, 1) == listOf(0, 1000, 0, 0) && net.runUntil(4000) { other.done }) { "$other ${state()}" }
+
+        stock(swift, 1300, healing, 1200)
+        val both = order(Items.OBSIDIAN, 2)
+        check("several kinds are used for several recipes", cpu.bufferUsed == 2L && cpu.bufferState.types == 2) { "$both ${state()}" }
+        net.reloadCpu()
+        val runs = listOf(work(1000, 1), work(1000, 1))
+        check("one at a time", runs.toSet() == setOf(listOf(1000, 0, 0, 0), listOf(0, 1000, 0, 0)) && net.runUntil(4000) { cpu.scheduler.isIdle } && fluids(tank) == listOf(300, 200, 0, 0)) { "$runs ${state()}" }
+
+        stock(plain, 1000, healing, 5000)
+        val first = order(Items.OBSIDIAN, 1)
+        check("plain ones are used first", fluids(tank) == listOf(0, 5000, 0, 0) && work(1000, 1) == listOf(0, 0, 1000, 0) && net.runUntil(4000) { first.done }) { "$first ${state()}" }
+
+        val exact = recipe(3, listOf(input(plain, 1000)), obsidian)
+        handle(exact)
+        val refused = order(Items.OBSIDIAN, 1)
+        check("Metadata: Exact doesn't take it", refused is BlockCraftSubmitter.Result.Failed && refused.isMissingIngredients) { "$refused ${state()}" }
+
+        val anew = recipe(3, listOf(input(plain, 1000)), obsidian, anyData = true)
+        val brew = recipe(4, listOf(item(Items.COBBLESTONE, 1)), listOf(input(healing, 1000)))
+        handle(anew, brew)
+        stock(plain, 0)
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 1))
+        net.run(30)
+        val brewed = order(Items.OBSIDIAN, 1)
+        check("one with other data is crafted too", net.runUntil(4000) { net.target.count(Items.COBBLESTONE) == 1 }) { "$brewed ${state()}" }
+        net.target.clearContent()
+        machine.put(1, healing, 1000)
+        check("and used", net.runUntil(4000) { cpu.getBufferCount("\$fluid:" + FluidStacks.idOf(healing)) == 1000L || machine.count(healing) == 0 } && work(1000, 1) == listOf(0, 1000, 0, 0) && net.runUntil(4000) { brewed.done }) { "$brewed ${state()}" }
+        (net.level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity).setItem(4, ItemStack.EMPTY)
+
+        // Tags.
+        val tagged = input(plain, 1000).copy(tag = TAG)
+        check("a tag lists what tanks hold", tagged.tagMembers() == listOf("\$fluid:minecraft:water", "\$fluid:minecraft:lava")) { tagged.tagMembers() }
+        handle(recipe(3, listOf(tagged), obsidian))
+        val set = (net.level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity).getItem(3)
+        check("a Set keeps the tag of a fluid", ProcessingSet.getInputs(set, net.level.registryAccess()).single() == tagged) { ProcessingSet.getInputs(set, net.level.registryAccess()) }
+        editTag(set.copy())
+        stock(FluidStack(LAVA, 1), 2000)
+        val off = order(Items.OBSIDIAN, 1)
+        check("without Substitutions only the one shown is used", off is BlockCraftSubmitter.Result.Failed && off.isMissingIngredients) { "$off ${state()}" }
+        handle(recipe(3, listOf(tagged), obsidian, substitutions = true))
+        val lava = order(Items.OBSIDIAN, 1)
+        net.reloadCpu()
+        check("Substitutions take another fluid of the tag", work(1000, 1) == listOf(0, 0, 0, 1000) && net.runUntil(4000) { cpu.scheduler.isIdle } && tank.count(LAVA) == 1000) { "$lava ${state()}" }
+        stock(healing, 1000)
+        handle(recipe(3, listOf(tagged), obsidian, substitutions = true, anyData = true))
+        val mixed = order(Items.OBSIDIAN, 1)
+        check("with any data as well", work(1000, 1) == listOf(0, 1000, 0, 0) && net.runUntil(4000) { mixed.done }) { "$mixed ${state()}" }
+        reset()
+    }
+
+    private fun editTag(set: ItemStack) {
+        val player = FakePlayerFactory.getMinecraft(net.level)
+        val held = player.mainHandItem
+        player.setItemInHand(InteractionHand.MAIN_HAND, set)
+        fun edit(change: ProcessingSetScreenHandler.() -> Unit) = ProcessingSetScreenHandler.createHandheld(96, player.inventory, InteractionHand.MAIN_HAND, set).run {
+            change()
+            removed(player)
+            ProcessingSet.getInputs(set, net.level.registryAccess()).single().tag
+        }
+        check("the editor keeps it", edit { setTimeout(5) } == TAG)
+        check("a tag the fluid isn't in is refused", edit { setInputTag(0, "minecraft:lava") } == null)
+        check("one it is in is taken", edit { setInputTag(0, TAG) } == TAG)
+        check("and goes with the fluid", edit { setSlotResource(0, FluidRules.resource(LAVA), 1000) } == null)
+        player.setItemInHand(InteractionHand.MAIN_HAND, held)
+    }
+
+    /** What is done is handed over while the rest is made. */
+    private fun early() = with(TestTanks) {
+        val healing = potion(Potions.HEALING)
+        val healingId = FluidStacks.idOf(healing)
+        val player = FakePlayerFactory.getMinecraft(net.level)
+        val menu = InventoryTerminalMenu.createServer(98, player.inventory, net.level, NodeBackedSource(net.level.dimension(), net.nodePos), net.nodePos)
+        noRecipes()
+        handle(recipe(3, listOf(fluid(LAVA, 1000)), listOf(RecipeIngredient.of(FluidRules.resource(healingId), 500))))
+        tank.put(0, LAVA, 4000)
+        net.run(30)
+        menu.handleCraftRequest(player, "\$fluid:$healingId", 2000)
+        fun queued() = CraftQueueManager.getQueue(player.uuid).singleOrNull { it.itemId == "\$fluid:$healingId" }
+        fun state() = "${queued()} ${tank.count(healing)} stored, ${machine.count(healing)} in the machine, ${this@FluidCraftChecks.state()}"
+        check("the machine has it all", net.runUntil(4000) { machine.count(LAVA) == 4000 }, ::state)
+        machine.empty()
+        machine.put(0, healing, 700)
+        check("a part that is done is stored while the rest is made", net.runUntil(400) { tank.count(healing) == 700 } && !cpu.scheduler.isIdle && queued()?.let { !it.isComplete && it.availableCount == 700 } == true, ::state)
+        machine.put(0, healing, 2300)
+        check("a machine's extra fluid is stored too", net.runUntil(4000) { tank.count(healing) == 3000 } && machine.count(healing) == 0, ::state)
+        net.runUntil(4000) { cpu.scheduler.isIdle }
+        net.run(100)
+        check("a fluid no bucket holds stays in the crafting row as well", queued()?.let { it.isComplete && it.availableCount == 2000 } == true, ::state)
+        menu.setCarried(ItemStack(Items.BUCKET))
+        menu.handleQueueExtract(player, queued()?.id ?: 0, 0)
+        check("and a click does nothing to it", menu.carried.`is`(Items.BUCKET) && queued()?.availableCount == 2000 && tank.count(healing) == 3000, ::state)
+        menu.setCarried(ItemStack.EMPTY)
+        tank.empty()
+        tank.put(0, LAVA, 1000)
+        net.run(30)
+        BlockCraftSubmitter.submit(net.level, net.nodePos, FluidRules.resource(healingId), 500, ChannelFilter.All)
+        net.runUntil(4000) { machine.count(LAVA) == 1000 }
+        machine.empty()
+        machine.put(0, healing, 500)
+        net.runUntil(400) { machine.count(healing) == 0 }
+        machine.put(0, healing, 250)
+        check("what comes out late is stored as well", net.runUntil(100) { machine.count(healing) == 0 } && net.runUntil(400) { tank.count(healing) == 750 }, ::state)
+        menu.removed(player)
+        CraftQueueManager.getQueue(player.uuid).clear()
         reset()
     }
 

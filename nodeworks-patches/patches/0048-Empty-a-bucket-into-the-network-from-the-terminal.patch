@@ -52,10 +52,10 @@ index aaa1e61d4862b64b87e899d9068b2e5e15fc7c62..9ccb94a73fd2e19b6cd07b46094802d1
          PlatformServices.storage.fluidOf(ingredient)?.let { it.fluidId to it.amount }
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
-index 288aadf2bd0b891be394484d0f7b06c981f490e5..e959213875df6aba0ad932f715bf0930da45040b 100644
+index 4b1bb8a8dcde49152ae3479a80436a36f13f8f67..f8506676214d3381ae276792ecd2ad4c6ab327df 100644
 --- a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
-@@ -46,6 +46,10 @@ interface ResourceType {
+@@ -42,6 +42,10 @@ interface ResourceType {
      /** What the item [stack] holds of this kind and how much, like water in a bucket. */
      fun heldBy(stack: ItemStack): Pair<String, Long>? = null
  
@@ -67,7 +67,7 @@ index 288aadf2bd0b891be394484d0f7b06c981f490e5..e959213875df6aba0ad932f715bf0930
      fun ofIngredient(ingredient: Any): Pair<String, Long>? = null
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-index 05a0e8667a91d1215e7844a5db44529633cc312c..b3de002e8f3b107e2dd9b3a0f563ea00977216ef 100644
+index 5cf9d93d3afa0d86a9ab0af39c54d63a06b8328a..f4b1ccc09711070396540909f316193cd1f9cd6b 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 @@ -1130,6 +1130,7 @@ class InventoryTerminalMenu(
@@ -107,7 +107,7 @@ index 05a0e8667a91d1215e7844a5db44529633cc312c..b3de002e8f3b107e2dd9b3a0f563ea00
  
      /**
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-index 367fa0b59cb299ac574683838ac6b80cc698469c..9ca22f9845ce1effe3758e6352e55a020069cb1a 100644
+index 19bf20a58b1870d2c280ff11d99277e33490582d..8e7cb42f5e13cbd2c48a6995c509b8a2bcf76612 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 @@ -1528,6 +1528,10 @@ class InventoryTerminalScreen(

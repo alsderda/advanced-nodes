@@ -320,7 +320,7 @@ index 0000000000000000000000000000000000000000..deecb7061e0ae2309b33b039319ecdba
 +    }
 +}
 diff --git a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
-index 9ccb94a73fd2e19b6cd07b46094802d1424c12e5..f5c0865580dd9449fb5f6fa832169f82f9fa7b25 100644
+index 9ccb94a73fd2e19b6cd07b46094802d1424c12e5..1eae3c2fe56b24162f0ebe93f8fabc1ba36114ac 100644
 --- a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
 @@ -8,9 +8,7 @@ import damien.nodeworks.script.CardHandle
@@ -333,7 +333,7 @@ index 9ccb94a73fd2e19b6cd07b46094802d1424c12e5..f5c0865580dd9449fb5f6fa832169f82
  import net.minecraft.server.level.ServerLevel
  import net.minecraft.world.item.ItemStack
  
-@@ -19,16 +17,17 @@ object FluidResourceType : ResourceType {
+@@ -19,10 +17,9 @@ object FluidResourceType : ResourceType {
      override val prefix = "\$fluid:"
      override val unit = "mB"
      override val amountPerPoint = 1000L
@@ -345,16 +345,8 @@ index 9ccb94a73fd2e19b6cd07b46094802d1424c12e5..f5c0865580dd9449fb5f6fa832169f82
  
      override fun name(id: String): Component = PlatformServices.storage.fluidName(id)
  
-     override fun heldBy(stack: ItemStack): Pair<String, Long>? =
-         PlatformServices.storage.fluidHeldBy(stack)?.let { it.fluidId to it.amount }
- 
-+    override fun inBuckets(id: String): Boolean = PlatformServices.storage.bucketOf(id) != null
-+
-     override fun drain(stack: ItemStack, amount: Long): Pair<ItemStack, Long>? =
-         PlatformServices.storage.drainHeldFluid(stack, amount)
- 
 diff --git a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
-index e959213875df6aba0ad932f715bf0930da45040b..178b1678f55fa30f7912f399923c35be478cab04 100644
+index f8506676214d3381ae276792ecd2ad4c6ab327df..61c3e43f1e2881983e130cea4e2089218af3da04 100644
 --- a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
 @@ -15,7 +15,7 @@ import net.minecraft.world.item.ItemStack
@@ -366,19 +358,7 @@ index e959213875df6aba0ad932f715bf0930da45040b..178b1678f55fa30f7912f399923c35be
   */
  interface ResourceType {
      /** What sets an id of this kind apart from an item id, like `$fluid:`. The same as the
-@@ -29,9 +29,9 @@ interface ResourceType {
-      *  each. A started point counts in full. */
-     val amountPerPoint: Long
- 
--    /** Whether terminals hand it out in buckets. Without that a finished craft can't be picked
-+    /** Whether terminals hand [id] out in buckets. Without that a finished craft can't be picked
-      *  up, so it goes to the network's other stock at once. */
--    val inBuckets: Boolean get() = false
-+    fun inBuckets(id: String): Boolean = false
- 
-     fun exists(id: String): Boolean
- 
-@@ -102,6 +102,9 @@ class Resource(val type: ResourceType, val id: String) {
+@@ -98,6 +98,9 @@ class Resource(val type: ResourceType, val id: String) {
  }
  
  object ResourceTypes {
@@ -388,7 +368,7 @@ index e959213875df6aba0ad932f715bf0930da45040b..178b1678f55fa30f7912f399923c35be
      @Volatile
      private var types: List<ResourceType> = listOf(FluidResourceType)
  
-@@ -144,7 +147,7 @@ object ResourceTypes {
+@@ -140,7 +143,7 @@ object ResourceTypes {
  
      /** A short name for [key] without asking the registry. */
      fun shortName(key: String): String =
@@ -397,19 +377,6 @@ index e959213875df6aba0ad932f715bf0930da45040b..178b1678f55fa30f7912f399923c35be
  }
  
  /** Inserts simulated one after the other over any number of containers. */
-diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
-index 5982e70fbdbdaa94213478728fe43a9884414e17..50433ed012c6bc39cb4a51982beecac28e7f0189 100644
---- a/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
-+++ b/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
-@@ -49,7 +49,7 @@ object CraftQueueManager {
-      * stay the player's, so the entry becomes a complete one sized to what was made.
-      */
-     fun finishEntry(playerUUID: UUID, entry: CraftQueueEntry, success: Boolean) {
--        if (damien.nodeworks.resource.ResourceTypes.of(entry.itemId)?.type?.inBuckets == false) {
-+        if (damien.nodeworks.resource.ResourceTypes.of(entry.itemId)?.let { it.type.inBuckets(it.id) } == false) {
-             getQueue(playerUUID).remove(entry)
-         } else if (success) {
-             entry.completedOps = 1
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreOpenData.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreOpenData.kt
 index 3c7b122d68cd0f365c6044c8126ec3e68b58e488..77c5722a2657e74dba876200d361618bc41b0c0c 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreOpenData.kt
@@ -459,7 +426,7 @@ index fcf05e3aef62151e7dcb5944666b8c4dfbc21f34..ff574402a07a34e9ab459e3decb0dc52
              else net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(ident)?.builtInRegistryHolder()
          holder?.tags()?.map { it.location().toString().lowercase() }?.toList() ?: emptyList()
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-index b3de002e8f3b107e2dd9b3a0f563ea00977216ef..820a4cd8b9503994508f38840812fc88b37ae003 100644
+index f4b1ccc09711070396540909f316193cd1f9cd6b..c2c0ff60b52d07dd791153908c5e0a6f10fb41c6 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 @@ -1182,10 +1182,7 @@ class InventoryTerminalMenu(
@@ -482,19 +449,19 @@ index b3de002e8f3b107e2dd9b3a0f563ea00977216ef..820a4cd8b9503994508f38840812fc88
          if (action == 3) {
              if (!playerInventory.add(filled)) {
                  // No room, drop as cursor item instead of leaking into the world.
-@@ -2210,7 +2206,7 @@ class InventoryTerminalMenu(
- 
-         val resource = damien.nodeworks.resource.ResourceTypes.of(entry.itemId)
-         if (resource != null) {
--            if (!resource.type.inBuckets || !fillBucket(resource.id, if (action == 1) 3 else 0)) return
-+            if (!resource.type.inBuckets(resource.id) || !fillBucket(resource.id, if (action == 1) 3 else 0)) return
-             // What is less than a bucket is topped up from the network's other stock.
-             entry.takenCount += minOf(entry.availableCount, BUCKET_MB.toInt())
-             if (entry.availableCount <= 0 && entry.isComplete) queue.remove(entry)
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-index 9ca22f9845ce1effe3758e6352e55a020069cb1a..1ded7caf4564b8539407df46822e4659febdd910 100644
+index 8e7cb42f5e13cbd2c48a6995c509b8a2bcf76612..5efe9daa47442ad5191e19ee3c471ab7e506b964 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -1073,7 +1073,7 @@ class InventoryTerminalScreen(
+                     val status = if (slot.isComplete) "Complete" else "Crafting..."
+                     val lines = mutableListOf(resource.name,
+                         Component.literal("$status (${slot.readyCount}/${resource.amountText(slot.totalRequested.toLong())})").withStyle { it.withColor(if (slot.isComplete) 0x55FF55 else 0xFFAA00) })
+-                    if (slot.availableCount > 0 && resource.type === FluidResourceType) lines.add(Component.literal("Click to fill a bucket").withStyle { it.withColor(0xAAAAAA) })
++                    if (slot.availableCount > 0 && resource.type === FluidResourceType && damien.nodeworks.platform.PlatformServices.storage.bucketOf(resource.id) != null) lines.add(Component.literal("Click to fill a bucket").withStyle { it.withColor(0xAAAAAA) })
+                     graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
+                 }
+                 // The variant being crafted, so the tooltip names the potion or tier.
 @@ -1094,7 +1094,7 @@ class InventoryTerminalScreen(
              if (entry != null) {
                  if (entry.isFluid) {

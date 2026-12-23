@@ -27,6 +27,11 @@ The Crafting CPU takes the fluid out of the network's tanks (tanks with a Storag
 machine and brings fluids the machine makes back into the tanks. Every started 1000 mB takes one
 space in the CPU, as much as one item. When no tank has room for a result, it waits in the CPU.
 
+**Substitutions** and **Metadata: Any** work for fluids too. JEI's **+** remembers the tag of an
+input that takes several fluids, and with Substitutions on any of them is used. With Metadata: Any
+an input also takes the fluid with other data, such as a different potion. Different fluids are
+never mixed for one recipe.
+
 Order a fluid like an item: in a terminal, in the [Stock Manager](./stock_manager.md), or with an
 [Advanced Transfer Card](./advanced_transfer_card.md) or
 [Advanced Storage Meter](./advanced_storage_meter.md).
