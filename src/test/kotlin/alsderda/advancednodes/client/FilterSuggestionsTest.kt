@@ -7,7 +7,10 @@ class FilterSuggestionsTest {
     private val items = listOf("minecraft:dark_oak_log", "minecraft:logbook", "minecraft:stone")
     private val tags = listOf("c:stripped_logs", "logistics:tools", "minecraft:logs", "minecraft:planks")
 
-    private fun of(typed: String) = FilterSuggestions.of(items, tags, typed)
+    private val fluids = listOf("minecraft:lava", "minecraft:water")
+    private val fluidTags = listOf("minecraft:water")
+
+    private fun of(typed: String) = FilterSuggestions.of(items, tags, typed, fluids, fluidTags)
 
     @Test
     fun `a hash offers only tags, by name before mod`() =
@@ -19,6 +22,17 @@ class FilterSuggestionsTest {
 
     @Test
     fun `an empty field offers the tags`() = assertEquals(tags.map { "#$it" }, of(""))
+
+    @Test
+    fun `a fluid is found by its name`() = assertEquals(listOf("\$fluid:minecraft:lava"), of("lava"))
+
+    @Test
+    fun `the fluid prefix offers only fluids and their tags`() {
+        assertEquals(listOf("\$fluid:minecraft:lava", "\$fluid:minecraft:water"), of("\$fl"))
+        assertEquals(listOf("\$fluid:minecraft:lava", "\$fluid:minecraft:water", "\$fluid:#minecraft:water"), of("\$fluid:"))
+        assertEquals(listOf("\$fluid:#minecraft:water"), of("\$fluid:#wat"))
+        assertEquals(listOf("\$fluid:#minecraft:water"), of("\$fluid:minecraft:water"))
+    }
 
     @Test
     fun `what is typed in full is not offered again`() = assertEquals(emptyList<String>(), of("#minecraft:planks"))

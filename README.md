@@ -10,7 +10,7 @@ the official Nodeworks **0.11.3**, exactly that version.
 - **Advanced Terminals**: save crafting and machine recipes straight to the network, by hand or
   from JEI.
 - **Advanced Node and cards**: change card settings without taking the card out. Crafting Cards run
-  a machine from a single card, Transfer Cards move, stock and order items.
+  a machine from a single card, Transfer Cards move and stock items and fluids, and order items.
 - **Stock Manager**: keeps items in stock by crafting them, in groups.
 - **Advanced Broadcast Antenna**: lets items that link to AE2 use a Nodeworks network.
 - **Smarter crafting**: jobs go to the smallest CPU that fits, and you choose how handlers share

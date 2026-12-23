@@ -44,6 +44,18 @@ enum class CraftMode {
     val title: Component get() = text("transfer_card.craft.${name.lowercase()}")
 }
 
+/** What a card can move, each on or off. The names are saved. */
+enum class TransferType {
+    ITEM,
+    FLUID;
+
+    val title: Component get() = text("transfer_card.type.${name.lowercase()}")
+
+    companion object {
+        fun of(rule: String): TransferType = if (FluidRules.isFluid(rule)) FLUID else ITEM
+    }
+}
+
 /** What an Advanced Transfer Card does. Its channel is stored as every card's is. */
 data class TransferSettings(
     val mode: TransferMode = TransferMode.INSERT,
@@ -56,12 +68,21 @@ data class TransferSettings(
     /** Extract: spread each stack over the Storage Cards. */
     val roundRobin: Boolean = false,
     val entries: List<Entry> = emptyList(),
+    /** Rules for other types stay on the list and do nothing. */
+    val types: Set<TransferType> = DEFAULT_TYPES,
 ) {
     /** One line of the list, and the amount to stock or to craft at a time. Either one [item],
      *  or a [rule] as Nodeworks' chests take them, such as `#minecraft:logs`. The amount of a
-     *  rule counts everything it matches together. */
+     *  rule counts everything it matches together. A rule for fluids, see [FluidRules], has its
+     *  amount in millibuckets. */
     data class Entry(val item: ItemStackTemplate?, val amount: Int, val rule: String = "") {
         constructor(rule: String, amount: Int) : this(null, amount, rule)
+
+        val type: TransferType get() = if (item != null) TransferType.ITEM else TransferType.of(rule)
+        val isFluid: Boolean get() = type == TransferType.FLUID
+
+        /** Which fluids it matches, by id. */
+        fun fluidMatcher(registries: HolderLookup.Provider): (String) -> Boolean = FluidRules.matcher(rule, registries)
 
         fun matcher(registries: HolderLookup.Provider): (ItemStack) -> Boolean {
             if (item != null) return { it.`is`(item.item()) && (item.components().isEmpty || it.componentsPatch == item.components()) }
@@ -78,11 +99,11 @@ data class TransferSettings(
             else -> null
         }
 
-        /** The item's name, or the rule as typed. */
-        fun name(): Component = item?.create()?.hoverName ?: Component.literal(rule)
+        /** The item's or fluid's name, or the rule as typed. */
+        fun name(): Component = item?.create()?.hoverName ?: FluidRules.fluidOf(rule)?.let(FluidRules::nameOf) ?: Component.literal(rule)
 
         internal fun sane(): Entry? {
-            val amount = amount.coerceIn(1, MAX_AMOUNT)
+            val amount = amount.coerceIn(1, if (isFluid) MAX_FLUID_AMOUNT else MAX_AMOUNT)
             if (item != null) return Entry(item.withCount(1), amount)
             val rule = rule.trim()
             return if (rule.isEmpty() || rule.length > MAX_RULE_LENGTH) null else Entry(rule, amount)
@@ -99,10 +120,14 @@ data class TransferSettings(
     companion object {
         const val MAX_RULES = 32
         const val MAX_AMOUNT = 9999
+        const val MAX_FLUID_AMOUNT = 9_999_999
         const val MAX_RULE_LENGTH = 256
         const val DEFAULT_INTERVAL = 20
         const val MAX_INTERVAL = 600
 
+        val DEFAULT_TYPES: Set<TransferType> = setOf(TransferType.ITEM)
+
+        private val TYPES = TransferType.entries
         private val MODES = TransferMode.entries
         private val CRAFTS = CraftMode.entries
         private val FACES = RelDir.entries
@@ -121,6 +146,9 @@ data class TransferSettings(
             Codec.BOOL.xmap({ if (it) CraftMode.MISSING else CraftMode.NEVER }, { it != CraftMode.NEVER }),
         )
 
+        private val TYPES_CODEC: Codec<Set<TransferType>> =
+            Codec.STRING.listOf().xmap({ names -> TYPES.filterTo(LinkedHashSet()) { it.name in names } }, { types -> types.map { it.name }.sorted() })
+
         val CODEC: Codec<TransferSettings> = RecordCodecBuilder.create { i ->
             i.group(
                 Codec.STRING.optionalFieldOf("mode", TransferMode.INSERT.name).forGetter { it.mode.name },
@@ -130,9 +158,10 @@ data class TransferSettings(
                 Codec.INT.optionalFieldOf("redstone", 0).forGetter(TransferSettings::redstone),
                 Codec.BOOL.optionalFieldOf("round_robin", false).forGetter(TransferSettings::roundRobin),
                 ENTRY_CODEC.listOf().optionalFieldOf("entries", emptyList()).forGetter(TransferSettings::entries),
-            ).apply(i) { mode, craft, interval, face, redstone, roundRobin, entries ->
+                TYPES_CODEC.optionalFieldOf("types", DEFAULT_TYPES).forGetter(TransferSettings::types),
+            ).apply(i) { mode, craft, interval, face, redstone, roundRobin, entries, types ->
                 TransferSettings(MODES.firstOrNull { it.name == mode } ?: TransferMode.INSERT, craft, interval,
-                    FACES.firstOrNull { it.name == face }, redstone, roundRobin, entries).sane()
+                    FACES.firstOrNull { it.name == face }, redstone, roundRobin, entries, types).sane()
             }
         }
 
@@ -150,6 +179,7 @@ data class TransferSettings(
                     if (e.item != null) ItemStackTemplate.STREAM_CODEC.encode(buf, e.item) else buf.writeUtf(e.rule, MAX_RULE_LENGTH)
                     buf.writeVarInt(e.amount)
                 }
+                buf.writeVarInt(s.types.sumOf { 1 shl it.ordinal })
             },
             { buf ->
                 val mode = MODES.getOrElse(buf.readVarInt()) { TransferMode.INSERT }
@@ -165,7 +195,8 @@ data class TransferSettings(
                         val item = if (buf.readBoolean()) ItemStackTemplate.STREAM_CODEC.decode(buf) else null
                         val rule = if (item == null) buf.readUtf(MAX_RULE_LENGTH) else ""
                         Entry(item, buf.readVarInt(), rule)
-                    }).sane()
+                    },
+                    buf.readVarInt().let { on -> TYPES.filterTo(LinkedHashSet()) { on and (1 shl it.ordinal) != 0 } }).sane()
             },
         )
 
