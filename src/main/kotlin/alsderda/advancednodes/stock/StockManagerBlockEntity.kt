@@ -1,6 +1,7 @@
 package alsderda.advancednodes.stock
 
 import alsderda.advancednodes.card.TransferRules
+import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.craft.Problem
@@ -69,9 +70,9 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         internal var job: CraftOrder? = null
         internal var failures = 0
         internal var retryAt = 0L
-        /** The CPUs big enough for the order when all of them were busy, and until when to wait for them. */
-        internal var busyCpus: List<BlockPos> = emptyList()
-        internal var busyUntil = 0L
+        /** What Nodeworks said, which [problem] is made from. */
+        internal var reason: String? = null
+        internal val wait = CpuWait()
     }
 
     private class Entry(val group: StockGroup, val item: ItemStackTemplate, val status: Status, val count: StockCounts.Count)
@@ -119,7 +120,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         // New numbers deserve a new try.
         statuses.values.forEach {
             it.retryAt = 0L
-            it.busyCpus = emptyList()
+            it.wait.end()
         }
         startOver()
         setChanged()
@@ -143,6 +144,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
 
     fun opened(player: ServerPlayer, menu: InventoryTerminalMenu) {
         viewers += StockViewer(this, player, menu)
+        nextRoundAt = 0L
     }
 
     fun serverTick(level: ServerLevel) {
@@ -162,7 +164,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         val plans = plans(level, snapshot)
         running = count(level, plans)
         if (starts) {
-            nextRoundAt = now + StockRules.ROUND_TICKS
+            nextRoundAt = now + if (viewers.isEmpty()) StockRules.ROUND_TICKS else StockRules.WATCHED_ROUND_TICKS
             next = 0
             if (entries.isEmpty()) return
             first = lastOrder + 1
@@ -220,7 +222,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         // One that waits had a recipe when it began to, which is checked again once it can start.
         val waited = status.state == StockState.WAITING
         if (!waited && !Craftables.has(level, snapshot, item)) return fail(status, now, CraftProblems.NO_RECIPE)
-        if (!StockRules.mayOrder(running, settings.maxCpus) || cpusAreBusy(level, snapshot, status, now)) {
+        if (!StockRules.mayOrder(running, settings.maxCpus) || status.wait.mustWait(level, snapshot, now)) {
             status.state = StockState.WAITING
             return false
         }
@@ -236,7 +238,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             status.state = StockState.CRAFTING
             return false
         }
-        status.busyCpus = emptyList()
+        status.wait.end()
         when (val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), group.batch, ChannelFilter.All)) {
             is BlockCraftSubmitter.Result.Submitted -> {
                 status.job = CraftOrder(level, item, result)
@@ -249,9 +251,12 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
                 if (result.reason == CraftingHelper.ALL_CPUS_BUSY) {
                     // Nothing is wrong, others are first.
                     status.state = StockState.WAITING
-                    status.busyCpus = CraftingHelper.lastBusyFittingCpus
-                    status.busyUntil = now + StockRules.BUSY_TICKS
-                } else fail(status, now, CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf))
+                    status.wait.start(now)
+                } else {
+                    val known = status.problem?.takeIf { status.reason == result.reason }
+                    fail(status, now, known ?: CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf))
+                    status.reason = result.reason
+                }
         }
         return true
     }
@@ -264,16 +269,11 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         return true
     }
 
-    /** Whether an order can't start for want of a free CPU, which is much cheaper to see than by planning it. */
-    private fun cpusAreBusy(level: ServerLevel, snapshot: NetworkSnapshot, status: Status, now: Long): Boolean {
-        if (status.busyCpus.isNotEmpty() && now < status.busyUntil && !CraftingHelper.anyIdle(level, snapshot, status.busyCpus)) return true
-        return CraftingHelper.cpuAvailability(level, snapshot) == CraftingHelper.CpuAvailability.ALL_BUSY
-    }
-
     private fun fail(status: Status, now: Long, reason: Problem): Boolean {
         status.failures++
         status.state = StockState.PROBLEM
         status.problem = reason
+        status.reason = null
         status.retryAt = now + TransferRules.retryDelay(status.failures)
         return false
     }

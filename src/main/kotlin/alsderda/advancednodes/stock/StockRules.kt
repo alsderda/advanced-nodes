@@ -13,7 +13,10 @@ object StockRules {
      *  Planning an order doesn't. A round that has more of either goes on in the next tick. */
     const val ITEMS_PER_TICK = 256
     const val ORDERS_PER_TICK = 4
-    const val ROUND_TICKS = 20L
+    const val ROUND_TICKS = 40L
+
+    /** With the screen open, so its numbers keep up. */
+    const val WATCHED_ROUND_TICKS = 20L
 
     /** Wait after loading before the first order, for the rest of the network to load. */
     const val SETTLE_TICKS = 40L

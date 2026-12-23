@@ -1,0 +1,224 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 08:43:47 +0100
+Subject: [PATCH] Read storage once while planning a craft
+
+Planning asked every storage slot of the network for each ingredient, and a second time for
+the variants of an ingredient. Behind a big storage controller that was most of the time a
+plan took, and a craft that can't start pays for it on every retry. The slots are now read
+once per plan. AE2 storage has an index by item and is still asked per item.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index 7d868a2e130b075b2906e0e9f739ad7e55812403..1478477120fdb2c1871f9d5b61cbe40120ea9c0b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -351,6 +351,11 @@ interface StorageService {
+         for (info in findAllItemInfo(storage) { it == id }) visit(info.componentsPatch, info.count)
+     }
+ 
++    /** Everything the storage holds from one walk over its slots: per item, each component
++     *  variant with its count. For a caller with questions about many items. Null when the
++     *  backend is indexed by item (AE2), where [forEachVariantOf] is cheaper. */
++    fun variantsByItem(storage: ItemStorageHandle): Map<net.minecraft.world.item.Item, Map<DataComponentPatch, Long>>? = null
++
+     /** Insert an ItemStack into storage. Returns count actually inserted. */
+     fun insertItemStack(storage: ItemStorageHandle, stack: net.minecraft.world.item.ItemStack): Int
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index ea3e15fcbd5d6792a8b3a7e45639a04b6d08cdfe..9e7e8a3bf17f3b637dd8a62b31c278db5f9e8cbf 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -687,32 +687,57 @@ object CraftTreeBuilder {
+         }
+     }
+ 
+-    /** Storage counts for one plan. An item id is scanned once, every variant of it in one
+-     *  pass, and each later question about that id is answered from that pass, so a tree
+-     *  of fifty ingredients walks the network's slots about fifty times rather than once
+-     *  per count, per candidate and per slot. Reservations are layered on by the callers,
+-     *  the counts here are raw. */
+-    private class StockView(private val level: ServerLevel, private val snapshot: NetworkSnapshot) {
+-        /** One item id in storage. The total comes from an identity scan that allocates
+-         *  nothing per slot, the per-variant map only when a variant is asked for. */
+-        private class Stock {
+-            var total: Long = -1L
+-            var byHash: Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>>? = null
++    /** Storage counts for one plan. Every slot of the network is read once and each
++     *  question is answered from that, so a tree of fifty ingredients doesn't walk the
++     *  slots fifty times. Storage with an index by item (AE2) is asked per item instead.
++     *  Reservations are layered on by the callers, the counts here are raw. */
++    private class StockView(level: ServerLevel, snapshot: NetworkSnapshot) {
++        private class Stock(val byHash: Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>>) {
++            /** The copies [plain] counts. */
++            val total: Long = byHash.values.sumOf { (patch, count) -> if (damien.nodeworks.script.BufferKey.isPlainOrWorn(patch)) count else 0L }
+         }
+ 
+         private val byItem = HashMap<String, Stock>()
+ 
+-        private fun variantsOf(itemId: String): Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>> {
+-            val stock = byItem.getOrPut(itemId) { Stock() }
+-            stock.byHash?.let { return it }
+-            val byHash = variantCounts(level, snapshot, itemId)
+-            stock.byHash = byHash
+-            if (stock.total < 0L) {
+-                var total = 0L
+-                for ((patch, count) in byHash.values) {
+-                    if (damien.nodeworks.script.BufferKey.isPlainOrWorn(patch)) total += count
+-                }
+-                stock.total = total
++        /** The contents of the storages that were read whole, and the storages to ask per item.
++         *  Storage reached through several cards is in here once. */
++        private val read = ArrayList<Map<net.minecraft.world.item.Item, Map<net.minecraft.core.component.DataComponentPatch, Long>>>()
++        private val indexed = ArrayList<damien.nodeworks.platform.ItemStorageHandle>()
++
++        init {
++            val seen = HashSet<net.minecraft.core.BlockPos>()
++            for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
++                val cap = card.capability as? damien.nodeworks.card.StorageSideCapability ?: continue
++                if (!seen.add(cap.adjacentPos)) continue
++                val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
++                // One that throws part way adds nothing.
++                try {
++                    PlatformServices.storage.variantsByItem(storage)?.let(read::add) ?: indexed.add(storage)
++                } catch (_: Exception) {}
++            }
++        }
++
++        private fun stockOf(itemId: String): Stock = byItem.getOrPut(itemId) { Stock(variantCounts(itemId)) }
++
++        private fun variantsOf(itemId: String): Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>> = stockOf(itemId).byHash
++
++        /** How many of each component variant of [itemId] there are, each with a patch that identifies it. */
++        private fun variantCounts(itemId: String): Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>> {
++            // An id the registry doesn't know is in no storage.
++            val item = Identifier.tryParse(itemId)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return emptyMap()
++            val byHash = LinkedHashMap<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>>()
++            fun add(patch: net.minecraft.core.component.DataComponentPatch, count: Long) {
++                val hash = damien.nodeworks.script.BufferKey.componentsHash(patch)
++                val prev = byHash[hash]
++                byHash[hash] = (prev?.first ?: patch) to ((prev?.second ?: 0L) + count)
++            }
++            for (contents in read) contents[item]?.forEach(::add)
++            for (storage in indexed) {
++                val found = ArrayList<Pair<net.minecraft.core.component.DataComponentPatch, Long>>()
++                try {
++                    PlatformServices.storage.forEachVariantOf(storage, item) { patch, count -> found += patch to count }
++                } catch (_: Exception) { continue }
++                for ((patch, count) in found) add(patch, count)
+             }
+             return byHash
+         }
+@@ -725,9 +750,7 @@ object CraftTreeBuilder {
+          *  counted: the CPU leaves them alone, so counting them would plan a craft
+          *  around items it will never take. */
+         fun plain(itemId: String): Int {
+-            val stock = byItem.getOrPut(itemId) { Stock() }
+-            if (stock.total < 0L) stock.total = countPlain(itemId)
+-            return stock.total.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
++            return stockOf(itemId).total.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+         }
+ 
+         /** Every copy of [itemId] whatever data it carries, for "Metadata: Any". A worn
+@@ -744,56 +767,6 @@ object CraftTreeBuilder {
+             val count = variantsOf(itemId)[damien.nodeworks.script.BufferKey.componentsHash(patch)]?.second ?: 0L
+             return count.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+         }
+-
+-        /** Every plain or worn copy of [itemId] across the network, by item identity so a
+-         *  million slots cost a million reference compares and no id strings. Shared storage
+-         *  reached through several cards counts once. */
+-        private fun countPlain(itemId: String): Long {
+-            val item = Identifier.tryParse(itemId)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return 0L
+-            var total = 0L
+-            val seen = HashSet<net.minecraft.core.BlockPos>()
+-            for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
+-                val cap = card.capability as? damien.nodeworks.card.StorageSideCapability ?: continue
+-                if (!seen.add(cap.adjacentPos)) continue
+-                val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
+-                total += try {
+-                    PlatformServices.storage.countStacksOfItems(storage, setOf(item)) {
+-                        damien.nodeworks.script.BufferKey.isPlainOrWorn(it)
+-                    }
+-                } catch (_: Exception) { 0L }
+-            }
+-            return total
+-        }
+-    }
+-
+-    /** How many of each component variant of [itemId] network storage holds, each with a
+-     *  patch that identifies it. Shared storage reached through several cards counts once. */
+-    private fun variantCounts(
+-        level: ServerLevel,
+-        snapshot: NetworkSnapshot,
+-        itemId: String,
+-    ): Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>> {
+-        val byHash = LinkedHashMap<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>>()
+-        // An id the registry doesn't know is in no storage.
+-        val item = Identifier.tryParse(itemId)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return byHash
+-        val seen = HashSet<net.minecraft.core.BlockPos>()
+-        for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
+-            val cap = card.capability as? damien.nodeworks.card.StorageSideCapability ?: continue
+-            if (!seen.add(cap.adjacentPos)) continue
+-            val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
+-            // Gathered per storage first, so a storage that throws part way adds nothing,
+-            // as before.
+-            val found = ArrayList<Pair<net.minecraft.core.component.DataComponentPatch, Long>>()
+-            try {
+-                PlatformServices.storage.forEachVariantOf(storage, item) { patch, count -> found += patch to count }
+-            } catch (_: Exception) { continue }
+-            for ((patch, count) in found) {
+-                val hash = damien.nodeworks.script.BufferKey.componentsHash(patch)
+-                val prev = byHash[hash]
+-                byHash[hash] = (prev?.first ?: patch) to ((prev?.second ?: 0L) + count)
+-            }
+-        }
+-        return byHash
+     }
+ 
+     /** Pick a candidate item id for a slot. Prefers [preferred] when it has enough
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index 13f27ba39156a84a29c5a37e7e8ed8e5d594e7a0..addbd8211ffc5f7f031fcb76495faeb2b7fb5612 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -156,6 +156,9 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         if (a != null) Ae2Storage.forEachVariantOf(a, item, visit) else base.forEachVariantOf(storage, item, visit)
+     }
+ 
++    override fun variantsByItem(storage: ItemStorageHandle): Map<Item, Map<net.minecraft.core.component.DataComponentPatch, Long>>? =
++        if (ae2(storage) != null) null else base.variantsByItem(storage)
++
+     override fun countStock(storage: ItemStorageHandle, items: Set<Item>, maxAgeTicks: Long?, filter: (ItemStack) -> Boolean): damien.nodeworks.platform.StockCount {
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.countStock(a, items, maxAgeTicks, filter)
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index f54ebc980d6b7f9bf518d069a8dc9ab5c5c9afea..ba4f1d0441ef437ac2f5fa7fa9731cd0c9fb9525 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -466,6 +466,27 @@ class NeoForgeStorageService : StorageService {
+         }
+     }
+ 
++    override fun variantsByItem(storage: ItemStorageHandle): Map<net.minecraft.world.item.Item, Map<net.minecraft.core.component.DataComponentPatch, Long>> {
++        val found = HashMap<net.minecraft.world.item.Item, MutableMap<net.minecraft.core.component.DataComponentPatch, Long>>()
++        fun add(item: net.minecraft.world.item.Item, patch: net.minecraft.core.component.DataComponentPatch, count: Int) {
++            if (count > 0) found.getOrPut(item) { LinkedHashMap(2) }.merge(patch, count.toLong(), Long::plus)
++        }
++        val handle = storage as NeoForgeItemStorageHandle
++        val slots = handle.routed
++        if (slots != null) {
++            for (slot in 0 until slots.size()) {
++                val resource = slots.getResource(slot)
++                if (!resource.isEmpty) add(resource.item, resource.componentsPatch, slots.getAmountAsInt(slot))
++            }
++        } else {
++            for (slot in 0 until handle.handler.slots) {
++                val stack = handle.handler.getStackInSlot(slot)
++                if (!stack.isEmpty) add(stack.item, stack.componentsPatch, stack.count)
++            }
++        }
++        return found
++    }
++
+     override fun countStacksByPredicate(
+         storage: ItemStorageHandle,
+         filter: (ItemStack) -> Boolean,

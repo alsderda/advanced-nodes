@@ -6,6 +6,7 @@ import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.craft.CraftOrder
+import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
@@ -30,6 +31,7 @@ import net.minecraft.nbt.NbtOps
 import net.minecraft.nbt.TagParser
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.contents.TranslatableContents
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
@@ -366,9 +368,25 @@ internal object TransferChecks {
         check("each from its own craft", net.storage.count(PLANKS) == 24 && net.storage.count(LOG) == 10, ::state)
         net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         other.clearContent()
-        net.level.removeBlock(second, false)
         net.level.removeBlock(cpu, false)
         net.level.removeBlock(cpu.west(), false)
+
+        // One CPU for two cards.
+        reset(16)
+        net.run(100)
+        net.node.setStack(Direction.UP, 0, always.copy())
+        net.runUntil(4000) { net.storage.count(LOG) == 13 }
+        net.node.setStack(Direction.DOWN, 0, always.copy())
+        net.run(20)
+        val said = net.node.runtime(Direction.DOWN, 0)?.problem()?.title?.contents as? TranslatableContents
+        check("a card waits for a busy CPU and says so", net.storage.count(LOG) == 13 && said != null && CraftProblems.CPUS_BUSY.title in said.args, ::state)
+        val cores = NetworkDiscovery.discoverNetwork(net.level, net.nodePos).cpus.map { net.level.getBlockEntity(it.pos) as CraftingCoreBlockEntity }
+        val freed = cores.size == 1 && net.runUntil(4000) { cores.single().scheduler.isIdle }
+        check("and orders soon after it is free", freed && net.runUntil(60) { net.storage.count(LOG) == 10 }, ::state)
+        check("which gives it its items", net.runUntil(4000) { other.count(PLANKS) == 10 } && net.target.count(PLANKS) == 10, ::state)
+        net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        other.clearContent()
+        net.level.removeBlock(second, false)
 
         for (always in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
             reset(16)
