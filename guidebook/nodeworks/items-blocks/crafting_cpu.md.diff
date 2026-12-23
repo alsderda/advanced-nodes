@@ -1,5 +1,5 @@
 diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..c9e2e7af7a2936b37109c0ab55c29b140526a7ab 100644
+index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..587da6471bd992bfa8b84bad352e42ce286363f8 100644
 --- a/guidebook/items-blocks/crafting_cpu.md
 +++ b/guidebook/items-blocks/crafting_cpu.md
 @@ -111,6 +111,29 @@ other), and arrange heat sources so each Coolant has only one or two
@@ -23,7 +23,7 @@ index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..c9e2e7af7a2936b37109c0ab55c29b14
 +
 +## Fluids
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** Recipes can also use [fluids](../advanced_nodes/advanced_processing_set.md#fluids).
++> **[Advanced Nodes](../advanced_nodes/index.md):** Recipes can also use [fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids).
 +> In the CPU's buffer, a bucket of fluid takes up as much space as one item. Part of a bucket counts as a
 +> full one.
 +>

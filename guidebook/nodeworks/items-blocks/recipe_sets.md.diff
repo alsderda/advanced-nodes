@@ -1,5 +1,5 @@
 diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index e6a342425499078c004d2294471aaa3e7816777e..12e6abd43ce448c78bb72727b9c919ffb84f9ca1 100644
+index e6a342425499078c004d2294471aaa3e7816777e..c10307d93d256a9ced056f612b8de3497a45868b 100644
 --- a/guidebook/items-blocks/recipe_sets.md
 +++ b/guidebook/items-blocks/recipe_sets.md
 @@ -46,6 +46,14 @@ the recipe accepts any item from the same tag as the pinned ingredient,
@@ -17,7 +17,7 @@ index e6a342425499078c004d2294471aaa3e7816777e..12e6abd43ce448c78bb72727b9c919ff
  > **Tip:** JEI's **(+)** recipe-transfer button works on this GUI so you can pick any crafting
  > recipe in JEI and hit (+) to fill the grid in one step
  
-@@ -76,21 +84,27 @@ Right-click to open. The GUI has:
+@@ -76,21 +84,33 @@ Right-click to open. The GUI has:
  - **Serial toggle**: when on, the CPU won't run this recipe in parallel with
    itself.
  - **Substitutions toggle**: when on, an input filled from a tag recipe (its
@@ -44,7 +44,13 @@ index e6a342425499078c004d2294471aaa3e7816777e..12e6abd43ce448c78bb72727b9c919ff
 +>
 +> Inputs and outputs can also be **fluids**. Right-click a slot with a filled bucket to add 1000 mB of
 +> its fluid. Scroll over the slot to change the amount by 100 mB, or by 10 with Shift, 1 with Ctrl and
-+> 10,000 with both. See [Fluids](../advanced_nodes/advanced_processing_set.md#fluids) for more.
++> 10,000 with both.
++>
++> If JEI lists several fluids for an input, press **+** to copy them into the recipe. With
++> **Substitutions** enabled, the recipe can use any one of them. **Metadata: Any** accepts any
++> variant of a fluid, such as any potion. The CPU won't mix different fluids to fill one input.
++>
++> See [Crafting with fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids) for tank setup.
 +
 +Right-click an output with an empty cursor to mark it **optional** (shown by a `?`). Use this for
 +bonuses you only get sometimes, like the extra dust from a SAG mill. The CPU doesn't wait for optional

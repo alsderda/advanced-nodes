@@ -26,7 +26,7 @@ When a craft needs one of those recipes, the card puts the ingredients into the 
 the result out again. If there are several recipes, they take turns.
 
 The list shows the Processing Sets on the node's network. Recipes can also use
-[fluids](./advanced_processing_set.md#fluids) if the machine accepts them from that side.
+[fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids) if the machine accepts them from that side.
 
 > **Why is a recipe greyed out?** Something else on the network already handles it, such as a
 > script, a Processing Handler or another card.

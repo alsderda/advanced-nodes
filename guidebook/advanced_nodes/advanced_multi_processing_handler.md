@@ -64,7 +64,7 @@ With **Per Input Card**, each craft stays on its own card, so its batches aren't
 
 ## Fluids
 
-Recipes can also use and make [fluids](./advanced_processing_set.md#fluids). Set up tanks the same
+Recipes can also use and make [fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids). Set up tanks the same
 way as other machines: put an input card on a tank the Handler should fill, and an output card on a
 tank it should empty.
 

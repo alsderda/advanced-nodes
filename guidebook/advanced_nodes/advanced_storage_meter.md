@@ -41,7 +41,7 @@ bucket is 1000 mB.
 ## Autocraft
 
 Turn on **Autocraft** and your network crafts whatever is missing. This works for fluids too, if
-you have a [Processing Set](./advanced_processing_set.md#fluids) that makes them.
+you have a [Processing Set](../items-blocks/recipe_sets.md#processing-set) that makes them.
 
 If your fluid comes from a pump instead, use the redstone signal to switch the pump on.
 
