@@ -151,8 +151,18 @@ internal object FluidCraftChecks {
         machine.empty()
         machine.put(0, LAVA, 1000)
         check("a craft with fluids goes on after a reload", net.runUntil(4000) { tank.count(LAVA) == 8000 && cpu.bufferUsed == 0L }, ::state)
-        check("a finished fluid leaves the terminal's crafting row and the open screen is told",
-            CraftQueueManager.getQueue(player.uuid).none { it.itemId == "\$fluid:minecraft:lava" } && CraftQueueManager.hasSyncPending(player.uuid)) { CraftQueueManager.getQueue(player.uuid) }
+        fun queued() = CraftQueueManager.getQueue(player.uuid).singleOrNull { it.itemId == "\$fluid:minecraft:lava" }
+        val made = queued()
+        check("a finished fluid waits in the terminal's crafting row", made != null && made.isComplete && made.availableCount == 1000) { made }
+        net.run(100)
+        check("and stays there while the tanks hold it", queued()?.availableCount == 1000) { queued() }
+        menu.setCarried(ItemStack.EMPTY)
+        menu.handleQueueExtract(player, made?.id ?: 0, 0)
+        check("without a bucket it isn't taken", menu.carried.isEmpty && queued()?.availableCount == 1000 && tank.count(LAVA) == 8000) { "${queued()} ${state()}" }
+        menu.setCarried(ItemStack(Items.BUCKET))
+        menu.handleQueueExtract(player, made?.id ?: 0, 0)
+        check("a click fills the carried bucket with it", menu.carried.`is`(Items.LAVA_BUCKET) && queued() == null && tank.count(LAVA) == 7000) { "${menu.carried} ${queued()} ${state()}" }
+        check("and the open screen is told", CraftQueueManager.hasSyncPending(player.uuid))
         CraftQueueManager.clearSyncPending(player.uuid)
         buckets(menu, player)
         menu.removed(player)

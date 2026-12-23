@@ -38,10 +38,10 @@ index c75ee6e577860ef1b98ee59f0e240d2487cbd7d0..5302fe179f05b4bc9e8e982e3b73f6f6
      fun fluidOf(stack: Any): FluidInfo? = null
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
-index a5056ab1681a239f0cb769e5b46430aa6b49c055..b088393a6087322d271949b35b376e28a6ccf737 100644
+index aaa1e61d4862b64b87e899d9068b2e5e15fc7c62..9ccb94a73fd2e19b6cd07b46094802d1424c12e5 100644
 --- a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
-@@ -28,6 +28,9 @@ object FluidResourceType : ResourceType {
+@@ -29,6 +29,9 @@ object FluidResourceType : ResourceType {
      override fun heldBy(stack: ItemStack): Pair<String, Long>? =
          PlatformServices.storage.fluidHeldBy(stack)?.let { it.fluidId to it.amount }
  
@@ -52,10 +52,10 @@ index a5056ab1681a239f0cb769e5b46430aa6b49c055..b088393a6087322d271949b35b376e28
          PlatformServices.storage.fluidOf(ingredient)?.let { it.fluidId to it.amount }
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
-index 4b1bb8a8dcde49152ae3479a80436a36f13f8f67..f8506676214d3381ae276792ecd2ad4c6ab327df 100644
+index 288aadf2bd0b891be394484d0f7b06c981f490e5..e959213875df6aba0ad932f715bf0930da45040b 100644
 --- a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
-@@ -42,6 +42,10 @@ interface ResourceType {
+@@ -46,6 +46,10 @@ interface ResourceType {
      /** What the item [stack] holds of this kind and how much, like water in a bucket. */
      fun heldBy(stack: ItemStack): Pair<String, Long>? = null
  
@@ -67,7 +67,7 @@ index 4b1bb8a8dcde49152ae3479a80436a36f13f8f67..f8506676214d3381ae276792ecd2ad4c
      fun ofIngredient(ingredient: Any): Pair<String, Long>? = null
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-index 65e83575dd95d6a7ac329294d07ca0c1382e70f5..714efcdb07f601011642fb674eeffb6cccc6301f 100644
+index 05a0e8667a91d1215e7844a5db44529633cc312c..b3de002e8f3b107e2dd9b3a0f563ea00977216ef 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 @@ -1130,6 +1130,7 @@ class InventoryTerminalMenu(
@@ -78,8 +78,8 @@ index 65e83575dd95d6a7ac329294d07ca0c1382e70f5..714efcdb07f601011642fb674eeffb6c
              5, 6 -> {
                  // Drop one (5) or a stack (6) of [itemId] from the network into
                  // the world. Mirrors vanilla's Q / Ctrl+Q behavior on a hovered
-@@ -1282,6 +1283,27 @@ class InventoryTerminalMenu(
-         needsImmediateSync = true
+@@ -1292,6 +1293,27 @@ class InventoryTerminalMenu(
+         return true
      }
  
 +    /** Pours what one carried bucket (or a mod's tank item) holds into the network. The item
@@ -107,10 +107,10 @@ index 65e83575dd95d6a7ac329294d07ca0c1382e70f5..714efcdb07f601011642fb674eeffb6c
  
      /**
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-index 6b844052c6ea55a43f92c86371af6b8840d2e330..eb0607eab0086ed6cef591eaa48abc367ce30227 100644
+index 367fa0b59cb299ac574683838ac6b80cc698469c..9ca22f9845ce1effe3758e6352e55a020069cb1a 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-@@ -1521,6 +1521,10 @@ class InventoryTerminalScreen(
+@@ -1528,6 +1528,10 @@ class InventoryTerminalScreen(
              // Row 2+: network items (offset by 1 row for pinned)
              val viewIndex = scrollOffset * layout.cols + (networkSlot.index - layout.cols)
              val entry = repo.getViewEntry(viewIndex)

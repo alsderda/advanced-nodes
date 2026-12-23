@@ -666,10 +666,10 @@ index f470bb0bddfb77e7448d850a3f7836d226b77d74..c75ee6e577860ef1b98ee59f0e240d24
  /** Opaque handle to an item storage, platform-specific implementation. */
 diff --git a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..a5056ab1681a239f0cb769e5b46430aa6b49c055
+index 0000000000000000000000000000000000000000..aaa1e61d4862b64b87e899d9068b2e5e15fc7c62
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,58 @@
 +package damien.nodeworks.resource
 +
 +import damien.nodeworks.network.CardSnapshot
@@ -691,6 +691,7 @@ index 0000000000000000000000000000000000000000..a5056ab1681a239f0cb769e5b46430aa
 +    override val prefix = "\$fluid:"
 +    override val unit = "mB"
 +    override val amountPerPoint = 1000L
++    override val inBuckets = true
 +
 +    override fun exists(id: String): Boolean =
 +        Identifier.tryParse(id)?.let { BuiltInRegistries.FLUID.containsKey(it) } == true
@@ -782,10 +783,10 @@ index 0000000000000000000000000000000000000000..0eb0c3b1f574abd079cf9f6b1dd71dc4
 +}
 diff --git a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..4b1bb8a8dcde49152ae3479a80436a36f13f8f67
+index 0000000000000000000000000000000000000000..288aadf2bd0b891be394484d0f7b06c981f490e5
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,158 @@
 +package damien.nodeworks.resource
 +
 +import damien.nodeworks.script.NetworkInventoryCache
@@ -816,6 +817,10 @@ index 0000000000000000000000000000000000000000..4b1bb8a8dcde49152ae3479a80436a36
 +    /** The amount that takes up one point of a Crafting CPU's storage, where an item takes one
 +     *  each. A started point counts in full. */
 +    val amountPerPoint: Long
++
++    /** Whether terminals hand it out in buckets. Without that a finished craft can't be picked
++     *  up, so it goes to the network's other stock at once. */
++    val inBuckets: Boolean get() = false
 +
 +    fun exists(id: String): Boolean
 +
@@ -941,22 +946,21 @@ index 0000000000000000000000000000000000000000..4b1bb8a8dcde49152ae3479a80436a36
 +    }
 +}
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
-index 9872834020d3d17b84bea52baefd2e2bd45ef19c..49b7280669c1c7474df7ad76501c86bbbca4e1a6 100644
+index 9872834020d3d17b84bea52baefd2e2bd45ef19c..5982e70fbdbdaa94213478728fe43a9884414e17 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
-@@ -49,7 +49,10 @@ object CraftQueueManager {
+@@ -49,7 +49,9 @@ object CraftQueueManager {
       * stay the player's, so the entry becomes a complete one sized to what was made.
       */
      fun finishEntry(playerUUID: UUID, entry: CraftQueueEntry, success: Boolean) {
 -        if (success) {
-+        if (damien.nodeworks.resource.ResourceTypes.of(entry.itemId) != null) {
-+            // Only items wait to be picked up.
++        if (damien.nodeworks.resource.ResourceTypes.of(entry.itemId)?.type?.inBuckets == false) {
 +            getQueue(playerUUID).remove(entry)
 +        } else if (success) {
              entry.completedOps = 1
          } else if (entry.deliveredCount > entry.takenCount) {
              entry.totalRequested = entry.deliveredCount
-@@ -58,6 +61,7 @@ object CraftQueueManager {
+@@ -58,6 +60,7 @@ object CraftQueueManager {
              getQueue(playerUUID).remove(entry)
          }
          entry.dirty = true
@@ -964,7 +968,7 @@ index 9872834020d3d17b84bea52baefd2e2bd45ef19c..49b7280669c1c7474df7ad76501c86bb
      }
  
      private val queues = HashMap<UUID, MutableList<CraftQueueEntry>>()
-@@ -119,7 +123,7 @@ object CraftQueueManager {
+@@ -119,7 +122,7 @@ object CraftQueueManager {
      }
  
      /** Players whose pinned row must be resent although no entry of theirs is dirty,
@@ -1080,7 +1084,7 @@ index 9e9610d6cdfdc642bbd026d702f8f8582e4cf903..fd7025b99d75f91336649d9ff410cfc1
                              graphics.pose().translate(x.toFloat(), (textY - 1).toFloat())
                              graphics.pose().scale(0.5f, 0.5f)
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-index fbf4ca19f3858546c39df9656f867f3a427a8ef6..65e83575dd95d6a7ac329294d07ca0c1382e70f5 100644
+index fbf4ca19f3858546c39df9656f867f3a427a8ef6..05a0e8667a91d1215e7844a5db44529633cc312c 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 @@ -642,6 +642,10 @@ class InventoryTerminalMenu(
@@ -1094,7 +1098,105 @@ index fbf4ca19f3858546c39df9656f867f3a427a8ef6..65e83575dd95d6a7ac329294d07ca0c1
          private const val CHANNEL_SWITCH_TICKS = 5
  
          const val PLAYER_SLOT_COUNT = 36
-@@ -1972,7 +1976,8 @@ class InventoryTerminalMenu(
+@@ -1164,18 +1168,27 @@ class InventoryTerminalMenu(
+      *         3 = shift-click, route filled bucket into player inventory.
+      */
+     fun handleFluidGridClick(player: Player, fluidId: String, action: Int) {
+-        val lvl = serverLevel ?: return
++        if (!fillBucket(fluidId, action)) return
++        // As with items: a reservation the network can no longer cover gives way now.
+         val snap = snapshot ?: return
++        val c = cache ?: return
++        if (!snap.isCutOff) CraftQueueManager.settle(snap.networkId, { key -> stockOf(c, key) }, c.completedCycles, actor = player.uuid)
++    }
++
++    /** True when the player got a filled bucket. */
++    private fun fillBucket(fluidId: String, action: Int): Boolean {
++        val lvl = serverLevel ?: return false
++        val snap = snapshot ?: return false
+         val c = cache
+ 
+-        val fluidIdentifier = net.minecraft.resources.Identifier.tryParse(fluidId) ?: return
+-        val fluid = net.minecraft.core.registries.BuiltInRegistries.FLUID.getValue(fluidIdentifier) ?: return
++        val fluidIdentifier = net.minecraft.resources.Identifier.tryParse(fluidId) ?: return false
++        val fluid = net.minecraft.core.registries.BuiltInRegistries.FLUID.getValue(fluidIdentifier) ?: return false
+         val filledBucketItem = fluid.bucket
+-        if (filledBucketItem == null || filledBucketItem == net.minecraft.world.item.Items.AIR) return
++        if (filledBucketItem == null || filledBucketItem == net.minecraft.world.item.Items.AIR) return false
+ 
+         // Confirm the network has 1000 mB available.
+         val available = NetworkStorageHelper.countFluid(lvl, snap, fluidId, channel = channel)
+-        if (available < BUCKET_MB) return
++        if (available < BUCKET_MB) return false
+ 
+         val carried = carried
+         val carriedIsEmptyBucket = !carried.isEmpty &&
+@@ -1190,10 +1203,10 @@ class InventoryTerminalMenu(
+                 val emptyBucketId = "minecraft:bucket"
+                 val emptyAvailable = if (c != null) cachedCount(c, emptyBucketId) else
+                     NetworkStorageHelper.countItems(lvl, snap, emptyBucketId, channel = channel)
+-                if (emptyAvailable < 1L) return
++                if (emptyAvailable < 1L) return false
+                 BucketSource.NETWORK
+             }
+-            else -> return // carried is something we can't consume, bail.
++            else -> return false // carried is something we can't consume, bail.
+         }
+ 
+         // Step 2, pull 1000 mB from the network's fluid storage. If drain falls short,
+@@ -1213,7 +1226,7 @@ class InventoryTerminalMenu(
+         if (drained < BUCKET_MB) {
+             // Roll back partial drain, push back into any fluid storage that will accept it.
+             if (drained > 0) NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, drained, c, channel = channel)
+-            return
++            return false
+         }
+ 
+         // Step 3, commit the bucket source (consume the empty bucket for real).
+@@ -1237,7 +1250,7 @@ class InventoryTerminalMenu(
+                     // Bucket vanished between pre-check and commit (another player extracted it).
+                     // Return the drained fluid and bail.
+                     NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, BUCKET_MB, c, channel = channel)
+-                    return
++                    return false
+                 }
+             }
+         }
+@@ -1254,7 +1267,7 @@ class InventoryTerminalMenu(
+                     NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, BUCKET_MB, c, channel = channel)
+                     if (bucketSource == BucketSource.CURSOR) carried.grow(1)
+                     else NetworkStorageHelper.insertItemStack(lvl, snap, ItemStack(net.minecraft.world.item.Items.BUCKET), c, channel = channel)
+-                    return
++                    return false
+                 }
+             }
+         } else {
+@@ -1269,13 +1282,14 @@ class InventoryTerminalMenu(
+                     NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, BUCKET_MB, channel = channel)
+                     if (bucketSource == BucketSource.CURSOR) carried.grow(1)
+                     else NetworkStorageHelper.insertItemStack(lvl, snap, ItemStack(net.minecraft.world.item.Items.BUCKET), c, channel = channel)
+-                    return
++                    return false
+                 }
+             }
+         }
+ 
+         playerInventory.setChanged()
+         needsImmediateSync = true
++        return true
+     }
+ 
+     private enum class BucketSource { CURSOR, NETWORK }
+@@ -1589,7 +1603,7 @@ class InventoryTerminalMenu(
+         // can no longer cover is theirs to give up, now rather than after a poll cycle.
+         if (settle && out.isNotEmpty()) {
+             val cc = c ?: cache
+-            if (cc != null && !snap.isCutOff) CraftQueueManager.settle(snap.networkId, { key -> cc.variantCount(key) }, cc.completedCycles, actor = playerInventory.player.uuid)
++            if (cc != null && !snap.isCutOff) CraftQueueManager.settle(snap.networkId, { key -> stockOf(cc, key) }, cc.completedCycles, actor = playerInventory.player.uuid)
+         }
+         return merged
+     }
+@@ -1972,7 +1986,8 @@ class InventoryTerminalMenu(
          // A recipe saved a moment ago can be ordered right away.
          refreshNetwork()
          val snap = snapshot ?: return
@@ -1104,7 +1206,7 @@ index fbf4ca19f3858546c39df9656f867f3a427a8ef6..65e83575dd95d6a7ac329294d07ca0c1
  
          // The queue entry tracks the variant the craft produces. A plain request takes the
          // Instruction Set's stored output, e.g. a barrel's wood type.
-@@ -1992,7 +1997,7 @@ class InventoryTerminalMenu(
+@@ -1992,7 +2007,7 @@ class InventoryTerminalMenu(
                  itemId
              }
          } else {
@@ -1113,8 +1215,38 @@ index fbf4ca19f3858546c39df9656f867f3a427a8ef6..65e83575dd95d6a7ac329294d07ca0c1
          }
  
          // Create queue entry (pending until the whole job completes), scoped to the
-@@ -2327,8 +2332,9 @@ class InventoryTerminalMenu(
-                         count = entry.info.amount,
+@@ -2171,6 +2186,16 @@ class InventoryTerminalMenu(
+         if (entry.networkId != snap.networkId) return
+         if (entry.availableCount <= 0) return
+ 
++        val resource = damien.nodeworks.resource.ResourceTypes.of(entry.itemId)
++        if (resource != null) {
++            if (!resource.type.inBuckets || !fillBucket(resource.id, if (action == 1) 3 else 0)) return
++            // What is less than a bucket is topped up from the network's other stock.
++            entry.takenCount += minOf(entry.availableCount, BUCKET_MB.toInt())
++            if (entry.availableCount <= 0 && entry.isComplete) queue.remove(entry)
++            needsImmediateSync = true
++            return
++        }
++
+         val identifier = net.minecraft.resources.Identifier.tryParse(entry.itemId) ?: return
+         val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(identifier) ?: return
+         val maxStack = item.getDefaultMaxStackSize().toLong()
+@@ -2289,7 +2314,7 @@ class InventoryTerminalMenu(
+         // Reservations follow the stock. Items a finished craft set aside may already
+         // have left storage through the crafting grid or anyone else, and the pinned
+         // row must not offer them. A cut off part can't tell, most of the stock is elsewhere.
+-        if (c != null && snapshot?.isCutOff != true) CraftQueueManager.settle(networkId, { key -> c.variantCount(key) }, c.completedCycles)
++        if (c != null && snapshot?.isCutOff != true) CraftQueueManager.settle(networkId, { key -> stockOf(c, key) }, c.completedCycles)
+         val queue = CraftQueueManager.getQueueForNetwork(serverPlayer.uuid, networkId)
+         val reserved = CraftQueueManager.getReservedCounts(serverPlayer.uuid, networkId)
+ 
+@@ -2324,11 +2349,12 @@ class InventoryTerminalMenu(
+                         serial = entry.serial,
+                         itemId = entry.info.fluidId,
+                         name = entry.info.name,
+-                        count = entry.info.amount,
++                        count = maxOf(0L, entry.info.amount - reservedFluid(reserved, entry.info.fluidId)),
                          maxStackSize = 1,
                          hasData = false,
 -                        craftable = false,
@@ -1125,8 +1257,12 @@ index fbf4ca19f3858546c39df9656f867f3a427a8ef6..65e83575dd95d6a7ac329294d07ca0c1
                      )
                  }
                  itemEntries + fluidEntries
-@@ -2415,8 +2421,9 @@ class InventoryTerminalMenu(
-                     count = entry.info.amount,
+@@ -2412,17 +2438,28 @@ class InventoryTerminalMenu(
+                     serial = entry.serial,
+                     itemId = entry.info.fluidId,
+                     name = entry.info.name,
+-                    count = entry.info.amount,
++                    count = maxOf(0L, entry.info.amount - reservedFluid(reserved, entry.info.fluidId)),
                      maxStackSize = 1,
                      hasData = false,
 -                    craftable = false,
@@ -1137,24 +1273,42 @@ index fbf4ca19f3858546c39df9656f867f3a427a8ef6..65e83575dd95d6a7ac329294d07ca0c1
                  )
              }
              sendToClient(serverPlayer, InventorySyncPayload(false, itemEntries + fluidEntries, changes.removed))
-@@ -2464,10 +2471,13 @@ class InventoryTerminalMenu(
+         }
+     }
+ 
++    private fun stockOf(c: NetworkInventoryCache, key: damien.nodeworks.script.BufferKey.Key): Long {
++        val resource = damien.nodeworks.resource.ResourceTypes.of(key.itemId) ?: return c.variantCount(key)
++        // A kind the cache doesn't track never reads as short.
++        return resource.type.remembered(c, resource.id) ?: Long.MAX_VALUE
++    }
++
++    private fun reservedFluid(reserved: Map<damien.nodeworks.script.BufferKey.Key, Int>, fluidId: String): Int =
++        if (reserved.isEmpty()) 0
++        else reserved[damien.nodeworks.script.BufferKey.Key(damien.nodeworks.resource.FluidResourceType.prefix + fluidId, damien.nodeworks.script.BufferKey.componentsHash(net.minecraft.core.component.DataComponentPatch.EMPTY))] ?: 0
++
+     private fun reservedFor(reserved: Map<damien.nodeworks.script.BufferKey.Key, Int>, info: damien.nodeworks.platform.ItemInfo): Int =
+         reserved[damien.nodeworks.script.BufferKey.Key(info.itemId, damien.nodeworks.script.BufferKey.componentsHash(info.componentsPatch))] ?: 0
+ 
+@@ -2464,19 +2501,24 @@ class InventoryTerminalMenu(
          }
          val fluidCounts = c.channelFluidCounts(color)
          c.forEachFluidEntry { key, entry ->
 -            val n = fluidCounts[key] ?: return@forEachFluidEntry
 +            val n = fluidCounts[key] ?: 0L
 +            if (n <= 0L && !entry.info.isCraftable) return@forEachFluidEntry
++            val count = maxOf(0L, n - reservedFluid(reserved, entry.info.fluidId))
              live?.add(entry.serial)
              val prev = since?.get(entry.serial)
 -            if (prev != null && prev.count == n && prev.name == entry.info.name) return@forEachFluidEntry
-+            if (prev != null && prev.count == n && prev.name == entry.info.name &&
++            if (prev != null && prev.count == count && prev.name == entry.info.name &&
 +                prev.craftable == entry.info.isCraftable && prev.craftWarning == entry.info.craftWarning
 +            ) return@forEachFluidEntry
              out += InventorySyncPayload.SyncEntry(
                  serial = entry.serial,
                  itemId = entry.info.fluidId,
-@@ -2475,8 +2485,9 @@ class InventoryTerminalMenu(
-                 count = n,
+                 name = entry.info.name,
+-                count = n,
++                count = count,
                  maxStackSize = 1,
                  hasData = false,
 -                craftable = false,
@@ -1165,7 +1319,7 @@ index fbf4ca19f3858546c39df9656f867f3a427a8ef6..65e83575dd95d6a7ac329294d07ca0c1
          }
          return out
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-index 5593dd263b572ae5121629801e4926432005a1fe..6b844052c6ea55a43f92c86371af6b8840d2e330 100644
+index 5593dd263b572ae5121629801e4926432005a1fe..367fa0b59cb299ac574683838ac6b80cc698469c 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 @@ -5,6 +5,10 @@ import damien.nodeworks.config.ClientConfig
@@ -1215,33 +1369,38 @@ index 5593dd263b572ae5121629801e4926432005a1fe..6b844052c6ea55a43f92c86371af6b88
          craftDialogueField!!.value = previousCount
          craftDialogueField!!.visible = craftDialogueItemId != null
          craftDialogueField!!.isFocused = craftDialogueItemId != null
-@@ -789,6 +805,14 @@ class InventoryTerminalScreen(
+@@ -789,6 +805,16 @@ class InventoryTerminalScreen(
          for ((i, slot) in craftQueue.withIndex()) {
              if (i >= layout.cols) break
              val sx = networkGrid.x + i * 18 + 1
 +            val resource = ResourceTypes.of(slot.itemId)
 +            if (resource != null) {
 +                ResourceIcons.draw(graphics, resource, sx, pinnedY)
-+                graphics.fill(sx, pinnedY, sx + 16, pinnedY + 16, 0x80000000.toInt())
-+                ResourceIcons.drawAmount(graphics, font, resource, slot.totalRequested.toLong(), sx, pinnedY)
-+                Icons.CRAFTING_IN_PROGRESS.draw(graphics, sx + 17 - iconSize, pinnedY - 1, iconSize)
++                val ready = slot.availableCount > 0
++                if (!ready) graphics.fill(sx, pinnedY, sx + 16, pinnedY + 16, 0x80000000.toInt())
++                ResourceIcons.drawAmount(graphics, font, resource, (if (ready) slot.availableCount else slot.totalRequested).toLong(), sx, pinnedY)
++                val icon = if (slot.isComplete) Icons.CRAFTING_COMPLETE else Icons.CRAFTING_IN_PROGRESS
++                icon.draw(graphics, sx + 17 - iconSize, pinnedY - 1, iconSize)
 +                continue
 +            }
              val stack = getItemStack(slot.itemId, slot.componentsPatch)
              if (!stack.isEmpty) {
                  if (slot.availableCount <= 0) {
-@@ -1043,6 +1067,10 @@ class InventoryTerminalScreen(
+@@ -1043,6 +1069,13 @@ class InventoryTerminalScreen(
              val queueIdx = hoveredNetwork!!.index % layout.cols
              if (queueIdx < craftQueue.size) {
                  val slot = craftQueue[queueIdx]
 +                ResourceTypes.of(slot.itemId)?.let { resource ->
-+                    val status = Component.literal("Crafting... (${resource.amountText(slot.totalRequested.toLong())})").withStyle { it.withColor(0xFFAA00) }
-+                    graphics.setTooltipForNextFrame(font, listOf(resource.name, status), java.util.Optional.empty(), mouseX, mouseY)
++                    val status = if (slot.isComplete) "Complete" else "Crafting..."
++                    val lines = mutableListOf(resource.name,
++                        Component.literal("$status (${slot.readyCount}/${resource.amountText(slot.totalRequested.toLong())})").withStyle { it.withColor(if (slot.isComplete) 0x55FF55 else 0xFFAA00) })
++                    if (slot.availableCount > 0) lines.add(Component.literal("Click to fill a bucket").withStyle { it.withColor(0xAAAAAA) })
++                    graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
 +                }
                  // The variant being crafted, so the tooltip names the potion or tier.
                  val stack = getItemStack(slot.itemId, slot.componentsPatch)
                  if (!stack.isEmpty) {
-@@ -1063,6 +1091,7 @@ class InventoryTerminalScreen(
+@@ -1063,6 +1096,7 @@ class InventoryTerminalScreen(
                      val lines = mutableListOf<Component>(Component.literal(entry.info.name))
                      lines.add(Component.literal(entry.info.itemId).withStyle { it.withColor(0x666666) })
                      lines.add(Component.literal("${formatCount(entry.info.count)} mB").withStyle { it.withColor(0xAAAAAA) })
@@ -1249,7 +1408,7 @@ index 5593dd263b572ae5121629801e4926432005a1fe..6b844052c6ea55a43f92c86371af6b88
                      graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
                  } else {
                      // Patch-aware overload so the tooltip reflects per-stack
-@@ -1071,12 +1100,7 @@ class InventoryTerminalScreen(
+@@ -1071,12 +1105,7 @@ class InventoryTerminalScreen(
                      if (!stack.isEmpty) {
                          val lines = getTooltipFromItem(Minecraft.getInstance(), stack).toMutableList()
                          lines.add(Component.literal("Network: ${formatCount(entry.info.count)}").withStyle { it.withColor(0xAAAAAA) })
@@ -1263,7 +1422,7 @@ index 5593dd263b572ae5121629801e4926432005a1fe..6b844052c6ea55a43f92c86371af6b88
                          graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
                      }
                  }
-@@ -1174,11 +1198,15 @@ class InventoryTerminalScreen(
+@@ -1174,11 +1203,15 @@ class InventoryTerminalScreen(
              // Item icon + name. Use the component-aware overload so the
              // dialogue surfaces the actual variant (e.g. "Potion of Strength")
              // captured when the phantom row was Alt-clicked.
@@ -1281,7 +1440,7 @@ index 5593dd263b572ae5121629801e4926432005a1fe..6b844052c6ea55a43f92c86371af6b88
  
              // Keep the count field aligned with the (dynamic) dialog, when an error expands
              // the dialog height, `dy` shifts up to stay centered, so the field must follow.
-@@ -1276,15 +1304,11 @@ class InventoryTerminalScreen(
+@@ -1276,15 +1309,11 @@ class InventoryTerminalScreen(
              val stepBtnW = 16
              val stepBtnH = 14
              if (mx >= minusBtnX && mx < minusBtnX + stepBtnW && my >= stepperY && my < stepperY + stepBtnH) {
@@ -1299,7 +1458,7 @@ index 5593dd263b572ae5121629801e4926432005a1fe..6b844052c6ea55a43f92c86371af6b88
                  return true
              }
  
-@@ -1293,7 +1317,7 @@ class InventoryTerminalScreen(
+@@ -1293,7 +1322,7 @@ class InventoryTerminalScreen(
                  // if no error arrives within the window, the dialog closes optimistically.
                  // [setCraftError] re-opens the dialog if a late error comes in.
                  craftError = null
@@ -1308,7 +1467,25 @@ index 5593dd263b572ae5121629801e4926432005a1fe..6b844052c6ea55a43f92c86371af6b88
                  if (count > 0) {
                      lastAttemptItemId = craftDialogueItemId
                      lastAttemptItemName = craftDialogueItemName
-@@ -1499,13 +1523,13 @@ class InventoryTerminalScreen(
+@@ -1479,6 +1508,9 @@ class InventoryTerminalScreen(
+                         PlatformServices.clientNetworking.sendToServer(
+                             damien.nodeworks.network.CraftQueueExtractPayload(menu.containerId, slot.id, action)
+                         )
++                        unfocusSearchBox()
++                        // Whether there is a bucket to fill only the server knows.
++                        if (ResourceTypes.of(slot.itemId) != null) return true
+                         // Show the take at once, the next queue sync replaces the guess. The
+                         // carried stack is left to vanilla, a wrong guess there costs more
+                         // than the wait.
+@@ -1488,7 +1520,6 @@ class InventoryTerminalScreen(
+                             else -> minOf(slot.availableCount, maxStack)
+                         }
+                         craftQueue = craftQueue.toMutableList().also { it[queueIdx] = slot.copy(availableCount = slot.availableCount - take) }
+-                        unfocusSearchBox()
+                     }
+                 }
+                 return true
+@@ -1499,13 +1530,13 @@ class InventoryTerminalScreen(
              val entry = repo.getViewEntry(viewIndex)
              if (entry != null && entry.info.isCraftable && (hasAltDownCompat() || entry.info.count == 0L)) {
                  pendingCraftRequests.clear()
@@ -1324,7 +1501,7 @@ index 5593dd263b572ae5121629801e4926432005a1fe..6b844052c6ea55a43f92c86371af6b88
                  craftDialogueField?.visible = true
                  craftDialogueField?.isFocused = true
                  craftError = null  // fresh dialog, no stale error
-@@ -1766,7 +1790,7 @@ class InventoryTerminalScreen(
+@@ -1766,7 +1797,7 @@ class InventoryTerminalScreen(
                  return true
              }
              if (keyCode == InputConstants.KEY_RETURN) {
@@ -1333,7 +1510,7 @@ index 5593dd263b572ae5121629801e4926432005a1fe..6b844052c6ea55a43f92c86371af6b88
                  if (count > 0) {
                      lastAttemptItemId = craftDialogueItemId
                      lastAttemptItemName = craftDialogueItemName
-@@ -2052,6 +2076,14 @@ class InventoryTerminalScreen(
+@@ -2052,6 +2083,14 @@ class InventoryTerminalScreen(
  
      private val countStringCache = HashMap<Long, String>()
  
@@ -3564,6 +3741,20 @@ index 83803762e7932bdb96dca17252c9fda828b5832f..f27a022335573237ca32bdefa2f709c8
  Right-click an output with an empty cursor to mark it **optional** (?). Use
  this for bonuses like extra dust from a SAG mill. Keep at least one guaranteed
  output. The CPU only plans crafts for guaranteed outputs and never waits for a bonus.
+diff --git a/guidebook/nodeworks-mechanics/autocrafting.md b/guidebook/nodeworks-mechanics/autocrafting.md
+index 9e7e533437515496d27f272d59622da9a050d7a0..f7573e1827c10d2becff164cfedebbf09b319989 100644
+--- a/guidebook/nodeworks-mechanics/autocrafting.md
++++ b/guidebook/nodeworks-mechanics/autocrafting.md
+@@ -47,7 +47,8 @@ builder instead of nil.
+ 
+ Open the terminal, find the item, and `Alt+click` it. Enter a quantity and confirm.
+ The **Craft Queue** at the top of the terminal shows all queued items. When the craft
+-finishes, the item will show with a small indicator and you can grab it. Next time
++finishes, the item will show with a small indicator and you can grab it. A fluid
++fills the empty bucket you carry, or one from the network. Next time
+ you open the terminal it'll show with the rest of the items instead.
+ 
+ Holding `Alt` highlights every auto-craftable item in the network knows how to make,
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
 index 8a006ee123a1562f6342269fdc282d782ea8d21f..054638fc6cf481314165cb35275af20674e1ebaf 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
