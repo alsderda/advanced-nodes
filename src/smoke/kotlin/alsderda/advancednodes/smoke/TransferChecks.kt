@@ -243,7 +243,7 @@ internal object TransferChecks {
         val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), net.level.registryAccess())
         TransferSettings.STREAM_CODEC.encode(buf, mixed)
         check("a tag survives saving and sending", saved == mixed && TransferSettings.STREAM_CODEC.decode(buf) == mixed) { saved }
-        check("an empty or endless rule is dropped", TransferSettings(entries = listOf(rule("  ", 1), rule("x".repeat(300), 1))).sane().entries.isEmpty())
+        check("an empty or endless rule is dropped", TransferSettings(entries = listOf(rule("  ", 1), rule("x".repeat(TransferSettings.MAX_RULE_LENGTH + 1), 1))).sane().entries.isEmpty())
         net.storage.clearContent()
         net.storage.setItem(1, ItemStack(Items.DIRT, 64))
     }

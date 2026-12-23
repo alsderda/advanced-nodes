@@ -125,7 +125,7 @@ data class TransferSettings(
         const val MAX_RULES = 32
         const val MAX_AMOUNT = 9999
         const val MAX_FLUID_AMOUNT = 9_999_999
-        const val MAX_RULE_LENGTH = 256
+        const val MAX_RULE_LENGTH = 2048
         const val DEFAULT_INTERVAL = 20
         const val MAX_INTERVAL = 600
 

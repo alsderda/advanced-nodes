@@ -28,28 +28,49 @@ import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.platform.FluidStacks
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.resource.FluidIds
 import damien.nodeworks.screen.CraftQueueManager
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
+import damien.nodeworks.screen.ProcessingSetOpenData
+import damien.nodeworks.screen.ProcessingSetScreenHandler
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.RecipeIngredient
+import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.Holder
+import net.minecraft.core.component.DataComponentPatch
+import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.NbtOps
+import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.inventory.AbstractContainerMenu
+import net.minecraft.world.inventory.ContainerSynchronizer
+import net.minecraft.world.inventory.RemoteSlot
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.alchemy.Potion
+import net.minecraft.world.item.alchemy.PotionContents
+import net.minecraft.world.item.alchemy.Potions
 import net.minecraft.world.level.material.Fluid
 import net.minecraft.world.level.material.Fluids
 import net.neoforged.neoforge.common.util.FakePlayerFactory
+import net.neoforged.neoforge.fluids.FluidStack
+import net.neoforged.neoforge.transfer.fluid.FluidResource
+import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler
 
 /** Recipes that take and make fluids, in a running network whose machine has a tank and slots. */
 internal object FluidCraftChecks {
@@ -100,6 +121,7 @@ internal object FluidCraftChecks {
         net.run(30)
         card()
         orderers()
+        variants()
         handler()
         level.removeBlock(setsPos, false)
         net.clear()
@@ -209,6 +231,83 @@ internal object FluidCraftChecks {
         player.inventory.clearContent()
     }
 
+    /** Water with a potion in it, as mods have it. */
+    private fun potion(potion: Holder<Potion>) =
+        FluidStack(WATER, 1, DataComponentPatch.builder().set(DataComponents.POTION_CONTENTS, PotionContents(potion)).build())
+
+    private fun FluidStacksResourceHandler.put(index: Int, fluid: FluidStack, amount: Int) = set(index, FluidResource.of(fluid), amount)
+
+    private fun FluidStacksResourceHandler.count(fluid: FluidStack): Int =
+        (0 until size()).sumOf { if (getResource(it) == FluidResource.of(fluid)) getAmountAsInt(it) else 0 }
+
+    /** Fluids that differ only in their data, in amounts a menu can't send as one number. */
+    private fun variants() = with(TestTanks) {
+        val swift = potion(Potions.SWIFTNESS)
+        val healing = potion(Potions.HEALING)
+        val swiftId = FluidStacks.idOf(swift)
+        val healingId = FluidStacks.idOf(healing)
+        fun matches(id: String, rule: String) = FluidRules.matcher(rule, net.level.registryAccess())(id)
+        fun variants() = "${tank.count(swift)} and ${tank.count(healing)} stored, ${machine.count(swift)} and ${machine.count(healing)} in the machine, ${cpu.bufferState.contentsByItemId()}, ${state()}"
+        check("fluids with different data have ids of their own", setOf(swiftId, healingId, "minecraft:water").size == 3) { "$swiftId $healingId" }
+        check("the data can be read back from the id alone", FluidIds.parse(swiftId.removePrefix("minecraft:water"), net.level.registryAccess()) == swift.componentsPatch) { swiftId }
+        check("a rule with data matches that fluid only", matches(swiftId, "\$fluid:$swiftId") && !matches(healingId, "\$fluid:$swiftId") && !matches("minecraft:water", "\$fluid:$swiftId"))
+        check("a rule without data matches them all", listOf("\$fluid:minecraft:water", "\$fluid:#minecraft:water", "\$fluid:/.*:water/", "\$fluid:*").all { matches(swiftId, it) && matches("minecraft:water", it) })
+        val long = FluidStack(WATER, 1, DataComponentPatch.builder().set(DataComponents.CUSTOM_NAME, Component.literal("x".repeat(20_000))).build())
+        check("data too long for an id still finds its fluid", FluidStacks.idOf(long).length < 100 && FluidStacks.of(FluidStacks.idOf(long), 1)?.componentsPatch == long.componentsPatch) { FluidStacks.idOf(long).take(100) }
+
+        val swiftness = RecipeIngredient.of(FluidRules.resource(swiftId), 40_000)
+        val result = RecipeIngredient.of(FluidRules.resource(healingId), 45_000)
+        val name = recipe(2, listOf(swiftness, item(Items.COBBLESTONE, 1)), listOf(result))
+        editor((net.level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity).getItem(2))
+        handle(name)
+        tank.put(0, WATER, 50_000)
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 1))
+        net.run(30)
+        val plain = BlockCraftSubmitter.submit(net.level, net.nodePos, FluidRules.resource(healingId), 100, ChannelFilter.All)
+        check("the plain fluid doesn't stand in for one with data", plain is BlockCraftSubmitter.Result.Failed && plain.isMissingIngredients) { "$plain ${variants()}" }
+        tank.put(1, swift, 42_000)
+        net.run(30)
+        val job = BlockCraftSubmitter.submit(net.level, net.nodePos, FluidRules.resource(healingId), 100, ChannelFilter.All)
+        check("the CPU takes the one with the right data", cpu.getBufferCount("\$fluid:$swiftId") == 40_000L && cpu.bufferUsed == 41L && tank.count(swift) == 2000 && tank.count(FluidStack(WATER, 1)) == 50_000) { "$job ${variants()}" }
+        net.reloadCpu()
+        check("the machine gets it with its data", net.runUntil(4000) { machine.count(swift) == 40_000 }) { "$job ${variants()}" }
+        machine.empty()
+        machine.put(0, healing, 45_000)
+        tank.put(0, WATER, 0)
+        check("the result is stored with its data", net.runUntil(4000) { tank.count(healing) == 45_000 } && cpu.bufferUsed == 0L && tank.count(swift) == 2000) { variants() }
+        val cache = NetworkInventoryCache.getOrCreate(net.level, net.nodePos)
+        check("the terminal lists them apart", net.runUntil(100) { cache.fluidAmount(healingId) == 45_000L && cache.fluidAmount(swiftId) == 2000L } && cache.fluidAmount("minecraft:water") == 0L) { cache.getAllFluidEntries().map { it.info } }
+
+        net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(TransferMode.STOCK, interval = 1, entries = listOf(TransferSettings.Entry(FluidRules.rule(healingId), 5000)), types = TransferType.entries.toSet())))
+        check("a transfer card brings the one it lists", net.runUntil(100) { machine.count(healing) == 5000 } && machine.count(swift) == 0) { variants() }
+        tank.put(1, swift, 0)
+        reset()
+    }
+
+    /** The Processing Set editor on both sides, with only what vanilla sends in between. */
+    private fun editor(set: ItemStack) {
+        val player = FakePlayerFactory.getMinecraft(net.level)
+        val registries = net.level.registryAccess()
+        val server = ProcessingSetScreenHandler.createHandheld(97, player.inventory, InteractionHand.MAIN_HAND, set)
+        val data = ProcessingSetOpenData("", ProcessingSet.getInputs(set, registries), ProcessingSet.getInputPositions(set), ProcessingSet.getOutputs(set, registries), ProcessingSet.getOutputPositions(set), 0, false, false)
+        val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), registries)
+        ProcessingSetOpenData.STREAM_CODEC.encode(buf, data)
+        val client = ProcessingSetScreenHandler.clientFactory(97, player.inventory, ProcessingSetOpenData.STREAM_CODEC.decode(buf))
+        server.setSynchronizer(object : ContainerSynchronizer {
+            override fun createSlot() = RemoteSlot.PLACEHOLDER
+            override fun sendInitialData(menu: AbstractContainerMenu, items: List<ItemStack>, carried: ItemStack, data: IntArray) = data.forEachIndexed { i, n -> client.setData(i, n.toShort().toInt()) }
+            override fun sendSlotChange(menu: AbstractContainerMenu, slot: Int, stack: ItemStack) = Unit
+            override fun sendCarriedChange(menu: AbstractContainerMenu, stack: ItemStack) = Unit
+            override fun sendDataChange(menu: AbstractContainerMenu, id: Int, value: Int) = client.setData(id, value.toShort().toInt())
+        })
+        check("the editor shows a large amount and the data", client.inputCounts[0] == 40_000 && client.outputCounts[0] == 45_000 && client.resources[0] == server.resources[0]) { "${client.inputCounts.toList()} ${client.resources.toList()}" }
+        for (n in listOf(1, 32_768, 65_535, 65_536, 123_456_789, ProcessingSetScreenHandler.MAX_COUNT)) {
+            server.setInputCount(1, n)
+            server.broadcastChanges()
+            check("$n arrives as it is", client.inputCounts[1] == n) { client.inputCounts[1] }
+        }
+    }
+
     private fun reset() = with(TestTanks) {
         net.runUntil(2000) { cpu.scheduler.isIdle }
         tank.empty()
@@ -247,7 +346,7 @@ internal object FluidCraftChecks {
         SmokeScenarios.place(level, net.freePos, AnBlocks.ADVANCED_STORAGE_METER.defaultBlockState())
         NodeConnectionHelper.propagateNetworkId(level, net.origin)
         val meter = AdvancedMeter.of(level.getBlockEntity(net.freePos))!!
-        meter.settings = meter.settings.of(LAVA).copy(threshold = 5500, autocraft = true)
+        meter.settings = meter.settings.of("minecraft:lava").copy(threshold = 5500, autocraft = true)
         check("a meter crafts its fluid", until(6000) { tank.count(LAVA) >= 5500 && !(level.getBlockEntity(net.freePos) as StorageMeterBlockEntity).hasActiveJob } && tank.count(LAVA) == 5500) {
             "${meter.entity.errorLines} ${state()}"
         }

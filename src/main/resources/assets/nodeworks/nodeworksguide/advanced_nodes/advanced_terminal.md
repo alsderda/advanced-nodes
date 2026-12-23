@@ -40,7 +40,7 @@ that only show items and fluids, three rows at a time:
 - Right-click with a filled bucket to enter its fluid, again to add another bucket
 - Click with an empty hand to clear it, right-click to take one away
 - Scroll over an item to change its count, or over a fluid to change it by 100 mB (Shift 10,
-  Ctrl 1)
+  Ctrl 1, both 10,000)
 - Scroll anywhere else there, or drag the bar, to reach the other rows
 - Middle-click an output the machine only sometimes makes
 

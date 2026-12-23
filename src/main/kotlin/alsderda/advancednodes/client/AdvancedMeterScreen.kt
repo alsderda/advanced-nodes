@@ -27,7 +27,6 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.level.material.Fluid
 import java.text.NumberFormat
 
 /** Nodeworks' Storage Meter screen, whose slot also takes a fluid, with a button between a bucket and the fluid in it. */
@@ -80,7 +79,7 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
 
     fun watch(item: ItemStack) = target(settings.of(item))
 
-    fun watch(fluid: Fluid) = target(settings.of(fluid))
+    fun watch(fluid: String) = target(settings.of(fluid))
 
     private fun target(next: MeterSettings) {
         change(next)
@@ -163,7 +162,7 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
     }
 
     private fun drawTarget(graphics: GuiGraphicsExtractor, target: MeterSettings, x: Int, y: Int, size: Int) {
-        if (target.fluid != null) return PlatformServices.fluidRenderer.render(graphics, FluidRules.idOf(target.fluid), x, y, size)
+        if (target.fluid != null) return PlatformServices.fluidRenderer.render(graphics, target.fluid, x, y, size)
         if (target.item.isEmpty) return
         graphics.pose().pushMatrix()
         graphics.pose().translate(x.toFloat(), y.toFloat())

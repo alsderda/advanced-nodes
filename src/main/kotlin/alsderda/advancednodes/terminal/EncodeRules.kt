@@ -11,7 +11,7 @@ object EncodeRules {
     const val INPUTS = COLUMNS * ROWS
     const val OUTPUTS = ROWS
     /** The Processing Set editor's own per-slot cap. */
-    const val MAX_COUNT = Short.MAX_VALUE.toInt()
+    const val MAX_COUNT = 1_000_000_000
 
     sealed interface Check {
         data object Ok : Check

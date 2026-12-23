@@ -44,6 +44,7 @@ import damien.nodeworks.registry.ModItems
 import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
+import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
@@ -52,10 +53,14 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.Container
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.alchemy.PotionContents
+import net.minecraft.world.item.alchemy.Potions
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.ChestBlock
 import net.minecraft.world.level.block.state.properties.ChestType
 import net.minecraft.world.level.material.Fluids
+import net.neoforged.neoforge.fluids.FluidStack
+import net.neoforged.neoforge.transfer.fluid.FluidResource
 
 /**
  * The Advanced Broadcast Antenna through AE2's interfaces, with the calls Building Gadgets 2
@@ -390,6 +395,16 @@ internal object Ae2AntennaChecks {
         machine.put(0, Fluids.LAVA, 1000)
         check("ae2: the asker gets its fluid, storage the rest", net.runUntil(4000) { link?.isDone == true } && asker.got == 700L && net.runUntil(100) { tank.count(Fluids.LAVA) == 300 }) { "${asker.got}, ${tank.count(Fluids.LAVA)}" }
         net.runUntil(400) { idle() }
+
+        val swift = FluidStack(Fluids.WATER, 1, DataComponentPatch.builder()
+            .set(DataComponents.POTION_CONTENTS, PotionContents(Potions.SWIFTNESS)).build())
+        val potion = AEFluidKey.of(swift)!!
+        tank.empty()
+        tank.put(0, Fluids.WATER, 3000)
+        check("ae2: a fluid with data goes in as itself", grid.insert(potion, 2000) == 2000L && tank.getResource(1) == FluidResource.of(swift) && tank.getAmountAsInt(1) == 2000)
+        check("ae2: and is listed apart", grid.stored(potion) == 2000L && grid.stored(AEFluidKey.of(Fluids.WATER)) == 3000L) { "${grid.stored(potion)} ${grid.stored(AEFluidKey.of(Fluids.WATER))}" }
+        check("ae2: and comes out", grid.extract(potion, 1500) == 1500L && tank.getAmountAsInt(1) == 500 && tank.getAmountAsInt(0) == 3000)
+        tank.empty()
         net.node.setStack(Direction.UP, 0, card)
         wall.setStack(Direction.DOWN, 0, before)
         net.level.removeBlock(tankPos, false)

@@ -470,6 +470,7 @@ object AdvancedTerminalClient {
             return true
         }
         val step = when {
+            array[index].resource != null && hasControlDownCompat() && hasShiftDownCompat() -> 10_000
             array[index].resource == null || hasControlDownCompat() -> 1
             hasShiftDownCompat() -> 10
             else -> 100

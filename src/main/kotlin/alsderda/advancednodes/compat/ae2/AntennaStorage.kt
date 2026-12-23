@@ -19,6 +19,7 @@ import damien.nodeworks.compat.ae2.Ae2ItemStorageHandle
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.ItemInfo
+import damien.nodeworks.platform.FluidStacks
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.script.BufferKey
 import damien.nodeworks.script.NetworkInventoryCache
@@ -29,7 +30,6 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.level.material.Fluid
 import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.transfer.ResourceHandler
 import net.neoforged.neoforge.transfer.fluid.FluidResource
@@ -40,7 +40,7 @@ import java.util.IdentityHashMap
 /**
  * A Nodeworks network's storage as an ME storage. Items go where any other insert into the
  * network goes, with each Storage Card's filter and priority. Nodeworks counts fluids in mB,
- * as AE2 does on NeoForge, and knows them by id only.
+ * as AE2 does on NeoForge.
  */
 internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStorageService {
     private val storage get() = PlatformServices.storage
@@ -62,7 +62,7 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         val simulate = mode == Actionable.SIMULATE
         val moved = when (what) {
             is AEItemKey -> items(level, network, what, amount, simulate)
-            is AEFluidKey -> if (what.hasComponents()) 0 else fluid(level, network, what.id.toString(), amount, simulate)
+            is AEFluidKey -> fluid(level, network, FluidStacks.idOf(what.toStack(1)), amount, simulate)
             else -> 0
         }
         if (!simulate && moved > 0) listing = null
@@ -106,7 +106,7 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
     }
 
     private fun insertFluid(level: ServerLevel, network: NetworkSnapshot, id: String, amount: Long, simulate: Boolean): Long {
-        val resource = FluidResource.of(fluid(id) ?: return 0)
+        val resource = FluidResource.of(FluidStacks.of(id, 1) ?: return 0)
         val cache = NetworkInventoryCache.existing(network)
         val mes = ArrayList<Triple<CardSnapshot, Ae2FluidStorageHandle, Long>>()
         val tanks = ArrayList<Pair<CardSnapshot, ResourceHandler<FluidResource>>>()
@@ -144,11 +144,8 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         return amount - left
     }
 
-    private fun fluid(id: String): Fluid? = Identifier.tryParse(id)?.let { BuiltInRegistries.FLUID.getOptional(it).orElse(null) }
-
-    /** Nodeworks knows fluids by id only, but one with data is not the plain one. */
     private fun extractFluid(level: ServerLevel, network: NetworkSnapshot, id: String, amount: Long, simulate: Boolean): Long {
-        val fluid = fluid(id) ?: return 0
+        val fluid = FluidStacks.of(id, 1) ?: return 0
         val cache = NetworkInventoryCache.existing(network)
         val networks = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
         val mes = ArrayList<Pair<CardSnapshot, MEStorage>>()
@@ -158,7 +155,7 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
             if (me == null) tank(level, card)?.let { tanks += card to it }
             else if (networks.add(me.me)) mes += card to me.me
         }
-        val key = AEFluidKey.of(fluid)
+        val key = AEFluidKey.of(fluid) ?: return 0
         val shares = mes.map { it to it.second.extract(key, amount, Actionable.SIMULATE, IActionSource.empty()) }
         val inMe = shares.maxOfOrNull { it.second } ?: 0L
         val inTanks = Transaction.openRoot().use { rolledBack ->
@@ -249,14 +246,14 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
                 // AE2 keeps the count of a whole network, an Interface with a stock of its own only shows that.
                 for (entry in me.grid?.takeIf { it.inventory === me.me }?.cachedInventory ?: me.me.availableStacks) {
                     val key = entry.key
-                    if (key is AEFluidKey && !key.hasComponents() && entry.longValue > 0) out.add(key, entry.longValue)
+                    if (key is AEFluidKey && entry.longValue > 0) out.add(key, entry.longValue)
                 }
                 continue
             }
             val tank = tank(level, card) ?: continue
             for (i in 0 until tank.size()) {
                 val shown = tank.getResource(i)
-                if (!shown.isEmpty && shown.isComponentsPatchEmpty) AEFluidKey.of(shown.fluid)?.let { out.add(it, tank.getAmountAsLong(i)) }
+                if (!shown.isEmpty) AEFluidKey.of(shown.toStack(1))?.let { out.add(it, tank.getAmountAsLong(i)) }
             }
         }
         listing = out

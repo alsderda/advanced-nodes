@@ -199,7 +199,7 @@
   "gui.advanced_nodes.terminal.slot.fluid": "Right-click with a filled bucket to enter its fluid",
   "gui.advanced_nodes.terminal.slot.empty": "Empty hand: click clears, right-click removes one",
   "gui.advanced_nodes.terminal.slot.empty_fluid": "Empty hand: click clears, right-click removes a bucket",
-  "gui.advanced_nodes.terminal.slot.scroll_fluid": "Scroll to change by 100, Shift 10, Ctrl 1",
+  "gui.advanced_nodes.terminal.slot.scroll_fluid": "Scroll to change by 100, Shift 10, Ctrl 1, both 10,000",
   "gui.advanced_nodes.terminal.slot.chance": "Middle-click marks a chance output",
   "gui.advanced_nodes.terminal.message.malformed": "Malformed recipe",
   "gui.advanced_nodes.terminal.message.count_out_of_range": "A count is out of range",

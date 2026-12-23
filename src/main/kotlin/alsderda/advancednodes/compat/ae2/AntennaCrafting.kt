@@ -24,6 +24,7 @@ import appeng.api.stacks.GenericStack
 import appeng.api.stacks.KeyCounter
 import appeng.api.storage.AEKeyFilter
 import com.google.common.collect.ImmutableSet
+import damien.nodeworks.platform.FluidStacks
 import damien.nodeworks.resource.FluidResourceType
 import damien.nodeworks.resource.Resource
 import damien.nodeworks.resource.ResourceTypes
@@ -216,11 +217,11 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
         private fun keyOf(target: CraftTarget): AEKey? {
             val resource = target.resource ?: return AEItemKey.of(target.stack())
             if (resource.type !== FluidResourceType) return null
-            return Identifier.tryParse(resource.id)?.let { BuiltInRegistries.FLUID.getOptional(it).orElse(null) }?.let(AEFluidKey::of)
+            return FluidStacks.of(resource.id, 1)?.let { AEFluidKey.of(it) }
         }
 
         /** What Nodeworks calls [key]. */
-        private fun idOf(key: AEKey): String = if (key is AEFluidKey) Resource(FluidResourceType, key.id.toString()).key else key.id.toString()
+        private fun idOf(key: AEKey): String = if (key is AEFluidKey) Resource(FluidResourceType, FluidStacks.idOf(key.toStack(1))).key else key.id.toString()
 
         private fun patchOf(key: AEKey): DataComponentPatch = (key as? AEItemKey)?.readOnlyStack?.componentsPatch ?: DataComponentPatch.EMPTY
 

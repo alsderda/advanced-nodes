@@ -11,6 +11,7 @@ import mezz.jei.api.registration.IGuiHandlerRegistration
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.resources.Identifier
 import net.minecraft.world.item.ItemStack
+import damien.nodeworks.platform.FluidStacks
 import net.neoforged.neoforge.fluids.FluidStack
 
 /** Found and loaded by JEI, so only when it is installed. */
@@ -61,7 +62,7 @@ private object TransferCardDrop : IGhostIngredientHandler<AdvancedTransferCardSc
             override fun getArea() = area
             override fun accept(ingredient: I) {
                 if (ingredient is ItemStack && !ingredient.isEmpty) gui.drop(ingredient)
-                if (ingredient is FluidStack && !ingredient.isEmpty) gui.drop(ingredient.fluid, ingredient.amount)
+                if (ingredient is FluidStack && !ingredient.isEmpty) gui.dropFluid(FluidStacks.idOf(ingredient), ingredient.amount)
             }
         })
     }
@@ -77,7 +78,7 @@ private object MeterDrop : IGhostIngredientHandler<AdvancedMeterScreen> {
             override fun getArea() = gui.targetArea()
             override fun accept(ingredient: I) {
                 if (ingredient is ItemStack && !ingredient.isEmpty) gui.watch(ingredient)
-                if (ingredient is FluidStack && !ingredient.isEmpty) gui.watch(ingredient.fluid)
+                if (ingredient is FluidStack && !ingredient.isEmpty) gui.watch(FluidStacks.idOf(ingredient))
             }
         })
     }

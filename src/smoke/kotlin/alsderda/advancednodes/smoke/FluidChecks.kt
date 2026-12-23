@@ -74,9 +74,9 @@ internal object FluidChecks {
     }
 
     private fun rules(level: ServerLevel) {
-        check("a bucket and its fluid belong together", FluidRules.fluidIn(Items.LAVA_BUCKET) === LAVA && FluidRules.bucketOf(LAVA) === Items.LAVA_BUCKET)
-        check("a bucket with a fish or nothing in it has no fluid", FluidRules.fluidIn(Items.COD_BUCKET) == null && FluidRules.fluidIn(Items.BUCKET) == null)
-        check("a rule names its fluid", FluidRules.fluidOf(FluidRules.rule(WATER)) === WATER && FluidRules.fluidOf("minecraft:water") == null &&
+        check("a bucket and its fluid belong together", FluidRules.fluidIn(ItemStack(Items.LAVA_BUCKET)) == "minecraft:lava" && FluidRules.bucketOf("minecraft:lava")?.item === Items.LAVA_BUCKET)
+        check("a bucket with a fish or nothing in it has no fluid", FluidRules.fluidIn(ItemStack(Items.COD_BUCKET)) == null && FluidRules.fluidIn(ItemStack(Items.BUCKET)) == null)
+        check("a rule names its fluid", FluidRules.fluidOf(FluidRules.rule(WATER)) == "minecraft:water" && FluidRules.fluidOf("minecraft:water") == null &&
             FluidRules.fluidOf("\$fluid:#minecraft:water") == null && FluidRules.fluidOf("\$fluid:minecraft:nothing") == null)
         fun matches(rule: String) = rule(rule).fluidMatcher(level.registryAccess()).let { listOf(it("minecraft:water"), it("minecraft:lava")) }
         check("fluid rules match ids, tags and patterns", matches("\$fluid:minecraft:water") == listOf(true, false) && matches("\$fluid:#minecraft:lava") == listOf(false, true) &&
