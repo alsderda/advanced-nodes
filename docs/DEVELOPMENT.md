@@ -7,11 +7,17 @@
 rm -rf run/smoke/world
 ./gradlew runSmokeServer   # in-game checks on a fresh world
 ./gradlew runSmokeServer   # again: checks after a reload
+
+./gradlew runClientCheck   # loads every class the Mixins and patches change, on a client
 ```
 
 The checks are in `src/smoke`, a small mod only the smoke server loads. The server stops by itself
 and prints `SMOKE RESULT: <n> passed, 0 failed`. Add `-Pae2` to include the AE2 checks. The build
 needs git, and downloads Nodeworks the first time.
+
+A server never loads screens or the JEI plugin, so changes to those are only checked by
+`runClientCheck`. It opens a window for a moment, prints `Client check: passed` and stops by itself.
+A Mixin that hits several calls says how many with `require`, or a missed one goes unnoticed.
 
 Texts go in `assets/advanced_nodes/lang/en_us.json`, read with `text`, `tr` or `trLines`. A unit test
 finds missing ones. Another checks that Nodeworks still has the texts the add-on looks for.

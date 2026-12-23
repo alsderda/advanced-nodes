@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 13:49:53 +0100
+Subject: [PATCH] Take a craft's stored ingredients when it starts
+
+A plan counts on what is in storage, but a CPU left it there until the pull's delay was over,
+up to 16 seconds without cooling. Another craft planned in between counted on the same items,
+and one of the two failed. The delay stays, the items just wait in the CPU.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+index 07fc9d17da67dd44b8394f167e6a790001cb59bd..25e2cb79aa6c892852c5475abb4cdf863f3523ca 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+@@ -465,6 +465,8 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         lvl: ServerLevel,
+         snapshot: damien.nodeworks.network.NetworkSnapshot
+     ): CraftScheduler.OpResult {
++        if (op.collected) return CraftScheduler.OpResult.Completed
++        shortPull?.let { (short, result) -> if (short === op) return result }
+         var remaining = op.amount
+         // Variant-aware pull: when the op was generated with a specific
+         // componentsHash, walk storage with a stack predicate that matches
+@@ -1988,6 +1990,39 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+ 
+     override fun onPlanStarted(plan: CraftPlan) {
+         cpu.clearOpState()
++        collectStored(plan)
++    }
++
++    /** The pull that came up short when its craft started, and what it said. */
++    private var shortPull: Pair<Operation.Pull, CraftScheduler.OpResult>? = null
++
++    /** Takes a starting craft's stored ingredients right away. The plan counts on them, and until
++     *  the pulls are through their cost another craft could be planned with the same items. */
++    private fun collectStored(plan: CraftPlan) {
++        shortPull = null
++        // All pulls share one look at the network, as they do within a tick.
++        val outside = !insideTick
++        insideTick = true
++        try {
++            for (op in plan.ops) {
++                if (op !is Operation.Pull || op.dependsOn.isNotEmpty()) continue
++                val result = execute(op)
++                if (result is CraftScheduler.OpResult.Completed) {
++                    op.collected = true
++                    continue
++                }
++                // The craft can't work out. It fails on the next tick, when whoever ordered it
++                // listens, and what was collected goes back to storage.
++                shortPull = op to result
++                op.readyAt = 0L
++                break
++            }
++        } finally {
++            if (outside) {
++                insideTick = false
++                cachedSnapshot = null
++            }
++        }
+     }
+ 
+     override fun onPlanCompleted(plan: CraftPlan) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
+index b627f318aebbd30f75499ee1b860184d60574e46..b4e18a469a535e87f9b802c209874336b6024691 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
+@@ -71,6 +71,10 @@ sealed class Operation {
+     ) : Operation() {
+         override val baseCost: Int get() = CpuRules.PULL_BASE_COST
+ 
++        /** Its items are in the buffer already, the op only waits out its cost. Saved, so a
++         *  reload doesn't take them again. */
++        var collected: Boolean = false
++
+         /** In-session variant hash derived from [componentsPatch]. */
+         val componentsHash: String
+             get() = componentsPatch
+@@ -164,6 +168,7 @@ sealed class Operation {
+                 if (exactVariant) tag.putBoolean("exact", true)
+                 if (metadataAny) tag.putBoolean("metaAny", true)
+                 if (metadataAnyWorn) tag.putBoolean("metaAnyWorn", true)
++                if (collected) tag.putBoolean("collected", true)
+                 // Persist the patch (registry-id encoded), not the hash.
+                 val patch = componentsPatch
+                 if (patch != null && patch.size() > 0) {
+@@ -266,7 +271,7 @@ sealed class Operation {
+                         tag.getBooleanOr("exact", false),
+                         tag.getBooleanOr("metaAny", false),
+                         tag.getBooleanOr("metaAnyWorn", false),
+-                    )
++                    ).also { it.collected = tag.getBooleanOr("collected", false) }
+                 }
+                 "process" -> Process(
+                     id, deps, tag.getStringOr("api", ""),

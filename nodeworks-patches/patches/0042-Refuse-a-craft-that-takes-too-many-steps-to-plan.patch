@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 13:49:53 +0100
+Subject: [PATCH] Refuse a craft that takes too many steps to plan
+
+A few Processing Sets with many input slots each, feeding one another, made a tree of millions
+of steps, and the server stood still over it.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index 6312a272cc8474b8c36b653e619aca7b4bf1169e..60a0e8f975502a87768a7524c741011ccff2b77d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -14,6 +14,12 @@ import net.minecraft.world.item.crafting.CraftingInput
+  * Pure read-only traversal of the recipe graph.
+  */
+ object CraftTreeBuilder {
++    private val logger = org.slf4j.LoggerFactory.getLogger("nodeworks-craft")
++
++    /** Every input slot is planned on its own, each with all that it needs in turn, so a few
++     *  recipes with many slots make millions of steps. Past this the rest counts as missing. */
++    const val MAX_TREE_STEPS = 20_000
++
+ 
+     data class CraftTreeNode(
+         val itemId: String,
+@@ -135,6 +141,10 @@ object CraftTreeBuilder {
+         if (depth > 20) {
+             return CraftTreeNode(itemId, getItemName(itemId, componentsPatch), count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = componentsPatch)
+         }
++        if (++stock.steps > MAX_TREE_STEPS) {
++            if (stock.steps == MAX_TREE_STEPS + 1) logger.warn("A craft that needs {} takes more than {} steps to plan and is refused", itemId, MAX_TREE_STEPS)
++            return CraftTreeNode(itemId, getItemName(itemId, componentsPatch), count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = componentsPatch)
++        }
+ 
+         val itemName = getItemName(itemId, componentsPatch)
+         // A request naming a variant only counts and reserves that variant, under the same
+@@ -707,6 +717,9 @@ object CraftTreeBuilder {
+      *  Storage with an index by item (AE2) is asked per item instead.
+      *  Reservations are layered on by the callers, the counts here are raw. */
+     private class StockView(private val level: ServerLevel, snapshot: NetworkSnapshot, private val source: StockSource) {
++        /** Steps this plan has taken, see [MAX_TREE_STEPS]. */
++        var steps = 0
++
+         private class Stock(val byHash: Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>>) {
+             /** The copies [plain] counts. */
+             val total: Long = byHash.values.sumOf { (patch, count) -> if (damien.nodeworks.script.BufferKey.isPlainOrWorn(patch)) count else 0L }

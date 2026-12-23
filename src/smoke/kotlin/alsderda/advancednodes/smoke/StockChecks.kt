@@ -1,6 +1,5 @@
 package alsderda.advancednodes.smoke
 
-import alsderda.advancednodes.bridge.EarlyPull
 import alsderda.advancednodes.card.CraftingCardRuntime
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.craft.CraftOrder
@@ -377,9 +376,12 @@ internal object StockChecks {
         check("a craft in the same tick makes what is missing", net.storage.count(PLANKS) == 0 && net.storage.count(LOG) == 15) { left() }
         val saved = cpu(sticks).scheduler.currentPlan!!.ops.map { op ->
             val tag = CompoundTag().also { op.saveToNBT(it, net.level.registryAccess()) }
-            (Operation.loadFromNBT(tag, net.level.registryAccess()) as Any) as EarlyPull
+            Operation.loadFromNBT(tag, net.level.registryAccess())
         }
-        check("collected pulls are saved, other steps aren't", saved.map { it.advancedNodesCollected } == listOf(true, false, false))
+        check("collected pulls are saved, other steps aren't", saved.map { (it as? Operation.Pull)?.collected == true } == listOf(true, false, false))
+        val old = CompoundTag().also { Operation.Pull(0, emptyList(), "minecraft:oak_planks", 2).saveToNBT(it, net.level.registryAccess()) }
+        old.putBoolean("advanced_nodes_collected", true)
+        check("also from a save of 0.2.6", (Operation.loadFromNBT(old, net.level.registryAccess()) as Operation.Pull).collected)
         val delay = CpuRules.opCost(cpu(sticks).throttle, CpuRules.PULL_BASE_COST)
         net.run(delay - 5)
         val before = cpu(sticks).scheduler.completedOpIds.size

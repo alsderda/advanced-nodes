@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 13:49:53 +0100
+Subject: [PATCH] Ask protection mods before a Node replaces a Pipe
+
+They were asked after the swap. When one said no the Pipe came back in the world, and the
+player kept the Pipe they had been given for it.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/item/NodeBlockItem.kt b/common/src/main/kotlin/damien/nodeworks/item/NodeBlockItem.kt
+index 6f1b135d3de568d526657ab0111518cbb4d3ab02..62d35f16ea69f19a1f05ad3a0c9e9142a00a7565 100644
+--- a/common/src/main/kotlin/damien/nodeworks/item/NodeBlockItem.kt
++++ b/common/src/main/kotlin/damien/nodeworks/item/NodeBlockItem.kt
+@@ -3,12 +3,17 @@ package damien.nodeworks.item
+ import damien.nodeworks.block.NodeBlock
+ import damien.nodeworks.block.PipeBlock
+ import damien.nodeworks.network.NodeConnectionHelper
++import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.registry.ModBlocks
++import net.minecraft.core.BlockPos
++import net.minecraft.server.level.ServerLevel
+ import net.minecraft.world.InteractionResult
++import net.minecraft.world.entity.player.Player
+ import net.minecraft.world.item.BlockItem
+ import net.minecraft.world.item.ItemStack
+ import net.minecraft.world.item.context.UseOnContext
+ import net.minecraft.world.level.block.Block
++import net.minecraft.world.level.block.state.BlockState
+ 
+ /**
+  * BlockItem for the Node block. Plain right-click on a Pipe swaps it
+@@ -27,21 +32,26 @@ class NodeBlockItem(block: Block, properties: Properties) : BlockItem(block, pro
+         val swapPath = state.block is PipeBlock && player != null && !player.isShiftKeyDown
+         if (!swapPath) return super.useOn(context)
+ 
+-        if (level.isClientSide) return InteractionResult.SUCCESS
++        if (level !is ServerLevel) return InteractionResult.SUCCESS
+ 
+         // Computing state via BlockPlaceContext.getStateForPlacement would
+         // query neighbours of `clickedPos.relative(clickedFace)` (the offset
+         // position used for non-replaceable blocks), not the pipe's own pos.
+         val nodeState = NodeBlock.rebuildState(level, pos, block.defaultBlockState())
+ 
++        val placed = PlatformServices.fakePlayer.tryReplace(level, pos, context.clickedFace, player, nodeState) {
++            swap(level, pos, nodeState, player!!, context.itemInHand)
++        }
++        return if (placed) InteractionResult.SUCCESS else InteractionResult.FAIL
++    }
++
++    private fun swap(level: ServerLevel, pos: BlockPos, nodeState: BlockState, player: Player, held: ItemStack) {
+         // UPDATE_ALL ensures the old PipeBlockEntity detaches and the new
+         // NodeBlockEntity gets a fresh networkId for the propagate below.
+         level.setBlock(pos, nodeState, Block.UPDATE_ALL)
+-        if (!player!!.abilities.instabuild) context.itemInHand.shrink(1)
++        if (!player.abilities.instabuild) held.shrink(1)
+ 
+-        if (level is net.minecraft.server.level.ServerLevel) {
+-            NodeConnectionHelper.propagateNetworkId(level, pos)
+-        }
++        NodeConnectionHelper.propagateNetworkId(level, pos)
+ 
+         // Refund the displaced Pipe to the player's inventory, falling back to
+         // a tossed item entity when there's no room. Skipped in creative since
+@@ -55,6 +65,5 @@ class NodeBlockItem(block: Block, properties: Properties) : BlockItem(block, pro
+ 
+         val placeSound = nodeState.soundType.placeSound
+         level.playSound(null, pos, placeSound, net.minecraft.sounds.SoundSource.BLOCKS, 1.0f, 1.0f)
+-        return InteractionResult.SUCCESS
+     }
+ }
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/FakePlayerService.kt b/common/src/main/kotlin/damien/nodeworks/platform/FakePlayerService.kt
+index e29eb7510c9a525cf58e29469a97b70c085ff994..aa6f460ecbac598549a06ea14b8855f77a2377cf 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/FakePlayerService.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/FakePlayerService.kt
+@@ -52,6 +52,22 @@ interface FakePlayerService {
+         onRollback: () -> Unit,
+     ): Boolean
+ 
++    /** Asks before [player] puts [placing] in the place of the block at [pos], and runs [replace]
++     *  if nothing objects. For an item whose use gives something back: the loader itself asks
++     *  only after the use, and on a no puts back the block but not what was handed out.
++     *  Returns false when it was refused. */
++    fun tryReplace(
++        level: ServerLevel,
++        pos: BlockPos,
++        clickedFace: Direction,
++        player: net.minecraft.world.entity.player.Player?,
++        placing: BlockState,
++        replace: () -> Unit,
++    ): Boolean {
++        replace()
++        return true
++    }
++
+     /** Fires the platform's right-click-block event so handlers wired to that event
+      *  (e.g. Nodeworks' soul-sand infusion dispatcher, plus any third-party listener
+      *  that reacts to right-click) see a User-driven use as a real interaction.
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt
+index edab2e4417be72d28b4e42814256916ad90f0b37..87cf5e6a14992d5ad76b427a7d6a5fd6ce21dacb 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt
+@@ -85,6 +85,43 @@ class NeoForgeFakePlayerService : FakePlayerService {
+         return true
+     }
+ 
++    /** Posted before the block is there, so it says itself which one it will be. */
++    private class BeforePlaceEvent(
++        old: BlockSnapshot,
++        against: BlockState,
++        player: net.minecraft.world.entity.player.Player?,
++        private val placing: BlockState,
++    ) : BlockEvent.EntityPlaceEvent(old, against, player) {
++        override fun getPlacedBlock(): BlockState = placing
++        override fun getState(): BlockState = placing
++    }
++
++    override fun tryReplace(
++        level: ServerLevel,
++        pos: BlockPos,
++        clickedFace: Direction,
++        player: net.minecraft.world.entity.player.Player?,
++        placing: BlockState,
++        replace: () -> Unit,
++    ): Boolean {
++        val against = level.getBlockState(pos.relative(clickedFace.opposite))
++        val old = level.getBlockState(pos)
++        val event = BeforePlaceEvent(BlockSnapshot.create(level.dimension(), level, pos), against, player, placing)
++        // While an item is used NeoForge records its changes and asks about them afterwards. Also
++        // off for the event: a no to something a listener changed would give the held item back.
++        val capturing = level.captureBlockSnapshots
++        level.captureBlockSnapshots = false
++        try {
++            if (NeoForge.EVENT_BUS.post(event).isCanceled) return false
++            // A listener may have put something else there, which isn't what [replace] is for.
++            if (level.getBlockState(pos) !== old) return false
++            replace()
++        } finally {
++            level.captureBlockSnapshots = capturing
++        }
++        return true
++    }
++
+     override fun fireRightClickBlock(
+         level: ServerLevel,
+         pos: BlockPos,

@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(value = NodeBlockEntity.class, remap = false)
 public abstract class NodeCardRulesMixin {
 
-    @ModifyReturnValue(method = {"canPlaceItem", "canPlaceItemThroughFace"}, at = @At("RETURN"))
+    @ModifyReturnValue(method = {"canPlaceItem", "canPlaceItemThroughFace"}, at = @At("RETURN"), require = 5)
     private boolean advancedNodes$fits(boolean original, int slot, ItemStack stack) {
         return original && NodeCardRules.fits((NodeBlockEntity) (Object) this, stack);
     }

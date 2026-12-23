@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 14:30:38 +0100
+Subject: [PATCH] Tell laser links with the same shape apart
+
+Two links of the same length and direction, side by side, shared one flag for being blocked. A
+wall in front of one also cut the other, and taking it away left a network split or joined
+until something else changed there.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/BlockedPairsData.kt b/common/src/main/kotlin/damien/nodeworks/network/BlockedPairsData.kt
+index 68c73429bdfc4da397505a5a6e26dc9471e43ad3..d9323322f1eb53a71ee3433a79f6d9ff278dfa9d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/BlockedPairsData.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/BlockedPairsData.kt
+@@ -7,6 +7,9 @@ import net.minecraft.util.datafix.DataFixTypes
+ import net.minecraft.world.level.saveddata.SavedData
+ import net.minecraft.world.level.saveddata.SavedDataType
+ 
++/** Both ends of a laser link as [net.minecraft.core.BlockPos.asLong]. */
++data class LinkKey(val lower: Long, val higher: Long)
++
+ /**
+  * Per-dimension persisted set of LOS-blocked Focus Node link pairs, keyed
+  * by [NodeConnectionHelper.pairKey]. Persisting it lets propagate skip the
+@@ -14,19 +17,21 @@ import net.minecraft.world.level.saveddata.SavedDataType
+  * the lazy gate fires.
+  */
+ class BlockedPairsData : SavedData {
+-    val pairs: MutableSet<Long> = HashSet()
++    val pairs: MutableSet<LinkKey> = HashSet()
+ 
+     constructor() : super()
+ 
+-    constructor(initial: List<Long>) : super() {
++    constructor(initial: List<LinkKey>) : super() {
+         pairs.addAll(initial)
+     }
+ 
+     companion object {
++        /** Two numbers per link. Before "links" there was one in "pairs" that several links could
++         *  share. Those are left behind: a link is looked at again when its blocks load. */
+         val CODEC: Codec<BlockedPairsData> = RecordCodecBuilder.create { inst ->
+             inst.group(
+-                Codec.LONG.listOf().fieldOf("pairs").forGetter { it.pairs.toList() }
+-            ).apply(inst) { BlockedPairsData(it) }
++                Codec.LONG.listOf().optionalFieldOf("links", emptyList()).forGetter { data -> data.pairs.flatMap { listOf(it.lower, it.higher) } }
++            ).apply(inst) { ends -> BlockedPairsData(ends.chunked(2).filter { it.size == 2 }.map { (lower, higher) -> LinkKey(lower, higher) }) }
+         }
+ 
+         val TYPE: SavedDataType<BlockedPairsData> = SavedDataType(
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+index ee7c3fa19e78e9ce706171e7285bb857de0c8d4b..5dd35693665bb0c79e0d093c46d52179b09b45d3 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+@@ -36,22 +36,9 @@ object NodeConnectionHelper {
+             level.dataStorage.computeIfAbsent(BlockedPairsData.TYPE)
+         }
+ 
+-    /** Stable, order-independent 64-bit key for a pair of positions. The
+-     *  lex-lower endpoint goes in the high 32 bits so `pairKey(a, b) ==
+-     *  pairKey(b, a)`. Only the bottom 16 bits of each axis are used, so
+-     *  collisions across far-apart pairs are theoretically possible. The
+-     *  32-block link range cap plus the "both endpoints must be Focus
+-     *  Nodes" gate makes that practically unreachable. */
+-    fun pairKey(a: BlockPos, b: BlockPos): Long {
+-        val (lo, hi) = if (isLessThan(a, b)) a to b else b to a
+-        val loPacked = ((lo.x.toLong() and 0xFFFF) shl 32) or
+-            ((lo.y.toLong() and 0xFFFF) shl 16) or
+-            (lo.z.toLong() and 0xFFFF)
+-        val hiPacked = ((hi.x.toLong() and 0xFFFF) shl 32) or
+-            ((hi.y.toLong() and 0xFFFF) shl 16) or
+-            (hi.z.toLong() and 0xFFFF)
+-        return loPacked xor (hiPacked.inv())
+-    }
++    /** The link between [a] and [b], the same whichever end comes first. */
++    fun pairKey(a: BlockPos, b: BlockPos): LinkKey =
++        if (isLessThan(a, b)) LinkKey(a.asLong(), b.asLong()) else LinkKey(b.asLong(), a.asLong())
+ 
+     private fun isLessThan(a: BlockPos, b: BlockPos): Boolean {
+         if (a.x != b.x) return a.x < b.x
+@@ -62,7 +49,7 @@ object NodeConnectionHelper {
+     fun isPairBlocked(level: ServerLevel, a: BlockPos, b: BlockPos): Boolean =
+         pairKey(a, b) in blockedPairs(level)
+ 
+-    private fun blockedPairs(level: ServerLevel): MutableSet<Long> = blockedData(level).pairs
++    private fun blockedPairs(level: ServerLevel): MutableSet<LinkKey> = blockedData(level).pairs
+ 
+     private fun setPairBlocked(level: ServerLevel, a: BlockPos, b: BlockPos, blocked: Boolean) {
+         val data = blockedData(level)
+@@ -84,9 +71,9 @@ object NodeConnectionHelper {
+      *  per tick per pair. Subsequent walks in the same tick (e.g. propagate
+      *  + discovery + a script's network walk) read the cached result so the
+      *  raycast cost is paid once per pair per tick max. */
+-    private val losThisTickByDim = ConcurrentHashMap<ResourceKey<Level>, MutableMap<Long, Boolean>>()
++    private val losThisTickByDim = ConcurrentHashMap<ResourceKey<Level>, MutableMap<LinkKey, Boolean>>()
+ 
+-    private fun losThisTick(level: ServerLevel): MutableMap<Long, Boolean> =
++    private fun losThisTick(level: ServerLevel): MutableMap<LinkKey, Boolean> =
+         losThisTickByDim.computeIfAbsent(level.dimension()) { ConcurrentHashMap() }
+ 
+     /** Re-raycast on first call per tick, return cached result thereafter. The

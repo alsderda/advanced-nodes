@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 13:49:53 +0100
+Subject: [PATCH] Make a plain item with a recipe for the plain item
+
+An item without data was looked up by its id alone, which could find a recipe that makes a
+variant, a renamed or enchanted copy. Whoever ordered the plain item never got it, and what
+keeps it in stock ordered on and on.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
+index ec94f4c8e416c55748b3f243f0cf559e5e8276f5..6f7ce99a8c8e0257df16c32064c44e717043873a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
+@@ -777,17 +777,18 @@ data class NetworkSnapshot(
+                 }
+             }
+         }
+-        // Then check output item ID
+-        for (crafter in crafters) {
+-            for (info in crafter.instructionSets) {
+-                if (info.outputItemId == identifier) {
+-                    return InstructionSetMatch(crafter, info)
+-                }
+-            }
+-        }
+-        return null
++        // Then the output item ID. It names the plain item, so a recipe for that goes first. A
++        // card from before outputs kept their data doesn't say, and most make a plain item.
++        val byOutput = findInstructionSetsByOutput(identifier)
++        val plain = byOutput.filter { it.instructionSet.outputComponents.isEmpty }
++        return plain.firstOrNull { it.instructionSet.outputKnown } ?: plain.firstOrNull()
++            // One that makes a variant doesn't stand in the way of a Processing Set for the plain item.
++            ?: byOutput.firstOrNull()?.takeIf { plainProcessingApi(identifier) == null }
+     }
+ 
++    private fun plainProcessingApi(outputItemId: String): ProcessingApiMatch? =
++        findProcessingApiByOutput(outputItemId, net.minecraft.core.component.DataComponentPatch.EMPTY)
++
+     /** Find a Processing Set by its recipe name (hash). The CPU executor uses
+      *  this at op-run time so the recipe the planner chose during planning
+      *  (potentially disambiguated by component patch via [pickBestRecipe])
+@@ -806,6 +807,7 @@ data class NetworkSnapshot(
+ 
+     /** Find a Processing Set that outputs a specific item ID (checks all outputs). */
+     fun findProcessingApi(outputItemId: String): ProcessingApiMatch? {
++        plainProcessingApi(outputItemId)?.let { return it }
+         for (snapshot in processingApis) {
+             for (api in snapshot.apis) {
+                 if (outputItemId in api.outputItemIds) {
