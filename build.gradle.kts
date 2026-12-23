@@ -95,6 +95,12 @@ neoForge {
         register("client") {
             client()
         }
+        // Opens the guide at startup, with the add-on's pages live from guidebook/.
+        register("guide") {
+            client()
+            systemProperty("guideme.nodeworks.guide.sources", layout.projectDirectory.dir("guidebook").asFile.absolutePath)
+            systemProperty("guideme.showOnStartup", providers.gradleProperty("page").map { "nodeworks:guide!$it" }.getOrElse("nodeworks:guide!advanced_nodes/index.md"))
+        }
         register("server") {
             server()
             programArgument("--nogui")
@@ -176,6 +182,7 @@ tasks.processResources {
         expand(props)
     }
     from(patchedResources)
+    from("guidebook/advanced_nodes") { into("assets/nodeworks/nodeworksguide/advanced_nodes") }
 }
 
 // A game that can't load stays open on its error screen.

@@ -7,7 +7,8 @@ how the Nodeworks patches work: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 - **Keep the two kinds of changes apart.** A fix or performance improvement to Nodeworks itself is a patch in
   `nodeworks-patches/patches`, one per fix. What the add-on's own features need is a Mixin in `src/main/java`.
-- **Patches stand alone:** they never mention the add-on, so each could go to the original project as it is.
+- **Patches stand alone:** they never mention the add-on, so each could go to the original project as it is. They
+  don't touch Nodeworks' guide pages either, those changes are in `guidebook/nodeworks`.
 - **Don't bundle Nodeworks:** our jar holds only the classes the patches change. Players install Nodeworks themselves.
 - **New Nodeworks release:** follow the steps in docs/DEVELOPMENT.md.
 - **Original Nodeworks:** never open or touch a PR or issue there unless the owner says so.
@@ -15,8 +16,9 @@ how the Nodeworks patches work: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 ## Code and docs
 
 - **Saved data:** don't rename ids or saved keys, or existing worlds lose them.
-- **In-game guide:** update its page in `src/main/resources/assets/nodeworks/nodeworksguide/advanced_nodes/` when a
-  feature changes.
+- **In-game guide:** update its page in [guidebook/](guidebook/README.md) when a feature changes. On Nodeworks' own
+  pages, what comes from the add-on or a patch goes in a note that starts with **Advanced Nodes**. Text about how
+  Nodeworks itself works is edited without one.
 - **README:** keep it short. Details go in the in-game guide or `docs/`. No plan files or
   lists of what was or wasn't tested in the repo; test results go in the PR.
 - **Comments:** write only what the code can't say: why a choice was made, gotchas, the quirk that forced a

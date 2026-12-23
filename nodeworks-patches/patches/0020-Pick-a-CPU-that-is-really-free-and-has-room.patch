@@ -525,20 +525,3 @@ index 0000000000000000000000000000000000000000..ca6d70b67635489b9f2c1734f3327436
 +        )
 +    }
 +}
-diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..6c09ffe0a039f94e6ab6be6dd18e598b57f1240d 100644
---- a/guidebook/items-blocks/crafting_cpu.md
-+++ b/guidebook/items-blocks/crafting_cpu.md
-@@ -111,6 +111,12 @@ other), and arrange heat sources so each Coolant has only one or two
- heat faces to deal with. Then add Substrate on the remaining Buffer/
- Co-Processor faces to crank the speed.
- 
-+## Multiple CPUs
-+
-+By default, Nodeworks picks the largest idle CPU with enough free space.
-+If a CPU looks idle but gets skipped, check its buffer for leftover items
-+and make sure its chunk is ticking.
-+
- ## Recipes
- 
- <Row>

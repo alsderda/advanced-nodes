@@ -170,16 +170,3 @@ index dd6e171fb19853154b0ae6bfd455b5e1a291b772..69f19e4a51f46587c8fe9f3c5c153a64
          /** Ticks between walks forced past a home that sits below the top priority, so a
           *  higher card that has freed up takes over within this long. */
          const val TRICKLE_PRIORITY_RECHECK = 100L
-diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index 8610bba5342b76eb8c448ec4a7c961273721af31..c8d43158707b5de75bfeaaeb2105b90504c6fa98 100644
---- a/guidebook/items-blocks/recipe_sets.md
-+++ b/guidebook/items-blocks/recipe_sets.md
-@@ -102,7 +102,7 @@ this for bonuses like extra dust from a SAG mill. Keep at least one guaranteed
- output. The CPU only plans crafts for guaranteed outputs and never waits for a bonus.
- 
- If several crafts share an output chest, the oldest gets its items first.
--Extra items go to network storage.
-+Extra items and fluids go to network storage.
- 
- JEI's (+) marks chance outputs for you when the mod's recipe records a
- chance per output. Mods that don't record one need the mark set by hand.

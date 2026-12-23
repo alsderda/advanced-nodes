@@ -1,0 +1,104 @@
+---
+navigation:
+  parent: advanced_nodes/index.md
+  icon: advanced_nodes:advanced_transfer_card
+  title: Advanced Transfer Card
+categories:
+  - advanced_nodes_cards
+description: can push to, pull from, or keep stock in an inventory or tank
+item_ids:
+- advanced_nodes:advanced_transfer_card
+---
+
+# Advanced Transfer Card
+
+<ItemImage id="advanced_nodes:advanced_transfer_card" scale="4" />
+
+Can push items and fluids from the network into an inventory or tank, pull them out into the network,
+or keep a set amount in stock.
+
+Put the card in an [Advanced Node](./advanced_node.md), on the side that faces the block. It doesn't
+work in a normal Node. Then right-click the card to set it up.
+
+> **Tip:** Sneak and use the card in your hand to clear its settings.
+
+## Modes
+
+- **Insert** puts everything that matches your rules into the block, as much as fits. It works like
+  an <ItemLink id="export_chest" />.
+- **Extract** takes items out of the block and stores them in your network, like an
+  <ItemLink id="import_chest" />. Without any rules it takes everything. Turn on **Round-robin** to
+  spread the items across your Storage Cards.
+- **Stock** keeps the amount you set in the block. It only adds what's missing and never takes
+  anything out.
+
+## Items and fluids
+
+A new card only moves items. The buttons on the left turn items and fluids on or off.
+
+If you turn one off, its rules are greyed out and do nothing until you turn it back on.
+
+## Rules
+
+Rules decide what the card moves. A card can have up to 32. To add one, do any of these:
+
+- Click **+ Add rule** and type it. You get suggestions as you type.
+- Click the list with an item in your hand.
+- Shift-click an item in your inventory.
+- Drag an item or a fluid in from JEI.
+
+You can type the same rules as on an Import or Export Chest:
+
+| Rule                   | What it matches                      |
+| ---------------------- | ------------------------------------ |
+| `minecraft:iron_ingot` | one item                             |
+| `#minecraft:logs`      | all items with this tag              |
+| `minecraft:*`          | everything from a mod                |
+| `/^.*_ore$/`           | everything that matches a regex      |
+| `$fluid:minecraft:lava` | one fluid                          |
+| `$fluid:*`             | all fluids                           |
+
+A rule for a plain item also matches damaged or enchanted ones.
+
+If you add a filled bucket, the rule is for the bucket. Press the button beside it to switch to the
+fluid inside.
+
+In **Stock** mode, each rule has its own amount. A rule that matches several items counts them
+together, so 64 of `#minecraft:logs` can be any mix of logs. For fluids the amount is in mB, and
+one bucket is 1000 mB.
+
+## Crafting
+
+In **Insert** and **Stock** mode, the card can order crafts from your
+[Crafting CPUs](../items-blocks/crafting_cpu.md). The button to the right of the modes has three
+options:
+
+- **Don't craft**: only use what's in storage.
+- **Craft missing**: use what's in storage first and craft the rest.
+- **Always craft**: craft everything and leave what's in storage alone.
+
+The card only starts a craft when the block has room for the whole result. Finished items go to
+your network's storage first, and the card picks them up from there.
+
+Only rules for a single item or fluid can be crafted. Tags and patterns always use what's in
+storage.
+
+> **Craft not starting?** Open the card's settings in the Advanced Node. They show what's wrong.
+
+## Other settings
+
+Above the list, from left to right:
+
+- **Channel**: only use Storage Cards on this channel. If none is set, the card uses all of them.
+- **Side**: which side of the block to use, for example the bottom of a furnace.
+- **Redstone**: always run, or only run with or without a redstone signal at the node.
+- **Ticks**: how often the card runs. When there is nothing to do, it checks less often, up to four
+  times slower.
+
+Fluids move at up to 9 buckets per run.
+
+The card ignores Storage Cards on the block it is connected to.
+
+## Recipe
+
+<Recipe id="advanced_nodes:advanced_transfer_card" />

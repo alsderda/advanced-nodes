@@ -33,12 +33,20 @@ The build applies the patches to Nodeworks' source, runs its build and unit test
 classes that differ from the official jar into a small jar nested in ours. Players still install the
 official Nodeworks. Any other build of it is refused, since the replaced classes have to match.
 
-## Changing a patch
+## Changing the guide
+
+The add-on's own pages are in `guidebook/advanced_nodes`. `./gradlew runGuide` opens the guide at
+startup, and shows changes to these pages as you save them.
+
+What we change on Nodeworks' pages is in `guidebook/nodeworks`, one diff per page. Edit those pages
+in the workspace below, under `guidebook/`.
+
+## Changing a patch or a Nodeworks guide page
 
 ```sh
 scripts/nodeworks-patches.sh edit   # Nodeworks in nodeworks-patches/workspace, one commit per patch
 # change, add, reorder or drop commits there
-scripts/nodeworks-patches.sh save   # writes the commits back as patches
+scripts/nodeworks-patches.sh save   # writes the commits back as patches and guide diffs
 rm -rf nodeworks-patches/workspace
 ```
 
@@ -47,5 +55,6 @@ rm -rf nodeworks-patches/workspace
 1. Set `nodeworks_version` and `nodeworks_commit` (the "bump version" commit of the release) in
    `gradle.properties`, and the version in the README.
 2. Delete the patches the release already contains.
-3. Run `edit`, solve conflicts as in a rebase (`git am --continue`), then `save`.
+3. Run `edit`, solve conflicts as in a rebase (`git am --continue`), then `save`. Guide changes that
+   no longer fit are left as `.rej` files next to the page.
 4. Build, and fix Mixins that no longer apply.

@@ -165,16 +165,3 @@ index d0c89c0d87b0a085c35391cf1e3be49b3408a6d6..37cf75c0c4fed475ff1396815c25067f
 +        private const val BUSY_NOTICE_TICKS = 1200L
      }
  }
-diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
-index 158be97077512eca5dea675db9acec6876bc92a2..8044eb4d22d877232e12cf170f47dab3cbe64a46 100644
---- a/guidebook/lua-api/stocker.md
-+++ b/guidebook/lua-api/stocker.md
-@@ -178,6 +178,8 @@ After other failures, it retries less often, up to 30 seconds apart.
- It still checks its sources every interval.
- 
- Use `:verbose()` to see missing ingredients and busy CPUs in the terminal.
-+Even without it, the stocker logs a one-time notice after a minute of waiting
-+for a CPU.
- 
- ## Example: arrow dispenser with fallback crafting
- 

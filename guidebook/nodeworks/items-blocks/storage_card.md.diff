@@ -1,0 +1,16 @@
+diff --git a/guidebook/items-blocks/storage_card.md b/guidebook/items-blocks/storage_card.md
+index a1270a59a3f8219ba75e1297c3df91c940a32ce9..c6f58a44d746523aa571f25b2d72e642245e4a56 100644
+--- a/guidebook/items-blocks/storage_card.md
++++ b/guidebook/items-blocks/storage_card.md
+@@ -76,6 +76,11 @@ enter the card:
+ | `/^.*_ore$/`            | items whose id matches this regular expression |
+ | `*`                     | every item/fluid                               |
+ 
++To make a rule only for fluids, start it with `$fluid:`, like `$fluid:minecraft:water`.
++
++> **[Advanced Nodes](../advanced_nodes/index.md):** Rules work for fluids too. If a card is set to **Allow** and only has rules
++> for items, no fluids can go in. The Stackability and NBT settings only affect items.
++
+ You can add rules three different ways:
+ 
+ 1. Click **[+ Add Rule]** at the bottom of the list and type into the new row.

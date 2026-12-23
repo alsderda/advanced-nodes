@@ -23,7 +23,8 @@ the official Nodeworks **0.11.3**, exactly that version.
   Export Chests, and ordering missing ingredients from JEI. The full list is in
   [nodeworks-patches/patches](nodeworks-patches/patches).
 
-Details are in the in-game Nodeworks guide, under *Advanced Nodes*.
+Details are in the in-game Nodeworks guide, under *Advanced Nodes*. Its pages are in
+[guidebook](guidebook/README.md).
 
 [Building and testing](docs/DEVELOPMENT.md)
 

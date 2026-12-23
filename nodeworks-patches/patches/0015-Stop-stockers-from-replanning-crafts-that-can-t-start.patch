@@ -441,22 +441,3 @@ index 0000000000000000000000000000000000000000..325bc830a4af4d52eb0b12ee803b73bd
 +        assertTrue(b.ready(10L))
 +    }
 +}
-diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
-index f0b19a5a33024b80ac0eefc32e7e2e2988c71c08..158be97077512eca5dea675db9acec6876bc92a2 100644
---- a/guidebook/lua-api/stocker.md
-+++ b/guidebook/lua-api/stocker.md
-@@ -171,6 +171,14 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
- The target can temporarily exceed `:keep(n)` by the batch leftover, subsequent
- ticks do nothing until the stock drops below the watermark again.
- 
-+## Why is my stocker waiting?
-+
-+If all suitable CPUs are busy, the stocker waits for one to free up.
-+After other failures, it retries less often, up to 30 seconds apart.
-+It still checks its sources every interval.
-+
-+Use `:verbose()` to see missing ingredients and busy CPUs in the terminal.
-+
- ## Example: arrow dispenser with fallback crafting
- 
- <LuaCode>

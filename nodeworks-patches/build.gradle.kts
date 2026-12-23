@@ -51,7 +51,7 @@ dependencies {
     compileOnly("org.jetbrains:annotations:26.0.2")
 }
 
-/** Checks out Nodeworks at the commit of its release, applies the patches and runs Nodeworks' own build. */
+/** Checks out Nodeworks at the commit of its release, applies the patches and guide changes and runs Nodeworks' own build. */
 abstract class BuildPatchedNodeworks : DefaultTask() {
     @get:Input
     abstract val repository: Property<String>
@@ -62,6 +62,10 @@ abstract class BuildPatchedNodeworks : DefaultTask() {
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val patches: DirectoryProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val guideChanges: DirectoryProperty
 
     @get:Internal
     abstract val checkout: DirectoryProperty
@@ -100,6 +104,8 @@ abstract class BuildPatchedNodeworks : DefaultTask() {
         // Not -x: Nodeworks' own Gradle caches are ignored files, and keep the next build fast.
         run("git", "clean", "--quiet", "-fd")
         val files = patches.get().asFile.listFiles { f -> f.extension == "patch" }!!.sortedBy { it.name }
+        val guide = guideChanges.get().asFile.walk().filter { it.extension == "diff" }.sorted()
+        run("git", "apply", "--whitespace=nowarn", *guide.map { it.absolutePath }.toList().toTypedArray())
         run("git", "apply", "--whitespace=nowarn", *files.map { it.absolutePath }.toTypedArray())
 
         val libs = dir.resolve("neoforge/build/libs")
@@ -176,6 +182,7 @@ val buildPatchedNodeworks by tasks.registering(BuildPatchedNodeworks::class) {
     repository = providers.gradleProperty("nodeworks_repository")
     commit = providers.gradleProperty("nodeworks_commit")
     patches = layout.projectDirectory.dir("patches")
+    guideChanges = rootProject.layout.projectDirectory.dir("guidebook/nodeworks")
     checkout = layout.buildDirectory.dir("nodeworks")
     jar = layout.buildDirectory.file("patched/nodeworks-patched.jar")
     license = layout.buildDirectory.file("patched/LICENSE")
