@@ -189,6 +189,16 @@ internal object NodeChecks {
         NeoForge.EVENT_BUS.unregister(meddler)
         check("a mod that changes blocks when asked doubles nothing", level.getBlockState(pos).block === AnBlocks.ADVANCED_NODE && pipes() == 1 && nodes.count == 1 && times == 1) { "${level.getBlockState(pos)}, ${pipes()} pipes, ${nodes.count} nodes, asked $times times" }
         level.removeBlock(aside, false)
+        // Or it puts something else in the very place.
+        place(level, pos, ModBlocks.PIPE.defaultBlockState())
+        player.inventory.clearContent()
+        nodes.count = 2
+        player.setItemInHand(InteractionHand.MAIN_HAND, nodes)
+        val swapper = Consumer<BlockEvent.EntityPlaceEvent> { level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState()) }
+        NeoForge.EVENT_BUS.addListener(BlockEvent.EntityPlaceEvent::class.java, swapper)
+        use()
+        NeoForge.EVENT_BUS.unregister(swapper)
+        check("a block another mod put there when asked stays", level.getBlockState(pos).block === Blocks.STONE && pipes() == 0 && nodes.count == 2) { "${level.getBlockState(pos)}, ${pipes()} pipes, ${nodes.count} nodes" }
         level.removeBlock(pos, false)
         player.inventory.clearContent()
     }

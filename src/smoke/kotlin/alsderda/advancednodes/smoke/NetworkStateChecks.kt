@@ -2,11 +2,14 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
+import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.block.entity.ReceiverAntennaBlockEntity
 import damien.nodeworks.block.entity.VariableBlockEntity
 import damien.nodeworks.card.InstructionSet
+import damien.nodeworks.network.BlockedPairsData
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.network.NodeConnectionHelper
@@ -18,6 +21,8 @@ import damien.nodeworks.script.ScriptEngine
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.NbtOps
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.FullChunkStatus
@@ -44,6 +49,8 @@ internal object NetworkStateChecks {
             linked(net)
             sideBySide(net)
             antenna(net)
+            lowestAntenna(net)
+            savedLinks()
             halfAChest(net)
         } finally {
             NetworkDiscovery.recheckTicks = 1
@@ -238,6 +245,45 @@ internal object NetworkStateChecks {
         check("and when they are gone", recipes() == 0) { recipes() }
         for (pos in listOf(net.freePos, sender, storagePos, storagePos.west())) level.removeBlock(pos, false)
         net.run(5)
+    }
+
+    /** Below the lowest layer nothing is loaded, which says nothing about the antenna's chunk. */
+    private fun lowestAntenna(net: LiveNetwork) {
+        val level = net.level
+        val sender = BlockPos(net.origin.x + 20, level.minY, net.origin.z)
+        val chest = sender.east()
+        val old = listOf(sender, chest).associateWith(level::getBlockState)
+        SmokeScenarios.place(level, chest, ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, sender, ModBlocks.BROADCAST_ANTENNA.defaultBlockState())
+        SmokeScenarios.place(level, net.freePos, ModBlocks.RECEIVER_ANTENNA.defaultBlockState())
+        val crystal = ItemStack(ModItems.LINK_CRYSTAL)
+        val antenna = level.getBlockEntity(sender) as BroadcastAntennaBlockEntity
+        antenna.setItem(0, crystal)
+        antenna.setItem(1, ItemStack(ModItems.DIMENSION_RANGE_UPGRADE))
+        (level.getBlockEntity(net.freePos) as Container).setItem(0, crystal.copy())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.run(5)
+        check("the antenna is in reach", (level.getBlockEntity(net.freePos) as ReceiverAntennaBlockEntity).getBroadcastAntenna(level) === antenna)
+        val before = NetworkDiscovery.discoverNetwork(level, net.origin)
+        // Unreported, so only a new walk would find it.
+        val card = (level.getBlockEntity(net.origin.east()) as NodeBlockEntity).getItem(Direction.UP.ordinal * NodeBlockEntity.SLOTS_PER_SIDE)
+        val name = card.get(DataComponents.CUSTOM_NAME)
+        card.set(DataComponents.CUSTOM_NAME, Component.literal("unseen"))
+        net.run(3)
+        check("an antenna on the lowest layer doesn't make for a new walk every tick", NetworkDiscovery.discoverNetwork(level, net.origin) === before)
+        if (name == null) card.remove(DataComponents.CUSTOM_NAME) else card.set(DataComponents.CUSTOM_NAME, name)
+        level.removeBlock(net.freePos, false)
+        for ((pos, state) in old) level.setBlockAndUpdate(pos, state)
+        net.run(5)
+    }
+
+    /** Which laser links are blocked is saved. The numbers from before say nothing about a link anymore. */
+    private fun savedLinks() {
+        val link = NodeConnectionHelper.pairKey(BlockPos(-3, 64, 7), BlockPos(5, 70, -9))
+        val saved = BlockedPairsData.CODEC.encodeStart(NbtOps.INSTANCE, BlockedPairsData(listOf(link))).getOrThrow()
+        check("blocked links are saved", BlockedPairsData.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow().pairs == setOf(link)) { saved }
+        val old = CompoundTag().also { it.putLongArray("pairs", longArrayOf(-25769803777L)) }
+        check("a save from before is read", BlockedPairsData.CODEC.parse(NbtOps.INSTANCE, old).result().map { it.pairs.isEmpty() }.orElse(false))
     }
 
     /** Both halves show the same items, so one stands for both until it is gone. */

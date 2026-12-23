@@ -331,7 +331,7 @@ index 1874af76f39fd4a9340eac66bd087e92dee8ffc1..6c8344a5a9cb014cc58e41b37dc0f895
           *  starting at the rotation index, and the window moves on next run. Small setups
           *  fit inside it, large ones are covered a window at a time, and a run never
 diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-index ee8d97d42a014a65fc4e416dffbe8cf785446d20..0e11cdeed65c2555902ecf96a8d8a60947501598 100644
+index ee8d97d42a014a65fc4e416dffbe8cf785446d20..7d7e3f6138b036346ab938795b2552d6bd2ce810 100644
 --- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
 @@ -4,6 +4,7 @@ import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
@@ -351,7 +351,7 @@ index ee8d97d42a014a65fc4e416dffbe8cf785446d20..0e11cdeed65c2555902ecf96a8d8a609
   */
  object NetworkDiscovery {
  
-@@ -31,55 +32,234 @@ object NetworkDiscovery {
+@@ -31,55 +32,235 @@ object NetworkDiscovery {
      private val activeProviderWalks: ThreadLocal<MutableSet<Pair<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, BlockPos>>> =
          ThreadLocal.withInitial { mutableSetOf() }
  
@@ -431,13 +431,14 @@ index ee8d97d42a014a65fc4e416dffbe8cf785446d20..0e11cdeed65c2555902ecf96a8d8a609
 +        val receivers = HashMap<ReceiverAntennaBlockEntity, WatchedReceiver>()
 +        private var last: WatchedChunk? = null
 +
-+        /** [ServerLevel.isLoaded], remembered so a chunk that comes or goes is noticed. */
++        /** Whether the chunk is loaded, remembered so one that comes or goes is noticed. Not
++         *  [ServerLevel.isLoaded], which is false below the world and would say so of the whole chunk. */
 +        fun isLoaded(level: ServerLevel, pos: BlockPos): Boolean {
 +            val x = pos.x shr 4
 +            val z = pos.z shr 4
 +            // Neighbours are nearly always in the chunk asked about last.
 +            last?.let { if (it.x == x && it.z == z && it.level === level) return it.loaded }
-+            return chunks.getOrPut(ChunkKey(level, x, z)) { WatchedChunk(level, x, z, level.isLoaded(pos)) }.also { last = it }.loaded
++            return chunks.getOrPut(ChunkKey(level, x, z)) { WatchedChunk(level, x, z, level.hasChunk(x, z)) }.also { last = it }.loaded
 +        }
 +
 +        /** Remembers that what a [broadcast] offers was read. */
@@ -622,7 +623,7 @@ index ee8d97d42a014a65fc4e416dffbe8cf785446d20..0e11cdeed65c2555902ecf96a8d8a609
          // BFS threads `entryFace` so boundary Connectables (Processing Handler)
          // can hide their other-side neighbors. See [NodeConnectionHelper.propagateNetworkId]
          // for the same shape.
-@@ -108,6 +288,7 @@ object NetworkDiscovery {
+@@ -108,6 +289,7 @@ object NetworkDiscovery {
  
          queue.add(startPos to null)
          visited.add(startPos)
@@ -630,7 +631,7 @@ index ee8d97d42a014a65fc4e416dffbe8cf785446d20..0e11cdeed65c2555902ecf96a8d8a609
  
          while (queue.isNotEmpty()) {
              val (pos, entryFace) = queue.removeFirst()
-@@ -136,12 +317,14 @@ object NetworkDiscovery {
+@@ -136,12 +318,14 @@ object NetworkDiscovery {
                  }
                  is ReceiverAntennaBlockEntity -> {
                      val broadcast = connectable.getBroadcastAntenna(level)
@@ -645,7 +646,7 @@ index ee8d97d42a014a65fc4e416dffbe8cf785446d20..0e11cdeed65c2555902ecf96a8d8a609
                                  val remoteApis = broadcast.getAvailableApis()
                                  if (remoteApis.isNotEmpty()) {
                                      val remoteTerminals = broadcast.getProviderTerminalPositions()
-@@ -168,9 +351,7 @@ object NetworkDiscovery {
+@@ -168,9 +352,7 @@ object NetworkDiscovery {
                          ControllerSnapshot(connectable.blockPos, connectable.permanentId)
                      else null
                  }
@@ -656,7 +657,7 @@ index ee8d97d42a014a65fc4e416dffbe8cf785446d20..0e11cdeed65c2555902ecf96a8d8a609
                  is VariableBlockEntity -> if (connectable.variableName.isNotEmpty()) {
                      variables.add(
                          VariableSnapshot(
-@@ -215,7 +396,7 @@ object NetworkDiscovery {
+@@ -215,7 +397,7 @@ object NetworkDiscovery {
  
              for (connection in connectable.connectionsFromFace(entryFace)) {
                  if (connection in visited) continue
@@ -665,7 +666,7 @@ index ee8d97d42a014a65fc4e416dffbe8cf785446d20..0e11cdeed65c2555902ecf96a8d8a609
                  if (level is net.minecraft.server.level.ServerLevel
                      && NodeConnectionHelper.isPairBlocked(level, pos, connection)
                  ) continue
-@@ -234,7 +415,7 @@ object NetworkDiscovery {
+@@ -234,7 +416,7 @@ object NetworkDiscovery {
                      if (!connectable.adjacencyFaceAllowed(dir, entryFace)) continue
                      val adjPos = pos.relative(dir)
                      if (adjPos in visited) continue
@@ -674,7 +675,7 @@ index ee8d97d42a014a65fc4e416dffbe8cf785446d20..0e11cdeed65c2555902ecf96a8d8a609
                      val neighbor = level.getBlockEntity(adjPos) as? Connectable ?: continue
                      if (!neighbor.usesAdjacency()) continue
                      if (!neighbor.adjacencyFaceAllowed(dir.opposite, dir.opposite)) continue
-@@ -348,10 +529,19 @@ data class ControllerSnapshot(
+@@ -348,10 +530,19 @@ data class ControllerSnapshot(
  
  data class CpuSnapshot(
      val pos: BlockPos,
@@ -697,7 +698,7 @@ index ee8d97d42a014a65fc4e416dffbe8cf785446d20..0e11cdeed65c2555902ecf96a8d8a609
  
  data class VariableSnapshot(
      val pos: BlockPos,
-@@ -446,6 +636,26 @@ data class NetworkSnapshot(
+@@ -446,6 +637,26 @@ data class NetworkSnapshot(
          get() = controller != null ||
              (anchorId != null && !NetworkIds.isNodeAnchor(anchorId) && anchorId !in microAnchorIds)
  

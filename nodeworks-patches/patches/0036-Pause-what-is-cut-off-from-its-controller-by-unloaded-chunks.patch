@@ -247,10 +247,10 @@ index fddee8b7fe4b4eca107a7ada96afe80627c81509..85f25f8e91cbe9443d79492155f792b9
              }
          }
 diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-index 0e11cdeed65c2555902ecf96a8d8a60947501598..dbb1ee40a77e8d94c82126db2740c40381e9e1f5 100644
+index 7d7e3f6138b036346ab938795b2552d6bd2ce810..0f57b0f12be211bac266d3e5ffe245e8a1c77ae8 100644
 --- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-@@ -151,6 +151,11 @@ object NetworkDiscovery {
+@@ -152,6 +152,11 @@ object NetworkDiscovery {
          }
      }
  
@@ -262,7 +262,7 @@ index 0e11cdeed65c2555902ecf96a8d8a60947501598..dbb1ee40a77e8d94c82126db2740c403
      /** Forgets every network, for a server that stops. */
      fun clear() {
          walks.clear()
-@@ -216,6 +221,8 @@ object NetworkDiscovery {
+@@ -217,6 +222,8 @@ object NetworkDiscovery {
          val before = changeCount.get()
          val (walked, found) = walk(level, startPos, id)
          val snapshot = previous?.snapshot?.takeIf { it == found } ?: found
@@ -271,7 +271,7 @@ index 0e11cdeed65c2555902ecf96a8d8a60947501598..dbb1ee40a77e8d94c82126db2740c403
          // Inside another network's walk the antennas already being followed are left out.
          if (activeProviderWalks.get().isNotEmpty()) return walked to snapshot
  
-@@ -622,19 +629,25 @@ data class NetworkSnapshot(
+@@ -623,19 +630,25 @@ data class NetworkSnapshot(
      val controller: ControllerSnapshot? = null,
      /** Id lent by a micro or Node anchor when there is no controller. */
      val anchorId: UUID? = null,

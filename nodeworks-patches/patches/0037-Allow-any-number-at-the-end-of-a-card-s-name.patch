@@ -7,10 +7,10 @@ A name such as ore_99999999999 made every look at its network fail, from block
 tickers too, which stopped the server.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-index dbb1ee40a77e8d94c82126db2740c40381e9e1f5..1da39970b105993e991ab6f6872c4eeb8e2bfd6e 100644
+index 0f57b0f12be211bac266d3e5ffe245e8a1c77ae8..ec94f4c8e416c55748b3f243f0cf559e5e8276f5 100644
 --- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-@@ -971,7 +971,8 @@ fun assignAliasSuffixes(slots: List<AliasSlot>) {
+@@ -972,7 +972,8 @@ fun assignAliasSuffixes(slots: List<AliasSlot>) {
          val literal = slot.literalName ?: continue
          val m = suffixRe.matchEntire(literal) ?: continue
          takenByBase.getOrPut(m.groupValues[1]) { mutableSetOf() }

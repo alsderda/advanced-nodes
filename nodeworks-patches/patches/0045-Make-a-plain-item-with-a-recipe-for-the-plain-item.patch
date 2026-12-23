@@ -8,10 +8,10 @@ variant, a renamed or enchanted copy. Whoever ordered the plain item never got i
 keeps it in stock ordered on and on.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-index 1da39970b105993e991ab6f6872c4eeb8e2bfd6e..d6fca8e7d3ba83b9a88d9070c897df42bd6cfa5e 100644
+index ec94f4c8e416c55748b3f243f0cf559e5e8276f5..6f7ce99a8c8e0257df16c32064c44e717043873a 100644
 --- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-@@ -776,17 +776,18 @@ data class NetworkSnapshot(
+@@ -777,17 +777,18 @@ data class NetworkSnapshot(
                  }
              }
          }
@@ -39,7 +39,7 @@ index 1da39970b105993e991ab6f6872c4eeb8e2bfd6e..d6fca8e7d3ba83b9a88d9070c897df42
      /** Find a Processing Set by its recipe name (hash). The CPU executor uses
       *  this at op-run time so the recipe the planner chose during planning
       *  (potentially disambiguated by component patch via [pickBestRecipe])
-@@ -805,6 +806,7 @@ data class NetworkSnapshot(
+@@ -806,6 +807,7 @@ data class NetworkSnapshot(
  
      /** Find a Processing Set that outputs a specific item ID (checks all outputs). */
      fun findProcessingApi(outputItemId: String): ProcessingApiMatch? {
