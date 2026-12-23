@@ -1,15 +1,16 @@
 diff --git a/guidebook/items-blocks/multi_processing_handler.md b/guidebook/items-blocks/multi_processing_handler.md
-index 43e91aa300ae7370cdc33b3f68dbaa6016166d4c..c70aa747f95d01e8f7f3f5d36c82297c059f4a38 100644
+index 43e91aa300ae7370cdc33b3f68dbaa6016166d4c..bc81766acbdc73db6ceced6fb4f5bc5e2e02411d 100644
 --- a/guidebook/items-blocks/multi_processing_handler.md
 +++ b/guidebook/items-blocks/multi_processing_handler.md
-@@ -79,6 +79,11 @@ If you want to change this you can press the **Parallel** toggle switch which le
+@@ -79,6 +79,12 @@ If you want to change this you can press the **Parallel** toggle switch which le
  
  ![](../assets/images/parallel_toggle.png)
  
-+## Sharing batches
++## Distribution
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** A big craft is shared between your machines. If you smelt 40 items with
-+> eight furnaces, each furnace gets five. Machines with a higher priority are filled first.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Crafting batches are distributed between machines. 40 batches of a
++> smelting recipe across eight furnaces means five batches per furnace. A single batch is never split,
++> and machines with a higher priority are filled first.
 +
  ## Compared to the Processing Handler
  

@@ -5,7 +5,7 @@ navigation:
   title: Advanced Processing Set
 categories:
   - advanced_nodes_autocrafting
-description: a Processing Set you can put a tag on
+description: a Processing Set with a recipe tag
 item_ids:
 - advanced_nodes:advanced_processing_set
 ---
@@ -16,7 +16,7 @@ item_ids:
 
 A <ItemLink id="processing_set" /> you can put a tag on. An
 [Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md) can then take every
-recipe with that tag, so you don't have to pick them one by one.
+recipe with that tag.
 
 You edit the recipe the same way as on a normal Processing Set.
 

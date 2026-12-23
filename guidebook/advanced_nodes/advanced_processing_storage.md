@@ -5,7 +5,7 @@ navigation:
   title: Advanced Processing Storage
 categories:
   - advanced_nodes_autocrafting
-description: holds tagged Processing Sets
+description: Processing Storage that supports recipe tags
 item_ids:
 - advanced_nodes:advanced_processing_storage
 ---

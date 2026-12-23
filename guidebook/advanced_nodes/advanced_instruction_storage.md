@@ -5,7 +5,7 @@ navigation:
   title: Advanced Instruction Storage
 categories:
   - advanced_nodes_autocrafting
-description: where the Advanced Terminal saves crafting recipes
+description: Instruction Storage the Advanced Terminal can save recipes to
 item_ids:
 - advanced_nodes:advanced_instruction_storage
 ---

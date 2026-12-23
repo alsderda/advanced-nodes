@@ -5,7 +5,7 @@ navigation:
   title: Advanced Node
 categories:
   - advanced_nodes_cards
-description: lets you change card settings without taking the card out
+description: a Node that lets you configure its cards in place
 item_ids:
 - advanced_nodes:advanced_node
 ---
@@ -14,7 +14,7 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_node" scale="4" />
 
-A <ItemLink id="node" /> that lets you change a card's settings without taking the card out.
+A <ItemLink id="node" /> that lets you configure its cards without taking them out.
 
 Open the node and right-click a card to open its settings. You can rename the card there too. When
 you close the settings, they are saved and you're back at the node. To take a card out, left-click

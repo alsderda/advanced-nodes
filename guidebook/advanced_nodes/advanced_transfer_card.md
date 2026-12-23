@@ -5,7 +5,7 @@ navigation:
   title: Advanced Transfer Card
 categories:
   - advanced_nodes_cards
-description: fills a block, empties it or keeps it stocked
+description: can push to, pull from, or keep stock in an inventory or tank
 item_ids:
 - advanced_nodes:advanced_transfer_card
 ---
@@ -14,8 +14,8 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_transfer_card" scale="4" />
 
-Moves items and fluids between your network and the block next to it. It can fill a machine, empty
-it, or keep a certain amount of something in it.
+Can push items and fluids from the network into an inventory or tank, pull them out into the network,
+or keep a set amount in stock.
 
 Put the card in an [Advanced Node](./advanced_node.md), on the side that faces the block. It doesn't
 work in a normal Node. Then right-click the card to set it up.

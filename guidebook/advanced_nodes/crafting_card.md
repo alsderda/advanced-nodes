@@ -5,7 +5,7 @@ navigation:
   title: Crafting Card
 categories:
   - advanced_nodes_cards
-description: runs recipes on one machine without a Processing Handler
+description: handles Processing Set recipes for the machine it faces
 item_ids:
 - advanced_nodes:crafting_card
 - advanced_nodes:advanced_crafting_card
@@ -15,8 +15,8 @@ item_ids:
 
 <ItemImage id="advanced_nodes:crafting_card" scale="4" />
 
-The easiest way to use a single machine for autocrafting. One card does the job of a
-<ItemLink id="processing_handler" />, its separate network and the Storage Cards on the machine.
+Handles [Processing Set](../items-blocks/recipe_sets.md#processing-set) recipes for the machine it
+faces. It replaces a <ItemLink id="processing_handler" /> with its micro-network and Storage Cards.
 
 1. Put the card in an [Advanced Node](./advanced_node.md), on the side that faces the machine.
 2. Right-click the card and tick the recipes the machine should make.

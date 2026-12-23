@@ -5,7 +5,7 @@ navigation:
   title: Advanced Terminals
 categories:
   - advanced_nodes_terminals
-description: terminals that save recipes straight to your network
+description: Inventory Terminals that can save recipes to the network
 item_ids:
 - advanced_nodes:advanced_terminal
 - advanced_nodes:advanced_wireless_terminal
@@ -16,11 +16,11 @@ item_ids:
 <BlockImage id="advanced_nodes:advanced_terminal" scale="4" p:facing="south" />
 <ItemImage id="advanced_nodes:advanced_wireless_terminal" scale="2" />
 
-Terminals that can save recipes straight to your network, so you don't have to fill in Sets by hand
-and carry them to storage. There are two of them:
+Terminals that can also save crafting and processing recipes to the network:
 
-- The **Advanced Terminal** is a better <ItemLink id="inventory_terminal" />.
-- The **Advanced Wireless Terminal** is a better <ItemLink id="portable_inventory_terminal" />.
+- The **Advanced Terminal** is based on the <ItemLink id="inventory_terminal" />.
+- The **Advanced Wireless Terminal** is based on the
+  <ItemLink id="portable_inventory_terminal" />.
 
 The extra buttons are to the right of the crafting grid.
 

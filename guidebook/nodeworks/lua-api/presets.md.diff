@@ -1,14 +1,12 @@
 diff --git a/guidebook/lua-api/presets.md b/guidebook/lua-api/presets.md
-index b33b7d19556f82d3507974cbc84869186a917bca..c71df6d5c3c5a8928920670ba98fbf5e9d454f1e 100644
+index b33b7d19556f82d3507974cbc84869186a917bca..9e6fd3f0391a988a37d9511d58e4ab823cf780f2 100644
 --- a/guidebook/lua-api/presets.md
 +++ b/guidebook/lua-api/presets.md
-@@ -92,6 +92,10 @@ is already running, so calling it repeatedly is safe. `:stop()` stops ticking
+@@ -92,6 +92,8 @@ is already running, so calling it repeatedly is safe. `:stop()` stops ticking
  but keeps all configuration, so a later `:start()` resumes the same chain
  including any round robin cursor position.
  
-+> **[Advanced Nodes](../advanced_nodes/index.md):** You can start as many presets as you like at the same time. They don't
-+> all run in the same tick, which would cause lag. Their first runs are spread over the time you set with
-+> `:every()`.
++> **[Advanced Nodes](../advanced_nodes/index.md):** The first run after `:start()` can be up to one `:every()` interval later.
 +
  <LuaCode>
  ```lua

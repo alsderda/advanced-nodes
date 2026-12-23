@@ -45,31 +45,15 @@ When you add another recipe with that tag, the furnaces can use it right away. W
 
 ## Changes to Nodeworks
 
-- [Crafting CPUs](../items-blocks/crafting_cpu.md#multiple-cpus): a craft uses the smallest CPU it
-  fits in, and recipes can use fluids.
-- [Recipe Sets](../items-blocks/recipe_sets.md): there is a new **Metadata** button, and Processing
-  Sets can use fluids.
-- [Multi-Processing Handler](../items-blocks/multi_processing_handler.md#sharing-batches): crafts are
-  shared between machines.
-- [Inventory Terminal](../items-blocks/inventory_terminal.md): you can empty buckets into your
+- [Crafting CPU](../items-blocks/crafting_cpu.md#multiple-cpus): a craft goes to the smallest idle CPU
+  it fits in. Fluids can be used in crafts.
+- [Recipe Sets](../items-blocks/recipe_sets.md): a **Metadata** setting, and fluids in Processing Sets.
+- [Multi-Processing Handler](../items-blocks/multi_processing_handler.md#distribution): crafting
+  batches are distributed between machines.
+- [Inventory Terminal](../items-blocks/inventory_terminal.md): filled buckets can be emptied into the
   network.
-- [Storage Card](../items-blocks/storage_card.md#rules): rules work for fluids too.
-- [Stocker](../lua-api/stocker.md) and [presets](../lua-api/presets.md): having many of them causes
-  less lag.
-
-## Good to know
-
-### Crafts can start a little late
-
-To keep large networks from causing lag, your network checks its storage once a second, or four times
-a second while someone has a terminal open. Automatic crafts, like those from a Stock Manager, can
-therefore start a second or two late. Anything you do in a terminal yourself is always up to date.
-
-Server owners can change both times in Nodeworks' server config, with `storageCheckIntervalTicks` and
-`storageCheckIntervalTerminalOpenTicks`.
-
-### Keep the Network Controller loaded
-
-If the chunk with your <ItemLink id="network_controller" /> unloads, the rest of the network pauses
-until it's loaded again. You can still put items in and take them out at an Inventory Terminal, but
-crafting and automation stop.
+- [Storage Card](../items-blocks/storage_card.md#rules): filter rules also apply to fluids.
+- [Network Controller](../items-blocks/network_controller.md#chunk-loading): the network pauses while
+  the Controller is unloaded.
+- [Stocker](../lua-api/stocker.md): waits for a free Crafting CPU, and can stock a specific variant of
+  an item.

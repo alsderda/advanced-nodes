@@ -5,7 +5,7 @@ navigation:
   title: Advanced Broadcast Antenna
 categories:
   - advanced_nodes_devices
-description: lets other mods' AE2 items use your Nodeworks network
+description: acts as an AE2 Wireless Access Point for items with AE2 compatibility
 item_ids:
 - advanced_nodes:advanced_broadcast_antenna
 ---
@@ -14,11 +14,11 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_broadcast_antenna" scale="4" />
 
-Lets items from other mods that link to an Applied Energistics 2 network use your Nodeworks
-network instead. Building Gadgets and the Logistics Networks wrench are two examples. It also
-does everything a normal <ItemLink id="broadcast_antenna" /> does.
+A <ItemLink id="broadcast_antenna" /> that can also act as an Applied Energistics 2 Wireless Access
+Point. Items from other mods with AE2 compatibility, such as the gadgets from Building Gadgets or the
+Logistics Networks wrench, can be linked to it and then use your Nodeworks network.
 
-You need AE2 installed, but you don't have to build an AE2 network or power anything.
+This requires AE2 to be installed, but no AE2 blocks or power.
 
 ## Linking an item
 

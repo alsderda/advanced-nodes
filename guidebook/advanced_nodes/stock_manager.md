@@ -5,7 +5,7 @@ navigation:
   title: Stock Manager
 categories:
   - advanced_nodes_autocrafting
-description: keeps items and fluids in stock by crafting more
+description: autocrafts items and fluids to keep a set amount in storage
 item_ids:
 - advanced_nodes:stock_manager
 ---
@@ -14,8 +14,9 @@ item_ids:
 
 <BlockImage id="advanced_nodes:stock_manager" scale="4" p:facing="south" />
 
-Keeps items and fluids in stock by crafting more when you run low. You sort them into groups, and
-each group has its own amounts.
+Autocrafts items and fluids to keep a set amount of each in
+[Network Storage](../nodeworks-mechanics/network-storage.md). They are organized in groups, and each
+group has its own amounts.
 
 It needs a network with a <ItemLink id="network_controller" /> and a
 [Crafting CPU](../items-blocks/crafting_cpu.md), and recipes for whatever you want to keep in stock.
@@ -33,8 +34,10 @@ there is enough. You can end up with a bit more than **Keep**, because it always
 
 For fluids, both numbers are in buckets.
 
+A craft can start a second or two after the stock drops below **Keep**.
+
 > **Note:** After you change **Keep** or **Batch**, the group waits 5 seconds before it orders
-> anything, so you have time to finish typing.
+> anything.
 
 ## Finding items
 

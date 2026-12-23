@@ -1,0 +1,15 @@
+diff --git a/guidebook/items-blocks/network_controller.md b/guidebook/items-blocks/network_controller.md
+index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..8a04273fa8acd713589f39dec207586fee1d460c 100644
+--- a/guidebook/items-blocks/network_controller.md
++++ b/guidebook/items-blocks/network_controller.md
+@@ -38,6 +38,10 @@ Toggling chunk loading in the GUI keeps every chunk that the network
+ touches forced-loaded. Useful for autocrafting setups that need to keep
+ running while you're far away.
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** While the Controller's chunk is unloaded, the parts of the network that
++> are still loaded pause. An <ItemLink id="inventory_terminal" /> there can still store and take out
++> items, but autocrafting and automation stop until the Controller is loaded again.
++
+ ## One per network
+ 
+ Two Controllers connected to the same pipe run will conflict and both

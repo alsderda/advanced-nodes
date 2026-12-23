@@ -1,8 +1,8 @@
 diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..4330660efa363c2558f1dffbcb596dc6a167fc69 100644
+index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..c9e2e7af7a2936b37109c0ab55c29b140526a7ab 100644
 --- a/guidebook/items-blocks/crafting_cpu.md
 +++ b/guidebook/items-blocks/crafting_cpu.md
-@@ -111,6 +111,30 @@ other), and arrange heat sources so each Coolant has only one or two
+@@ -111,6 +111,29 @@ other), and arrange heat sources so each Coolant has only one or two
  heat faces to deal with. Then add Substrate on the remaining Buffer/
  Co-Processor faces to crank the speed.
  
@@ -16,9 +16,8 @@ index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..4330660efa363c2558f1dffbcb596dc6
 +If you have more than one CPU, Nodeworks always tries the largest one that isn't busy. If the
 +craft doesn't fit in that one, it fails.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** Crafts use the smallest free CPU they fit in instead, so your big
-+> CPUs stay free for big crafts. If you prefer the largest first, set `smallestCpuFirst` to `false` in
-+> `advanced_nodes-server.toml`.
++> **[Advanced Nodes](../advanced_nodes/index.md):** A craft goes to the smallest idle CPU it fits in instead, so larger
++> CPUs stay free for larger crafts.
 +>
 +> A CPU is skipped if its chunk isn't active, or if leftover items don't leave enough room for the craft.
 +

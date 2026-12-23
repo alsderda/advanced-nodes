@@ -5,7 +5,7 @@ navigation:
   title: Advanced Storage Meter
 categories:
   - advanced_nodes_devices
-description: a Storage Meter that also watches fluids
+description: a Storage Meter with fluid support
 item_ids:
 - advanced_nodes:advanced_storage_meter
 ---
@@ -19,8 +19,7 @@ when your network has less of something than the amount you set.
 
 ## Choosing what to watch
 
-The quickest way is to right-click the meter with the item in your hand. You can also open the meter
-with an empty hand and then:
+Right-click the meter with an item to watch it, or open the meter with an empty hand and:
 
 - click its slot with an item
 - shift-click an item in your inventory
