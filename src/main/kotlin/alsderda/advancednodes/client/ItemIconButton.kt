@@ -10,7 +10,7 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 
-/** A button beside the window as the Inventory Terminal has them, pressed while [on] and faded while not. */
+/** A button beside the window as the Inventory Terminal has them, pressed with a check mark while [on], faded with a cross while not. */
 class SideToggle(x: Int, y: Int, private val icon: Icons, label: Component, private val on: () -> Boolean, private val onPress: () -> Unit) :
     AbstractWidget(x, y, SIZE, SIZE, label) {
 
@@ -19,6 +19,16 @@ class SideToggle(x: Int, y: Int, private val icon: Icons, label: Component, priv
         slice.draw(graphics, x, y, width, height)
         icon.draw(graphics, x + (SIZE - 16) / 2, y + (SIZE - 16) / 2)
         if (!on()) graphics.fill(x + 2, y + 2, x + SIZE - 2, y + SIZE - 2, FADE)
+        if (on()) mark(graphics, CHECK, GREEN) else mark(graphics, CROSS, RED)
+    }
+
+    /** Draws [rows] in the lower right corner, with a dark edge to stand out from the icon. */
+    private fun mark(graphics: GuiGraphicsExtractor, rows: List<String>, color: Int) {
+        val left = x + SIZE - 2 - rows[0].length
+        val top = y + SIZE - 2 - rows.size
+        fun each(draw: (Int, Int) -> Unit) = rows.forEachIndexed { dy, row -> row.forEachIndexed { dx, c -> if (c == '#') draw(left + dx, top + dy) } }
+        each { px, py -> graphics.fill(px - 1, py - 1, px + 2, py + 2, EDGE) }
+        each { px, py -> graphics.fill(px, py, px + 1, py + 1, color) }
     }
 
     override fun onClick(event: MouseButtonEvent, doubleClick: Boolean) = onPress()
@@ -31,6 +41,11 @@ class SideToggle(x: Int, y: Int, private val icon: Icons, label: Component, priv
         const val GAP = 2
         const val TO_WINDOW = 4
         private const val FADE = 0xA0202020.toInt()
+        private const val EDGE = 0xFF101010.toInt()
+        private const val GREEN = 0xFF55E055.toInt()
+        private const val RED = 0xFFFF5050.toInt()
+        private val CHECK = listOf("......#", ".....##", "#...##.", "##.##..", ".###...", "..#....")
+        private val CROSS = listOf("##..##", ".####.", "..##..", ".####.", "##..##")
     }
 }
 
