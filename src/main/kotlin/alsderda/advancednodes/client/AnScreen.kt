@@ -1,6 +1,8 @@
 package alsderda.advancednodes.client
 
 import damien.nodeworks.compat.drawString
+import damien.nodeworks.compat.hasControlDownCompat
+import damien.nodeworks.compat.hasShiftDownCompat
 import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
 import damien.nodeworks.compat.renderComponentTooltip
@@ -8,6 +10,7 @@ import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.ChannelPickerWidget
 import damien.nodeworks.screen.widget.FacePickerWidget
+import damien.nodeworks.screen.widget.ScrollableCountField
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -180,6 +183,22 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
 /** [text] cut to [width] pixels. */
 internal fun Font.fit(text: String, width: Int): String =
     if (width(text) <= width) text else plainSubstrByWidth(text, width - width("...")) + "..."
+
+/** The step of an amount of fluid, one more or less is nothing for it. */
+internal fun fluidStep(): Int = if (hasControlDownCompat()) 10_000 else if (hasShiftDownCompat()) 1000 else 100
+
+internal fun ScrollableCountField.stepFluid(up: Boolean) {
+    // From 1 to the round number, not one past it.
+    val from = if (currentValue == 1) 0 else currentValue
+    setCurrentValue(from + if (up) fluidStep() else -fluidStep())
+}
+
+/** Its own scrolling is made for items. */
+internal fun ScrollableCountField.scrollFluid(mouseX: Double, mouseY: Double, scrollY: Double): Boolean {
+    if (!isMouseOver(mouseX, mouseY)) return false
+    stepFluid(scrollY > 0)
+    return true
+}
 
 internal fun click() = Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f))
 

@@ -1,0 +1,7 @@
+{
+  "parent": "nodeworks:block/storage_meter",
+  "textures": {
+    "0": "advanced_nodes:block/advanced_storage_meter",
+    "particle": "advanced_nodes:block/advanced_storage_meter"
+  }
+}

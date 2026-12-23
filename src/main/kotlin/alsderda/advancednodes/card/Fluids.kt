@@ -44,6 +44,9 @@ object FluidRules {
     /** Null when [fluid] has no bucket. */
     fun bucketOf(fluid: Fluid): Item? = fluid.bucket.takeIf { it !== Items.AIR }
 
+    /** An [amount] of buckets as millibuckets of the fluid in them, or back. */
+    fun convert(amount: Int, toFluid: Boolean): Long = if (toFluid) amount.toLong() * BUCKET else (amount.toLong() + BUCKET - 1) / BUCKET
+
     /** What [rule] matches by fluid id, nothing for a rule about items. */
     fun matcher(rule: String, registries: HolderLookup.Provider): (String) -> Boolean {
         // Only the prefix is a rule that isn't finished, it must not stand for every fluid.

@@ -6,6 +6,7 @@ import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.meter.AdvancedMeterMenu
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.stock.StockViewer
@@ -23,7 +24,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "5"
+    private const val VERSION = "6"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -80,6 +81,9 @@ object AnNetwork {
         registrar.toServer(StockActionPayload.TYPE, StockActionPayload.CODEC) { payload, player -> StockViewer.act(player, payload) }
         registrar.toServer(SetCraftingCardPayload.TYPE, SetCraftingCardPayload.CODEC) { payload, player ->
             (player.containerMenu as? CraftingCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings)
+        }
+        registrar.toServer(SetStorageMeterPayload.TYPE, SetStorageMeterPayload.CODEC) { payload, player ->
+            (player.containerMenu as? AdvancedMeterMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings)
         }
         registrar.toServer(SetTransferCardPayload.TYPE, SetTransferCardPayload.CODEC) { payload, player ->
             (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings, payload.channel)

@@ -4,6 +4,7 @@ import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.meter.MeterSettings
 import alsderda.advancednodes.screen.RecipeTagSuggestions
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import alsderda.advancednodes.stock.StockAction
@@ -270,6 +271,23 @@ data class SetTransferCardPayload(val containerId: Int, val settings: TransferSe
                 buf.writeVarInt(p.channel + 1)
             },
             { buf -> SetTransferCardPayload(buf.readVarInt(), TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+// ---- Advanced Storage Meter ---------------------------------------------------
+
+/** C2S: the settings of the Advanced Storage Meter whose screen is [containerId]. */
+data class SetStorageMeterPayload(val containerId: Int, val settings: MeterSettings) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetStorageMeterPayload> = type("storage_meter_settings")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, SetStorageMeterPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                MeterSettings.STREAM_CODEC.encode(buf, p.settings)
+            },
+            { buf -> SetStorageMeterPayload(buf.readVarInt(), MeterSettings.STREAM_CODEC.decode(buf)) },
         )
     }
     override fun type() = TYPE

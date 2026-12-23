@@ -29,6 +29,7 @@ class AnJeiPlugin : IModPlugin {
         })
         registration.addGhostIngredientHandler(InventoryTerminalScreen::class.java, ProcessingTabDrop)
         registration.addGhostIngredientHandler(AdvancedTransferCardScreen::class.java, TransferCardDrop)
+        registration.addGhostIngredientHandler(AdvancedMeterScreen::class.java, MeterDrop)
     }
 }
 
@@ -61,6 +62,22 @@ private object TransferCardDrop : IGhostIngredientHandler<AdvancedTransferCardSc
             override fun accept(ingredient: I) {
                 if (ingredient is ItemStack && !ingredient.isEmpty) gui.drop(ingredient)
                 if (ingredient is FluidStack && !ingredient.isEmpty) gui.drop(ingredient.fluid, ingredient.amount)
+            }
+        })
+    }
+
+    override fun onComplete() = Unit
+}
+
+/** The item or fluid to watch, dragged from JEI into the Advanced Storage Meter's slot. */
+private object MeterDrop : IGhostIngredientHandler<AdvancedMeterScreen> {
+    override fun <I : Any> getTargetsTyped(gui: AdvancedMeterScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
+        if (ingredient.ingredient !is ItemStack && ingredient.ingredient !is FluidStack) return emptyList()
+        return listOf(object : IGhostIngredientHandler.Target<I> {
+            override fun getArea() = gui.targetArea()
+            override fun accept(ingredient: I) {
+                if (ingredient is ItemStack && !ingredient.isEmpty) gui.watch(ingredient)
+                if (ingredient is FluidStack && !ingredient.isEmpty) gui.watch(ingredient.fluid)
             }
         })
     }

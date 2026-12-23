@@ -4,12 +4,14 @@ import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.antenna.AntennaLinks
 import alsderda.advancednodes.card.CardHandlerPos
 import alsderda.advancednodes.card.CraftingCardHandler
+import alsderda.advancednodes.card.FluidRules
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.handler.AnTagRegistry
 import alsderda.advancednodes.handler.TagHandler
 import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.meter.AdvancedMeter
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
@@ -17,6 +19,7 @@ import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
+import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.screen.MultiProcessingHandlerOpenData
@@ -32,6 +35,7 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.material.Fluid
 import java.util.UUID
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
@@ -70,6 +74,11 @@ object AnHooks {
     @JvmStatic
     fun antennaType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
         if (AnBlocks.isAdvancedAntenna(state.block)) AnBlockEntities.ADVANCED_BROADCAST_ANTENNA else type
+
+    /** As [handlerType], for the Storage Meter block entity. */
+    @JvmStatic
+    fun meterType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
+        if (AnBlocks.isAdvancedMeter(state.block)) AnBlockEntities.ADVANCED_STORAGE_METER else type
 
     /** An item put into an Advanced Broadcast Antenna's crystal slot is linked to it, if it can be. */
     @JvmStatic
@@ -199,6 +208,7 @@ object AnHooks {
      *  [diagnosticNames] prepared, once. */
     @JvmStatic
     fun diagnosticDetail(detail: Any?): Any? {
+        diagnosticFluid.get()?.let { fluid -> return if (detail is String) fluidDetail(detail, fluid) else detail }
         val line = pendingDiagnosticLine.get() ?: return detail
         if (detail !is String || !(detail.startsWith(NodeworksTexts.RECIPES) || detail == NodeworksTexts.NOT_BOUND)) return detail
         pendingDiagnosticLine.remove()
@@ -206,7 +216,25 @@ object AnHooks {
     }
 
     @JvmStatic
-    fun diagnosticReset() = pendingDiagnosticLine.remove()
+    fun diagnosticReset() {
+        pendingDiagnosticLine.remove()
+        diagnosticFluid.remove()
+    }
+
+    private val diagnosticFluid = ThreadLocal<Fluid?>()
+
+    /** The Diagnostic Tool is about to describe [block]. */
+    @JvmStatic
+    fun diagnosticMeter(block: Connectable?) = diagnosticFluid.set(AdvancedMeter.fluidOf(block as? BlockEntity))
+
+    /** Nodeworks' lines about a Storage Meter, for one that watches [fluid]. */
+    private fun fluidDetail(detail: String, fluid: Fluid): String = when {
+        detail.startsWith(NodeworksTexts.TARGET) -> NodeworksTexts.TARGET + FluidRules.nameOf(fluid).string
+        detail.startsWith(NodeworksTexts.STORED) -> "$detail mB"
+        detail.startsWith(NodeworksTexts.THRESHOLD) && detail.last().isDigit() -> "$detail mB"
+        detail.startsWith(NodeworksTexts.AUTOCRAFT) -> NodeworksTexts.AUTOCRAFT + "off"
+        else -> detail
+    }
 
     // ---- Processing Sets -----------------------------------------------------
 
