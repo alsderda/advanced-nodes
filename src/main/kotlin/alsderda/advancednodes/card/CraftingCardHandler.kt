@@ -122,7 +122,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
         (level as? ServerLevel)?.let { NetworkDiscovery.discoverNetwork(it, node.blockPos) }
 
     /** Its own position only stands for the machine. */
-    override fun isPaused(level: ServerLevel): Boolean = NetworkDiscovery.isPaused(level, node.blockPos)
+    override fun isPaused(level: ServerLevel): Boolean = NetworkDiscovery.isCutOff(level, node.blockPos)
 
     override fun refreshDerived() {
         val level = level as? ServerLevel ?: return

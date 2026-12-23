@@ -34,5 +34,5 @@ settings in Nodeworks' server config, `storageCheckIntervalTicks` and
 `storageCheckIntervalTerminalOpenTicks`.
 
 If the chunk of the <ItemLink id="network_controller" /> unloads, the parts of the network that
-are still loaded pause until it is back. Opening a terminal there wakes that part for a minute, and
-a craft you order there is finished.
+are still loaded pause until it is back. You can still put items in and take them out at an
+Inventory Terminal there, but nothing moves by itself and nothing can be crafted.

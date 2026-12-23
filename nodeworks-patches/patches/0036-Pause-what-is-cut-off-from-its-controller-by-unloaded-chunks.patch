@@ -5,89 +5,78 @@ Subject: [PATCH] Pause what is cut off from its controller by unloaded chunks
 
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/TerminalBlock.kt b/common/src/main/kotlin/damien/nodeworks/block/TerminalBlock.kt
-index 95bbfabd023b4da5f165fe970df1834f583a66ce..c5bf7402e15043c6fe9aa26eda9133d257c80180 100644
+index 95bbfabd023b4da5f165fe970df1834f583a66ce..9ba9f2f8c5edefa4263dcfe69bfc45fa0c508ea4 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/TerminalBlock.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/TerminalBlock.kt
-@@ -91,10 +91,11 @@ class TerminalBlock(properties: Properties) : BaseEntityBlock(properties), Wrenc
-         // Null controller means no controller in the subgraph or a multi-controller
-         // conflict, scripts can't run and the sidebar would be empty either way.
-         val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(serverLevel, startPos)
--        if (snapshot.controller == null) {
-+        if (snapshot.controller == null && !snapshot.isCutOff) {
-             player.sendSystemMessage(Component.translatable("message.nodeworks.terminal_controller_conflict"))
-             return InteractionResult.SUCCESS
-         }
-+        snapshot.usedByPlayer(serverLevel)
- 
-         // 1.0 scoping decision: only one player can edit a terminal at a time.
-         // Skips the headache of real-time collaborative editing (OT/CRDT, cursor
-@@ -170,6 +171,7 @@ class TerminalBlock(properties: Properties) : BaseEntityBlock(properties), Wrenc
+@@ -170,6 +170,7 @@ class TerminalBlock(properties: Properties) : BaseEntityBlock(properties), Wrenc
          terminal.lastRedstoneSignal = signal
          if (prev < 0) return  // first call since BE load, just capture the baseline
          if (prev == 0 && signal > 0) {
-+            if (damien.nodeworks.network.NetworkDiscovery.isPaused(level, terminal.getNetworkStartPos() ?: pos)) return
++            if (damien.nodeworks.network.NetworkDiscovery.isCutOff(level, terminal.getNetworkStartPos() ?: pos)) return
              if (PlatformServices.modState.isScriptRunning(level, pos)) {
                  PlatformServices.modState.stopScript(level, pos)
              } else if (terminal.scriptText.isNotBlank()) {
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
-index 32d9ab61ae750fddec1d72ee78bdab2eccba045b..18756c366f251268b2055bb56d3ec13002289cb9 100644
+index 32d9ab61ae750fddec1d72ee78bdab2eccba045b..f0f7ad6efd94844f5920c0365633b373abf5f43e 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
 @@ -221,6 +221,7 @@ class BreakerBlockEntity(
          val effective = filterRule.ifEmpty { "*" }
          val blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.block).toString()
          if (!damien.nodeworks.script.CardHandle.matchesFilter(blockId, effective)) return
-+        if (damien.nodeworks.network.NetworkDiscovery.isPaused(level, worldPosition)) return
++        if (damien.nodeworks.network.NetworkDiscovery.isCutOff(level, worldPosition)) return
          startBreak(level, handler = null)
      }
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
-index 734af6d78d27753da4e306823aefd8aa9f1e8052..21b41355e778dc829b0463649fcfe4620ff5452a 100644
+index 734af6d78d27753da4e306823aefd8aa9f1e8052..84ab88ec6d9b06f8b5beb57bfb5be83f50675a22 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
 @@ -162,6 +162,7 @@ class CraftRequesterBlockEntity(
              // Each on its own tick, so many on one signal don't all plan at once.
              && (tick + worldPosition.hashCode()) % ATTEMPT_SPREAD_TICKS == 0L
              && !target.isEmpty
-+            && !damien.nodeworks.network.NetworkDiscovery.isPaused(level, worldPosition)
++            && !damien.nodeworks.network.NetworkDiscovery.isCutOff(level, worldPosition)
          ) {
              submitCraft(level)
              lastJobAttemptTick = tick
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
-index 5a87c718305a9686b24a4ef7ed88c59d1439cf85..231124f90ee45fa6844e370e67bee8a8c6a7418d 100644
+index 5a87c718305a9686b24a4ef7ed88c59d1439cf85..c3b6962694fce9cd734dee0de4dccd6b2c3e3c04 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
-@@ -195,8 +195,20 @@ class CraftingCoreBlockEntity(
+@@ -195,8 +195,11 @@ class CraftingCoreBlockEntity(
              recalcRequested = false
              recalculateCapacity()
          }
 +        val drains = level.gameTime % IDLE_DRAIN_TICKS == 0L
 +        // A plan just waits where it is, with everything it holds.
-+        if ((drains || !scheduler.isIdle) && waitsForController(level)) return
++        if ((drains || !scheduler.isIdle) && damien.nodeworks.network.NetworkDiscovery.isCutOff(level, worldPosition)) return
          scheduler.tick(level.gameTime)
 -        if (level.gameTime % IDLE_DRAIN_TICKS == 0L) drainIdleBuffer(level)
 +        if (drains) drainIdleBuffer(level)
-+    }
-+
-+    private fun waitsForController(level: ServerLevel): Boolean {
-+        val network = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, worldPosition)
-+        // Also one that is still queued, so those before it get out of its way.
-+        if (network.isCutOff && (scheduler.currentPlan?.orderedWhileCutOff == true || scheduler.queuedPlans.any { it.orderedWhileCutOff })) {
-+            network.usedByPlayer(level)
-+        }
-+        return network.isPaused(level)
      }
  
      /** Items in the buffer with no plan left to deliver them, a job's over-capacity holds
+@@ -805,8 +808,9 @@ class CraftingCoreBlockEntity(
+         // flips this false, which swaps every cluster block to its plain model.
+         drivenBy = resolveDriver(rivals)
+         val serverLevel = level as? ServerLevel
++        // One that is only out of reach doesn't take a waiting plan its buffer.
+         val hasController = networkId != null && serverLevel != null &&
+-            damien.nodeworks.network.NetworkDiscovery.discoverNetwork(serverLevel, worldPosition).hasController
++            damien.nodeworks.network.NetworkDiscovery.discoverNetwork(serverLevel, worldPosition).let { it.hasController || it.isCutOff }
+         val capacityBefore = bufferCapacity
+         isFormed = drivenBy == null && bufferCount > 0 && hasController
+         coProcessorCount = coProcessors
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
-index c613114aeaa76ea842acfc92f36446ba566aab2e..580a1e62e82f92b1daf47efc3e5f870e86931d66 100644
+index c613114aeaa76ea842acfc92f36446ba566aab2e..f5f3311b40fe61eabe39c9753539eefea607dd41 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
 @@ -304,6 +304,7 @@ class ExportChestBlockEntity(
          tickCounter++
          if (tickCounter < tickInterval) return
          tickCounter = 0
-+        if (damien.nodeworks.network.NetworkDiscovery.isPaused(level, worldPosition)) return
++        if (damien.nodeworks.network.NetworkDiscovery.isCutOff(level, worldPosition)) return
  
          if (redstoneMode != REDSTONE_IGNORED) {
              val powered = level.hasNeighborSignal(worldPosition)
@@ -101,14 +90,14 @@ index c613114aeaa76ea842acfc92f36446ba566aab2e..580a1e62e82f92b1daf47efc3e5f870e
          cache?.adoptEntryIfUnloaded(worldPosition)
          val working = pulledLastRun
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt
-index 19852a5666151f071c863e042feb0fcdd43793dd..dccd3f419883d3953a7aca41ffabe8969441deff 100644
+index 19852a5666151f071c863e042feb0fcdd43793dd..425dfacd4fb5e11c74a8583ad0b151e396f25e5f 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt
 @@ -176,6 +176,7 @@ class ImportChestBlockEntity(
          tickCounter++
          if (tickCounter < tickInterval) return
          tickCounter = 0
-+        if (damien.nodeworks.network.NetworkDiscovery.isPaused(level, worldPosition)) return
++        if (damien.nodeworks.network.NetworkDiscovery.isCutOff(level, worldPosition)) return
  
          if (redstoneMode != REDSTONE_IGNORED) {
              val powered = level.hasNeighborSignal(worldPosition)
@@ -122,7 +111,7 @@ index 19852a5666151f071c863e042feb0fcdd43793dd..dccd3f419883d3953a7aca41ffabe896
          val cursor = if (roundRobin) roundRobinCursor else null
          var changed = false
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
-index 8d30cce0fb3d8fa98c1fb8cfbaf29afdac33aa76..4af9605696aa22c0cdc058cfafa6eed301b2412f 100644
+index 8d30cce0fb3d8fa98c1fb8cfbaf29afdac33aa76..61b62bf02879a9facd0ef2196472754ca1026f64 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 @@ -409,7 +409,7 @@ open class NodeBlockEntity(
@@ -130,7 +119,7 @@ index 8d30cce0fb3d8fa98c1fb8cfbaf29afdac33aa76..4af9605696aa22c0cdc058cfafa6eed3
          transferLastTick = level.gameTime
          if (!hasTransferCards) return Int.MAX_VALUE
 -        if (networkId == null) return NO_NETWORK_RECHECK_TICKS
-+        if (networkId == null || damien.nodeworks.network.NetworkDiscovery.isPaused(level, worldPosition)) return NO_NETWORK_RECHECK_TICKS
++        if (networkId == null || damien.nodeworks.network.NetworkDiscovery.isCutOff(level, worldPosition)) return NO_NETWORK_RECHECK_TICKS
          var nextDue = Int.MAX_VALUE
          for (slot in 0 until TOTAL_SLOTS) {
              val config = transferConfigs[slot] ?: continue
@@ -144,14 +133,14 @@ index 8d30cce0fb3d8fa98c1fb8cfbaf29afdac33aa76..4af9605696aa22c0cdc058cfafa6eed3
          // Any Storage Card facing the same inventory as this card, on this Node's face or
          // another Node's, is neither source nor sink. A chest can then carry a Storage
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
-index 4a769ef17bbaae55730c0de72773d2b320fea005..001be10c89388cef7761640dd6e4d4aa34151328 100644
+index 4a769ef17bbaae55730c0de72773d2b320fea005..0d451290b937376a3eb4f1b9711a5c01560e54fa 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
 @@ -180,6 +180,7 @@ class PlacerBlockEntity(
          val targetState = level.getBlockState(target)
          if (!targetState.isAir && !targetState.canBeReplaced()) return
          lastAttemptTick = level.gameTime
-+        if (damien.nodeworks.network.NetworkDiscovery.isPaused(level, worldPosition)) return
++        if (damien.nodeworks.network.NetworkDiscovery.isCutOff(level, worldPosition)) return
          tryAutoPlace(level)
      }
  
@@ -165,22 +154,22 @@ index 4a769ef17bbaae55730c0de72773d2b320fea005..001be10c89388cef7761640dd6e4d4aa
              // at 1 by the maxCount above, but a slot might have yielded a
              // larger atomic batch on some loaders.
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
-index 6716a46a070efd4e3e2f5acc52cdf3c724a6f40e..6d274d98c77264529eb8dace2690e71ea7b21844 100644
+index 6716a46a070efd4e3e2f5acc52cdf3c724a6f40e..c48f61b68d1ffcd7fc3fdab2af10b1ab443ac755 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
 @@ -47,6 +47,10 @@ open class ProcessingHandlerBlockEntity(
  
      constructor(pos: BlockPos, state: BlockState) : this(ModBlockEntities.PROCESSING_HANDLER, pos, state)
  
-+    /** Whether the network it takes crafts from waits, see [damien.nodeworks.network.NetworkSnapshot.isPaused]. */
++    /** Whether the network it takes crafts from waits, see [damien.nodeworks.network.NetworkSnapshot.isCutOff]. */
 +    open fun isPaused(level: net.minecraft.server.level.ServerLevel): Boolean =
-+        damien.nodeworks.network.NetworkDiscovery.isPaused(level, blockPos)
++        damien.nodeworks.network.NetworkDiscovery.isCutOff(level, blockPos)
 +
      private val connections = LinkedHashSet<BlockPos>()
      override var blockDestroyed: Boolean = false
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
-index 1928e01e35165700ba1ef88779311dec88ebfb02..8ea43ff992887efc300dd317b976f89f20618c23 100644
+index 1928e01e35165700ba1ef88779311dec88ebfb02..e4a9bee871315f13aa4ee404aeab65a69c558fa6 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
 @@ -197,6 +197,9 @@ class StorageMeterBlockEntity(
@@ -188,7 +177,7 @@ index 1928e01e35165700ba1ef88779311dec88ebfb02..8ea43ff992887efc300dd317b976f89f
          }
  
 +        // Keeps what it last showed, also as redstone, until it can see the whole network again.
-+        if (NetworkDiscovery.isPaused(level, worldPosition)) return
++        if (NetworkDiscovery.isCutOff(level, worldPosition)) return
 +
          // Each meter on its own tick, so many don't all look at once.
          if ((tick + worldPosition.hashCode()) % COUNT_INTERVAL_TICKS == 0L) updateCount(level, tick)
@@ -204,14 +193,14 @@ index 1928e01e35165700ba1ef88779311dec88ebfb02..8ea43ff992887efc300dd317b976f89f
              damien.nodeworks.script.NetworkInventoryCache.getOrCreate(level, worldPosition)
                  .variantCount(channel, itemId, target.componentsPatch)
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
-index 1cd9ec7f9fd5ac0098b1857ab4a0b5df39554387..d730f99f7b958c311880264b99978e3f170618f6 100644
+index 1cd9ec7f9fd5ac0098b1857ab4a0b5df39554387..e39420c0f5ac74801b0d9a297d720aaa6a713bb1 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
 @@ -423,6 +423,7 @@ class UserBlockEntity(
          if (redstoneMode == REDSTONE_IGNORED) return
          if (level.gameTime - lastUseTick < USE_COOLDOWN_TICKS) return
          if (!redstoneAllows(level)) return
-+        if (damien.nodeworks.network.NetworkDiscovery.isPaused(level, worldPosition)) return
++        if (damien.nodeworks.network.NetworkDiscovery.isCutOff(level, worldPosition)) return
          when (mode) {
              UseMode.INSTANT -> tryUse(level)
              UseMode.HOLD -> tryStartHold(level)
@@ -224,93 +213,66 @@ index 1cd9ec7f9fd5ac0098b1857ab4a0b5df39554387..d730f99f7b958c311880264b99978e3f
                  return stack
              }
          }
-diff --git a/common/src/main/kotlin/damien/nodeworks/network/ControllerRequired.kt b/common/src/main/kotlin/damien/nodeworks/network/ControllerRequired.kt
-index 1a80108b44cfc7435359698f679e594ef1de59ee..0a8bb1b06848ced7152bf242dab3d8a8e2eb9743 100644
---- a/common/src/main/kotlin/damien/nodeworks/network/ControllerRequired.kt
-+++ b/common/src/main/kotlin/damien/nodeworks/network/ControllerRequired.kt
-@@ -16,7 +16,10 @@ object ControllerRequired {
-      *  and returns false, and the caller should do nothing further. */
-     fun check(level: ServerLevel, pos: BlockPos, player: Player): Boolean {
-         val snapshot = NetworkDiscovery.discoverNetwork(level, pos)
--        if (snapshot.hasController) return true
-+        if (snapshot.hasController) {
-+            snapshot.usedByPlayer(level)
-+            return true
-+        }
-         player.sendSystemMessage(Component.translatable("message.nodeworks.terminal_controller_conflict"))
-         return false
-     }
 diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-index 4ab274f9e6f0f048f196cb4dbd37c1212e742239..a4b29666874642a7e2f875eeca73219095247ee9 100644
+index 4ab274f9e6f0f048f196cb4dbd37c1212e742239..62e0cfdbd214ef3cd388970b0f47d23030d8b81a 100644
 --- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-@@ -48,6 +48,9 @@ object NetworkDiscovery {
-     /** Walks nobody asked for in this long are forgotten. */
-     private const val FORGET_TICKS = 1200L
- 
-+    /** Ticks a paused part works on after a player last used it, see [NetworkSnapshot.isPaused]. */
-+    internal const val AWAKE_TICKS = 1200L
-+
-     private val logger = org.slf4j.LoggerFactory.getLogger("nodeworks-network")
- 
-     /** One number for every network of the server: working out which networks a change
-@@ -100,6 +103,12 @@ object NetworkDiscovery {
+@@ -100,6 +100,9 @@ object NetworkDiscovery {
          revision.incrementAndGet()
      }
  
-+    /** Whether what works on its own at [pos] should wait, see [NetworkSnapshot.isPaused]. */
-+    fun isPaused(level: ServerLevel, pos: BlockPos): Boolean = discoverNetwork(level, pos).isPaused(level)
-+
-+    /** A player uses the network at [pos], see [NetworkSnapshot.isPaused]. */
-+    fun usedByPlayer(level: ServerLevel, pos: BlockPos) = discoverNetwork(level, pos).usedByPlayer(level)
++    /** Whether what works on its own at [pos] should wait, see [NetworkSnapshot.isCutOff]. */
++    fun isCutOff(level: ServerLevel, pos: BlockPos): Boolean = discoverNetwork(level, pos).isCutOff
 +
      /** Forgets every network, for a server that stops. */
      fun clear() {
          walks.clear()
-@@ -164,6 +173,13 @@ object NetworkDiscovery {
+@@ -164,6 +167,8 @@ object NetworkDiscovery {
          val before = revision.get()
          val (walked, found) = walk(level, startPos, id)
          val snapshot = previous?.snapshot?.takeIf { it == found } ?: found
 +        // The lowest block tells the parts of one network apart.
 +        snapshot.cutOffPart = if (snapshot.isCutOff) walked.members.minBy { it.asLong() } else null
-+        // A change doesn't put a part back to sleep. Copied, as every part of it has its own.
-+        if (snapshot.isCutOff) {
-+            val earlier = walks[level.dimension() to id].orEmpty().filter { it.walked.start in walked.members || startPos in it.walked.members }
-+            for (part in earlier + listOfNotNull(previous)) if (part.snapshot.isCutOff) snapshot.lastUse = maxOf(snapshot.lastUse, part.snapshot.lastUse)
-+        }
          // Inside another network's walk the antennas already being followed are left out.
          if (activeProviderWalks.get().isNotEmpty()) return walked to snapshot
  
-@@ -582,6 +598,27 @@ data class NetworkSnapshot(
-         get() = controller != null ||
-             (anchorId != null && !NetworkIds.isNodeAnchor(anchorId) && anchorId !in microAnchorIds)
- 
-+    /** A part of a network whose controller is out of reach in an unloaded chunk. Its blocks
-+     *  still carry the controller's id, and so may other parts and the main network. */
-+    val isCutOff: Boolean get() = controller == null && hasController
+@@ -568,19 +573,25 @@ data class NetworkSnapshot(
+     val controller: ControllerSnapshot? = null,
+     /** Id lent by a micro or Node anchor when there is no controller. */
+     val anchorId: UUID? = null,
+-    /** Micro anchors this walk visited, see [hasController]. */
++    /** Micro anchors this walk visited, see [isCutOff]. */
+     val microAnchorIds: Set<UUID> = emptySet(),
+ ) {
+     /** Scripting, autocrafting and the world-acting devices need this. Storage,
+-     *  terminals and item movement only need [networkId].
++     *  terminals and item movement only need [networkId]. */
++    val hasController: Boolean get() = controller != null
++
++    /** A part of a network whose controller is out of reach, mostly in an unloaded chunk. Its
++     *  blocks still carry the controller's id, and so may other parts and the main network.
++     *  It can't see most of its network, so everything that works on its own waits there, also
++     *  what a network that never had a controller does.
+      *
+-     *  The walk only covers loaded chunks, so a controller it did not reach may still
+-     *  be there. The id the caller carries settles it: propagation lends a Node anchor
+-     *  id or a micro anchor id only when it found no controller, so an id of neither
+-     *  shape came from a controller, loaded or not. */
+-    val hasController: Boolean
+-        get() = controller != null ||
+-            (anchorId != null && !NetworkIds.isNodeAnchor(anchorId) && anchorId !in microAnchorIds)
++     *  Told by the id: propagation lends a Node anchor id or a micro anchor id only when it
++     *  found no controller, so an id of neither shape came from one. */
++    val isCutOff: Boolean
++        get() = controller == null && anchorId != null && !NetworkIds.isNodeAnchor(anchorId) && anchorId !in microAnchorIds
 +
 +    /** Tells a cut off part from the others with its id. Null when this is no such part. */
 +    internal var cutOffPart: BlockPos? = null
-+
-+    /** When a player last used this part, see [usedByPlayer]. */
-+    internal var lastUse = Long.MIN_VALUE
-+
-+    /** Whether everything on this network that works on its own should wait. A cut off part
-+     *  can't see most of its network, so it does nothing until its controller is back or a
-+     *  player uses it. */
-+    fun isPaused(level: ServerLevel): Boolean =
-+        isCutOff && (lastUse == Long.MIN_VALUE || level.gameTime - lastUse !in 0L..NetworkDiscovery.AWAKE_TICKS)
-+
-+    /** A player does something with this network, or waits for something it does for them. */
-+    fun usedByPlayer(level: ServerLevel) {
-+        lastUse = level.gameTime
-+    }
-+
+ 
      /** Which parts of the network differ in [other], for the log. */
      internal fun differenceTo(other: NetworkSnapshot): String = buildList {
-         fun <T> compare(what: String, mine: List<T>, theirs: List<T>, pos: (T) -> BlockPos) {
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-index 19a5552797f0c4ec6951b14d92d59b64ca539a1f..90eba335ffc18e7155ec006035d8654262e02327 100644
+index 19a5552797f0c4ec6951b14d92d59b64ca539a1f..aa059bfcd67f177b84d46675cd2f9509f4cdda58 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 @@ -1581,7 +1581,7 @@ class InventoryTerminalMenu(
@@ -322,17 +284,7 @@ index 19a5552797f0c4ec6951b14d92d59b64ca539a1f..90eba335ffc18e7155ec006035d86542
          }
          return merged
      }
-@@ -2218,6 +2218,9 @@ class InventoryTerminalMenu(
- 
-     override fun broadcastChanges() {
-         cache?.markViewed()
-+        val lvl = serverLevel
-+        val entry = source?.entryPoint
-+        if (lvl != null && entry != null) NetworkDiscovery.usedByPlayer(lvl, entry)
-         if (batchCrafting) return
-         refreshNetwork()
-         if (!inSlotsChanged) pendingCraft?.let { pending ->
-@@ -2280,8 +2283,8 @@ class InventoryTerminalMenu(
+@@ -2280,8 +2280,8 @@ class InventoryTerminalMenu(
          val c = cache
          // Reservations follow the stock. Items a finished craft set aside may already
          // have left storage through the crafting grid or anyone else, and the pinned
@@ -357,20 +309,22 @@ index 100cd40efd04dfedda2f35f9822b3706464bc834..07c5b721aeb5ed97eb63a65f3b6482e0
  
          val identifier = BuiltInRegistries.ITEM.getKey(target.item).toString()
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
-index 2a9fd863794dd6daddb38387331a8b73b7e087c7..d976eb771161dc0cf03e34df556b91b10796600e 100644
+index 2a9fd863794dd6daddb38387331a8b73b7e087c7..e1a28a2a2c3297851e8ce41e0de24487456d4ea8 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
-@@ -270,7 +270,7 @@ object CraftingHelper {
-         cpu.craftTreeSnapshot = tree
-         val pending = PendingHandlerJob()
-         var planWithSubmitter = plan
--        if (submitterUuid != null) planWithSubmitter = planWithSubmitter.copy(submitterUuid = submitterUuid)
-+        if (submitterUuid != null) planWithSubmitter = planWithSubmitter.copy(submitterUuid = submitterUuid, orderedWhileCutOff = snapshot.isCutOff)
-         if (requesterPos != null) planWithSubmitter = planWithSubmitter.copy(requester = requesterPos)
-         cpu.submitCraft(planWithSubmitter, level.gameTime) { success ->
-             pending.complete(success)
+@@ -226,6 +226,10 @@ object CraftingHelper {
+             lastFailReason = "Craft count must be positive"
+             return null
+         }
++        if (!snapshot.hasController) {
++            lastFailReason = "No Network Controller within reach, cannot autocraft"
++            return null
++        }
+ 
+         var amount = count
+         var stock: CraftTreeBuilder.StockSource = CraftTreeBuilder.StockSource.Storage
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/MonitorUpdateHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/MonitorUpdateHelper.kt
-index 09ca1ac6e10e911ce5ba10fcf77de95279d517cb..7e1d0554cee9227dfcee6d93727a91cf9d285e0f 100644
+index 09ca1ac6e10e911ce5ba10fcf77de95279d517cb..f97128ddde559be4e7e20499ff7f26fbe7a50ec4 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/MonitorUpdateHelper.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/MonitorUpdateHelper.kt
 @@ -3,7 +3,6 @@ package damien.nodeworks.script
@@ -412,7 +366,7 @@ index 09ca1ac6e10e911ce5ba10fcf77de95279d517cb..7e1d0554cee9227dfcee6d93727a91cf
 -                entries.add(entry)
 -                uniqueNetIds.add(nid)
 -            }
-+            if (nid != null && damien.nodeworks.network.NetworkDiscovery.isPaused(level, pos)) continue
++            if (nid != null && damien.nodeworks.network.NetworkDiscovery.isCutOff(level, pos)) continue
 +            if (nid == null) orphans.add(entry) else entries.add(entry)
          }
  
@@ -555,7 +509,7 @@ index c11ce333dd8328fc770359b3b8824ee7c61691a3..ed88169f669f4225ba1aa460834cf2e2
          }
          return false
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
-index f646795861db9708cfb036bef8949cf7d11b0612..17604ed90aa03d2c45dc337c8a8f419a212692bd 100644
+index f646795861db9708cfb036bef8949cf7d11b0612..9f0052a9611efb774cb17c7ec7c077a8b182d818 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
 @@ -299,10 +299,15 @@ class ScriptEngine(
@@ -576,12 +530,23 @@ index f646795861db9708cfb036bef8949cf7d11b0612..17604ed90aa03d2c45dc337c8a8f419a
  
      // Rate-limited ops (print, error-log, place, redstone:set, var:set,
      // item-move calls, items-moved budget) all live on [NetworkRateLimits]
-@@ -615,6 +620,8 @@ class ScriptEngine(
+@@ -371,6 +376,10 @@ class ScriptEngine(
+ 
+         // Discover network
+         networkSnapshot = NetworkDiscovery.discoverNetwork(level, networkEntryNode)
++        if (!currentNetworkSnapshot().hasController) {
++            logCallback("Network disconnected, no controller reachable.", true)
++            return false
++        }
+         inventoryCache = NetworkInventoryCache.getOrCreate(level, networkEntryNode)
+ 
+         // Create sandboxed globals
+@@ -615,6 +624,8 @@ class ScriptEngine(
          || observerCallbacks.isNotEmpty()
          || routeTable?.hasRoutes() == true
  
-+    /** See [damien.nodeworks.network.NetworkSnapshot.isPaused]. */
-+    fun isPaused(): Boolean = NetworkDiscovery.isPaused(level, networkEntryNode)
++    /** See [damien.nodeworks.network.NetworkSnapshot.isCutOff]. */
++    fun isPaused(): Boolean = NetworkDiscovery.isCutOff(level, networkEntryNode)
  
      /** Called each server tick. Runs scheduler callbacks and pollers, deferring
       *  remaining work to the next tick when [tickDeadlineNs] is reached.
@@ -651,63 +616,22 @@ index 335065b2ab843b7f5103f0f187b4cbc22e2f1dbc..a767ed6da81b574a6f0c0a3d718c99c2
          }
          completionListeners.remove(plan)?.invoke(false)
      }
-diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt
-index 847d3749b700a9700f74d3e3adaad83541950c65..a271fc42f0cf635c80b9a228730d0c096a933825 100644
---- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt
-+++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt
-@@ -33,6 +33,9 @@ data class CraftPlan(
-     val requester: net.minecraft.core.BlockPos? = null,
-     /** Display name including the requested tier, also available after a reload. */
-     val rootItemName: String = rootItemId,
-+    /** A player ordered it while the controller was out of reach. It is finished rather than
-+     *  paused, see [damien.nodeworks.network.NetworkSnapshot.isPaused]. */
-+    val orderedWhileCutOff: Boolean = false,
- ) {
-     /** O(1) lookup by op id. Built once. */
-     private val byId: Map<Int, Operation> = ops.associateBy { it.id }
-@@ -60,6 +63,7 @@ data class CraftPlan(
-         submitterUuid?.let { tag.putString("submitter", it.toString()) }
-         if (omitDeliver) tag.putBoolean("omitDeliver", true)
-         requester?.let { tag.putLong("requester", it.asLong()) }
-+        if (orderedWhileCutOff) tag.putBoolean("orderedWhileCutOff", true)
-     }
- 
-     companion object {
-@@ -78,7 +82,8 @@ data class CraftPlan(
-             val omitDeliver = tag.getBooleanOr("omitDeliver", false)
-             val requester = tag.getLong("requester").orElse(null)?.let { net.minecraft.core.BlockPos.of(it) }
-             val rootItemName = tag.getStringOr("rootItemName", rootItemId)
--            return CraftPlan(rootItemId, rootCount, ops, terms, submitter, omitDeliver, requester, rootItemName)
-+            val orderedWhileCutOff = tag.getBooleanOr("orderedWhileCutOff", false)
-+            return CraftPlan(rootItemId, rootCount, ops, terms, submitter, omitDeliver, requester, rootItemName, orderedWhileCutOff)
-         }
-     }
- }
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/network/NeoForgeTerminalPackets.kt b/neoforge/src/main/kotlin/damien/nodeworks/network/NeoForgeTerminalPackets.kt
-index b908faaa7ab15c9c7fd7bee8501d08923e540f9d..578bbf9d9fc530a2d01f7b0e33b7135a0179740f 100644
+index b908faaa7ab15c9c7fd7bee8501d08923e540f9d..b0bebba3e8728e91a5ca613a61287e4989a8cce5 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/network/NeoForgeTerminalPackets.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/network/NeoForgeTerminalPackets.kt
-@@ -161,6 +161,8 @@ object NeoForgeTerminalPackets {
-             val player = context.player()
-             if (!inReach(player, payload.terminalPos)) return@enqueueWork
-             val level = player.level() as? ServerLevel ?: return@enqueueWork
-+            val terminal = level.getBlockEntity(payload.terminalPos) as? TerminalBlockEntity
-+            NetworkDiscovery.usedByPlayer(level, terminal?.getNetworkStartPos() ?: payload.terminalPos)
-             startEngine(level, payload.terminalPos)
-         }
-     }
-@@ -291,6 +293,10 @@ object NeoForgeTerminalPackets {
+@@ -291,6 +291,10 @@ object NeoForgeTerminalPackets {
              val terminal = level.getBlockEntity(pos) as? TerminalBlockEntity ?: continue
              if (!terminal.autoRun || terminal.scriptText.isBlank()) continue
              if (activeEngines.containsKey(gp)) continue
-+            if (NetworkDiscovery.isPaused(level, terminal.getNetworkStartPos() ?: pos)) {
++            if (NetworkDiscovery.isCutOff(level, terminal.getNetworkStartPos() ?: pos)) {
 +                pendingAutoRun.add(gp)
 +                continue
 +            }
              if (startEngine(level, pos)) logger.info("[Terminal {}] Auto-run started", pos)
          }
      }
-@@ -359,6 +365,7 @@ object NeoForgeTerminalPackets {
+@@ -359,6 +363,7 @@ object NeoForgeTerminalPackets {
                  toRemove.add(gp)
                  continue
              }

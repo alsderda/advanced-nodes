@@ -162,7 +162,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         val starts = next == 0 || next >= entries.size
         if (starts && now < nextRoundAt) return
         val snapshot = NetworkDiscovery.discoverNetwork(level, worldPosition)
-        if (snapshot.isPaused(level)) return
+        if (snapshot.isCutOff) return
         val plans = plans(level, snapshot)
         running = count(level, plans)
         if (starts) {

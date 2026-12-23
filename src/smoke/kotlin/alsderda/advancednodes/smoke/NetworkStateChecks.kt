@@ -188,47 +188,35 @@ internal object NetworkStateChecks {
         check("both ends are one network", at(near) === at(farChest) && at(near).storageCards.size == 2) { at(farChest) }
         check("with one count", stored(farChest) == 30L && stored(near) == 30L)
 
+        fun cpu() = level.getBlockEntity(farCpu) as CraftingCoreBlockEntity
+        barrel(farNode).setItem(5, ItemStack(LiveNetwork.LOG))
+        check("a craft starts", CraftingHelper.craft("minecraft:oak_planks", 4, level, at(farChest)) != null) { CraftingHelper.lastFailReason }
         val nearChunks = chunks.first..(chunks.first + 3)
         load(chunks.first..(chunks.last - 3), false)
+        // Every walk touches the chunks it goes through, and one per tick would keep them loaded.
+        NetworkDiscovery.recheckTicks = NetworkDiscovery.RECHECK_TICKS
         check("the controller unloads", eventually { !level.isLoaded(near) } && works(farChest))
+        NetworkDiscovery.recheckTicks = 1
         net.run(5)
-        check("the far end knows that it is cut off", at(farChest).let { it.isCutOff && it.isPaused(level) && it.storageCards.size == 1 }) { at(farChest) }
+        check("the far end knows that it is cut off", at(farChest).let { it.isCutOff && !it.hasController && it.storageCards.size == 1 }) { at(farChest) }
         check("and counts only its own storage", stored(farChest) == 20L) { stored(farChest) }
         chest().setItem(0, ItemStack(Items.DIRT, 8))
         net.run(100)
         check("nothing works on its own there", chest().count(Items.DIRT) == 8)
-        at(farChest).usedByPlayer(level)
-        check("until a player uses it", net.runUntil(60) { chest().isEmpty } && barrel(farNode).count(Items.DIRT) == 8) {
-            "${chest().count(Items.DIRT)} in the chest, ${barrel(farNode).count(Items.DIRT)} stored, paused ${at(farChest).isPaused(level)}, ${at(farChest)}"
-        }
-        net.run(1210)
-        chest().setItem(0, ItemStack(Items.DIRT, 8))
-        net.run(100)
-        check("it pauses again a minute later", chest().count(Items.DIRT) == 8)
-
-        fun cpu() = level.getBlockEntity(farCpu) as CraftingCoreBlockEntity
-        fun order(player: UUID?) {
-            barrel(farNode).setItem(5, ItemStack(LiveNetwork.LOG))
-            val craft = CraftingHelper.craft("minecraft:oak_planks", 4, level, at(farChest), submitterUuid = player)
-            check("a craft starts there", craft != null) { CraftingHelper.lastFailReason }
-        }
-        order(UUID(0, 1))
-        net.run(50)
+        fun order() = CraftingHelper.craft("minecraft:oak_planks", 12, level, at(farChest), submitterUuid = UUID(0, 1))
+        check("a craft a player orders there is refused", order() == null && "Controller" in CraftingHelper.lastFailReason.orEmpty()) { CraftingHelper.lastFailReason }
+        check("a script doesn't start there", !ScriptEngine(level, farNode, farNode) { _, _ -> }.start(mapOf("main" to "local a = 1")))
+        net.run(1000)
         net.reload(farCpu)
-        // This CPU needs longer for it than a player's visit keeps the part awake.
-        check("a player's craft is finished, also when its CPU loads anew", net.runUntil(3000) { !cpu().isCrafting } && barrel(farNode).count(LiveNetwork.PLANKS) == 4)
-        net.run(1210)
-        check("and then it pauses", at(farChest).isPaused(level))
-        order(null)
         net.run(2000)
-        check("a craft nobody waits for pauses", cpu().isCrafting && barrel(farNode).count(LiveNetwork.PLANKS) == 4)
+        check("a craft from before waits, also when its CPU loads anew", cpu().isCrafting && barrel(farNode).count(LiveNetwork.PLANKS) == 0) { "${cpu().isCrafting}, ${barrel(farNode).count(LiveNetwork.PLANKS)}" }
 
         load(chunks, true)
         check("the connection comes back", works(near) && works(farChest) && net.runUntil(1200) { at(farChest).controller != null })
         check("and it goes on by itself", net.runUntil(100) { chest().isEmpty })
         check("both ends count as one again", net.runUntil(20) { stored(farChest) == 30L } && at(near) === at(farChest)) { stored(farChest) }
 
-        check("and the craft", net.runUntil(3000) { !cpu().isCrafting } && barrel(farNode).count(LiveNetwork.PLANKS) == 8)
+        check("and the craft", net.runUntil(3000) { !cpu().isCrafting } && barrel(farNode).count(LiveNetwork.PLANKS) == 4) { barrel(farNode).count(LiveNetwork.PLANKS) }
 
         // Now only the middle goes, with both ends at work.
         val whole = ScriptEngine(level, farNode, farNode) { _, _ -> }
@@ -239,14 +227,10 @@ internal object NetworkStateChecks {
         for (x in ends) load(x..x, true)
         check("the middle unloads", eventually { !level.isLoaded(near.east(LENGTH / 2)) } && works(near) && works(farChest))
         net.run(5)
-        check("the ends are apart", at(near).let { it.controller != null && !it.isPaused(level) } && at(farChest).let { it.isCutOff && it.isPaused(level) }) { "${at(near)}, ${at(farChest)}" }
+        check("the ends are apart", at(near).let { it.controller != null && !it.isCutOff } && at(farChest).let { it.isCutOff }) { "${at(near)}, ${at(farChest)}" }
         check("each counts its own", stored(near) == 10L && stored(farChest) == 20L) { "${stored(near)}, ${stored(farChest)}" }
         check("the script goes by its own end", whole.inventoryCache === NetworkInventoryCache.getOrCreate(level, farChest))
         whole.stop()
-        at(near).usedByPlayer(level)
-        check("a player at the controller doesn't wake the other end", at(farChest).isPaused(level))
-        at(farChest).usedByPlayer(level)
-        check("one at that end does", !at(farChest).isPaused(level))
         load(chunks, true)
         check("the middle comes back", works(near) && works(farChest) && net.runUntil(1200) { at(farChest) === at(near) })
         check("with one count again", stored(near) == 30L) { stored(near) }
@@ -254,7 +238,7 @@ internal object NetworkStateChecks {
         load((chunks.first + 4)..chunks.last, false)
         check("the far end unloads", eventually { !level.isLoaded(farChest) } && works(near))
         net.run(5)
-        check("the end with the controller goes on", at(near).let { it.controller != null && !it.isPaused(level) && it.storageCards.size == 1 }) { at(near) }
+        check("the end with the controller goes on", at(near).let { it.controller != null && !it.isCutOff && it.storageCards.size == 1 }) { at(near) }
         check("without what it can't reach", stored(near) == 10L) { stored(near) }
         check("only those chunks are left", level.isLoaded(BlockPos(nearChunks.first * 16, near.y, near.z)))
 

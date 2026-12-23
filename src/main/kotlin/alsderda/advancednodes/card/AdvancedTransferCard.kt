@@ -222,7 +222,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             suspend()
             return
         }
-        val moved = node.networkId != null && !NetworkDiscovery.isPaused(level, node.blockPos) && run(level)
+        val moved = node.networkId != null && !NetworkDiscovery.isCutOff(level, node.blockPos) && run(level)
         // One that waits for ingredients tries again soon, however little there is to move.
         val retries = orders.values.any { it.retryAt - level.gameTime in 1L..TransferRules.MISSING_RETRY_TICKS }
         idle = if (moved || retries) 0 else (idle + 1).coerceAtMost(2)

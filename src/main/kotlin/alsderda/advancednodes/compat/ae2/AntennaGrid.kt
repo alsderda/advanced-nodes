@@ -45,13 +45,10 @@ class AntennaGrid(val antenna: BroadcastAntennaBlockEntity) : IGrid {
     internal fun network(): Pair<ServerLevel, NetworkSnapshot>? = AdvancedAntenna.network(antenna)
 
     /** The network for [source] to use, null when it can't now. AE2 leaves the range to the item, and few check
-     *  it, so it is checked here for every player asking. A machine waits while the network is paused. */
+     *  it, so it is checked here for every player asking. */
     internal fun network(source: IActionSource): Pair<ServerLevel, NetworkSnapshot>? {
         val player = source.player().orElse(null)
-        if (player != null && !AdvancedAntenna.reaches(antenna, player)) return null
-        val (level, network) = network() ?: return null
-        if (player != null) network.usedByPlayer(level) else if (network.isPaused(level)) return null
-        return level to network
+        return if (player != null && !AdvancedAntenna.reaches(antenna, player)) null else network()
     }
 
     @Suppress("UNCHECKED_CAST")
