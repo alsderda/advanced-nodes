@@ -3698,7 +3698,7 @@ index 0000000000000000000000000000000000000000..e86c8cd53eab2c2afad0cae2f0a49bf9
 +    }
 +}
 diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 6c09ffe0a039f94e6ab6be6dd18e598b57f1240d..bd4aab73a5ad82a353e34a6a8599b0b864bb3cbb 100644
+index 6c09ffe0a039f94e6ab6be6dd18e598b57f1240d..5b2c19b068ca23ba4a124805c5d0ee6b3d7db1ea 100644
 --- a/guidebook/items-blocks/crafting_cpu.md
 +++ b/guidebook/items-blocks/crafting_cpu.md
 @@ -51,7 +51,7 @@ The other CPU blocks let you make the same CPU bigger or faster:
@@ -3710,6 +3710,19 @@ index 6c09ffe0a039f94e6ab6be6dd18e598b57f1240d..bd4aab73a5ad82a353e34a6a8599b0b8
  - <ItemLink id="co_processor" /> (**Crafting Co-Processor**): each one lets
  the CPU run one additional craft in parallel. Each one carries **3 heat**.
  - <ItemLink id="stabilizer" /> (**Crafting Coolant**): cancels heat. A lone
+@@ -111,6 +111,12 @@ other), and arrange heat sources so each Coolant has only one or two
+ heat faces to deal with. Then add Substrate on the remaining Buffer/
+ Co-Processor faces to crank the speed.
+ 
++## Breaking a CPU
++
++Breaking the <ItemLink id="crafting_core" /> stops its craft. The items it held drop on the
++ground. Fluids go into [Network Storage](../nodeworks-mechanics/network-storage.md), and what
++doesn't fit there is deleted.
++
+ ## Multiple CPUs
+ 
+ By default, Nodeworks picks the largest idle CPU with enough free space.
 diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
 index 83803762e7932bdb96dca17252c9fda828b5832f..f27a022335573237ca32bdefa2f709c83854f609 100644
 --- a/guidebook/items-blocks/recipe_sets.md

@@ -37,7 +37,7 @@ side = "BOTH"
 [[dependencies.advanced_nodes]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.1.2,)"
+versionRange = "[${neoforge_version},)"
 ordering = "NONE"
 side = "BOTH"
 
