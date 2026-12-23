@@ -1,24 +1,23 @@
 diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index e6a342425499078c004d2294471aaa3e7816777e..16d4b32b60c8e178d1f7d92bf03cad09168c8800 100644
+index e6a342425499078c004d2294471aaa3e7816777e..12e6abd43ce448c78bb72727b9c919ffb84f9ca1 100644
 --- a/guidebook/items-blocks/recipe_sets.md
 +++ b/guidebook/items-blocks/recipe_sets.md
-@@ -46,6 +46,15 @@ the recipe accepts any item from the same tag as the pinned ingredient,
+@@ -46,6 +46,14 @@ the recipe accepts any item from the same tag as the pinned ingredient,
  so an oak plank slot will happily use birch, spruce, or anything else in
  `#minecraft:planks`. Turn it off to lock the recipe to exact item ids.
  
-+> **[Advanced Nodes](../advanced_nodes/index.md):** The **Metadata** button sets whether an ingredient's data,
-+> such as its name or enchantments, has to match.
++> **[Advanced Nodes](../advanced_nodes/index.md):** The **Metadata** button sets whether named, enchanted or otherwise
++> special items can be used as ingredients.
 +>
-+> **Exact** is the default. A plain ingredient can use a worn tool, but your renamed or
-+> enchanted tools stay safe.
-+>
-+> **Any** is for items that vary, like seeds with different stats. It can use named or enchanted
-+> items too. The recipe still checks any data it needs, such as a banner pattern.
++> - **Exact** (the default) keeps your renamed and enchanted items safe. Worn tools can still be used.
++> - **Any** also accepts named and enchanted items. Use it for items that are rarely identical, like
++>   seeds with different stats. If the recipe itself needs something special, such as a banner
++>   pattern, that is still checked.
 +
  > **Tip:** JEI's **(+)** recipe-transfer button works on this GUI so you can pick any crafting
  > recipe in JEI and hit (+) to fill the grid in one step
  
-@@ -76,21 +85,27 @@ Right-click to open. The GUI has:
+@@ -76,21 +84,27 @@ Right-click to open. The GUI has:
  - **Serial toggle**: when on, the CPU won't run this recipe in parallel with
    itself.
  - **Substitutions toggle**: when on, an input filled from a tag recipe (its
@@ -39,20 +38,20 @@ index e6a342425499078c004d2294471aaa3e7816777e..16d4b32b60c8e178d1f7d92bf03cad09
 -an extra copy of the main output, the extra made in the same tick counts as
 -the bonus. The CPU never plans a craft for an optional output, so every set
 -keeps at least one guaranteed output. The editor won't mark the last one.
-+> **[Advanced Nodes](../advanced_nodes/index.md):** The **Metadata** button sets whether an input's data has to
-+> match. **Exact** requires it. **Any** takes every variant, including named or enchanted items.
-+> Neither uses worn items.
++> **[Advanced Nodes](../advanced_nodes/index.md):** The **Metadata** button sets whether named, enchanted or otherwise
++> special items can be used as inputs. With **Exact**, only items that are the same as the one in the
++> recipe are used. With **Any**, every version of the item is. Worn items are never used.
 +>
-+> Inputs and outputs can also be **fluids**. Right-click a slot with a filled bucket to enter
-+> 1000 mB of its fluid, again to add more. Scrolling changes it by 100 mB (Shift 10, Ctrl 1,
-+> both 10,000). See [Fluids](../advanced_nodes/advanced_processing_set.md#fluids).
++> Inputs and outputs can also be **fluids**. Right-click a slot with a filled bucket to add 1000 mB of
++> its fluid. Scroll over the slot to change the amount by 100 mB, or by 10 with Shift, 1 with Ctrl and
++> 10,000 with both. See [Fluids](../advanced_nodes/advanced_processing_set.md#fluids) for more.
 +
-+Right-click an output with an empty cursor to mark it **optional** (?). Use
-+this for bonuses like extra dust from a SAG mill. Keep at least one guaranteed
-+output. The CPU only plans crafts for guaranteed outputs and never waits for a bonus.
++Right-click an output with an empty cursor to mark it **optional** (shown by a `?`). Use this for
++bonuses you only get sometimes, like the extra dust from a SAG mill. The CPU doesn't wait for optional
++outputs and never plans a craft to get one, so at least one output can't be optional.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** If several crafts share an output chest, the oldest gets its
-+> items first. Whatever the machine makes beyond the recipe goes to network storage.
++> **[Advanced Nodes](../advanced_nodes/index.md):** If several crafts use the same output chest, the oldest craft gets its
++> items first. Anything extra the machine makes goes into your network's storage.
  
  JEI's (+) marks chance outputs for you when the mod's recipe records a
  chance per output. Mods that don't record one need the mark set by hand.

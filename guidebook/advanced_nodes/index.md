@@ -7,8 +7,10 @@ navigation:
 
 # Advanced Nodes
 
-An add-on for Nodeworks. This section has everything it adds. Where it changes how Nodeworks itself
-works, the page about that has a note that starts with **Advanced Nodes**.
+Advanced Nodes is an add-on for Nodeworks. This section covers all of its items and blocks.
+
+The add-on also changes a few things about Nodeworks itself. On those pages, look for a note that
+starts with **Advanced Nodes**.
 
 ## Nodes & Cards <ItemImage scale="0.5" id="advanced_nodes:advanced_node" />
 
@@ -30,36 +32,44 @@ works, the page about that has a note that starts with **Advanced Nodes**.
 
 <CategoryIndexDescriptions category="advanced_nodes_upgrade" />
 
-## One furnace bank for every smelting recipe
+## Example: one set of furnaces for all smelting
 
-1. Give each [Advanced Processing Set](./advanced_processing_set.md) the tag `smelting`.
+1. Give each smelting recipe the tag `smelting`, using
+   [Advanced Processing Sets](./advanced_processing_set.md).
 2. Put the Sets in [Advanced Processing Storage](./advanced_processing_storage.md).
-3. Open the [Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md), switch to **Tags** and select `smelting`.
+3. Open your [Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md), switch to
+   **Tags** and pick `smelting`.
 
-New Sets with that tag join automatically. An [Advanced Terminal](./advanced_terminal.md) can write
-the Sets and put them in storage for you.
+When you add another recipe with that tag, the furnaces can use it right away. With an
+[Advanced Terminal](./advanced_terminal.md) you can do steps 1 and 2 on one screen.
 
 ## Changes to Nodeworks
 
-- [Crafting CPUs](../items-blocks/crafting_cpu.md#multiple-cpus): crafts go to the smallest CPU they
-  fit in, and can use fluids.
-- [Recipe Sets](../items-blocks/recipe_sets.md): a Metadata setting, and fluids in Processing Sets.
-- [Multi-Processing Handler](../items-blocks/multi_processing_handler.md#sharing-batches): shares a
-  craft across its machines.
-- [Inventory Terminal](../items-blocks/inventory_terminal.md): empties buckets into the network.
-- [Storage Card](../items-blocks/storage_card.md#rules): its rules apply to fluids too.
-- [Stocker](../lua-api/stocker.md) and
-  [presets](../lua-api/presets.md): wait and start without slowing the
-  server down.
+- [Crafting CPUs](../items-blocks/crafting_cpu.md#multiple-cpus): a craft uses the smallest CPU it
+  fits in, and recipes can use fluids.
+- [Recipe Sets](../items-blocks/recipe_sets.md): there is a new **Metadata** button, and Processing
+  Sets can use fluids.
+- [Multi-Processing Handler](../items-blocks/multi_processing_handler.md#sharing-batches): crafts are
+  shared between machines.
+- [Inventory Terminal](../items-blocks/inventory_terminal.md): you can empty buckets into your
+  network.
+- [Storage Card](../items-blocks/storage_card.md#rules): rules work for fluids too.
+- [Stocker](../lua-api/stocker.md) and [presets](../lua-api/presets.md): having many of them causes
+  less lag.
 
-## Big networks
+## Good to know
 
-The network checks its storage once a second, and four times a second while a player has a
-terminal open. Crafts that start by themselves, from a Stock Manager for example, can be a second
-or two late. What you do in a terminal always uses what is there at that moment. Both times are
-settings in Nodeworks' server config, `storageCheckIntervalTicks` and
+### Crafts can start a little late
+
+To keep large networks from causing lag, your network checks its storage once a second, or four times
+a second while someone has a terminal open. Automatic crafts, like those from a Stock Manager, can
+therefore start a second or two late. Anything you do in a terminal yourself is always up to date.
+
+Server owners can change both times in Nodeworks' server config, with `storageCheckIntervalTicks` and
 `storageCheckIntervalTerminalOpenTicks`.
 
-If the chunk of the <ItemLink id="network_controller" /> unloads, the parts of the network that
-are still loaded pause until it is back. You can still put items in and take them out at an
-Inventory Terminal there, but nothing moves by itself and nothing can be crafted.
+### Keep the Network Controller loaded
+
+If the chunk with your <ItemLink id="network_controller" /> unloads, the rest of the network pauses
+until it's loaded again. You can still put items in and take them out at an Inventory Terminal, but
+crafting and automation stop.

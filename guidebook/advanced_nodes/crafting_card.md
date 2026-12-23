@@ -5,7 +5,7 @@ navigation:
   title: Crafting Card
 categories:
   - advanced_nodes_cards
-description: a Processing Handler and its machine's cards in one card
+description: runs recipes on one machine without a Processing Handler
 item_ids:
 - advanced_nodes:crafting_card
 - advanced_nodes:advanced_crafting_card
@@ -15,19 +15,26 @@ item_ids:
 
 <ItemImage id="advanced_nodes:crafting_card" scale="4" />
 
-Runs Processing Sets on one machine, with no Processing Handler, second network or extra
-Storage Cards. Put it in an [Advanced Node](./advanced_node.md), on the side facing the
-machine, then right-click it there and tick the recipes the machine makes.
+The easiest way to use a single machine for autocrafting. One card does the job of a
+<ItemLink id="processing_handler" />, its separate network and the Storage Cards on the machine.
 
-When a craft needs one of them, the card puts the inputs in through the side of the machine
-it touches, and takes the outputs out through the same side. Several recipes take turns. Recipes can use and
-make [fluids](./advanced_processing_set.md#fluids), if that side of the machine takes them.
+1. Put the card in an [Advanced Node](./advanced_node.md), on the side that faces the machine.
+2. Right-click the card and tick the recipes the machine should make.
 
-The list shows the Processing Sets on the node's own network. A recipe can have one handler
-on a network, so one that a script, a Processing Handler or another card has is greyed out.
+When a craft needs one of those recipes, the card puts the ingredients into the machine and takes
+the result out again. If there are several recipes, they take turns.
 
-A furnace doesn't give its output through its top or its input through its bottom. For such
-machines use the Advanced card.
+The list shows the Processing Sets on the node's network. Recipes can also use
+[fluids](./advanced_processing_set.md#fluids) if the machine accepts them from that side.
+
+> **Why is a recipe greyed out?** Something else on the network already handles it, such as a
+> script, a Processing Handler or another card.
+
+The card puts items in and takes them out through the same side of the machine. That doesn't work
+for every machine. A furnace, for example, needs the Advanced Crafting Card.
+
+> **Tip:** If a card isn't working, open its settings to see why. To clear the settings, sneak and
+> use the card in your hand.
 
 <Recipe id="advanced_nodes:crafting_card" />
 
@@ -35,13 +42,13 @@ machines use the Advanced card.
 
 <ItemImage id="advanced_nodes:advanced_crafting_card" scale="4" />
 
-- **Insert** and **Extract** each pick a side of the machine. For a furnace above the node,
-  set Insert to **Up** and leave Extract alone.
-- **By tag** handles every recipe with one tag, including ones added later. The tag comes from
-  an [Advanced Processing Set](./advanced_processing_set.md). A recipe that something else
-  handles by name stays there.
+Works like the Crafting Card, with more options.
+
+**Different sides.** Choose where ingredients go in with **Insert** and where results come out
+with **Extract**. For a furnace on top of the node, set Insert to **Up** and leave Extract as it is.
+
+**Recipes by tag.** Switch to **By tag** and pick a
+[recipe tag](./advanced_processing_set.md#recipe-tags). The card then handles every recipe with that
+tag, including ones you add later. It skips recipes that were picked by name somewhere else.
 
 <Recipe id="advanced_nodes:advanced_crafting_card" />
-
-If something keeps a card from working, its settings show what. Sneak and use a card to
-clear its settings.

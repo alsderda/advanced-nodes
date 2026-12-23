@@ -5,7 +5,7 @@ navigation:
   title: Advanced Multi-Processing Handler
 categories:
   - advanced_nodes_autocrafting
-description: a Multi-Processing Handler that can route by recipe tag
+description: picks its recipes by tag and shares crafts between machines
 item_ids:
 - advanced_nodes:advanced_multi_processing_handler
 ---
@@ -14,46 +14,59 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_multi_processing_handler" scale="4" p:facing="south" />
 
-Use **Recipes** to pick individual Sets, or **Tags** to run a whole group.
+A <ItemLink id="multi_processing_handler" /> that can also pick its recipes by tag, and gives you
+more control over how crafts are spread across your machines.
+
+## Choosing recipes
+
+The button beside the search box switches between two modes:
+
+- **Recipes**: tick each recipe yourself, like on the normal Handler.
+- **Tags**: pick a [recipe tag](./advanced_processing_set.md#recipe-tags), and the Handler takes
+  every recipe that has it.
+
+The Handler remembers your choice in both modes, but only the mode you're in is used.
 
 ## Tags mode
 
-Switch to **Tags** beside the search box and pick a [recipe tag](./advanced_processing_set.md#recipe-tags).
-The Handler takes matching Sets from [Advanced Processing Storage](./advanced_processing_storage.md),
-including any you add later.
+Tags save you from ticking recipes one by one. Tag all your smelting recipes `smelting`, pick that
+tag here, and any smelting recipe you add later works right away.
 
-Click the selected tag to change it. Switching modes remembers both selections.
-Only the active mode runs.
+The recipes have to be in [Advanced Processing Storage](./advanced_processing_storage.md). Each
+Handler can use one tag. To change it, click the selected tag.
 
-**Greyed out?** Another Handler already owns that tag, or a Handler or script
-already runs that recipe by name. Each Handler can use one tag at a time.
-
-## Fluids
-
-Recipes can use and make [fluids](./advanced_processing_set.md#fluids). They go through the same
-Storage Cards as items: a tank with an input card is filled, one with an output card is emptied.
+> **Why is a tag greyed out?** Either another Handler already uses it, or one of its recipes is
+> already handled by another Handler or a script.
 
 ## Distributed
 
-Leave **Distributed** on to share a craft across machines. Eight equal-priority
-furnaces can smelt 40 batches, five each. Each batch stays together.
+With **Distributed** on, a big craft is shared between your machines. If you smelt 40 items with
+eight furnaces, each furnace gets five. The furnaces need the same priority for an even split.
 
-Turn it off to fill one machine at a time, starting with an idle one.
+With it off, the Handler fills one machine before it moves on to the next, starting with one that
+isn't busy.
 
 ## Parallel
 
-Click **Parallel** to choose how many recipes run at once:
+**Parallel** sets how many recipes can run at the same time:
 
-- **Off**: one at a time. Other recipes wait.
-- **Per Input Card**: one on each input card. Three cards can run three recipes,
-  and none of them share a card.
+- **Off**: one recipe at a time. The others wait.
+- **Per Input Card**: one recipe for each input card, so three cards can run three different
+  recipes without mixing their ingredients.
 - **On**: no limit. Recipes go wherever there is room.
 
-With **Per Input Card**, a craft stays on one card, so it is not shared across
-machines even with **Distributed** on. If each ingredient needs its own card,
-the recipe takes one card for each.
+With **Per Input Card**, each craft stays on its own card, so **Distributed** can't share it between
+machines. If a recipe needs a separate card for each ingredient, it uses all of those cards.
 
-A Crafting CPU needs [Co-Processors](../items-blocks/crafting_cpu.md) to run several
-recipes of one craft together.
+> **Tip:** To run several recipes of the same craft at once, the
+> [Crafting CPU](../items-blocks/crafting_cpu.md) needs Co-Processors.
+
+## Fluids
+
+Recipes can also use and make [fluids](./advanced_processing_set.md#fluids). Set up tanks the same
+way as other machines: put an input card on a tank the Handler should fill, and an output card on a
+tank it should empty.
+
+## Recipe
 
 <Recipe id="advanced_nodes:advanced_multi_processing_handler" />

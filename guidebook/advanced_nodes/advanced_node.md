@@ -5,7 +5,7 @@ navigation:
   title: Advanced Node
 categories:
   - advanced_nodes_cards
-description: a Node whose cards you can configure in place
+description: lets you change card settings without taking the card out
 item_ids:
 - advanced_nodes:advanced_node
 ---
@@ -14,20 +14,23 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_node" scale="4" />
 
-Works like a <ItemLink id="node" />, and you don't need to take a card out to change it.
+A <ItemLink id="node" /> that lets you change a card's settings without taking the card out.
 
-Open the Advanced Node and right-click a card to open that card's settings. Close them to
-save and go back to the node. This works for every card, and you can rename them there too.
+Open the node and right-click a card to open its settings. You can rename the card there too. When
+you close the settings, they are saved and you're back at the node. To take a card out, left-click
+or shift-click it.
 
-It is also the only place for cards that do their work by themselves, such as the
-[Crafting Card](./crafting_card.md) and the [Advanced Transfer Card](./advanced_transfer_card.md).
+> **Note:** If another player removes or changes the card while you're editing it, your changes
+> aren't saved.
 
-To take a card out, left-click or shift-click it.
+## Cards that need it
 
-If someone removes or changes the card while you have its settings open, your changes
-are dropped.
+The [Crafting Card](./crafting_card.md) and the [Advanced Transfer Card](./advanced_transfer_card.md)
+only work in an Advanced Node.
 
-Use an [Advanced Upgrade Kit](./advanced_upgrade.md) on a placed <ItemLink id="node" /> to
-keep its cards.
+> **Tip:** Use an [Advanced Upgrade Kit](./advanced_upgrade.md) on a node you've already placed to
+> upgrade it without losing its cards.
+
+## Recipe
 
 <Recipe id="advanced_nodes:advanced_node" />

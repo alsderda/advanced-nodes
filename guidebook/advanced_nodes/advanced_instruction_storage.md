@@ -14,13 +14,15 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_instruction_storage" scale="4" p:facing="south" />
 
-Works like <ItemLink id="instruction_storage" />, and the
-[Advanced Terminal](./advanced_terminal.md) saves new crafting recipes in it.
+An <ItemLink id="instruction_storage" /> that the [Advanced Terminal](./advanced_terminal.md) can
+save recipes to. When you save a crafting recipe, it goes into the first free slot on the network.
 
-The terminal uses the first free slot on its network. Ordinary Instruction
-Storage is never written to, so you can keep it for sets you manage by hand.
+The terminal never touches normal Instruction Storage, so you can keep using that for the recipes
+you sort by hand.
 
-Use an [Advanced Upgrade Kit](./advanced_upgrade.md) on existing
-<ItemLink id="instruction_storage" /> to keep its contents and connections.
+> **Tip:** Already have an Instruction Storage? Use an
+> [Advanced Upgrade Kit](./advanced_upgrade.md) on it and it keeps its recipes and connections.
+
+## Recipe
 
 <Recipe id="advanced_nodes:advanced_instruction_storage" />

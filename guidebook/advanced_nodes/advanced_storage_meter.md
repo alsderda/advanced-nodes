@@ -14,23 +14,38 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_storage_meter" scale="4" />
 
-A <ItemLink id="storage_meter" /> that can watch a fluid too. It gives a redstone signal while
-the network holds less than the amount you set.
+A <ItemLink id="storage_meter" /> that can also watch fluids. It gives off a redstone signal
+when your network has less of something than the amount you set.
 
-Right-click it with an item to watch that item, and with an empty hand to open it. There you can
-also click the slot with an item, shift-click one in your inventory, or drag an item or a fluid
-from JEI. Clicking the slot with an empty hand clears it.
+## Choosing what to watch
+
+The quickest way is to right-click the meter with the item in your hand. You can also open the meter
+with an empty hand and then:
+
+- click its slot with an item
+- shift-click an item in your inventory
+- drag an item or a fluid in from JEI
+
+To clear the slot, click it with an empty hand.
+
+The meter counts every Storage Card on the network. Set a channel if it should only count some of
+them.
 
 ## Fluids
 
-For a bucket, the button next to the slot switches to the fluid inside. The meter then counts what
-the tanks with a Storage Card hold, and the amount is in mB. A bucket is 1000 mB. The same button
-switches back to the bucket, if the fluid has one.
+To watch a fluid, put a bucket of it in the slot and press the button beside it. Press the button
+again to go back to watching the bucket itself.
 
-**Autocraft** crafts what is missing, for a fluid too if a
-[Processing Set](./advanced_processing_set.md#fluids) makes it. For one that comes from a pump, use
-the redstone signal.
+The meter counts the fluid in all tanks that have a Storage Card. The amount is in mB, and one
+bucket is 1000 mB.
 
-The channel limits which Storage Cards count. With none set all of them do.
+## Autocraft
+
+Turn on **Autocraft** and your network crafts whatever is missing. This works for fluids too, if
+you have a [Processing Set](./advanced_processing_set.md#fluids) that makes them.
+
+If your fluid comes from a pump instead, use the redstone signal to switch the pump on.
+
+## Recipe
 
 <Recipe id="advanced_nodes:advanced_storage_meter" />

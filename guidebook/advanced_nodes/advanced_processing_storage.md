@@ -5,7 +5,7 @@ navigation:
   title: Advanced Processing Storage
 categories:
   - advanced_nodes_autocrafting
-description: Processing Storage that reads recipe tags
+description: holds tagged Processing Sets
 item_ids:
 - advanced_nodes:advanced_processing_storage
 ---
@@ -14,15 +14,20 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_processing_storage" scale="4" p:facing="south" />
 
-Put [tagged Sets](./advanced_processing_set.md) here so an
-[Advanced Handler](./advanced_multi_processing_handler.md) can find them.
-Ordinary Sets work here too.
+A <ItemLink id="processing_storage" /> that can read
+[recipe tags](./advanced_processing_set.md#recipe-tags). Put your tagged Sets in here so an
+[Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md) can find them. Normal
+Processing Sets work in it too.
 
-You can mix both kinds of storage in one cluster. Only Advanced Storage
-reads tags. If you share recipes by antenna, set up the Handler on the
-network that holds the Sets.
+You can connect it to normal Processing Storage, but tags only work for the Sets inside the Advanced
+one.
 
-Use an [Advanced Upgrade Kit](./advanced_upgrade.md) on existing
-<ItemLink id="processing_storage" /> to keep its contents and connections.
+> **Note:** If you share recipes with another network by antenna, tags only work for a Handler on
+> the network that has the Sets.
+
+> **Tip:** Already have a Processing Storage? Use an
+> [Advanced Upgrade Kit](./advanced_upgrade.md) on it and it keeps its Sets and connections.
+
+## Recipe
 
 <Recipe id="advanced_nodes:advanced_processing_storage" />

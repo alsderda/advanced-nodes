@@ -5,7 +5,7 @@ navigation:
   title: Advanced Transfer Card
 categories:
   - advanced_nodes_cards
-description: an Import Chest, an Export Chest and a stock keeper in one card
+description: fills a block, empties it or keeps it stocked
 item_ids:
 - advanced_nodes:advanced_transfer_card
 ---
@@ -14,55 +14,91 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_transfer_card" scale="4" />
 
-Moves items and fluids between a block and the network's Storage Cards. It only fits in an
-[Advanced Node](./advanced_node.md), on the side facing the block. Right-click it there, or
-use it in your hand, to set it up. Sneak and use it to clear its settings.
+Moves items and fluids between your network and the block next to it. It can fill a machine, empty
+it, or keep a certain amount of something in it.
 
-- **Insert** works like an <ItemLink id="export_chest" />: it puts what the rules match into the
-  block, as much as fits.
-- **Extract** works like an <ItemLink id="import_chest" />, but takes from the block itself. With
-  no rules it takes everything that is turned on. **Round-robin** spreads each stack over the
-  Storage Cards.
-- **Stock** keeps an amount of each rule in the block. It never takes items out.
+Put the card in an [Advanced Node](./advanced_node.md), on the side that faces the block. It doesn't
+work in a normal Node. Then right-click the card to set it up.
 
-The buttons at the left of the window turn **items** and **fluids** on or off. A new card moves only
-items. Rules for something that is off stay on the list, greyed out, and do
-nothing, so you can set up a card before you turn it on.
+> **Tip:** Sneak and use the card in your hand to clear its settings.
 
-The list takes up to 32 rules, the same as the chests: an item id, an item tag such as
-`#minecraft:logs`, everything from a mod such as `minecraft:*`, or a regex. Click **+ Add rule**
-and type, or put an item on the list from your hand, from JEI, or by shift-clicking it in your
-inventory. The field suggests tags as you type, and for an item it suggests that item's tags. An
-item without special data also matches ones that have some, such as damaged tools.
+## Modes
 
-For a bucket, the button next to it switches the rule to the fluid inside. The card then moves the
-fluid itself between the block's tank and tanks with a Storage Card, up to 9 buckets a run. The same
-button switches back to the bucket, if the fluid has one. You can also drag a fluid from JEI or type
-a rule for fluids: `$fluid:` and then an id, tag or pattern, such as `$fluid:minecraft:lava` or
-`$fluid:*`.
+- **Insert** puts everything that matches your rules into the block, as much as fits. It works like
+  an <ItemLink id="export_chest" />.
+- **Extract** takes items out of the block and stores them in your network, like an
+  <ItemLink id="import_chest" />. Without any rules it takes everything. Turn on **Round-robin** to
+  spread the items across your Storage Cards.
+- **Stock** keeps the amount you set in the block. It only adds what's missing and never takes
+  anything out.
 
-In Stock each rule has its amount, for fluids in mB. A bucket is 1000 mB. A tag counts all
-its items together, so 64 of `#minecraft:logs` can be any mix of logs.
+## Items and fluids
 
-For Insert and Stock, the button right of the modes sets whether items and fluids are crafted:
+A new card only moves items. The buttons on the left turn items and fluids on or off.
 
-- **Don't craft** only uses what is in storage.
-- **Craft missing** uses storage, and orders what it lacks from a Crafting CPU.
-- **Always craft** orders everything. What is in storage already stays there.
+If you turn one off, its rules are greyed out and do nothing until you turn it back on.
 
-Insert orders the set amount at a time, Stock orders what the block lacks, both only when the
-block has room for all of it. The result goes into storage first, and the card brings it over on
-its next run. Tags and patterns are never crafted, only taken from storage, so the list greys
-them out a little while crafting is on.
+## Rules
 
-The strip above the list has, from the left:
+Rules decide what the card moves. A card can have up to 32. To add one, do any of these:
 
-- the channel, which limits the Storage Cards the card uses. With none set it uses all of them.
-- the side of the block to use, such as the bottom of a furnace.
-- redstone: ignored, only without a signal, or only with one. The signal goes to the node.
-- the ticks between runs. A card with nothing to do waits up to four times as long.
+- Click **+ Add rule** and type it. You get suggestions as you type.
+- Click the list with an item in your hand.
+- Shift-click an item in your inventory.
+- Drag an item or a fluid in from JEI.
 
-The card never uses a Storage Card on the same block. If a craft can't start, its settings in
-the Advanced Node show why.
+You can type the same rules as on an Import or Export Chest:
+
+| Rule                   | What it matches                      |
+| ---------------------- | ------------------------------------ |
+| `minecraft:iron_ingot` | one item                             |
+| `#minecraft:logs`      | all items with this tag              |
+| `minecraft:*`          | everything from a mod                |
+| `/^.*_ore$/`           | everything that matches a regex      |
+| `$fluid:minecraft:lava` | one fluid                          |
+| `$fluid:*`             | all fluids                           |
+
+A rule for a plain item also matches damaged or enchanted ones.
+
+If you add a filled bucket, the rule is for the bucket. Press the button beside it to switch to the
+fluid inside.
+
+In **Stock** mode, each rule has its own amount. A rule that matches several items counts them
+together, so 64 of `#minecraft:logs` can be any mix of logs. For fluids the amount is in mB, and
+one bucket is 1000 mB.
+
+## Crafting
+
+In **Insert** and **Stock** mode, the card can order crafts from your
+[Crafting CPUs](../items-blocks/crafting_cpu.md). The button to the right of the modes has three
+options:
+
+- **Don't craft**: only use what's in storage.
+- **Craft missing**: use what's in storage first and craft the rest.
+- **Always craft**: craft everything and leave what's in storage alone.
+
+The card only starts a craft when the block has room for the whole result. Finished items go to
+your network's storage first, and the card picks them up from there.
+
+Only rules for a single item or fluid can be crafted. Tags and patterns always use what's in
+storage.
+
+> **Craft not starting?** Open the card's settings in the Advanced Node. They show what's wrong.
+
+## Other settings
+
+Above the list, from left to right:
+
+- **Channel**: only use Storage Cards on this channel. If none is set, the card uses all of them.
+- **Side**: which side of the block to use, for example the bottom of a furnace.
+- **Redstone**: always run, or only run with or without a redstone signal at the node.
+- **Ticks**: how often the card runs. When there is nothing to do, it checks less often, up to four
+  times slower.
+
+Fluids move at up to 9 buckets per run.
+
+The card ignores Storage Cards on the block it is connected to.
+
+## Recipe
 
 <Recipe id="advanced_nodes:advanced_transfer_card" />

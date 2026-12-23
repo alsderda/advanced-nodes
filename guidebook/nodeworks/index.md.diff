@@ -1,12 +1,12 @@
 diff --git a/guidebook/index.md b/guidebook/index.md
-index dfd1e8ec80b610e403fe243e522146fba69fe810..6f2272abf4ae01a6cfd239383eda750084924f68 100644
+index dfd1e8ec80b610e403fe243e522146fba69fe810..c9a04bb21553c662c1d9d3be6a9d6d5a4dd62f93 100644
 --- a/guidebook/index.md
 +++ b/guidebook/index.md
 @@ -20,6 +20,7 @@ A programmable logistics and automation network.
  
  - [Getting Started](./getting-started.md)
  - [Scripting Reference](./lua-api/index.md)
-+- [Advanced Nodes](./advanced_nodes/index.md), what the Advanced Nodes add-on adds
++- [Advanced Nodes](./advanced_nodes/index.md) (add-on)
  - [Nodeworks Mechanics](./nodeworks-mechanics/index.md)
  - [Items/Blocks](./items-blocks/index.md)
  - [Example Setups](./example-setups/index.md)

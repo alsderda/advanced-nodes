@@ -5,7 +5,7 @@ navigation:
   title: Advanced Broadcast Antenna
 categories:
   - advanced_nodes_devices
-description: links other mods' AE2 items to a Nodeworks network
+description: lets other mods' AE2 items use your Nodeworks network
 item_ids:
 - advanced_nodes:advanced_broadcast_antenna
 ---
@@ -14,27 +14,32 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_broadcast_antenna" scale="4" />
 
-A <ItemLink id="broadcast_antenna" /> that other mods also take for an Applied
-Energistics 2 Wireless Access Point. Items that link to an AE2 network, like Building
-Gadgets or the Logistics Networks wrench, then use your Nodeworks network instead.
+Lets items from other mods that link to an Applied Energistics 2 network use your Nodeworks
+network instead. Building Gadgets and the Logistics Networks wrench are two examples. It also
+does everything a normal <ItemLink id="broadcast_antenna" /> does.
 
-1. Place it next to a block of a network with a <ItemLink id="network_controller" />.
-2. Put the item in the slot for the <ItemLink id="link_crystal" />. It is linked at once,
-   so you can take it straight out again.
+You need AE2 installed, but you don't have to build an AE2 network or power anything.
 
-Linked items can take items and fluids from the network's Storage Cards and put them
-back. Items that can request crafts, of items or fluids, use the network's Crafting CPUs.
+## Linking an item
 
-It needs no AE2 blocks or power, only the AE2 mod.
+1. Place the antenna next to any block of a network that has a
+   <ItemLink id="network_controller" />.
+2. Put the item in the antenna's <ItemLink id="link_crystal" /> slot. It links instantly, so you
+   can take it right back out.
+
+The item can now take items and fluids from your
+[Network Storage](../nodeworks-mechanics/network-storage.md) and put them back. If it can request
+crafts, your [Crafting CPUs](../items-blocks/crafting_cpu.md) make them.
+
+> **Note:** AE2's own wireless terminals can't be linked. Use a
+> <ItemLink id="portable_inventory_terminal" /> instead.
 
 ## Range
 
-Linked items work within 128 blocks of the antenna. The
-<ItemLink id="dimension_range_upgrade" /> and
-<ItemLink id="multi_dimension_range_upgrade" /> extend that as they do for a
-Link Crystal, which the antenna still pairs. The antenna's chunk has to be loaded.
+Linked items work up to 128 blocks from the antenna, as long as the antenna's chunk is loaded. You
+can extend the range with a <ItemLink id="dimension_range_upgrade" /> or a
+<ItemLink id="multi_dimension_range_upgrade" />, just like on a normal antenna.
 
-AE2's own wireless terminals can't be linked. Use a
-<ItemLink id="portable_inventory_terminal" /> for that.
+## Recipe
 
 <Recipe id="advanced_nodes:advanced_broadcast_antenna" />

@@ -1,13 +1,13 @@
 diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
-index b16ce70c6918dd6521fdebe89be95b00d0ce026a..2eba589ca605f826c66714be159c40413da5f546 100644
+index b16ce70c6918dd6521fdebe89be95b00d0ce026a..503f05670c0827cda2a4f018e9ceca9afc8aa44e 100644
 --- a/guidebook/lua-api/stocker.md
 +++ b/guidebook/lua-api/stocker.md
 @@ -81,6 +81,9 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
  ```
  </LuaCode>
  
-+> **[Advanced Nodes](../advanced_nodes/index.md):** For `:ensure` and `:craft`, pick a variant from autocomplete to
-+> stock just that variant. A plain item ID counts all variants toward the target.
++> **[Advanced Nodes](../advanced_nodes/index.md):** `:ensure` and `:craft` can stock one specific version of an item, such as
++> one kind of potion. Pick it from the autocomplete list. With a plain item ID, all versions count.
 +
  ## Required methods
  
@@ -18,13 +18,13 @@ index b16ce70c6918dd6521fdebe89be95b00d0ce026a..2eba589ca605f826c66714be159c4041
  
 +## Why is my stocker waiting?
 +
-+Use `:verbose()` to see missing ingredients and busy CPUs in the terminal.
++Add `:verbose()` to see in the terminal what's holding it up, such as missing ingredients or busy CPUs.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** If all suitable CPUs are busy, the stocker waits for one to
-+> free up. After other failures it retries less often, up to 30 seconds apart. It still checks its
-+> sources every interval.
++> **[Advanced Nodes](../advanced_nodes/index.md):** If all your CPUs are busy, the stocker waits for a free one and tells you in
++> the terminal after a minute, even without `:verbose()`.
 +>
-+> Even without `:verbose()`, it logs a one-time notice after waiting a minute for a CPU.
++> If a craft fails for another reason, the stocker tries again, but waits longer each time, up to 30
++> seconds. Meanwhile it still moves items from its sources as usual.
 +
  ## Example: arrow dispenser with fallback crafting
  

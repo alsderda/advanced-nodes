@@ -5,7 +5,7 @@ navigation:
   title: Advanced Terminals
 categories:
   - advanced_nodes_terminals
-description: Inventory Terminals that save recipes to the network
+description: terminals that save recipes straight to your network
 item_ids:
 - advanced_nodes:advanced_terminal
 - advanced_nodes:advanced_wireless_terminal
@@ -16,48 +16,60 @@ item_ids:
 <BlockImage id="advanced_nodes:advanced_terminal" scale="4" p:facing="south" />
 <ItemImage id="advanced_nodes:advanced_wireless_terminal" scale="2" />
 
-The Advanced Terminal is an <ItemLink id="inventory_terminal" /> that also writes
-recipes. The Advanced Wireless Terminal does the same for the
-<ItemLink id="portable_inventory_terminal" />. The extra buttons sit right of the
-crafting grid.
+Terminals that can save recipes straight to your network, so you don't have to fill in Sets by hand
+and carry them to storage. There are two of them:
 
-Like in the other terminals, right-clicking the network's items with a filled bucket
-empties it into the network's tanks.
+- The **Advanced Terminal** is a better <ItemLink id="inventory_terminal" />.
+- The **Advanced Wireless Terminal** is a better <ItemLink id="portable_inventory_terminal" />.
+
+The extra buttons are to the right of the crafting grid.
 
 ## Saving a crafting recipe
+
+You need a blank <ItemLink id="instruction_set" />, in your inventory or on the network, and an
+[Advanced Instruction Storage](./advanced_instruction_storage.md) with a free slot.
 
 1. Put the recipe in the crafting grid.
 2. Click the checkmark.
 
-This uses one blank <ItemLink id="instruction_set" /> from your inventory or the
-network and stores it in [Advanced Instruction Storage](./advanced_instruction_storage.md).
-The items in the grid stay where they are.
+The recipe is now on your network. The items stay in the grid.
 
 ## Saving a processing recipe
 
-Click the **Processing** tab. The crafting grid becomes up to 27 inputs and nine outputs
-that only show items and fluids, three rows at a time:
+You need a blank [Advanced Processing Set](./advanced_processing_set.md), and an
+[Advanced Processing Storage](./advanced_processing_storage.md) with a free slot.
 
-- Click with an item to set it, right-click to add one
-- Right-click with a filled bucket to enter its fluid, again to add another bucket
-- Click with an empty hand to clear it, right-click to take one away
-- Scroll over an item to change its count, or over a fluid to change it by 100 mB (Shift 10,
-  Ctrl 1, both 10,000)
-- Scroll anywhere else there, or drag the bar, to reach the other rows
-- Middle-click an output the machine only sometimes makes
+1. Click the **Processing** tab. The grid now has slots for inputs and outputs.
+2. Press **+** on a recipe in JEI to fill the slots, or fill them yourself.
+3. If you want a [recipe tag](./advanced_processing_set.md#recipe-tags), set it with the name tag
+   button.
+4. Click the checkmark.
 
-With JEI, the **+** on any recipe fills the slots. You can also drag items and
-fluids from JEI into them. Dropping the same one on a slot again adds to it.
+A recipe can have up to 27 inputs and nine outputs. If the network already has the same recipe,
+it isn't saved again.
 
-Use the name tag button to set a recipe tag. It suggests the tags already on the network
-and on sets you carry. Then click the checkmark. This uses one blank
-[Advanced Processing Set](./advanced_processing_set.md) and stores it in
-[Advanced Processing Storage](./advanced_processing_storage.md).
+### Filling the slots yourself
 
-A recipe that is already on the network is not saved twice.
+The slots only show what the recipe needs, so your items aren't used up.
+
+- **Set an item**: click a slot with it, or drag it in from JEI.
+- **Add one more**: right-click with the item.
+- **Take one away**: right-click with an empty hand.
+- **Clear a slot**: click it with an empty hand.
+- **Add a bucket of fluid**: right-click with a filled bucket.
+- **Change the amount**: scroll over the slot. Fluids change by 100 mB, or by 10 with Shift, 1 with
+  Ctrl and 10,000 with both.
+- **Mark an output as optional**: middle-click it. Use this for outputs you only get sometimes.
+- **See more rows**: scroll outside the slots, or drag the scroll bar.
+
+## Emptying buckets
+
+Right-click the network's items with a filled bucket to empty it into your network's tanks.
+
+## Recipes
 
 <Recipe id="advanced_nodes:advanced_terminal" />
 <Recipe id="advanced_nodes:advanced_wireless_terminal" />
 
-You can also craft an [Advanced Upgrade Kit](./advanced_upgrade.md) with a
-<ItemLink id="portable_inventory_terminal" />. It keeps its installed crystal.
+You can also turn a <ItemLink id="portable_inventory_terminal" /> into the advanced one by crafting it
+with an [Advanced Upgrade Kit](./advanced_upgrade.md). The crystal inside stays.
