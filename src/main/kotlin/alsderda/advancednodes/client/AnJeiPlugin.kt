@@ -11,6 +11,7 @@ import mezz.jei.api.registration.IGuiHandlerRegistration
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.resources.Identifier
 import net.minecraft.world.item.ItemStack
+import net.neoforged.neoforge.fluids.FluidStack
 
 /** Found and loaded by JEI, so only when it is installed. */
 @JeiPlugin
@@ -47,15 +48,16 @@ private object ProcessingTabDrop : IGhostIngredientHandler<InventoryTerminalScre
     }
 }
 
-/** Items dragged from JEI into the Advanced Transfer Card's list, as on the Export Chest. */
+/** Items and fluids dragged from JEI into the Advanced Transfer Card's list, as on the Export Chest. */
 private object TransferCardDrop : IGhostIngredientHandler<AdvancedTransferCardScreen> {
     override fun <I : Any> getTargetsTyped(gui: AdvancedTransferCardScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
         val area = gui.dropArea()
-        if (ingredient.ingredient !is ItemStack || area == null) return emptyList()
+        if (area == null || (ingredient.ingredient !is ItemStack && ingredient.ingredient !is FluidStack)) return emptyList()
         return listOf(object : IGhostIngredientHandler.Target<I> {
             override fun getArea() = area
             override fun accept(ingredient: I) {
                 if (ingredient is ItemStack && !ingredient.isEmpty) gui.drop(ingredient)
+                if (ingredient is FluidStack && !ingredient.isEmpty) gui.drop(ingredient.fluid, ingredient.amount)
             }
         })
     }

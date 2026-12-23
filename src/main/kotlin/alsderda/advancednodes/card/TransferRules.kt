@@ -3,7 +3,7 @@ package alsderda.advancednodes.card
 /** The numbers behind the Advanced Transfer Card, free of Minecraft so they can be tested. */
 object TransferRules {
 
-    /** How many of an item to bring in: all that may move, or what a stock of [amount] lacks. */
+    /** How much of an item or fluid to bring in: all that may move, or what a stock of [amount] lacks. */
     fun wanted(mode: TransferMode, amount: Int, inBlock: Long, cap: Long): Long = when (mode) {
         TransferMode.INSERT -> cap
         TransferMode.STOCK -> (amount - inBlock).coerceIn(0L, cap.coerceAtLeast(0L))

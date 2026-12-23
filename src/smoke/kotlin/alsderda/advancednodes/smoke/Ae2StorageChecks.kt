@@ -11,6 +11,7 @@ import alsderda.advancednodes.smoke.SmokeScenarios.place
 import appeng.api.AECapabilities
 import appeng.api.config.Actionable
 import appeng.api.networking.security.IActionSource
+import appeng.api.stacks.AEFluidKey
 import appeng.api.stacks.AEItemKey
 import appeng.blockentity.storage.DriveBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
@@ -32,6 +33,8 @@ import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.material.Fluid
+import net.minecraft.world.level.material.Fluids
 
 /** An ME network as network storage. Only loaded with AE2 (`-Pae2`). */
 internal object Ae2StorageChecks {
@@ -86,7 +89,32 @@ internal object Ae2StorageChecks {
         check("ae2 storage: only the plain logs were used", has(log) == 13L && has(named) == 5L, ::state)
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.target.clearContent()
+        with(TestTanks) { fluids(net, node.above(2)) }
         for (i in parts.indices) level.removeBlock(node.above(i), false)
         net.clear()
+    }
+
+    private fun TestTanks.fluids(net: LiveNetwork, drive: BlockPos) {
+        val level = net.level
+        (level.getBlockEntity(drive) as DriveBlockEntity).internalInventory.setItemDirect(1, ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse("ae2:fluid_storage_cell_64k"))))
+        val tank = place(level, net.targetPos)
+        val source = IActionSource.empty()
+        fun me() = level.getCapability(AECapabilities.ME_STORAGE, drive.below(), Direction.DOWN)!!
+        fun has(fluid: Fluid) = me().extract(AEFluidKey.of(fluid), 100_000, Actionable.SIMULATE, source)
+        fun state() = "water ${has(Fluids.WATER)} and ${tank.count(Fluids.WATER)}, lava ${has(Fluids.LAVA)} and ${tank.count(Fluids.LAVA)}"
+        fun set(mode: TransferMode, amount: Int, rule: String) =
+            net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(mode, interval = 1, entries = listOf(FluidChecks.rule(rule, amount)))))
+        net.run(20)
+        me().insert(AEFluidKey.of(Fluids.WATER), 20_000, Actionable.MODULATE, source)
+        me().insert(AEFluidKey.of(Fluids.LAVA), 20_000, Actionable.MODULATE, source)
+        net.run(20)
+        set(TransferMode.STOCK, 3500, "\$fluid:minecraft:lava")
+        net.run(40)
+        check("ae2 storage: a card stocks a fluid from it", tank.count(Fluids.LAVA) == 3500 && has(Fluids.LAVA) == 16_500L && tank.count(Fluids.WATER) == 0, ::state)
+        tank.put(1, Fluids.WATER, 1000)
+        set(TransferMode.EXTRACT, 1, "\$fluid:*")
+        check("ae2 storage: a card puts fluids into it", net.runUntil(60) { has(Fluids.LAVA) == 20_000L && has(Fluids.WATER) == 21_000L } &&
+            tank.count(Fluids.LAVA) == 0 && tank.count(Fluids.WATER) == 0, ::state)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
     }
 }

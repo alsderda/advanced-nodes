@@ -1,0 +1,185 @@
+package alsderda.advancednodes.smoke
+
+import alsderda.advancednodes.card.FluidRules
+import alsderda.advancednodes.card.TransferMode
+import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
+import alsderda.advancednodes.smoke.SmokeScenarios.check
+import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.NetworkInventoryCache
+import io.netty.buffer.Unpooled
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.nbt.NbtOps
+import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.Container
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.ItemStackTemplate
+import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.material.Fluid
+import net.minecraft.world.level.material.Fluids
+import net.neoforged.neoforge.capabilities.Capabilities
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
+import net.neoforged.neoforge.transfer.fluid.FluidResource
+import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler
+
+/** Vanilla has no tank with more than a bucket, so for these checks a sponge is one with two compartments. */
+internal object TestTanks {
+    const val CAPACITY = 50_000
+    private val tanks = HashMap<BlockPos, FluidStacksResourceHandler>()
+
+    fun at(pos: BlockPos) = tanks.getOrPut(pos.immutable()) { FluidStacksResourceHandler(2, CAPACITY) }
+
+    fun place(level: ServerLevel, pos: BlockPos): FluidStacksResourceHandler {
+        tanks.remove(pos)
+        SmokeScenarios.place(level, pos, Blocks.SPONGE.defaultBlockState())
+        return at(pos)
+    }
+
+    fun register(event: RegisterCapabilitiesEvent) =
+        event.registerBlock(Capabilities.Fluid.BLOCK, { _, pos, _, _, _ -> at(pos) }, Blocks.SPONGE)
+
+    fun FluidStacksResourceHandler.count(fluid: Fluid): Int =
+        (0 until size()).sumOf { if (getResource(it).`is`(fluid)) getAmountAsInt(it) else 0 }
+
+    fun FluidStacksResourceHandler.put(index: Int, fluid: Fluid, amount: Int) =
+        set(index, if (amount == 0) FluidResource.EMPTY else FluidResource.of(fluid), amount)
+
+    fun FluidStacksResourceHandler.empty() = repeat(size()) { put(it, Fluids.EMPTY, 0) }
+}
+
+/** Fluid rules of the Advanced Transfer Card in a running network. */
+internal object FluidChecks {
+    private val WATER: Fluid = Fluids.WATER
+    private val LAVA: Fluid = Fluids.LAVA
+
+    fun rule(rule: String, amount: Int = 1) = TransferSettings.Entry(rule, amount)
+
+    fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        rules(level)
+        val net = LiveNetwork(server, level, origin)
+        net.build(cpu = false)
+        with(TestTanks) { moves(net) }
+        net.clear()
+    }
+
+    private fun rules(level: ServerLevel) {
+        check("a bucket and its fluid belong together", FluidRules.fluidIn(Items.LAVA_BUCKET) === LAVA && FluidRules.bucketOf(LAVA) === Items.LAVA_BUCKET)
+        check("a bucket with a fish or nothing in it has no fluid", FluidRules.fluidIn(Items.COD_BUCKET) == null && FluidRules.fluidIn(Items.BUCKET) == null)
+        check("a rule names its fluid", FluidRules.fluidOf(FluidRules.rule(WATER)) === WATER && FluidRules.fluidOf("minecraft:water") == null &&
+            FluidRules.fluidOf("\$fluid:#minecraft:water") == null && FluidRules.fluidOf("\$fluid:minecraft:nothing") == null)
+        fun matches(rule: String) = rule(rule).fluidMatcher(level.registryAccess()).let { listOf(it("minecraft:water"), it("minecraft:lava")) }
+        check("fluid rules match ids, tags and patterns", matches("\$fluid:minecraft:water") == listOf(true, false) && matches("\$fluid:#minecraft:lava") == listOf(false, true) &&
+            matches("\$fluid:/.*:la.*/") == listOf(false, true) && matches("\$fluid:*") == listOf(true, true))
+        check("an unfinished one or one for items matches no fluid", matches("\$fluid:") + matches("*") + matches("minecraft:water") == List(6) { false })
+        check("a fluid rule matches no item", !rule("\$fluid:*").matcher(level.registryAccess())(ItemStack(Items.WATER_BUCKET)))
+        val settings = TransferSettings(TransferMode.STOCK, entries = listOf(rule("\$fluid:minecraft:water", 64_000), rule("\$fluid:*", Int.MAX_VALUE), rule("#minecraft:logs", 64_000))).sane()
+        check("only fluids may have large amounts", settings.entries.map { it.amount } == listOf(64_000, TransferSettings.MAX_FLUID_AMOUNT, TransferSettings.MAX_AMOUNT)) { settings }
+        val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
+        val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess())
+        TransferSettings.STREAM_CODEC.encode(buf, settings)
+        check("a fluid survives saving and sending", TransferSettings.STREAM_CODEC.decode(buf) == settings &&
+            TransferSettings.CODEC.parse(ops, TransferSettings.CODEC.encodeStart(ops, settings).getOrThrow()).getOrThrow() == settings)
+    }
+
+    private fun TestTanks.moves(net: LiveNetwork) {
+        val level = net.level
+        val stored = place(level, net.storagePos)
+        val tank = place(level, net.targetPos)
+        fun set(mode: TransferMode, vararg entries: TransferSettings.Entry, roundRobin: Boolean = false) =
+            net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(mode, interval = 1, roundRobin = roundRobin, entries = entries.toList())))
+        fun state() = "water ${stored.count(WATER)} stored, ${tank.count(WATER)} in the block, lava ${stored.count(LAVA)} and ${tank.count(LAVA)}"
+        net.run(25)
+
+        stored.put(0, WATER, 20_000)
+        stored.put(1, LAVA, 20_000)
+        set(TransferMode.STOCK, rule("\$fluid:minecraft:water", 2500))
+        net.run(40)
+        check("stock fills up to the set amount", tank.count(WATER) == 2500 && stored.count(WATER) == 17_500 && tank.count(LAVA) == 0, ::state)
+        set(TransferMode.INSERT, rule("\$fluid:minecraft:lava"))
+        net.run(1)
+        check("one run moves nine buckets at most", tank.count(LAVA) in 1..9000, ::state)
+        check("insert brings all of the listed fluid and no other", net.runUntil(40) { tank.count(LAVA) == 20_000 } && tank.count(WATER) == 2500, ::state)
+        set(TransferMode.EXTRACT, rule("\$fluid:minecraft:water"))
+        check("extract takes the listed fluid", net.runUntil(40) { stored.count(WATER) == 20_000 }, ::state)
+        net.run(20)
+        check("extract leaves the others", tank.count(LAVA) == 20_000, ::state)
+        set(TransferMode.EXTRACT)
+        net.run(30)
+        check("extract without rules leaves fluids alone", tank.count(LAVA) == 20_000, ::state)
+        set(TransferMode.EXTRACT, TransferSettings.Entry(ItemStackTemplate(Items.LAVA_BUCKET), 1))
+        net.run(30)
+        check("a bucket rule leaves the fluid alone", tank.count(LAVA) == 20_000, ::state)
+        stored.put(1, WATER, 1000)
+        tank.put(0, WATER, 3000)
+        tank.put(1, LAVA, 5000)
+        stored.put(0, WATER, 1000)
+        set(TransferMode.EXTRACT, rule("\$fluid:*"))
+        check("a fluid with no room doesn't hold up another", net.runUntil(40) { stored.count(WATER) == 5000 } && tank.count(LAVA) == 5000, ::state)
+
+        // Storage that is full takes nothing, and nothing is lost.
+        stored.put(0, WATER, CAPACITY)
+        stored.put(1, WATER, CAPACITY - 300)
+        tank.empty()
+        tank.put(0, WATER, 1000)
+        set(TransferMode.EXTRACT, rule("\$fluid:minecraft:water"))
+        net.run(40)
+        check("extract stops when storage is full", stored.count(WATER) == 2 * CAPACITY && tank.count(WATER) == 700, ::state)
+        stored.empty()
+        tank.empty()
+
+        // Spread over two tanks.
+        val second = net.origin.east().below()
+        val other = place(level, second)
+        val firstNode = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        firstNode.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.run(25)
+        tank.put(0, WATER, 8000)
+        set(TransferMode.EXTRACT, rule("\$fluid:minecraft:water"), roundRobin = true)
+        net.runUntil(40) { tank.count(WATER) == 0 }
+        check("round-robin spreads a fluid over the Storage Cards", stored.count(WATER) == 4000 && other.count(WATER) == 4000) { "${stored.count(WATER)} and ${other.count(WATER)}" }
+        firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        level.removeBlock(second, false)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+
+        // An open terminal's count.
+        stored.empty()
+        stored.put(0, WATER, 6000)
+        net.run(25)
+        val cache = NetworkInventoryCache.getOrCreate(level, net.nodePos)
+        fun counted() = cache.getAllFluidEntries().firstOrNull { it.info.fluidId == "minecraft:water" }?.info?.amount ?: 0L
+        check("a terminal counts the fluid", net.runUntil(100) { counted() == 6000L }) { counted() }
+        set(TransferMode.STOCK, rule("\$fluid:minecraft:water", 2000))
+        net.runUntil(10) { tank.count(WATER) == 2000 }
+        check("and sees at once what the card took", counted() == 4000L) { counted() }
+
+        // A block with items and one with fluids, on one card's list.
+        SmokeScenarios.place(level, net.storagePos, Blocks.BARREL.defaultBlockState())
+        SmokeScenarios.place(level, second, Blocks.SPONGE.defaultBlockState())
+        firstNode.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        SmokeScenarios.place(level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        (level.getBlockEntity(net.storagePos) as Container).setItem(0, ItemStack(Items.COAL, 9))
+        TestTanks.at(second).put(0, WATER, 5000)
+        net.run(25)
+        set(TransferMode.INSERT, rule("\$fluid:minecraft:water"), TransferSettings.Entry(ItemStackTemplate(Items.COAL), 1))
+        check("a fluid rule doesn't stop the items of a block without a tank", net.runUntil(40) { net.target.count(Items.COAL) == 9 })
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+
+        // A cauldron only takes whole buckets.
+        SmokeScenarios.place(level, net.targetPos, Blocks.CAULDRON.defaultBlockState())
+        set(TransferMode.INSERT, rule("\$fluid:minecraft:water"))
+        net.run(30)
+        check("insert fills a cauldron with one bucket", level.getBlockState(net.targetPos).`is`(Blocks.WATER_CAULDRON) && TestTanks.at(second).count(WATER) == 4000) { TestTanks.at(second).count(WATER) }
+        set(TransferMode.EXTRACT, rule("\$fluid:minecraft:water"))
+        net.run(30)
+        check("and extract empties it again", level.getBlockState(net.targetPos).`is`(Blocks.CAULDRON) && TestTanks.at(second).count(WATER) == 5000) { TestTanks.at(second).count(WATER) }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        level.removeBlock(second, false)
+    }
+}

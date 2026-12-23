@@ -1,5 +1,6 @@
 package alsderda.advancednodes.smoke
 
+import net.neoforged.bus.api.IEventBus
 import net.neoforged.fml.common.Mod
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.server.ServerStartedEvent
@@ -9,8 +10,9 @@ import org.slf4j.LoggerFactory
 
 /** Runs [SmokeScenarios] once the server is up, then stops it. Only `./gradlew runSmokeServer` loads it. */
 @Mod("advanced_nodes_smoke")
-class SmokeMod {
+class SmokeMod(modBus: IEventBus) {
     init {
+        modBus.addListener(TestTanks::register)
         NeoForge.EVENT_BUS.addListener(::onServerStarted)
         NeoForge.EVENT_BUS.addListener(::onServerStopped)
     }

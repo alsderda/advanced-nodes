@@ -59,9 +59,15 @@ data class TransferSettings(
 ) {
     /** One line of the list, and the amount to stock or to craft at a time. Either one [item],
      *  or a [rule] as Nodeworks' chests take them, such as `#minecraft:logs`. The amount of a
-     *  rule counts everything it matches together. */
+     *  rule counts everything it matches together. A rule for fluids, see [FluidRules], has its
+     *  amount in millibuckets. */
     data class Entry(val item: ItemStackTemplate?, val amount: Int, val rule: String = "") {
         constructor(rule: String, amount: Int) : this(null, amount, rule)
+
+        val isFluid: Boolean get() = item == null && FluidRules.isFluid(rule)
+
+        /** Which fluids it matches, by id. */
+        fun fluidMatcher(registries: HolderLookup.Provider): (String) -> Boolean = FluidRules.matcher(rule, registries)
 
         fun matcher(registries: HolderLookup.Provider): (ItemStack) -> Boolean {
             if (item != null) return { it.`is`(item.item()) && (item.components().isEmpty || it.componentsPatch == item.components()) }
@@ -78,11 +84,11 @@ data class TransferSettings(
             else -> null
         }
 
-        /** The item's name, or the rule as typed. */
-        fun name(): Component = item?.create()?.hoverName ?: Component.literal(rule)
+        /** The item's or fluid's name, or the rule as typed. */
+        fun name(): Component = item?.create()?.hoverName ?: FluidRules.fluidOf(rule)?.let(FluidRules::nameOf) ?: Component.literal(rule)
 
         internal fun sane(): Entry? {
-            val amount = amount.coerceIn(1, MAX_AMOUNT)
+            val amount = amount.coerceIn(1, if (isFluid) MAX_FLUID_AMOUNT else MAX_AMOUNT)
             if (item != null) return Entry(item.withCount(1), amount)
             val rule = rule.trim()
             return if (rule.isEmpty() || rule.length > MAX_RULE_LENGTH) null else Entry(rule, amount)
@@ -99,6 +105,7 @@ data class TransferSettings(
     companion object {
         const val MAX_RULES = 32
         const val MAX_AMOUNT = 9999
+        const val MAX_FLUID_AMOUNT = 9_999_999
         const val MAX_RULE_LENGTH = 256
         const val DEFAULT_INTERVAL = 20
         const val MAX_INTERVAL = 600
