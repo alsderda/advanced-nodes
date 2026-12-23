@@ -1,6 +1,8 @@
 package alsderda.advancednodes.client
 
 import damien.nodeworks.integration.jei.ChanceOutputs
+import damien.nodeworks.resource.ResourceTypes
+import damien.nodeworks.script.RecipeIngredient
 import mezz.jei.api.gui.ingredient.IRecipeSlotView
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView
 import mezz.jei.api.recipe.RecipeIngredientRole
@@ -12,19 +14,24 @@ import net.minecraft.world.item.ItemStack
 object JeiProcessingFill {
     @JvmStatic
     fun fill(recipe: Any?, slots: IRecipeSlotsView) {
-        val inputs = slots.getSlotViews(RecipeIngredientRole.INPUT).map(::stackOf)
-        val outputs = slots.getSlotViews(RecipeIngredientRole.OUTPUT).map(::stackOf)
-        AdvancedTerminalClient.layOut(inputs, outputs, ChanceOutputs.detect(recipe, outputs))
+        val inputs = slots.getSlotViews(RecipeIngredientRole.INPUT).map(::ghostOf)
+        val outputs = slots.getSlotViews(RecipeIngredientRole.OUTPUT).map(::ghostOf)
+        AdvancedTerminalClient.layOut(inputs, outputs, ChanceOutputs.detect(recipe, outputs.map { it.stack }))
     }
 
     /** Whether there is anything the Processing tab could take. */
     @JvmStatic
     fun usable(slots: IRecipeSlotsView): Boolean =
-        slots.getSlotViews(RecipeIngredientRole.OUTPUT).any { !stackOf(it).isEmpty }
+        slots.getSlotViews(RecipeIngredientRole.OUTPUT).any { !ghostOf(it).isEmpty }
 
-    private fun stackOf(view: IRecipeSlotView): ItemStack {
-        val shown = view.displayedIngredient.orElse(null)?.ingredient as? ItemStack ?: return ItemStack.EMPTY
-        return if (shown.isEmpty) ItemStack.EMPTY else shown.copyWithCount(shown.count.coerceAtLeast(1))
+    private fun ghostOf(view: IRecipeSlotView): RecipeIngredient =
+        view.displayedIngredient.orElse(null)?.ingredient?.let(::ghostOf) ?: GhostSlots.EMPTY
+
+    /** What JEI's [ingredient] is in a recipe, null for a kind recipes can't use. */
+    fun ghostOf(ingredient: Any): RecipeIngredient? {
+        if (ingredient is ItemStack) return GhostSlots.of(ingredient)
+        val (resource, amount) = ResourceTypes.ofIngredient(ingredient) ?: return null
+        return GhostSlots.of(resource, amount)
     }
 }
 

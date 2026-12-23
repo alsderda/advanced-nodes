@@ -3,11 +3,11 @@ package alsderda.advancednodes.screen
 import alsderda.advancednodes.tag.RecipeTags
 import damien.nodeworks.screen.MultiProcessingHandlerOpenData
 import damien.nodeworks.screen.ProcessingHandlerOpenData
+import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.BlockPos
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
-import net.minecraft.world.item.ItemStack
 
 /**
  * Open payload of the Advanced Multi-Processing Handler screen: Nodeworks' Multi-Processing
@@ -37,7 +37,7 @@ data class AdvancedHandlerOpenData(
     data class TagEntry(
         val tag: String,
         val setCount: Int,
-        val icons: List<ItemStack>,
+        val icons: List<RecipeIngredient>,
         val claimedBy: String,
     )
 
@@ -57,7 +57,7 @@ data class AdvancedHandlerOpenData(
                 buf.writeVarInt(entry.setCount)
                 val icons = entry.icons.take(MAX_TAG_ICONS)
                 buf.writeVarInt(icons.size)
-                for (icon in icons) ItemStack.OPTIONAL_STREAM_CODEC.encode(regBuf, icon)
+                for (icon in icons) RecipeIngredient.writeKind(regBuf, icon)
                 buf.writeUtf(entry.claimedBy.take(MultiProcessingHandlerOpenData.MAX_CLAIM), MultiProcessingHandlerOpenData.MAX_CLAIM)
             }
         }
@@ -67,7 +67,7 @@ data class AdvancedHandlerOpenData(
             return List(buf.readVarInt().coerceIn(0, MAX_TAGS_ON_WIRE)) {
                 val tag = buf.readUtf(RecipeTags.MAX_LENGTH)
                 val setCount = buf.readVarInt()
-                val icons = List(buf.readVarInt().coerceIn(0, MAX_TAG_ICONS)) { ItemStack.OPTIONAL_STREAM_CODEC.decode(regBuf) }
+                val icons = List(buf.readVarInt().coerceIn(0, MAX_TAG_ICONS)) { RecipeIngredient.readKind(regBuf) }
                 TagEntry(tag, setCount, icons, buf.readUtf(MultiProcessingHandlerOpenData.MAX_CLAIM))
             }
         }

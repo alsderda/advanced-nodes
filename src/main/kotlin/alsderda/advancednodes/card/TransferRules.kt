@@ -13,10 +13,10 @@ object TransferRules {
     /**
      * How many to craft after [moved] of a wanted [amount] came out of storage. What storage
      * still holds isn't crafted again, it only waits for its turn. Nothing is crafted until
-     * the block has [room] for all that is still wanted.
+     * the block has [room] for all that is still wanted, and no more than [limit] at a time.
      */
-    fun toCraft(amount: Long, moved: Long, inStorage: Long, room: Long): Int =
-        if (room < amount - moved) 0 else (amount - moved - inStorage).coerceIn(0L, TransferSettings.MAX_AMOUNT.toLong()).toInt()
+    fun toCraft(amount: Long, moved: Long, inStorage: Long, room: Long, limit: Int = TransferSettings.MAX_AMOUNT): Int =
+        if (room < amount - moved) 0 else (amount - moved - inStorage).coerceIn(0L, limit.toLong()).toInt()
 
     /** Wait after an order that only lacked ingredients. Looking for them again reads no storage. */
     const val MISSING_RETRY_TICKS = 20L

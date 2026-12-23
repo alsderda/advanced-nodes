@@ -3,7 +3,7 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:stock_manager
   title: Stock Manager
-description: keep crafted items in stock, in groups
+description: keep crafted items and fluids in stock, in groups
 item_ids:
 - advanced_nodes:stock_manager
 ---
@@ -12,7 +12,7 @@ item_ids:
 
 <BlockImage id="advanced_nodes:stock_manager" scale="4" p:facing="south" />
 
-Keeps items your network can craft in stock. Connect it to a network with a Network Controller
+Keeps items and fluids your network can craft in stock. Connect it to a network with a Network Controller
 and a Crafting CPU, then right-click it.
 
 1. Click **+ Group**. Name the group and set **Keep**, how many of each item to have in storage,
@@ -25,7 +25,7 @@ group's items puts everything the search finds right now into the group. Items t
 are not added by themselves.
 
 When storage holds fewer of an item than **Keep**, one batch is crafted, then the next until
-there are enough. The last batch can go over the number. After you change **Keep** or **Batch**,
+there are enough. The last batch can go over the number. For a fluid both numbers are in buckets. After you change **Keep** or **Batch**,
 the group waits 5 seconds before it orders anything new.
 
 The left of the screen is an Inventory Terminal that only shows what the network can craft and

@@ -61,10 +61,10 @@ internal object MeterChecks {
             check("a bucket counts buckets", entity().displayCount == 0L && signal() == 15, ::state)
 
             meter().settings = meter().settings.counterpart()!!
-            check("its fluid takes over the amount", meter().fluid === Fluids.WATER && entity().target.isEmpty && entity().threshold == 3000 && entity().errorLines.isEmpty(), ::state)
+            check("its fluid takes over the amount", meter().fluid == "minecraft:water" && entity().target.isEmpty && entity().threshold == 3000 && entity().errorLines.isEmpty(), ::state)
             net.run(80)
             check("a fluid is counted in mB and gives a signal while it is low", entity().displayCount == 2500L && signal() == 15, ::state)
-            check("a fluid is not crafted", !entity().hasActiveJob && entity().errorLines.isEmpty(), ::state)
+            check("a fluid without a recipe isn't crafted, and the meter says so", !entity().hasActiveJob && entity().errorLines.isNotEmpty(), ::state)
             tank.put(0, Fluids.WATER, 3000)
             check("the signal stops once there is enough", net.runUntil(80) { signal() == 0 } && entity().displayCount == 3000L, ::state)
 
@@ -74,7 +74,7 @@ internal object MeterChecks {
             check("and with no channel all does", net.runUntil(80) { signal() == 0 } && entity().displayCount == 3000L, ::state)
 
             net.reload(pos)
-            check("the fluid survives a reload", meter().fluid === Fluids.WATER && entity().threshold == 3000, ::state)
+            check("the fluid survives a reload", meter().fluid == "minecraft:water" && entity().threshold == 3000, ::state)
             net.run(80)
             check("and is still counted", entity().displayCount == 3000L && signal() == 0, ::state)
         }
@@ -82,12 +82,12 @@ internal object MeterChecks {
         val player = FakePlayerFactory.getMinecraft(level)
         val hit = BlockHitResult(pos.center, Direction.UP, pos, false)
         fun use(stack: ItemStack) = level.getBlockState(pos).useItemOn(stack, level, player, InteractionHand.MAIN_HAND, hit)
-        check("using the fluid's bucket on it goes on to its screen", use(ItemStack(Items.WATER_BUCKET)) == InteractionResult.TRY_WITH_EMPTY_HAND && meter().fluid === Fluids.WATER, ::state)
+        check("using the fluid's bucket on it goes on to its screen", use(ItemStack(Items.WATER_BUCKET)) == InteractionResult.TRY_WITH_EMPTY_HAND && meter().fluid == "minecraft:water", ::state)
 
         AnHooks.diagnosticMeter(entity())
         val lines = listOf("Target: (none)", "Stored: 3000", "Threshold: 3000", "Autocraft: on", "Below threshold: no").map(AnHooks::diagnosticDetail)
         AnHooks.diagnosticReset()
-        check("the Diagnostic Tool names the fluid", lines.drop(1) == listOf("Stored: 3000 mB", "Threshold: 3000 mB", "Autocraft: off", "Below threshold: no") &&
+        check("the Diagnostic Tool names the fluid", lines.drop(1) == listOf("Stored: 3000 mB", "Threshold: 3000 mB", "Autocraft: on", "Below threshold: no") &&
             lines[0] != "Target: (none)") { lines }
 
         use(ItemStack(Items.COAL, 5))
@@ -99,17 +99,17 @@ internal object MeterChecks {
     }
 
     private fun settings(level: ServerLevel, meter: AdvancedMeter) {
-        val fluid = MeterSettings(ItemStack.EMPTY, Fluids.LAVA, 64_000, 3, false)
+        val fluid = MeterSettings(ItemStack.EMPTY, "minecraft:lava", 64_000, 3, false)
         val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess())
         val pos = BlockPos(1, 2, 3)
         MeterOpenData.STREAM_CODEC.encode(buf, MeterOpenData(pos, fluid))
-        check("the settings survive sending", MeterOpenData.STREAM_CODEC.decode(buf).let { it.pos == pos && it.settings.fluid === Fluids.LAVA && it.settings.copy(item = fluid.item) == fluid })
+        check("the settings survive sending", MeterOpenData.STREAM_CODEC.decode(buf).let { it.pos == pos && it.settings.fluid == "minecraft:lava" && it.settings.copy(item = fluid.item) == fluid })
         check("a fluid without a bucket has no counterpart", fluid.copy(fluid = null, item = ItemStack(Items.COD_BUCKET)).counterpart() == null &&
             fluid.copy(fluid = null).counterpart() == null)
-        meter.settings = MeterSettings(ItemStack(Items.COAL, 64), Fluids.EMPTY, Int.MAX_VALUE, -1, true)
+        meter.settings = MeterSettings(ItemStack(Items.COAL, 64), "minecraft:empty", Int.MAX_VALUE, -1, true)
         check("made-up settings are brought into range", meter.entity.target.count == 1 && meter.fluid == null && meter.entity.threshold == MeterSettings.MAX_ITEMS) { meter.settings }
-        meter.settings = MeterSettings(ItemStack(Items.COAL), Fluids.LAVA, -5, -1, true)
-        check("a fluid wins over an item", meter.entity.target.isEmpty && meter.fluid === Fluids.LAVA && meter.entity.threshold == 0) { meter.settings }
+        meter.settings = MeterSettings(ItemStack(Items.COAL), "minecraft:lava", -5, -1, true)
+        check("a fluid wins over an item", meter.entity.target.isEmpty && meter.fluid == "minecraft:lava" && meter.entity.threshold == 0) { meter.settings }
         meter.settings = meter.settings.of(ItemStack.EMPTY)
         check("the target can be cleared", meter.entity.target.isEmpty && meter.fluid == null) { meter.settings }
     }

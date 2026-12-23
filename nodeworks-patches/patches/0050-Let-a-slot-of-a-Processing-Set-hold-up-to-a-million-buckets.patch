@@ -1,0 +1,288 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 17:12:49 +0100
+Subject: [PATCH] Let a slot of a Processing Set hold up to a million buckets
+
+Counts stopped at 32767, the most Minecraft sends for a number of a menu, which is
+little for a fluid in mB. Each now goes as two numbers. Planning a craft stops at the
+largest number instead of wrapping around, and calls what is beyond it missing.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/resource/ResourceIcons.kt b/common/src/main/kotlin/damien/nodeworks/resource/ResourceIcons.kt
+index 0eb0c3b1f574abd079cf9f6b1dd71dc448c384f3..382c435a3fae00ac364ea75d8c6464e87f09ead2 100644
+--- a/common/src/main/kotlin/damien/nodeworks/resource/ResourceIcons.kt
++++ b/common/src/main/kotlin/damien/nodeworks/resource/ResourceIcons.kt
+@@ -37,11 +37,14 @@ object ResourceIcons {
+         drawAmount(graphics, font, resource, amount, x, y)
+     }
+ 
++    /** The unit only fits behind four digits. */
+     fun shortAmount(resource: Resource, amount: Long): String = when {
+-        amount >= 1_000_000_000L -> "${amount / 1_000_000L}M"
+-        amount >= 1_000_000L -> "${amount / 1_000L}k"
+-        else -> amount.toString()
+-    } + resource.type.unit
++        amount >= 1_000_000L -> tenths(amount / 100_000L) + "M"
++        amount >= 10_000L -> tenths(amount / 100L) + "k"
++        else -> amount.toString() + resource.type.unit
++    }
++
++    private fun tenths(n: Long): String = if (n % 10L == 0L) "${n / 10L}" else "${n / 10L}.${n % 10L}"
+ 
+     private const val SCALE = 0.5f
+ }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
+index 05e58df0bc734532b3bc148c6f8b7614170ee386..79cfcb8f2edbe58f50dd64b7a5d0e8069776c6a9 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
+@@ -433,7 +433,7 @@ class ProcessingSetScreen(
+             val linear = backingLinearIndex(hovered)
+             menu.resources[linear]?.let {
+                 val amount = (menu.inputCounts + menu.outputCounts)[linear].toLong()
+-                queueTooltip(mouseX, mouseY, it.name.string, it.amountText(amount), "Scroll to change, with Shift by 10, with Ctrl by 1")
++                queueTooltip(mouseX, mouseY, it.name.string, it.amountText(amount), "Scroll to change by 100, Shift 10, Ctrl 1, both 10,000")
+             } ?: ResourceTypes.heldBy(menu.carried)?.let { (held, _) ->
+                 queueTooltip(mouseX, mouseY, "Right-click for ${held.name.string}")
+             }
+@@ -624,7 +624,7 @@ class ProcessingSetScreen(
+ 
+     /**
+      * The wheel over a filled cell adjusts its count: up adds one, down takes one, down at
+-     * one clears the cell. An amount of a fluid goes in steps of 100, 10 or 1. Anywhere else across the grid, the arrow, the column or the bar
++     * one clears the cell. An amount of a fluid goes in steps of 100, 10, 1 or 10000. Anywhere else across the grid, the arrow, the column or the bar
+      * scrolls both together.
+      */
+     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+@@ -637,6 +637,7 @@ class ProcessingSetScreen(
+                 else menu.outputWindow.backingIndex(cell - VISIBLE_INPUTS)
+             val currentCount = if (isInput) menu.inputCounts[backing] else menu.outputCounts[backing]
+             val step = when {
++                menu.resources[backingLinearIndex(cell)] != null && hasControlDownCompat() && hasShiftDownCompat() -> 10_000
+                 menu.resources[backingLinearIndex(cell)] == null || hasControlDownCompat() -> 1
+                 hasShiftDownCompat() -> 10
+                 else -> 100
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt
+index cd79cff1c01be127d02e65f499caad6f85d2769b..c63eab027447bd6a6139782ccc1ffc1f1569ed5f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt
+@@ -122,9 +122,8 @@ class ProcessingSetScreenHandler(
+         /** Server-side cap on per-set tick timeout. Mirrors [ProcessingSetScreen.TIMEOUT_MAX]
+          *  so a tampered client packet can't push the value past the design ceiling. */
+         const val TIMEOUT_MAX = 999
+-        /** Per-cell count ceiling. ContainerData travels as shorts, so anything above this
+-         *  would wrap on the wire, and the click path already stops here. */
+-        const val MAX_COUNT = Short.MAX_VALUE.toInt()
++        /** Per-cell count ceiling, a million buckets. */
++        const val MAX_COUNT = 1_000_000_000
+ 
+         fun createHandheld(syncId: Int, playerInventory: Inventory, hand: InteractionHand, stack: ItemStack): ProcessingSetScreenHandler {
+             val registries = playerInventory.player.level().registryAccess()
+@@ -295,7 +294,20 @@ class ProcessingSetScreenHandler(
+             addSlot(Slot(playerInventory, col, 9 + col * 18, 195))
+         }
+ 
+-        addDataSlots(data)
++        addDataSlots(Halves(data))
++    }
++
++    /** Vanilla sends each number of a menu as 16 bits, so every one of [data] goes as two. */
++    private class Halves(private val data: ContainerData) : ContainerData {
++        override fun getCount(): Int = data.count * 2
++
++        override fun get(index: Int): Int =
++            if (index % 2 == 0) data.get(index / 2) and 0xFFFF else data.get(index / 2) ushr 16
++
++        override fun set(index: Int, value: Int) {
++            val whole = data.get(index / 2)
++            data.set(index / 2, if (index % 2 == 0) (whole and 0xFFFF.inv()) or (value and 0xFFFF) else (whole and 0xFFFF) or (value shl 16))
++        }
+     }
+ 
+     /** A window cell. Vanilla draws and highlights it, the screen handles every click. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index e2debe9ec099daec5fee9c9ed82b0ee9f7768593..1b8dfa0087c31de989d74d83ccae2b8825bbc7d8 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -128,6 +128,13 @@ object CraftTreeBuilder {
+         return node
+     }
+ 
++    /** Counts stop here instead of wrapping around, and what needs this many is missing. */
++    private const val TOO_MANY = Int.MAX_VALUE
++
++    private fun times(a: Int, b: Int): Int = (a.toLong() * b).coerceAtMost(TOO_MANY.toLong()).toInt()
++
++    private fun plus(a: Int, b: Int): Int = (a.toLong() + b).coerceAtMost(TOO_MANY.toLong()).toInt()
++
+     private fun buildInternal(
+         itemId: String,
+         count: Int,
+@@ -139,7 +146,7 @@ object CraftTreeBuilder {
+         stock: StockView,
+         componentsPatch: net.minecraft.core.component.DataComponentPatch = net.minecraft.core.component.DataComponentPatch.EMPTY,
+     ): CraftTreeNode {
+-        if (depth > 20) {
++        if (count == TOO_MANY || depth > 20) {
+             return CraftTreeNode(itemId, getItemName(itemId, componentsPatch), count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = componentsPatch)
+         }
+         if (++stock.steps > MAX_TREE_STEPS) {
+@@ -187,8 +194,8 @@ object CraftTreeBuilder {
+             // count up to a full batch, you can't craft fractions, so a request for 1
+             // nugget via a 1→9 recipe actually produces (and delivers) 9.
+             val perBatch = resolveRecipeOutputCount(originalStacks, level).coerceAtLeast(1)
+-            val batches = (count + perBatch - 1) / perBatch
+-            val actualCount = batches * perBatch
++            val batches = ((count.toLong() + perBatch - 1) / perBatch).toInt()
++            val actualCount = times(batches, perBatch)
+ 
+             // Swap exemplar ingredients for in-stock alternatives when the
+             // pattern allows substitutions. No-op when substitutions are off.
+@@ -215,7 +222,7 @@ object CraftTreeBuilder {
+             val children = ingredientCounts.entries.flatMap { (key, entry) ->
+                 val (patch, ingCount) = entry
+                 resolveIngredient(
+-                    key.itemId, ingCount * batches, level, snapshot, depth, visited, reserved, stock,
++                    key.itemId, times(ingCount, batches), level, snapshot, depth, visited, reserved, stock,
+                     ingredientPatch = patch,
+                     exactVariant = patch.size() > 0,
+                     metadataAny = info.metadataAny && patch.size() == 0,
+@@ -285,8 +292,8 @@ object CraftTreeBuilder {
+                     api.outputs.firstOrNull { !it.optional && it.itemId == itemId && damien.nodeworks.script.BufferKey.componentsHash(it.stack) == h }
+                 } ?: api.outputs.firstOrNull { !it.optional && it.itemId == itemId }
+             val perBatch = matchingOutput?.count?.coerceAtLeast(1) ?: 1
+-            val batches = (count + perBatch - 1) / perBatch
+-            val actualCount = batches * perBatch
++            val batches = ((count.toLong() + perBatch - 1) / perBatch).toInt()
++            val actualCount = times(batches, perBatch)
+ 
+             // With substitutions on, each input is first pinned to the concrete item this
+             // craft uses: a stocked or craftable tag member. Everything downstream, pulls
+@@ -301,7 +308,7 @@ object CraftTreeBuilder {
+                 // recipe taking 1 Swiftness + 1 Fire Resistance would aggregate
+                 // both as "2 minecraft:potion" and pull two random potions.
+                 resolveIngredient(
+-                    ingr.itemId, ingr.count * batches, level, snapshot, depth, visited, reserved, stock,
++                    ingr.itemId, times(ingr.count, batches), level, snapshot, depth, visited, reserved, stock,
+                     ingredientPatch = ingr.stack.componentsPatch,
+                     exactVariant = true,
+                     metadataAny = api.metadataAny,
+@@ -336,7 +343,7 @@ object CraftTreeBuilder {
+ 
+         // 3. Fall back to storage, but only for the portion that isn't already reserved
+         if (availableFromStorage >= count) {
+-            reserved[reservedKey] = reservedAmount + count
++            reserved[reservedKey] = plus(reservedAmount, count)
+             visited.remove(variantKey)
+             return CraftTreeNode(
+                 itemId, itemName, count, "storage", "", "storage", availableFromStorage, emptyList(),
+@@ -382,6 +389,7 @@ object CraftTreeBuilder {
+         metadataAny: Boolean = false,
+         metadataAnyWorn: Boolean = false,
+     ): List<CraftTreeNode> {
++        if (needed == TOO_MANY) return listOf(buildInternal(ingId, needed, level, snapshot, depth + 1, visited, reserved, stock, ingredientPatch))
+         val componentsHash = damien.nodeworks.script.BufferKey.componentsHash(ingredientPatch)
+         // Reservation key embeds the components hash so different variants of
+         // one itemId carve independent reservation buckets. Plain ingredients
+@@ -396,7 +404,7 @@ object CraftTreeBuilder {
+         // "Metadata: Any" counts every copy, so every reservation on the item comes off,
+         // an exact variant's included, or two branches could claim the same items.
+         val ingReserved = if (metadataAny && componentsHash.isEmpty())
+-            reserved.entries.sumOf { (k, n) -> if (k == ingId || k.startsWith("$ingId#")) n else 0 }
++            reserved.entries.fold(0) { sum, (k, n) -> if (k == ingId || k.startsWith("$ingId#")) plus(sum, n) else sum }
+         else reserved[reservedKey] ?: 0
+         val ingAvailable = maxOf(0, ingInStorage - ingReserved)
+         // A plain or "Metadata: Any" pull takes plain copies first, then whatever kinds are
+@@ -438,7 +446,7 @@ object CraftTreeBuilder {
+         }
+         fun anyTypes(taking: Int): Int {
+             if (!kindsPull) return 1
+-            reserved[kindsClaimedKey] = kindsClaimed + taking
++            reserved[kindsClaimedKey] = plus(kindsClaimed, taking)
+             val before = kindsFor(kindsClaimed.toLong())
+             val after = kindsFor(kindsClaimed.toLong() + taking)
+             // The first pull's first kind is the plain key itself, later pulls add extras only.
+@@ -447,7 +455,7 @@ object CraftTreeBuilder {
+ 
+         return when {
+             ingAvailable >= needed -> {
+-                reserved[reservedKey] = (reserved[reservedKey] ?: 0) + needed
++                reserved[reservedKey] = plus(reserved[reservedKey] ?: 0, needed)
+                 listOf(CraftTreeNode(
+                     ingId, getItemName(ingId, ingredientPatch), needed, "storage", "", "storage", ingAvailable, emptyList(),
+                     exactVariant = exactVariant,
+@@ -458,7 +466,7 @@ object CraftTreeBuilder {
+                 ))
+             }
+             ingAvailable > 0 -> {
+-                reserved[reservedKey] = (reserved[reservedKey] ?: 0) + ingAvailable
++                reserved[reservedKey] = plus(reserved[reservedKey] ?: 0, ingAvailable)
+                 val fromStorage = CraftTreeNode(
+                     ingId, getItemName(ingId, ingredientPatch), ingAvailable, "storage", "", "storage", ingAvailable, emptyList(),
+                     exactVariant = exactVariant,
+@@ -609,11 +617,11 @@ object CraftTreeBuilder {
+             // With "Metadata: Any" a copy with data counts too, so every reservation on the
+             // item comes off, the same as the ingredient's own count.
+             if (metadataAny) {
+-                val claimed = reserved.entries.sumOf { (k, n) -> if (k == id || k.startsWith("$id#")) n else 0 }
+-                return maxOf(0, stock.anyData(id, true) - claimed - (local[id] ?: 0))
++                val claimed = reserved.entries.fold(0) { sum, (k, n) -> if (k == id || k.startsWith("$id#")) plus(sum, n) else sum }
++                return maxOf(0, stock.anyData(id, true) - plus(claimed, local[id] ?: 0))
+             }
+             val total = stock.plain(id)
+-            return maxOf(0, total - (reserved[id] ?: 0) - (local[id] ?: 0))
++            return maxOf(0, total - plus(reserved[id] ?: 0, local[id] ?: 0))
+         }
+ 
+         // An alternative with a recipe on this network can be crafted for the slot. One
+@@ -647,7 +655,7 @@ object CraftTreeBuilder {
+                 concrete[slot] = chosen
+                 swapped = true
+             }
+-            local[choice] = (local[choice] ?: 0) + batches
++            local[choice] = plus(local[choice] ?: 0, batches)
+         }
+         return concrete to swapped
+     }
+@@ -671,18 +679,18 @@ object CraftTreeBuilder {
+         val local = HashMap<String, Int>()
+         // Every variant of an item counts here, so every variant's reservation comes off.
+         fun reservedAll(map: Map<String, Int>, id: String): Int =
+-            map.entries.sumOf { (key, n) -> if (key == id || key.startsWith("$id#")) n else 0 }
++            map.entries.fold(0) { sum, (key, n) -> if (key == id || key.startsWith("$id#")) plus(sum, n) else sum }
+         fun availableFor(id: String): Int {
+             // Processing never takes a worn copy, so those don't count even with Any.
+             val total = if (metadataAny) stock.anyData(id, false) else stock.plain(id)
+-            return maxOf(0, total - reservedAll(reserved, id) - reservedAll(local, id))
++            return maxOf(0, total - plus(reservedAll(reserved, id), reservedAll(local, id)))
+         }
+         fun craftable(id: String): Boolean =
+             damien.nodeworks.script.BufferKey.Key(id, "") !in visited &&
+                 (snapshot.findInstructionSet(id) != null || snapshot.findProcessingApi(id) != null)
+ 
+         return inputs.map { ingr ->
+-            val needed = ingr.count * batches
++            val needed = times(ingr.count, batches)
+             val tag = ingr.tag
+             if (ingr.resource != null) return@map ingr
+             // First the item: a tag input picks among the tag's members, any other keeps its own.
+@@ -697,7 +705,7 @@ object CraftTreeBuilder {
+             // is only used when the set says "Metadata: Any". A tag member other than the
+             // example starts from its plain form, tags are item-based.
+             val needs = if (itemId == ingr.itemId) ingr else RecipeIngredient(ItemStack(item), ingr.count)
+-            local[itemId] = (local[itemId] ?: 0) + needed
++            local[itemId] = plus(local[itemId] ?: 0, needed)
+             needs
+         }
+     }
+diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
+index f27a022335573237ca32bdefa2f709c83854f609..76b897e696f26f5f07898a4b664b76e0d0af5be6 100644
+--- a/guidebook/items-blocks/recipe_sets.md
++++ b/guidebook/items-blocks/recipe_sets.md
+@@ -93,7 +93,7 @@ Per-slot counts are adjusted by scrolling over a filled slot (scroll up +1,
+ scroll down -1, scroll down at 1 clears).
+ 
+ **Fluids:** right-click a slot with a filled bucket to enter 1000 mB of its fluid,
+-again to add more. Scrolling changes it by 100 mB (Shift 10, Ctrl 1). JEI's (+) enters
++again to add more. Scrolling changes it by 100 mB (Shift 10, Ctrl 1, both 10,000). JEI's (+) enters
+ fluids too. The CPU takes the fluid out of the network's tanks, fills the machine and
+ stores fluid results in the tanks again.
+ 

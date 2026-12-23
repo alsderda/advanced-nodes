@@ -16,6 +16,8 @@ import damien.nodeworks.compat.buttonNum
 import damien.nodeworks.compat.drawString
 import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
+import damien.nodeworks.compat.hasControlDownCompat
+import damien.nodeworks.compat.hasShiftDownCompat
 import damien.nodeworks.compat.renderComponentTooltip
 import damien.nodeworks.compat.renderItem
 import damien.nodeworks.compat.renderItemDecorations
@@ -27,6 +29,7 @@ import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.InventoryTerminalScreen
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.SlicedButton
+import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -49,8 +52,8 @@ import org.lwjgl.glfw.GLFW
  *
  * The Processing tab lays out up to 27 inputs and nine outputs as ghost slots, three rows of
  * them on screen at a time and scrolled together as in the Processing Set editor: click
- * with an item to place it (its count), right-click to add one, right-click empty-handed
- * to take one away, click empty-handed to clear, scroll to change a count, middle-click an
+ * with an item to place it (its count), right-click to add one, or the fluid of a filled bucket,
+ * right-click empty-handed to take one away, click empty-handed to clear, scroll to change a count, middle-click an
  * output to mark it as chance-based. JEI's [+] fills them from any recipe, and items can be
  * dragged in from JEI one at a time. Nothing in the
  * ghost slots is real, the server only reads the layout when Save is pressed. Switching to
@@ -62,8 +65,8 @@ object AdvancedTerminalClient {
     private val confirmed = HashMap<Int, Boolean>()
 
     /** The Processing tab's layout, kept for the session so reopening keeps the draft. */
-    val inputs: Array<ItemStack> = Array(EncodeRules.INPUTS) { ItemStack.EMPTY }
-    val outputs: Array<ItemStack> = Array(EncodeRules.OUTPUTS) { ItemStack.EMPTY }
+    val inputs: Array<RecipeIngredient> = Array(EncodeRules.INPUTS) { GhostSlots.EMPTY }
+    val outputs: Array<RecipeIngredient> = Array(EncodeRules.OUTPUTS) { GhostSlots.EMPTY }
     /** Outputs the machine only sometimes makes, a job never waits for those. */
     val optional = BooleanArray(EncodeRules.OUTPUTS)
     /** The first row on screen. */
@@ -106,7 +109,7 @@ object AdvancedTerminalClient {
      *  another world would end the connection. */
     fun leftWorld() {
         confirmed.clear()
-        for (slots in listOf(inputs, outputs)) for (i in slots.indices) if (!slots[i].componentsPatch.isEmpty) slots[i] = ItemStack.EMPTY
+        for (slots in listOf(inputs, outputs)) for (i in slots.indices) if (!slots[i].stack.componentsPatch.isEmpty) slots[i] = GhostSlots.EMPTY
         for (i in optional.indices) if (outputs[i].isEmpty) optional[i] = false
     }
 
@@ -179,8 +182,8 @@ object AdvancedTerminalClient {
     fun buttonsActive(on: Boolean) = buttons.forEach { it.active = on }
 
     private fun clear() {
-        inputs.fill(ItemStack.EMPTY)
-        outputs.fill(ItemStack.EMPTY)
+        inputs.fill(GhostSlots.EMPTY)
+        outputs.fill(GhostSlots.EMPTY)
         optional.fill(false)
         topRow = 0
         recipeTag = ""
@@ -192,14 +195,14 @@ object AdvancedTerminalClient {
     fun takesRecipes(menu: InventoryTerminalMenu): Boolean = processing && isAdvanced(menu)
 
     /** Lay out a recipe, the tag is kept so a series of recipes can share one. Equal
-     *  stacks are merged when there are more than fit. */
-    fun layOut(newInputs: List<ItemStack>, newOutputs: List<ItemStack>, chance: BooleanArray) {
+     *  ingredients are merged when there are more than fit. */
+    fun layOut(newInputs: List<RecipeIngredient>, newOutputs: List<RecipeIngredient>, chance: BooleanArray) {
         // A recipe that would need scrolling is merged first.
         val ins = GhostSlots.fit(newInputs, VISIBLE_INPUTS, EncodeRules.INPUTS)
         topRow = 0
-        inputs.indices.forEach { inputs[it] = ins.getOrElse(it) { ItemStack.EMPTY } }
+        inputs.indices.forEach { inputs[it] = ins.getOrElse(it) { GhostSlots.EMPTY } }
         outputs.indices.forEach {
-            outputs[it] = newOutputs.getOrElse(it) { ItemStack.EMPTY }
+            outputs[it] = newOutputs.getOrElse(it) { GhostSlots.EMPTY }
             optional[it] = !outputs[it].isEmpty && chance.getOrElse(it) { false }
         }
         // A set needs one output it can count on.
@@ -252,7 +255,7 @@ object AdvancedTerminalClient {
         }
         closeTagBox()
         PlatformServices.clientNetworking.sendToServer(
-            EncodeProcessingPayload(menu.containerId, inputs.map { it.copy() }, outputs.map { it.copy() }, optional.copyOf(), recipeTag)
+            EncodeProcessingPayload(menu.containerId, inputs.toList(), outputs.toList(), optional.copyOf(), recipeTag)
         )
     }
 
@@ -305,10 +308,8 @@ object AdvancedTerminalClient {
         topRow = (at * (EncodeRules.ROWS - VISIBLE_ROWS + 1)).toInt()
     }
 
-    private fun drawGhost(graphics: GuiGraphicsExtractor, font: Font, stack: ItemStack, x: Int, y: Int) {
-        if (stack.isEmpty) return
-        graphics.renderItem(stack, x + 1, y + 1)
-        graphics.renderItemDecorations(font, stack, x + 1, y + 1, if (stack.count > 1) compact(stack.count) else null)
+    private fun drawGhost(graphics: GuiGraphicsExtractor, font: Font, ghost: RecipeIngredient, x: Int, y: Int) {
+        if (!ghost.isEmpty) IngredientIcons.drawWithCount(graphics, font, ghost, x + 1, y + 1, ::compact)
     }
 
     private fun compact(n: Int): String = if (n >= 1000) "${n / 1000}k" else n.toString()
@@ -375,13 +376,15 @@ object AdvancedTerminalClient {
         if (!processing) return
         val slot = slotAt(craftX, craftY, mouseX, mouseY)
         if (slot < 0) return
-        val stack = if (slot >= 100) outputs[slot - 100] else inputs[slot]
+        val ghost = if (slot >= 100) outputs[slot - 100] else inputs[slot]
         val tip = ArrayList<Component>()
-        if (!stack.isEmpty) tip += text("count_of_item", stack.count, stack.hoverName)
+        if (!ghost.isEmpty) tip += IngredientIcons.line(ghost)
         tip += text(if (slot >= 100) "terminal.output" else "terminal.input").withStyle(ChatFormatting.GRAY)
         if (slot >= 100 && optional[slot - 100]) tip += text("terminal.chance_output").withStyle(ChatFormatting.GOLD)
         tip += text("terminal.slot.fill").withStyle(ChatFormatting.DARK_GRAY)
-        tip += text("terminal.slot.empty").withStyle(ChatFormatting.DARK_GRAY)
+        tip += text("terminal.slot.fluid").withStyle(ChatFormatting.DARK_GRAY)
+        tip += text(if (ghost.resource != null) "terminal.slot.empty_fluid" else "terminal.slot.empty").withStyle(ChatFormatting.DARK_GRAY)
+        if (ghost.resource != null) tip += text("terminal.slot.scroll_fluid").withStyle(ChatFormatting.DARK_GRAY)
         if (slot >= 100) tip += text("terminal.slot.chance").withStyle(ChatFormatting.DARK_GRAY)
         graphics.renderComponentTooltip(font, tip, mouseX, mouseY)
     }
@@ -437,20 +440,20 @@ object AdvancedTerminalClient {
         return tagList.release() || dragged
     }
 
-    /** A ghost slot an item can be dropped on, by its top left corner (18 wide). */
-    class DropSlot(val x: Int, val y: Int, val drop: (ItemStack) -> Unit)
+    /** A ghost slot an item or fluid can be dropped on, by its top left corner (18 wide). */
+    class DropSlot(val x: Int, val y: Int, val drop: (RecipeIngredient) -> Unit)
 
-    /** The Processing tab's slots while they are on screen. A dropped item replaces what is
-     *  there, the same item again adds one. */
+    /** The Processing tab's slots while they are on screen. What is dropped replaces what is
+     *  there, the same again adds to it. */
     fun dropSlots(craftX: Int, craftY: Int, collapsed: Boolean): List<DropSlot> {
         if (collapsed || buildFor != true || !processing) return emptyList()
         // Where a drop goes is read when it lands, the rows may have been scrolled by then.
         return (0 until VISIBLE_INPUTS).map { cell ->
             val (x, y) = inputPos(craftX, craftY, cell).toList()
-            DropSlot(x, y) { inputs[inputAt(cell)] = GhostSlots.click(inputs[inputAt(cell)], it, true) }
+            DropSlot(x, y) { inputs[inputAt(cell)] = GhostSlots.drop(inputs[inputAt(cell)], it) }
         } + (0 until VISIBLE_ROWS).map { cell ->
             val (x, y) = outputPos(craftX, craftY, cell).toList()
-            DropSlot(x, y) { outputs[topRow + cell] = GhostSlots.click(outputs[topRow + cell], it, true) }
+            DropSlot(x, y) { outputs[topRow + cell] = GhostSlots.drop(outputs[topRow + cell], it) }
         }
     }
 
@@ -466,7 +469,13 @@ object AdvancedTerminalClient {
             topRow += if (scrollY > 0) -1 else 1
             return true
         }
-        array[index] = GhostSlots.scroll(array[index], if (scrollY > 0) 1 else -1)
+        val step = when {
+            array[index].resource != null && hasControlDownCompat() && hasShiftDownCompat() -> 10_000
+            array[index].resource == null || hasControlDownCompat() -> 1
+            hasShiftDownCompat() -> 10
+            else -> 100
+        }
+        array[index] = GhostSlots.scroll(array[index], scrollY > 0, step)
         if (slot >= 100 && outputs[index].isEmpty) optional[index] = false
         return true
     }

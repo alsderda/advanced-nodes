@@ -4,6 +4,7 @@ import alsderda.advancednodes.card.TransferRules
 import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
+import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.registry.AnBlockEntities
 import damien.nodeworks.compat.getBlockPosList
@@ -24,7 +25,6 @@ import damien.nodeworks.screen.InventoryTerminalMenu
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.HolderLookup
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.game.ClientGamePacketListener
@@ -32,7 +32,6 @@ import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.player.Player
-import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntity
@@ -55,7 +54,7 @@ enum class StockState {
 }
 
 /**
- * The Stock Manager: keeps the items of its groups in the network's storage by ordering
+ * The Stock Manager: keeps the items and fluids of its groups in the network's storage by ordering
  * crafts, a batch at a time, with no more than [StockSettings.maxCpus] running at once.
  *
  * It reads what is stored from the network's inventory cache, which knows of a craft's result as soon as it is delivered.
@@ -76,10 +75,12 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         internal val wait = CpuWait()
     }
 
-    private class Entry(val group: StockGroup, val item: ItemStackTemplate, val status: Status) {
-        private val id = BuiltInRegistries.ITEM.getKey(item.item().value()).toString()
+    private class Entry(val group: StockGroup, val item: CraftTarget, val status: Status) {
+        private val id = item.id
 
-        fun stored(cache: NetworkInventoryCache): Long = cache.variantCount(ChannelFilter.All, id, item.components())
+        fun stored(cache: NetworkInventoryCache): Long =
+            if (item.resource != null) item.resource.type.remembered(cache, item.resource.id) ?: 0L
+            else cache.variantCount(ChannelFilter.All, id, item.item!!.components())
     }
 
     var settings = StockSettings()
@@ -91,7 +92,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
     var running = 0
         private set
 
-    private val statuses = HashMap<ItemStackTemplate, Status>()
+    private val statuses = HashMap<CraftTarget, Status>()
     /** The items of the groups that are on, null after a change of [settings]. */
     private var round: List<Entry>? = null
     /** How many items this round has looked at, starting from [first]. */
@@ -106,7 +107,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
     /** When orders may start, some time after loading. */
     private var settledAt = -1L
 
-    fun status(item: ItemStackTemplate): Status? = statuses[item]
+    fun status(item: CraftTarget): Status? = statuses[item]
 
     fun change(to: StockSettings) {
         if (to == settings) return
@@ -214,7 +215,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             status.state = StockState.CRAFTING
             return false
         }
-        if (isStocked(status, group)) return false
+        if (isStocked(status, entry)) return false
         if (now < status.retryAt || now < (editedUntil[group.id] ?: 0L)) return false
         // One that waits had a recipe when it began to, which is checked again once it can start.
         val waited = status.state == StockState.WAITING
@@ -230,9 +231,13 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             return false
         }
         status.wait.end()
-        val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), group.batch, ChannelFilter.All) {
-            status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.create(), ChannelFilter.All)
-            StockRules.order(status.stored, group.stock, group.batch)
+        val batch = item.amountOf(group.batch).toInt()
+        val result = if (item.resource != null) BlockCraftSubmitter.submit(level, worldPosition, item.resource, batch, ChannelFilter.All) {
+            status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.resource, ChannelFilter.All)
+            toOrder(status, entry)
+        } else BlockCraftSubmitter.submit(level, worldPosition, item.stack(), batch, ChannelFilter.All) {
+            status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.stack(), ChannelFilter.All)
+            toOrder(status, entry)
         }
         when (result) {
             is BlockCraftSubmitter.Result.Submitted -> {
@@ -240,7 +245,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
                 status.state = StockState.CRAFTING
                 running++
             }
-            BlockCraftSubmitter.Result.NotNeeded -> isStocked(status, group)
+            BlockCraftSubmitter.Result.NotNeeded -> isStocked(status, entry)
             BlockCraftSubmitter.Result.NoNetwork -> fail(status, now, CraftProblems.NO_CONTROLLER)
             BlockCraftSubmitter.Result.NoCpu -> fail(status, now, CraftProblems.NO_CPU)
             is BlockCraftSubmitter.Result.Failed ->
@@ -257,8 +262,12 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         return true
     }
 
-    private fun isStocked(status: Status, group: StockGroup): Boolean {
-        if (StockRules.order(status.stored, group.stock, group.batch) > 0) return false
+    /** In mB for a fluid. */
+    private fun toOrder(status: Status, entry: Entry): Int =
+        StockRules.order(status.stored, entry.item.amountOf(entry.group.stock), entry.item.amountOf(entry.group.batch).toInt())
+
+    private fun isStocked(status: Status, entry: Entry): Boolean {
+        if (toOrder(status, entry) > 0) return false
         status.state = StockState.STOCKED
         status.failures = 0
         status.retryAt = 0L

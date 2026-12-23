@@ -19,6 +19,9 @@ recipes. The Advanced Wireless Terminal does the same for the
 <ItemLink id="portable_inventory_terminal" />. The extra buttons sit right of the
 crafting grid.
 
+Like in the other terminals, right-clicking the network's items with a filled bucket
+empties it into the network's tanks.
+
 ## Saving a crafting recipe
 
 1. Put the recipe in the crafting grid.
@@ -31,16 +34,18 @@ The items in the grid stay where they are.
 ## Saving a processing recipe
 
 Click the **Processing** tab. The crafting grid becomes up to 27 inputs and nine outputs
-that only show items, three rows at a time:
+that only show items and fluids, three rows at a time:
 
 - Click with an item to set it, right-click to add one
+- Right-click with a filled bucket to enter its fluid, again to add another bucket
 - Click with an empty hand to clear it, right-click to take one away
-- Scroll over an item to change its count
+- Scroll over an item to change its count, or over a fluid to change it by 100 mB (Shift 10,
+  Ctrl 1, both 10,000)
 - Scroll anywhere else there, or drag the bar, to reach the other rows
 - Middle-click an output the machine only sometimes makes
 
-With JEI, the **+** on any recipe fills the slots. You can also drag items from JEI into
-them. Dropping the same item on a slot again adds one.
+With JEI, the **+** on any recipe fills the slots. You can also drag items and
+fluids from JEI into them. Dropping the same one on a slot again adds to it.
 
 Use the name tag button to set a recipe tag. It suggests the tags already on the network
 and on sets you carry. Then click the checkmark. This uses one blank

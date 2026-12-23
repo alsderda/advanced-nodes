@@ -147,6 +147,7 @@ abstract class ExtractPatches : DefaultTask() {
         val resourceDir = resources.get().asFile.apply { deleteRecursively(); mkdirs() }
         val index = sortedSetOf<String>()
         ZipFile(official.singleFile).use { before ->
+            val packages = before.entries().asSequence().filter { it.name.endsWith(".class") }.mapTo(HashSet()) { it.name.substringBeforeLast('/') }
             ZipFile(patched.get().asFile).use { after ->
                 for (entry in after.entries().asSequence().filter { !it.isDirectory && !it.name.startsWith("META-INF/") }) {
                     val new = after.getInputStream(entry).use { it.readBytes() }
@@ -160,12 +161,14 @@ abstract class ExtractPatches : DefaultTask() {
                     val name = entry.name.removeSuffix(".class").replace('/', '.')
                     index += if (old == null) "added $name"
                         else HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(old)) + " $name"
+                    val inPackage = entry.name.substringBeforeLast('/')
+                    if (inPackage !in packages) index += "package ${inPackage.replace('/', '.')}"
                     classDir.resolve("nodeworks-patches/classes/${entry.name}").apply { parentFile.mkdirs() }.writeBytes(new)
                 }
             }
         }
         classDir.resolve("nodeworks-patches/index.txt").writeText(index.joinToString("\n", postfix = "\n"))
-        logger.lifecycle("Nodeworks classes changed: ${index.count { !it.startsWith("added") }}, added: ${index.count { it.startsWith("added") }}")
+        logger.lifecycle("Nodeworks classes changed: ${index.count { !it.startsWith("added") && !it.startsWith("package") }}, added: ${index.count { it.startsWith("added") }}")
     }
 }
 

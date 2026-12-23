@@ -20,6 +20,8 @@ import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.script.CraftTreeBuilder
+import damien.nodeworks.resource.FluidResourceType
+import damien.nodeworks.resource.Resource
 import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
@@ -42,16 +44,26 @@ internal object TerminalChecks {
 
     fun ghostSlots() {
         val dirt = ItemStack(Items.DIRT, 5)
-        check("ghost: click sets item and count", GhostSlots.click(ItemStack.EMPTY, dirt, false).count == 5)
-        check("ghost: right-click places one", GhostSlots.click(ItemStack.EMPTY, dirt, true).count == 1)
-        check("ghost: right-click with the same item adds one", GhostSlots.click(dirt, dirt, true).count == 6)
-        check("ghost: empty right-click takes one", GhostSlots.click(dirt, ItemStack.EMPTY, true).count == 4)
-        check("ghost: empty click clears", GhostSlots.click(dirt, ItemStack.EMPTY, false).isEmpty)
-        check("ghost: scrolling below one clears", GhostSlots.scroll(ItemStack(Items.DIRT), -1).isEmpty)
-        val twelve = List(12) { ItemStack(if (it % 2 == 0) Items.DIRT else Items.SAND) }
+        check("ghost: click sets item and count", GhostSlots.click(GhostSlots.EMPTY, dirt, false).count == 5)
+        check("ghost: right-click places one", GhostSlots.click(GhostSlots.EMPTY, dirt, true).count == 1)
+        check("ghost: right-click with the same item adds one", GhostSlots.click(GhostSlots.of(dirt), dirt, true).count == 6)
+        check("ghost: empty right-click takes one", GhostSlots.click(GhostSlots.of(dirt), ItemStack.EMPTY, true).count == 4)
+        check("ghost: empty click clears", GhostSlots.click(GhostSlots.of(dirt), ItemStack.EMPTY, false).isEmpty)
+        check("ghost: scrolling below one clears", GhostSlots.scroll(GhostSlots.of(ItemStack(Items.DIRT)), up = false).isEmpty)
+        val twelve = List(12) { GhostSlots.of(ItemStack(if (it % 2 == 0) Items.DIRT else Items.SAND)) }
         val fitted = GhostSlots.fit(twelve, 9)
         check("ghost: a wide recipe is merged", fitted.size == 2 && fitted.all { it.count == 6 }) { fitted }
         check("ghost: a recipe that fits keeps its shape", GhostSlots.fit(twelve.take(9), 9).size == 9)
+
+        val bucket = ItemStack(Items.LAVA_BUCKET)
+        val one = GhostSlots.click(GhostSlots.EMPTY, bucket, true)
+        check("ghost: right-click with a bucket enters its fluid", one.itemId == "\$fluid:minecraft:lava" && one.count == 1000) { one }
+        check("ghost: again adds a bucket, another fluid replaces it", GhostSlots.click(one, bucket, true).count == 2000 &&
+            GhostSlots.click(one, ItemStack(Items.WATER_BUCKET), true).let { it.itemId == "\$fluid:minecraft:water" && it.count == 1000 })
+        check("ghost: click with a bucket sets the bucket", GhostSlots.click(one, bucket, false).let { it.resource == null && it.stack.`is`(Items.LAVA_BUCKET) })
+        check("ghost: empty right-click takes a bucket", GhostSlots.click(one, ItemStack.EMPTY, true).isEmpty)
+        check("ghost: scrolling goes to whole steps", GhostSlots.scroll(one.copy(count = 950), up = true, step = 100).count == 1000 &&
+            GhostSlots.scroll(one.copy(count = 950), up = false, step = 100).count == 900 && GhostSlots.scroll(one.copy(count = 100), up = false, step = 100).isEmpty)
     }
 
     fun run(level: ServerLevel, origin: BlockPos) {
@@ -95,13 +107,13 @@ internal object TerminalChecks {
         AdvancedTerminal.encodeCrafting(player, 71)
         check("a stored recipe is not saved twice", instructions.getItem(1).isEmpty && countOf(player, ModItems.INSTRUCTION_SET) == 1)
 
-        val ins = List(EncodeRules.INPUTS) { if (it == 2) ItemStack(Items.RAW_IRON).copyWithCount(200) else ItemStack.EMPTY }
-        val outs = listOf(ItemStack(Items.IRON_INGOT).copyWithCount(200), ItemStack(Items.IRON_NUGGET)) + List(EncodeRules.OUTPUTS - 2) { ItemStack.EMPTY }
+        val ins = List(EncodeRules.INPUTS) { if (it == 2) RecipeIngredient(ItemStack(Items.RAW_IRON), 200) else GhostSlots.EMPTY }
+        val outs = listOf(RecipeIngredient(ItemStack(Items.IRON_INGOT), 200), RecipeIngredient(ItemStack(Items.IRON_NUGGET), 1)) + List(EncodeRules.OUTPUTS - 2) { GhostSlots.EMPTY }
         val chance = BooleanArray(EncodeRules.OUTPUTS) { it == 1 }
         AdvancedTerminal.encodeProcessing(player, 71, ins, outs, chance, "Smelting")
         check("saving without a blank Advanced Processing Set stores nothing", sets.isEmpty)
         player.inventory.add(ItemStack(AnItems.ADVANCED_PROCESSING_SET, 2))
-        AdvancedTerminal.encodeProcessing(player, 71, ins, List(EncodeRules.OUTPUTS) { ItemStack.EMPTY }, chance, "")
+        AdvancedTerminal.encodeProcessing(player, 71, ins, List(EncodeRules.OUTPUTS) { GhostSlots.EMPTY }, chance, "")
         check("a recipe without outputs is refused", sets.isEmpty)
         AdvancedTerminal.encodeProcessing(player, 71, ins, outs, chance, "Smelting")
         val set = sets.getItem(0)
@@ -117,8 +129,8 @@ internal object TerminalChecks {
         // Every slot in use, through the packet that carries it.
         val many = listOf(Items.DIRT, Items.SAND, Items.GRAVEL, Items.CLAY, Items.STONE, Items.GRANITE, Items.DIORITE, Items.ANDESITE, Items.TUFF)
         val buf = net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), registries, net.neoforged.neoforge.network.connection.ConnectionType.NEOFORGE)
-        EncodeProcessingPayload.CODEC.encode(buf, EncodeProcessingPayload(71, List(EncodeRules.INPUTS) { ItemStack(many[it % 9], it + 1) },
-            many.map { ItemStack(it, 2) }, BooleanArray(EncodeRules.OUTPUTS) { it == 8 }, "sifting"))
+        EncodeProcessingPayload.CODEC.encode(buf, EncodeProcessingPayload(71, List(EncodeRules.INPUTS) { RecipeIngredient(ItemStack(many[it % 9]), it + 1) },
+            many.map { RecipeIngredient(ItemStack(it), 2) }, BooleanArray(EncodeRules.OUTPUTS) { it == 8 }, "sifting"))
         val sent = EncodeProcessingPayload.CODEC.decode(buf)
         AdvancedTerminal.encodeProcessing(player, 71, sent.inputs, sent.outputs, sent.optional, sent.recipeTag)
         val full = sets.getItem(1)
@@ -126,7 +138,19 @@ internal object TerminalChecks {
         check("a recipe can fill all 27 inputs and nine outputs", ProcessingSet.getInputs(full, registries).map { it.count } == (1..27).toList() &&
             fullOut.map { it.stack.item } == many && fullOut.map { it.optional } == List(9) { it == 8 }) { fullOut }
         sets.setItem(1, ItemStack.EMPTY)
-        player.inventory.add(ItemStack(AnItems.ADVANCED_PROCESSING_SET))
+        player.inventory.add(ItemStack(AnItems.ADVANCED_PROCESSING_SET, 2))
+        buf.clear()
+        fun fluid(id: String, amount: Int) = RecipeIngredient.of(Resource(FluidResourceType, id), amount)
+        fun slots(size: Int, first: RecipeIngredient) = listOf(first) + List(size - 1) { GhostSlots.EMPTY }
+        EncodeProcessingPayload.CODEC.encode(buf, EncodeProcessingPayload(71, slots(EncodeRules.INPUTS, fluid("minecraft:lava", 1500)), slots(EncodeRules.OUTPUTS, fluid("minecraft:water", 250)), BooleanArray(EncodeRules.OUTPUTS), ""))
+        val fluids = EncodeProcessingPayload.CODEC.decode(buf)
+        AdvancedTerminal.encodeProcessing(player, 71, fluids.inputs, fluids.outputs, fluids.optional, "")
+        val ofFluids = sets.getItem(1)
+        check("a recipe of fluids is saved", ProcessingSet.getInputs(ofFluids, registries).map { it.itemId to it.count } == listOf("\$fluid:minecraft:lava" to 1500) &&
+            ProcessingSet.getOutputs(ofFluids, registries).map { it.itemId to it.count } == listOf("\$fluid:minecraft:water" to 250)) { ProcessingSet.getInputs(ofFluids, registries) }
+        sets.setItem(1, ItemStack.EMPTY)
+        AdvancedTerminal.encodeProcessing(player, 71, slots(EncodeRules.INPUTS, fluid("minecraft:nothing", 1)), fluids.outputs, fluids.optional, "")
+        check("a fluid that doesn't exist is refused", sets.getItem(1).isEmpty)
         val apis = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, terminalPos)
         check("the network offers both recipes", apis.crafters.sumOf { it.instructionSets.size } == 1 && apis.processingApis.sumOf { it.apis.size } == 1)
 

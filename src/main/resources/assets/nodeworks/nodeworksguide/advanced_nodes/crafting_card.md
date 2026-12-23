@@ -18,7 +18,8 @@ Storage Cards. Put it in an [Advanced Node](./advanced_node.md), on the side fac
 machine, then right-click it there and tick the recipes the machine makes.
 
 When a craft needs one of them, the card puts the inputs in through the side of the machine
-it touches, and takes the outputs out through the same side. Several recipes take turns.
+it touches, and takes the outputs out through the same side. Several recipes take turns. Recipes can use and
+make [fluids](./advanced_processing_set.md#fluids), if that side of the machine takes them.
 
 The list shows the Processing Sets on the node's own network. A recipe can have one handler
 on a network, so one that a script, a Processing Handler or another card has is greyed out.

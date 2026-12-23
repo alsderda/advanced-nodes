@@ -42,7 +42,7 @@ a rule for fluids: `$fluid:` and then an id, tag or pattern, such as `$fluid:min
 In Stock each rule has its amount, for fluids in mB. A bucket is 1000 mB. A tag counts all
 its items together, so 64 of `#minecraft:logs` can be any mix of logs.
 
-For Insert and Stock, the button right of the modes sets whether items are crafted:
+For Insert and Stock, the button right of the modes sets whether items and fluids are crafted:
 
 - **Don't craft** only uses what is in storage.
 - **Craft missing** uses storage, and orders what it lacks from a Crafting CPU.
@@ -50,8 +50,8 @@ For Insert and Stock, the button right of the modes sets whether items are craft
 
 Insert orders the set amount at a time, Stock orders what the block lacks, both only when the
 block has room for all of it. The result goes into storage first, and the card brings it over on
-its next run. Tags, patterns and fluids are never crafted, only taken from storage,
-so the list greys them out a little while crafting is on.
+its next run. Tags and patterns are never crafted, only taken from storage, so the list greys
+them out a little while crafting is on.
 
 The strip above the list has, from the left:
 

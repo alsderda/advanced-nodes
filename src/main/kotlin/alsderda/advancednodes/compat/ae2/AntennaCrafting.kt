@@ -1,6 +1,7 @@
 package alsderda.advancednodes.compat.ae2
 
 import alsderda.advancednodes.NodeworksTexts
+import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.stock.Craftables
 import appeng.api.config.Actionable
 import appeng.api.crafting.IPatternDetails
@@ -16,12 +17,17 @@ import appeng.api.networking.crafting.ICraftingService
 import appeng.api.networking.crafting.ICraftingSimulationRequester
 import appeng.api.networking.crafting.ICraftingSubmitResult
 import appeng.api.networking.security.IActionSource
+import appeng.api.stacks.AEFluidKey
 import appeng.api.stacks.AEItemKey
 import appeng.api.stacks.AEKey
 import appeng.api.stacks.GenericStack
 import appeng.api.stacks.KeyCounter
 import appeng.api.storage.AEKeyFilter
 import com.google.common.collect.ImmutableSet
+import damien.nodeworks.platform.FluidStacks
+import damien.nodeworks.resource.FluidResourceType
+import damien.nodeworks.resource.Resource
+import damien.nodeworks.resource.ResourceTypes
 import damien.nodeworks.script.CraftTreeBuilder
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkInventoryCache
@@ -50,7 +56,7 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
     private fun craftables(): Set<AEKey> {
         val (level, network) = grid.network() ?: return emptySet()
         if (craftablesAt == Long.MIN_VALUE || level.gameTime - craftablesAt !in 0L..<20L) {
-            craftables = Craftables.on(level, network).mapNotNullTo(LinkedHashSet()) { AEItemKey.of(it) }
+            craftables = Craftables.on(level, network).mapNotNullTo(LinkedHashSet(), ::keyOf)
             craftablesAt = level.gameTime
         }
         return craftables
@@ -70,12 +76,12 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
         val used = KeyCounter()
         val missing = KeyCounter()
         val network = if (source == null) grid.network() else grid.network(source)
-        if (network == null || what !is AEItemKey || amount !in 1..Int.MAX_VALUE || !isCraftable(what)) {
+        if (network == null || amount !in 1..Int.MAX_VALUE || !isCraftable(what)) {
             missing.add(what, amount)
             return Plan(output, used, missing)
         }
         val open = ArrayDeque<CraftTreeBuilder.CraftTreeNode>()
-        open += CraftTreeBuilder.buildCraftTree(what.id.toString(), amount.toInt(), network.first, network.second, componentsPatch = what.patch)
+        open += CraftTreeBuilder.buildCraftTree(idOf(what), amount.toInt(), network.first, network.second, componentsPatch = patchOf(what))
         while (open.isNotEmpty()) {
             val step = open.removeLast()
             open += step.children
@@ -91,7 +97,8 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
         return Plan(output, used, missing)
     }
 
-    private fun key(id: String, patch: DataComponentPatch?): AEItemKey? {
+    private fun key(id: String, patch: DataComponentPatch?): AEKey? {
+        ResourceTypes.of(id)?.let { return keyOf(CraftTarget(it)) }
         val item = Identifier.tryParse(id)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return null
         return AEItemKey.of(ItemStack(item).also { stack -> patch?.let(stack::applyComponents) })
     }
@@ -99,16 +106,16 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
     override fun submitJob(
         job: ICraftingPlan, requester: ICraftingRequester?, cpu: ICraftingCPU?, prioritizePower: Boolean, source: IActionSource,
     ): ICraftingSubmitResult {
-        val what = (job as? Plan)?.finalOutput()?.what() as? AEItemKey ?: return Refused(CraftingSubmitErrorCode.INCOMPLETE_PLAN)
+        val what = (job as? Plan)?.finalOutput()?.what()?.takeIf { it is AEItemKey || it is AEFluidKey } ?: return Refused(CraftingSubmitErrorCode.INCOMPLETE_PLAN)
         if (job.simulation()) return Refused(CraftingSubmitErrorCode.INCOMPLETE_PLAN)
         val (level, network) = grid.network(source) ?: return Refused(CraftingSubmitErrorCode.CPU_OFFLINE)
         val amount = job.finalOutput().amount()
         val result = CraftingHelper.craft(
-            what.id.toString(), amount.toInt(), level, network,
+            idOf(what), amount.toInt(), level, network,
             cache = NetworkInventoryCache.existing(network),
             submitterUuid = source.player().map { it.uuid }.orElse(null),
             omitDeliver = requester != null,
-            componentsPatch = what.patch,
+            componentsPatch = patchOf(what),
         ) ?: return Refused(errorFor(CraftingHelper.lastFailReason))
         return Accepted(Link(result, requester, what, amount))
     }
@@ -150,7 +157,7 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
     /** A craft running on a Crafting CPU. */
     private class Link(
         private val run: CraftingHelper.CraftResult, private val requester: ICraftingRequester?,
-        private val what: AEItemKey, private val amount: Long,
+        private val what: AEKey, private val amount: Long,
     ) : ICraftingLink {
         private val id = UUID.randomUUID()
         private var done = false
@@ -189,7 +196,7 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
             var left = amount
             for ((key, entry) in cpu.bufferState.contents()) {
                 if (left <= 0) break
-                if (!what.matches(entry.template)) continue
+                if (if (what is AEItemKey) !what.matches(entry.template) else key.itemId != idOf(what)) continue
                 val offered = minOf(left, entry.count)
                 val taken = try {
                     requester.insertCraftedItems(this, what, offered, Actionable.MODULATE).coerceIn(0, offered)
@@ -206,7 +213,17 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
     companion object {
         private val logger = LoggerFactory.getLogger("advanced_nodes-antenna")
 
-        private val AEItemKey.patch: DataComponentPatch get() = readOnlyStack.componentsPatch
+        /** Null for a kind of thing AE2 has no key for. */
+        private fun keyOf(target: CraftTarget): AEKey? {
+            val resource = target.resource ?: return AEItemKey.of(target.stack())
+            if (resource.type !== FluidResourceType) return null
+            return FluidStacks.of(resource.id, 1)?.let { AEFluidKey.of(it) }
+        }
+
+        /** What Nodeworks calls [key]. */
+        private fun idOf(key: AEKey): String = if (key is AEFluidKey) Resource(FluidResourceType, FluidStacks.idOf(key.toStack(1))).key else key.id.toString()
+
+        private fun patchOf(key: AEKey): DataComponentPatch = (key as? AEItemKey)?.readOnlyStack?.componentsPatch ?: DataComponentPatch.EMPTY
 
         /** Nodeworks says in words why a craft can't start. */
         fun errorFor(reason: String?): CraftingSubmitErrorCode = when {

@@ -11,7 +11,7 @@ internal object ClassChecks {
         check("every Mixin target loads", audit.isSuccess) { audit.exceptionOrNull() }
 
         val index = Class.forName("alsderda.advancednodes.patches.NodeworksPatches").getResourceAsStream("/nodeworks-patches/index.txt")!!
-        val names = index.bufferedReader().readLines().map { it.substringAfter(' ') }
+        val names = index.bufferedReader().readLines().filter { !it.startsWith("package ") }.map { it.substringAfter(' ') }
         var verified = 0
         val broken = names.mapNotNull { name ->
             // Reading the methods links the class, with the JVM's checks.

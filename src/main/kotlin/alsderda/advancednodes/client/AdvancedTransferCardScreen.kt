@@ -21,6 +21,7 @@ import damien.nodeworks.compat.mouseY
 import damien.nodeworks.compat.renderItem
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.resource.FluidIds
 import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.ChannelPickerWidget
@@ -183,27 +184,31 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     /** What the button of a line turns it into: the bucket's fluid or the fluid's bucket. Null when there is no other. */
     private fun counterpart(text: String): String? {
-        FluidRules.fluidOf(text)?.let { fluid -> return FluidRules.bucketOf(fluid)?.let { BuiltInRegistries.ITEM.getKey(it).toString() } }
-        return itemOf(text)?.let { FluidRules.fluidIn(it.item) }?.let(FluidRules::rule)
+        FluidRules.fluidOf(text)?.let { fluid -> return FluidRules.bucketOf(fluid)?.let { FilterRule.format(it, registries) } }
+        return itemOf(text)?.let { FluidRules.fluidIn(it) }?.let { FluidRules.rule(it) }
     }
 
-    private val fluidsOf = HashMap<String, List<Fluid>>()
+    private val fluidsOf = HashMap<String, List<String>>()
 
-    private fun fluidsMatching(text: String): List<Fluid> = fluidsOf.getOrPut(text) {
+    private fun fluidsMatching(text: String): List<String> = fluidsOf.getOrPut(text) {
+        FluidRules.fluidOf(text)?.takeIf(FluidIds::hasData)?.let { return@getOrPut listOf(it) }
         val matches = FluidRules.matcher(text, registries)
-        FluidRules.sources().filter { matches(FluidRules.idOf(it)) }
+        FluidRules.sources().map(FluidRules::idOf).filter(matches)
     }
 
     private fun matchesNothing(text: String): Boolean = if (FluidRules.isFluid(text)) fluidsMatching(text.trim()).isEmpty() else text.isNotBlank() &&
         FilterRule.parse(text.trim(), registries) !is FilterRule.Any && FilterRuleIcons.exampleStack(text.trim(), registries).isEmpty
 
-    /** Stock keeps an amount of everything. A craft needs one for items, a tag or pattern doesn't say what to craft. */
+    /** One item or fluid, which can be crafted. A tag or pattern doesn't say what to craft. */
+    private fun namesOne(text: String) = itemOf(text) != null || FluidRules.fluidOf(text) != null
+
+    /** Stock keeps an amount of everything. A craft needs one for what it makes. */
     private fun showsAmount(text: String) =
-        settings.mode == TransferMode.STOCK || (settings.mode == TransferMode.INSERT && settings.craft != CraftMode.NEVER && itemOf(text) != null)
+        settings.mode == TransferMode.STOCK || (settings.mode == TransferMode.INSERT && settings.craft != CraftMode.NEVER && namesOne(text))
 
     /** A tag or pattern while crafting is on, which it takes no part in. */
     private fun notCrafted(text: String) = settings.mode != TransferMode.EXTRACT && settings.craft != CraftMode.NEVER &&
-        text.isNotBlank() && itemOf(text) == null
+        text.isNotBlank() && !namesOne(text)
 
     // ---- Suggestions ----
 
@@ -218,11 +223,11 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     /** The item that was in the field before it was clicked. */
     private fun ownItem(typed: String): Item? = focusedRule()?.takeIf { it.row.text == typed }?.let { itemOf(typed)?.item }
 
-    private fun ownFluid(typed: String): Fluid? = focusedRule()?.takeIf { it.row.text == typed }?.let { FluidRules.fluidOf(typed) }
+    private fun ownFluid(typed: String): Fluid? = focusedRule()?.takeIf { it.row.text == typed }?.let { FluidRules.fluidOf(typed) }?.let(FluidIds::fluid)
 
     private fun suggestionHeader(): String {
         val typed = focusedRule()?.box?.value.orEmpty()
-        ownFluid(typed)?.let { return tr("tag_list.tags_of", FluidRules.nameOf(it)) }
+        ownFluid(typed)?.let { return tr("tag_list.tags_of", FluidRules.nameOf(FluidRules.idOf(it))) }
         if (typed.trim().let { it.length > 1 && it.startsWith("$") }) return tr("tag_list.fluids")
         val item = ownItem(typed) ?: return if (typed.isBlank() || typed.startsWith("#")) tr("tag_list.tags") else tr("tag_list.items_and_tags")
         return tr("tag_list.tags_of", ItemStack(item).hoverName)
@@ -248,7 +253,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     /** Lists an item, in the first blank line if there is one. */
     fun drop(stack: ItemStack) = drop(FilterRule.format(stack, registries), stack.count)
 
-    fun drop(fluid: Fluid, amount: Int) = drop(FluidRules.rule(fluid), amount.coerceIn(1, TransferSettings.MAX_FLUID_AMOUNT))
+    fun dropFluid(fluid: String, amount: Int) = drop(FluidRules.rule(fluid), amount.coerceIn(1, TransferSettings.MAX_FLUID_AMOUNT))
 
     private fun drop(text: String, amount: Int) {
         commit()
@@ -491,7 +496,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         if (FluidRules.isFluid(text)) {
             val fluids = fluidsMatching(text)
             if (fluids.isEmpty()) return false
-            PlatformServices.fluidRenderer.render(graphics, FluidRules.idOf(fluids[((Util.getMillis() / CYCLE_MS) % fluids.size).toInt()]), x, y, size)
+            PlatformServices.fluidRenderer.render(graphics, fluids[((Util.getMillis() / CYCLE_MS) % fluids.size).toInt()], x, y, size)
             return true
         }
         val icon = FilterRuleIcons.exampleStack(text, registries)

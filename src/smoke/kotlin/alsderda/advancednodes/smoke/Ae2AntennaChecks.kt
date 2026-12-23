@@ -1,6 +1,9 @@
 package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.antenna.AdvancedAntennaMenu
+import alsderda.advancednodes.card.CraftingCardSettings
+import alsderda.advancednodes.card.FluidRules
+import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.LOG
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.PLANKS
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
@@ -32,13 +35,16 @@ import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.card.InstructionSet
+import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.card.StorageCard
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
+import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
@@ -47,10 +53,14 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.Container
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.alchemy.PotionContents
+import net.minecraft.world.item.alchemy.Potions
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.ChestBlock
 import net.minecraft.world.level.block.state.properties.ChestType
 import net.minecraft.world.level.material.Fluids
+import net.neoforged.neoforge.fluids.FluidStack
+import net.neoforged.neoforge.transfer.fluid.FluidResource
 
 /**
  * The Advanced Broadcast Antenna through AE2's interfaces, with the calls Building Gadgets 2
@@ -339,6 +349,8 @@ internal object Ae2AntennaChecks {
         cancelled.cancel()
         check("ae2: a cancelled craft gives its ingredients back", cancelled.isCanceled && !cancelled.isDone && idle() && net.storage.count(LOG) == 7 && stopped.got == 0L) { net.storage.count(LOG) }
 
+        fluidCrafting(grid, node)
+
         val lost = Asker(node)
         val orphan = submit(grid, plan(grid, planks, 4), lost).link()!!
         val cpu = cpus().single().blockPos
@@ -350,6 +362,55 @@ internal object Ae2AntennaChecks {
         place(net.level, cpu, ModBlocks.CRAFTING_CORE.defaultBlockState())
         net.run(40)
         net.storage.clearContent()
+    }
+
+    /** A Crafting Card whose machine turns water into lava, asked for by an AE2 device. */
+    private fun fluidCrafting(grid: IGrid, node: IGridNode) = with(TestTanks) {
+        val sets = net.origin.south()
+        place(net.level, sets, ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        fun fluid(fluid: net.minecraft.world.level.material.Fluid, amount: Int) = RecipeIngredient.of(FluidRules.resource(fluid), amount)
+        val set = ItemStack(ModItems.PROCESSING_SET)
+        ProcessingSet.setRecipe(set, "", listOf(fluid(Fluids.WATER, 1000)), listOf(fluid(Fluids.LAVA, 500)), 0, registryAccess = net.level.registryAccess())
+        (net.level.getBlockEntity(sets) as ProcessingStorageBlockEntity).setItem(0, set)
+        val tankPos = net.origin.east().below()
+        val tank = place(net.level, tankPos)
+        val wall = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val before = wall.getStack(Direction.DOWN, 0).copy()
+        wall.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        val target = net.level.getBlockState(net.targetPos)
+        val machine = place(net.level, net.targetPos)
+        val card = net.node.getStack(Direction.UP, 0).copy()
+        net.node.setStack(Direction.UP, 0, ItemStack(AnItems.CRAFTING_CARD).also { CraftingCardSettings.set(it, CraftingCardSettings(listOf(ProcessingSet.computeRecipeId(set, net.level.registryAccess())))) })
+        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
+        tank.put(0, Fluids.WATER, 5000)
+        net.run(40)
+        val lava = AEFluidKey.of(Fluids.LAVA)
+        check("ae2: a fluid with a recipe is craftable", grid.craftingService.isCraftable(lava) && !grid.craftingService.isCraftable(AEFluidKey.of(Fluids.WATER)))
+        val good = plan(grid, lava, 700)
+        check("ae2: the plan names the fluid it uses", !good.simulation() && good.usedItems().get(AEFluidKey.of(Fluids.WATER)) == 2000L) { "${good.usedItems()} ${good.missingItems()}" }
+        val asker = Asker(node)
+        val link = submit(grid, good, asker).link()
+        check("ae2: the machine gets the fluid", net.runUntil(4000) { machine.count(Fluids.WATER) == 2000 }) { machine.count(Fluids.WATER) }
+        machine.empty()
+        machine.put(0, Fluids.LAVA, 1000)
+        check("ae2: the asker gets its fluid, storage the rest", net.runUntil(4000) { link?.isDone == true } && asker.got == 700L && net.runUntil(100) { tank.count(Fluids.LAVA) == 300 }) { "${asker.got}, ${tank.count(Fluids.LAVA)}" }
+        net.runUntil(400) { idle() }
+
+        val swift = FluidStack(Fluids.WATER, 1, DataComponentPatch.builder()
+            .set(DataComponents.POTION_CONTENTS, PotionContents(Potions.SWIFTNESS)).build())
+        val potion = AEFluidKey.of(swift)!!
+        tank.empty()
+        tank.put(0, Fluids.WATER, 3000)
+        check("ae2: a fluid with data goes in as itself", grid.insert(potion, 2000) == 2000L && tank.getResource(1) == FluidResource.of(swift) && tank.getAmountAsInt(1) == 2000)
+        check("ae2: and is listed apart", grid.stored(potion) == 2000L && grid.stored(AEFluidKey.of(Fluids.WATER)) == 3000L) { "${grid.stored(potion)} ${grid.stored(AEFluidKey.of(Fluids.WATER))}" }
+        check("ae2: and comes out", grid.extract(potion, 1500) == 1500L && tank.getAmountAsInt(1) == 500 && tank.getAmountAsInt(0) == 3000)
+        tank.empty()
+        net.node.setStack(Direction.UP, 0, card)
+        wall.setStack(Direction.DOWN, 0, before)
+        net.level.removeBlock(tankPos, false)
+        net.level.removeBlock(sets, false)
+        net.level.setBlockAndUpdate(net.targetPos, target)
+        net.run(30)
     }
 
     // ---- Limits --------------------------------------------------------------

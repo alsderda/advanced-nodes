@@ -1,0 +1,984 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 17:28:36 +0100
+Subject: [PATCH] Let a recipe take any fluid of a tag, or a fluid with any
+ data
+
+Substitutions and "Metadata: Any" of a Processing Set only worked for items. A
+fluid input now keeps the tag JEI's (+) finds for it, and with "Metadata: Any"
+a fluid is used whatever data it has. Fluids with different data don't mix, so
+only whole batches of each are counted and pulled.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
+index c48f61b68d1ffcd7fc3fdab2af10b1ab443ac755..89f426fbee83c9d6900d4c702da082c762109e64 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
+@@ -161,15 +161,13 @@ open class ProcessingHandlerBlockEntity(
+         // A set switched to "Metadata: Any" keys its inputs on the plain item, while the
+         // channel was bound on the copy it was authored with. When exactly one bound key
+         // shares the item, that binding still applies.
+-        if (key.isPlain) {
+-            val sameItem = inputChannelsByKey.keys.filter { it.itemId == key.itemId }
++        if (!key.hasData) {
++            val sameItem = inputChannelsByKey.keys.filter { damien.nodeworks.resource.ResourceTypes.bareKey(it.itemId) == key.itemId }
+             if (sameItem.size == 1) return sameItem[0]
+         }
+         val tag = ingr.tag ?: return key
+         return inputChannelsByKey.keys.firstOrNull { bound ->
+-            val item = net.minecraft.resources.Identifier.tryParse(bound.itemId)
+-                ?.let { net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(it) }
+-            item != null && damien.nodeworks.card.ItemTagLookup.isMember(item, tag)
++            bound.resource?.type === ingr.resource?.type && ingr.replacedBy(bound.itemId)?.isIn(tag) == true
+         } ?: key
+     }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
+index 4cf98ebbe70a382e8a9a8194563000a14d846294..2df5130d5cefbfd023b061b86c5f373fdacbdc82 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
+@@ -97,7 +97,11 @@ class ProcessingStorageBlockEntity(
+         // copy. The CPU pulls copies with their data and the handler gets the real ones.
+         val inputs = ProcessingSet.getInputs(stack, registries).let { list ->
+             if (!metadataAny) list
+-            else list.map { if (it.stack.componentsPatch.size() == 0) it else it.copy(stack = ItemStack(it.stack.item)) }
++            else list.map {
++                if (it.resource != null) it.copy(resource = it.resource.bare)
++                else if (it.stack.componentsPatch.size() == 0) it
++                else it.copy(stack = ItemStack(it.stack.item))
++            }
+         }
+         val outputs = ProcessingSet.getOutputs(stack, registries)
+         val timeout = ProcessingSet.getTimeout(stack)
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
+index c669f1bb457ab783516a5670ffa345298d490560..62658affd6e9dbce00df8e603826426a90302960 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
+@@ -363,14 +363,14 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+                     val count = entry.getInt(ENTRY_COUNT_KEY).orElse(1).coerceAtLeast(1)
+                     val optional = entry.getBooleanOr(ENTRY_OPTIONAL_KEY, false)
+                     val resource = damien.nodeworks.resource.ResourceTypes.of(entry.getStringOr(ENTRY_RESOURCE_KEY, ""))
++                    val tag = entry.getStringOr(ENTRY_TAG_KEY, "").takeIf { it.isNotEmpty() }
+                     if (resource != null) {
+-                        out.add(RecipeIngredient.of(resource, count, optional))
++                        out.add(RecipeIngredient.of(resource, count, optional).copy(tag = tag))
+                         continue
+                     }
+                     val stackTag = entry.get(ENTRY_STACK_KEY) ?: continue
+                     val ingrStack = ItemStack.CODEC.parse(ops, stackTag).result().orElse(null) ?: continue
+                     if (ingrStack.isEmpty) continue
+-                    val tag = entry.getStringOr(ENTRY_TAG_KEY, "").takeIf { it.isNotEmpty() }
+                     out.add(RecipeIngredient(ingrStack, count, tag, optional))
+                 }
+                 return out
+diff --git a/common/src/main/kotlin/damien/nodeworks/integration/jei/NodeworksJeiPlugin.kt b/common/src/main/kotlin/damien/nodeworks/integration/jei/NodeworksJeiPlugin.kt
+index 761f5ff6de94cea7e1774661463c03c94ad22bbb..c514e74f25c2ac1053ab00a1f74c6d191da20463 100644
+--- a/common/src/main/kotlin/damien/nodeworks/integration/jei/NodeworksJeiPlugin.kt
++++ b/common/src/main/kotlin/damien/nodeworks/integration/jei/NodeworksJeiPlugin.kt
+@@ -570,6 +570,7 @@ class ProcessingSetTransferHandler : IUniversalRecipeTransferHandler<ProcessingS
+                 if (kind.isEmpty) continue
+                 if (kind.resource != null) {
+                     sendResource(container, index, kind.resource, kind.count)
++                    sendTag(container, index, detectTag(slotView, kind.resource))
+                     continue
+                 }
+                 val stack = kind.stack
+@@ -584,14 +585,7 @@ class ProcessingSetTransferHandler : IUniversalRecipeTransferHandler<ProcessingS
+                 // A slot JEI shows several items for is a tag ingredient. Keep the tag so
+                 // the recipe accepts any member once substitutions are on. The server
+                 // clears the tag when it sets the item, so this goes after it.
+-                val tag = detectTag(slotView, stack)
+-                // Set directly on the client, its slot item only arrives with the next sync.
+-                container.inputTags[index] = tag
+-                if (tag != null) {
+-                    PlatformServices.clientNetworking.sendToServer(
+-                        SetProcessingApiSlotTagPayload(container.containerId, index, tag)
+-                    )
+-                }
++                sendTag(container, index, detectTag(slotView, stack))
+             }
+ 
+             // The mod's recipe object says which outputs are chance-based, JEI itself doesn't.
+@@ -661,6 +655,25 @@ class ProcessingSetTransferHandler : IUniversalRecipeTransferHandler<ProcessingS
+             .minOrNull()
+     }
+ 
++    /** [detectTag] for what isn't an item. JEI may show the flowing half of a fluid, which is
++     *  in the tag but not among its members, so a tag fits when it covers all that is shown. */
++    private fun detectTag(slotView: IRecipeSlotView?, exemplar: Resource): String? {
++        if (slotView == null) return null
++        val type = exemplar.type
++        val shown = slotView.allIngredients.toList().mapNotNull { type.ofIngredient(it.ingredient)?.first?.let(type::bare) }.toSet()
++        if (shown.size < 2) return null
++        return type.tagsOf(exemplar.id).filter { tag ->
++            val members = type.membersOf(tag)
++            members.size > 1 && shown.containsAll(members) && shown.all { tag in type.tagsOf(it) }
++        }.minOrNull()
++    }
++
++    private fun sendTag(container: ProcessingSetScreenHandler, index: Int, tag: String?) {
++        // Set directly on the client, its slot item only arrives with the next sync.
++        container.inputTags[index] = tag
++        if (tag != null) PlatformServices.clientNetworking.sendToServer(SetProcessingApiSlotTagPayload(container.containerId, index, tag))
++    }
++
+     /** Applied here too, vanilla's slot sync only carries items. */
+     private fun sendResource(container: ProcessingSetScreenHandler, slot: Int, resource: Resource, amount: Int) {
+         container.setSlotResource(slot, resource, amount)
+diff --git a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
+index 1eae3c2fe56b24162f0ebe93f8fabc1ba36114ac..81c435fc6172a7f792da79f8bf213539888de58b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
++++ b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
+@@ -8,8 +8,12 @@ import damien.nodeworks.script.CardHandle
+ import damien.nodeworks.script.NetworkInventoryCache
+ import net.minecraft.core.BlockPos
+ import net.minecraft.core.Direction
++import net.minecraft.core.registries.BuiltInRegistries
++import net.minecraft.core.registries.Registries
+ import net.minecraft.network.chat.Component
++import net.minecraft.resources.Identifier
+ import net.minecraft.server.level.ServerLevel
++import net.minecraft.tags.TagKey
+ import net.minecraft.world.item.ItemStack
+ 
+ /** Fluids, in millibuckets. */
+@@ -21,6 +25,20 @@ object FluidResourceType : ResourceType {
+     override fun exists(id: String): Boolean =
+         FluidIds.fluid(id) != null && FluidIds.data(id) != null
+ 
++    override fun bare(id: String): String = FluidIds.bare(id)
++
++    /** Only what a tank can hold. Fluid tags list the flowing half of each fluid too. */
++    override fun membersOf(tag: String): List<String> {
++        val key = TagKey.create(Registries.FLUID, Identifier.tryParse(tag) ?: return emptyList())
++        return BuiltInRegistries.FLUID.get(key).orElse(null)?.map { it.value() }
++            ?.filter { it.isSource(it.defaultFluidState()) }
++            ?.map { BuiltInRegistries.FLUID.getKey(it).toString() }.orEmpty()
++    }
++
++    @Suppress("DEPRECATION")
++    override fun tagsOf(id: String): List<String> =
++        FluidIds.fluid(id)?.builtInRegistryHolder()?.tags()?.map { it.location().toString() }?.toList().orEmpty()
++
+     override fun name(id: String): Component = PlatformServices.storage.fluidName(id)
+ 
+     override fun heldBy(stack: ItemStack): Pair<String, Long>? =
+@@ -39,6 +57,8 @@ object FluidResourceType : ResourceType {
+ 
+     override fun remembered(cache: NetworkInventoryCache, id: String): Long = cache.fluidAmount(id)
+ 
++    override fun rememberedVariants(cache: NetworkInventoryCache, bareId: String): Map<String, Long> = cache.fluidVariants(bareId)
++
+     override fun onMoved(cache: NetworkInventoryCache, card: CardSnapshot, id: String, delta: Long) =
+         cache.onFluidMoved(card, id, delta)
+ 
+@@ -49,6 +69,9 @@ object FluidResourceType : ResourceType {
+ 
+         override fun amount(id: String): Long = storage.countFluid(handle) { it == id }
+ 
++        override fun variantsOf(bareId: String): Map<String, Long> =
++            storage.findAllFluidInfo(handle) { FluidIds.bare(it) == bareId }.associate { it.fluidId to it.amount }
++
+         override fun insert(id: String, amount: Long): Long = storage.insertFluid(handle, id, amount)
+ 
+         override fun extract(id: String, amount: Long): Long = storage.extractFluid(handle, { it == id }, amount)
+diff --git a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
+index 61c3e43f1e2881983e130cea4e2089218af3da04..3fb91a855c72f6348333150e9ff38e557c7ee2d0 100644
+--- a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
++++ b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
+@@ -31,6 +31,15 @@ interface ResourceType {
+ 
+     fun exists(id: String): Boolean
+ 
++    /** [id] without its data, which is how a tag and "Metadata: Any" name it. */
++    fun bare(id: String): String = id
++
++    /** Everything in [tag], a tag id without `#`. */
++    fun membersOf(tag: String): List<String> = emptyList()
++
++    /** Every tag [id] is in, its data doesn't matter. */
++    fun tagsOf(id: String): List<String> = emptyList()
++
+     fun name(id: String): Component
+ 
+     /** The container of this kind at a block, seen from [face]. Null when it has none. */
+@@ -52,6 +61,9 @@ interface ResourceType {
+     /** What [cache] last saw of [id] on the whole network, null when it doesn't track this kind. */
+     fun remembered(cache: NetworkInventoryCache, id: String): Long? = null
+ 
++    /** The same for everything that is [bareId] whatever data it has, by id. */
++    fun rememberedVariants(cache: NetworkInventoryCache, bareId: String): Map<String, Long>? = null
++
+     /** Tells [cache] that [delta] of [id] went into the container behind [card], or out of it. */
+     fun onMoved(cache: NetworkInventoryCache, card: damien.nodeworks.network.CardSnapshot, id: String, delta: Long) {}
+ }
+@@ -64,6 +76,10 @@ interface ResourceContainer {
+     /** How much of [id] can be used from it. */
+     fun amount(id: String): Long
+ 
++    /** How much there is of each id that is [bareId] whatever data it has. */
++    fun variantsOf(bareId: String): Map<String, Long> =
++        amount(bareId).let { if (it > 0L) mapOf(bareId to it) else emptyMap() }
++
+     /** Returns how much went in. */
+     fun insert(id: String, amount: Long): Long
+ 
+@@ -85,6 +101,9 @@ class Resource(val type: ResourceType, val id: String) {
+ 
+     val name: Component get() = type.name(id)
+ 
++    /** This without its data, see [ResourceType.bare]. */
++    val bare: Resource get() = type.bare(id).let { if (it == id) this else Resource(type, it) }
++
+     /** `1500 mB` */
+     fun amountText(amount: Long): String = "$amount ${type.unit}"
+ 
+@@ -119,6 +138,9 @@ object ResourceTypes {
+         return null
+     }
+ 
++    /** [key] without the data a resource may have in it. An item id stays as it is. */
++    fun bareKey(key: String): String = of(key)?.bare?.key ?: key
++
+     /** What the item [stack] holds and how much. */
+     fun heldBy(stack: ItemStack): Pair<Resource, Long>? {
+         if (stack.isEmpty) return null
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
+index 79cfcb8f2edbe58f50dd64b7a5d0e8069776c6a9..45c9600961b3074542a9dee6083fc91502a4217f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
+@@ -303,12 +303,12 @@ class ProcessingSetScreen(
+         if (fuzzyHover) {
+             val lines = mutableListOf(
+                 "Substitutions: ${if (menu.fuzzy) "On" else "Off"}",
+-                "Tag inputs accept any item in their tag.",
+-                "JEI's (+) sets a tag on inputs that show several items.",
++                "Tag inputs accept any item or fluid in their tag.",
++                "JEI's (+) sets a tag on inputs that show several.",
+             )
+             for (i in 0 until ProcessingSetScreenHandler.INPUT_SLOTS) {
+                 val tag = menu.inputTags[i] ?: continue
+-                lines += "Slot ${i + 1}: #$tag"
++                lines += "Slot ${i + 1}: " + (menu.resources[i]?.let { damien.nodeworks.script.RecipeIngredient.of(it, 1).copy(tag = tag).tagKey } ?: "#$tag")
+             }
+             lines += "Click to toggle."
+             queueTooltip(mouseX, mouseY, *lines.toTypedArray())
+@@ -401,7 +401,7 @@ class ProcessingSetScreen(
+             if (menu.isFilled(linear)) {
+                 val sx = leftPos + slot.x
+                 val sy = topPos + slot.y
+-                menu.resources[linear]?.let { ResourceIcons.draw(graphics, it, sx, sy) }
++                shownResource(linear)?.let { ResourceIcons.draw(graphics, it, sx, sy) }
+                 graphics.fillGradient(sx, sy, sx + 16, sy + 16, GHOST_OVERLAY, GHOST_OVERLAY)
+             }
+         }
+@@ -431,7 +431,7 @@ class ProcessingSetScreen(
+         val hovered = windowSlotAt(mouseX, mouseY)
+         if (hovered >= 0) {
+             val linear = backingLinearIndex(hovered)
+-            menu.resources[linear]?.let {
++            shownResource(linear)?.let {
+                 val amount = (menu.inputCounts + menu.outputCounts)[linear].toLong()
+                 queueTooltip(mouseX, mouseY, it.name.string, it.amountText(amount), "Scroll to change by 100, Shift 10, Ctrl 1, both 10,000")
+             } ?: ResourceTypes.heldBy(menu.carried)?.let { (held, _) ->
+@@ -443,6 +443,13 @@ class ProcessingSetScreen(
+         }
+     }
+ 
++    /** What to draw in a cell that holds no item, its tag's members in turn as for items. */
++    private fun shownResource(linear: Int): damien.nodeworks.resource.Resource? {
++        val resource = menu.resources[linear] ?: return null
++        val tag = if (menu.fuzzy) menu.inputTags.getOrNull(linear) else null
++        return damien.nodeworks.screen.widget.RecipeGridRenderer.shown(damien.nodeworks.script.RecipeIngredient.of(resource, 1).copy(tag = tag)).resource
++    }
++
+     /** The amount in a cell that holds no item. False for one that does. */
+     private fun drawAmount(graphics: GuiGraphicsExtractor, windowSlot: Int, amount: Int): Boolean {
+         val resource = menu.resources[backingLinearIndex(windowSlot)] ?: return false
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt
+index c63eab027447bd6a6139782ccc1ffc1f1569ed5f..3fed82c9e877b969008932a61b2f6afc2d01ddf0 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt
+@@ -481,12 +481,11 @@ class ProcessingSetScreenHandler(
+     }
+ 
+     /** Set the tag input [slotIndex] accepts, or clear it with null. Only kept when the
+-     *  cell's item is a member, so a stale or forged tag can never widen a recipe. */
++     *  cell's item or fluid is a member, so a stale or forged tag can never widen a recipe. */
+     fun setInputTag(slotIndex: Int, tagId: String?) {
+         if (slotIndex !in 0 until INPUT_SLOTS) return
+-        val item = inputGrid.getItem(slotIndex)
+-        val valid = tagId != null && !item.isEmpty && damien.nodeworks.card.ItemTagLookup.isMember(item.item, tagId)
+-        inputTags[slotIndex] = if (valid) tagId else null
++        val shown = damien.nodeworks.script.RecipeIngredient(inputGrid.getItem(slotIndex), 1, resource = resources[slotIndex])
++        inputTags[slotIndex] = tagId?.takeIf(shown::isIn)
+         dirty = true
+     }
+ 
+@@ -532,7 +531,7 @@ class ProcessingSetScreenHandler(
+             val stack = inputGrid.getItem(i)
+             val count = data.get(i).coerceAtLeast(1)
+             resources[i]?.let {
+-                inputs.add(damien.nodeworks.script.RecipeIngredient.of(it, count))
++                inputs.add(damien.nodeworks.script.RecipeIngredient.of(it, count).copy(tag = inputTags[i]))
+                 inputSlots.add(i)
+             }
+             if (stack.isEmpty) continue
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TerminalOpenData.kt b/common/src/main/kotlin/damien/nodeworks/screen/TerminalOpenData.kt
+index bdd382e297c9c0f9c57705ec26e78d9d234a8fc8..cbbf59f0fcc0ff256bd05a19cdf423f631f55646 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TerminalOpenData.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TerminalOpenData.kt
+@@ -59,7 +59,7 @@ data class TerminalOpenData(
+                 val tag = buf.readUtf(256).takeIf { it.isNotEmpty() }
+                 val resource = damien.nodeworks.resource.ResourceTypes.of(id)
+                 if (resource != null) {
+-                    inputs.add(damien.nodeworks.script.RecipeIngredient.of(resource, count))
++                    inputs.add(damien.nodeworks.script.RecipeIngredient.of(resource, count).copy(tag = tag))
+                     return@repeat
+                 }
+                 val identifier = net.minecraft.resources.Identifier.tryParse(id)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/RecipeGridRenderer.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/RecipeGridRenderer.kt
+index eb4567077592a1df8b57229ee4efa8a7d9fbc5a0..a723c308474d72128df614bb034348615ebfc06e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/RecipeGridRenderer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/RecipeGridRenderer.kt
+@@ -9,7 +9,6 @@ import damien.nodeworks.resource.ResourceIcons
+ import damien.nodeworks.script.RecipeIngredient
+ import net.minecraft.client.gui.Font
+ import net.minecraft.client.gui.GuiGraphicsExtractor
+-import net.minecraft.world.item.Item
+ import net.minecraft.world.item.ItemStack
+ 
+ /**
+@@ -36,24 +35,27 @@ object RecipeGridRenderer {
+     private const val TAG_CYCLE_PERIOD_MS = 1200L
+ 
+     /** Members of each tag seen, looked up once per tag per session. */
+-    private val tagMembers = HashMap<String, List<Item>>()
+-
+-    /** The stack to show for an input right now: its tag's current member when it has
+-     *  a tag with members, else its own example stack. */
+-    fun shownStack(ingr: RecipeIngredient): ItemStack {
+-        val tag = ingr.tag ?: return ingr.stack
+-        val members = tagMembers.getOrPut(tag) { damien.nodeworks.card.ItemTagLookup.membersOf(tag) }
+-        if (members.isEmpty()) return ingr.stack
+-        val shown = members[((net.minecraft.util.Util.getMillis() / TAG_CYCLE_PERIOD_MS) % members.size).toInt()]
+-        return ItemStack(shown)
++    private val tagMembers = HashMap<String, List<RecipeIngredient>>()
++
++    /** What to show for an input right now: its tag's current member when it has a tag with
++     *  members, else its own example. */
++    fun shown(ingr: RecipeIngredient): RecipeIngredient {
++        val tag = ingr.tagKey ?: return ingr
++        val members = tagMembers.getOrPut(tag) { ingr.tagMembers().mapNotNull(ingr::replacedBy) }
++        if (members.isEmpty()) return ingr
++        return members[((net.minecraft.util.Util.getMillis() / TAG_CYCLE_PERIOD_MS) % members.size).toInt()].copy(count = ingr.count)
+     }
+ 
+-    private fun drawEntry(graphics: GuiGraphicsExtractor, font: Font, ingr: RecipeIngredient, slotX: Int, slotY: Int) {
++    /** [shown] as a stack, empty for what isn't an item. */
++    fun shownStack(ingr: RecipeIngredient): ItemStack = shown(ingr).stack
++
++    private fun drawEntry(graphics: GuiGraphicsExtractor, font: Font, input: RecipeIngredient, slotX: Int, slotY: Int) {
++        val ingr = shown(input)
+         if (ingr.resource != null) {
+             ResourceIcons.drawWithAmount(graphics, font, ingr.resource, ingr.count.toLong(), slotX + 1, slotY + 1)
+             return
+         }
+-        val stack = shownStack(ingr).copyWithCount(ingr.count.coerceIn(1, 99))
++        val stack = ingr.stack.copyWithCount(ingr.count.coerceIn(1, 99))
+         graphics.renderItem(stack, slotX + 1, slotY + 1)
+         graphics.renderItemDecorations(font, stack, slotX + 1, slotY + 1)
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index 1b8dfa0087c31de989d74d83ccae2b8825bbc7d8..697bb7ef14962b2a1b4ecc0ada13b1a12a7df4df 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -54,6 +54,9 @@ object CraftTreeBuilder {
+         /** For "Metadata: Any" storage nodes: at most how many buffer types the pull may
+          *  fill, one per kind of copy it takes. Every other node fills one. */
+         val bufferTypes: Int = 1,
++        /** For "Metadata: Any" storage nodes of a fluid: what one batch takes. Fluids with
++         *  different data don't mix, so only whole batches of each count and are pulled. */
++        val pullUnit: Int = 1,
+         /** For craft and process nodes: how many of [count] are extra, made only because
+          *  a recipe yields whole batches. They stay in the buffer, the parent doesn't
+          *  use them. */
+@@ -312,6 +315,7 @@ object CraftTreeBuilder {
+                     ingredientPatch = ingr.stack.componentsPatch,
+                     exactVariant = true,
+                     metadataAny = api.metadataAny,
++                    unit = if (ingr.resource != null) ingr.count else 1,
+                 )
+             }
+ 
+@@ -388,6 +392,8 @@ object CraftTreeBuilder {
+          *  copies count only with [metadataAnyWorn]. */
+         metadataAny: Boolean = false,
+         metadataAnyWorn: Boolean = false,
++        /** See [CraftTreeNode.pullUnit]. */
++        unit: Int = 1,
+     ): List<CraftTreeNode> {
+         if (needed == TOO_MANY) return listOf(buildInternal(ingId, needed, level, snapshot, depth + 1, visited, reserved, stock, ingredientPatch))
+         val componentsHash = damien.nodeworks.script.BufferKey.componentsHash(ingredientPatch)
+@@ -397,16 +403,14 @@ object CraftTreeBuilder {
+         // counts roll forward without migration.
+         val reservedKey = if (componentsHash.isEmpty()) ingId else "$ingId#$componentsHash"
+         val ingInStorage = when {
+-            metadataAny && componentsHash.isEmpty() -> stock.anyData(ingId, metadataAnyWorn)
++            metadataAny && componentsHash.isEmpty() -> stock.anyData(ingId, metadataAnyWorn, unit)
+             componentsHash.isEmpty() && !exactVariant -> stock.plain(ingId)
+             else -> stock.variant(ingId, ingredientPatch)
+         }
+         // "Metadata: Any" counts every copy, so every reservation on the item comes off,
+         // an exact variant's included, or two branches could claim the same items.
+-        val ingReserved = if (metadataAny && componentsHash.isEmpty())
+-            reserved.entries.fold(0) { sum, (k, n) -> if (k == ingId || k.startsWith("$ingId#")) plus(sum, n) else sum }
+-        else reserved[reservedKey] ?: 0
+-        val ingAvailable = maxOf(0, ingInStorage - ingReserved)
++        val ingReserved = if (metadataAny && componentsHash.isEmpty()) reservedAnyData(reserved, ingId) else reserved[reservedKey] ?: 0
++        val ingAvailable = maxOf(0, ingInStorage - ingReserved).let { if (metadataAny) it / unit * unit else it }
+         // A plain or "Metadata: Any" pull takes plain copies first, then whatever kinds are
+         // left (worn copies, and for Any copies with data), each kind a buffer type of its
+         // own, at most one type per copy. Pulls of one item share those kinds, so they are
+@@ -422,7 +426,10 @@ object CraftTreeBuilder {
+         if (kindsPull) {
+             var plain = 0L
+             var others = 0
+-            for ((patch, n) in stock.variants(ingId)) {
++            val resource = ResourceTypes.of(ingId)
++            if (resource != null) for ((key, n) in stock.variantsOf(resource)) {
++                if (key == ingId) plain += n / unit * unit else if (n >= unit) others++
++            } else for ((patch, n) in stock.variants(ingId)) {
+                 val worn = damien.nodeworks.script.BufferKey.isWorn(patch)
+                 if (worn && anyPull && !metadataAnyWorn) continue
+                 if (!anyPull && !(worn && damien.nodeworks.script.BufferKey.isPlainOrWorn(patch))) {
+@@ -442,7 +449,7 @@ object CraftTreeBuilder {
+         fun kindsFor(copies: Long): Int {
+             if (copies <= 0L) return 0
+             val rest = (copies - anyPlainFree).coerceAtLeast(0L)
+-            return (if (anyPlainFree > 0L) 1 else 0) + minOf(rest, anyOtherKinds.toLong()).toInt()
++            return (if (anyPlainFree > 0L) 1 else 0) + minOf((rest + unit - 1) / unit, anyOtherKinds.toLong()).toInt()
+         }
+         fun anyTypes(taking: Int): Int {
+             if (!kindsPull) return 1
+@@ -453,6 +460,7 @@ object CraftTreeBuilder {
+             return (if (before == 0) after else 1 + after - before).coerceAtLeast(1)
+         }
+ 
++        val craftId = if (anyPull) producible(snapshot, ingId, visited) else ingId
+         return when {
+             ingAvailable >= needed -> {
+                 reserved[reservedKey] = plus(reserved[reservedKey] ?: 0, needed)
+@@ -462,6 +470,7 @@ object CraftTreeBuilder {
+                     metadataAny = metadataAny,
+                     metadataAnyWorn = metadataAnyWorn,
+                     bufferTypes = anyTypes(needed),
++                    pullUnit = unit,
+                     componentsPatch = ingredientPatch,
+                 ))
+             }
+@@ -473,20 +482,34 @@ object CraftTreeBuilder {
+                     metadataAny = metadataAny,
+                     metadataAnyWorn = metadataAnyWorn,
+                     bufferTypes = anyTypes(ingAvailable),
++                    pullUnit = unit,
+                     componentsPatch = ingredientPatch,
+                 )
+                 val toCraft = needed - ingAvailable
+                 val crafted = buildInternal(
+-                    ingId, toCraft, level, snapshot, depth + 1, visited, reserved, stock, ingredientPatch,
++                    craftId, toCraft, level, snapshot, depth + 1, visited, reserved, stock, ingredientPatch,
+                 )
+                 listOf(fromStorage, crafted)
+             }
+             else -> listOf(buildInternal(
+-                ingId, needed, level, snapshot, depth + 1, visited, reserved, stock, ingredientPatch,
++                craftId, needed, level, snapshot, depth + 1, visited, reserved, stock, ingredientPatch,
+             ))
+         }
+     }
+ 
++    /** What [reserved] holds of [id] with any data, or none. */
++    private fun reservedAnyData(reserved: Map<String, Int>, id: String): Int =
++        reserved.entries.fold(0) { sum, (k, n) -> if (k == id || k.startsWith("$id#") || k.startsWith("$id[")) plus(sum, n) else sum }
++
++    /** What to craft where [id] may have any data. A fluid's data is part of its id, so when
++     *  no recipe makes the plain one this finds one that is made. */
++    private fun producible(snapshot: NetworkSnapshot, id: String, visited: Set<damien.nodeworks.script.BufferKey.Key>): String {
++        if (ResourceTypes.of(id) == null || snapshot.findProcessingApi(id) != null) return id
++        return snapshot.processingApis.asSequence().flatMap { it.apis }.flatMap { it.outputItemIds }.firstOrNull {
++            ResourceTypes.bareKey(it) == id && damien.nodeworks.script.BufferKey.Key(it, "") !in visited
++        } ?: id
++    }
++
+     /** The card for [itemId]. A plain request takes the lookup by alias and id. A request
+      *  naming a variant takes the card whose output carries exactly [patch], else a card
+      *  saved before outputs were stored, whose real output is unknown and may well be the
+@@ -542,11 +565,11 @@ object CraftTreeBuilder {
+             var score = 0
+             if (hasLuaHandler || hasBlockHandler) score += 10
+             for (ingr in api.inputs) {
+-                val tag = ingr.tag
++                fun stocked(id: String): Long =
++                    (if (ingr.resource != null && !api.metadataAny) stock.plain(id) else stock.anyData(id, worn = true)).toLong()
+                 val available = when {
+-                    api.fuzzy && tag != null -> damien.nodeworks.card.ItemTagLookup.membersOf(tag)
+-                        .sumOf { stock.anyData(BuiltInRegistries.ITEM.getKey(it).toString(), worn = true).toLong() }
+-                    api.fuzzy || ingr.componentsHash.isEmpty() -> stock.anyData(ingr.itemId, worn = true).toLong()
++                    api.fuzzy && ingr.tag != null -> ingr.tagMembers().sumOf(::stocked)
++                    api.fuzzy || ingr.componentsHash.isEmpty() -> stocked(ingr.itemId)
+                     else -> stock.variant(ingr.itemId, ingr.stack.componentsPatch).toLong()
+                 }
+                 if (available >= ingr.count.toLong()) score += 1
+@@ -617,8 +640,7 @@ object CraftTreeBuilder {
+             // With "Metadata: Any" a copy with data counts too, so every reservation on the
+             // item comes off, the same as the ingredient's own count.
+             if (metadataAny) {
+-                val claimed = reserved.entries.fold(0) { sum, (k, n) -> if (k == id || k.startsWith("$id#")) plus(sum, n) else sum }
+-                return maxOf(0, stock.anyData(id, true) - plus(claimed, local[id] ?: 0))
++                return maxOf(0, stock.anyData(id, true) - plus(reservedAnyData(reserved, id), local[id] ?: 0))
+             }
+             val total = stock.plain(id)
+             return maxOf(0, total - plus(reserved[id] ?: 0, local[id] ?: 0))
+@@ -678,33 +700,31 @@ object CraftTreeBuilder {
+     ): List<RecipeIngredient> {
+         val local = HashMap<String, Int>()
+         // Every variant of an item counts here, so every variant's reservation comes off.
++        // Without "Metadata: Any" a fluid's variants are fluids of their own.
+         fun reservedAll(map: Map<String, Int>, id: String): Int =
+-            map.entries.fold(0) { sum, (key, n) -> if (key == id || key.startsWith("$id#")) plus(sum, n) else sum }
+-        fun availableFor(id: String): Int {
++            if (metadataAny || ResourceTypes.of(id) == null) reservedAnyData(map, id) else map[id] ?: 0
++        fun availableFor(id: String, unit: Int): Int {
+             // Processing never takes a worn copy, so those don't count even with Any.
+-            val total = if (metadataAny) stock.anyData(id, false) else stock.plain(id)
++            val total = if (metadataAny) stock.anyData(id, false, unit) else stock.plain(id)
+             return maxOf(0, total - plus(reservedAll(reserved, id), reservedAll(local, id)))
+         }
+-        fun craftable(id: String): Boolean =
+-            damien.nodeworks.script.BufferKey.Key(id, "") !in visited &&
+-                (snapshot.findInstructionSet(id) != null || snapshot.findProcessingApi(id) != null)
++        fun craftable(id: String): Boolean {
++            val made = if (metadataAny) producible(snapshot, id, visited) else id
++            return damien.nodeworks.script.BufferKey.Key(made, "") !in visited &&
++                (snapshot.findInstructionSet(made) != null || snapshot.findProcessingApi(made) != null)
++        }
+ 
+         return inputs.map { ingr ->
+             val needed = times(ingr.count, batches)
+-            val tag = ingr.tag
+-            if (ingr.resource != null) return@map ingr
++            val unit = if (ingr.resource != null) ingr.count else 1
+             // First the item: a tag input picks among the tag's members, any other keeps its own.
+-            val itemId = if (tag != null) {
+-                val candidates = damien.nodeworks.card.ItemTagLookup.membersOf(tag)
+-                    .mapNotNull { BuiltInRegistries.ITEM.getKey(it)?.toString() }
+-                pickSlotCandidate(ingr.itemId, candidates, needed, ::availableFor, ::craftable) ?: ingr.itemId
++            val itemId = if (ingr.tag != null) {
++                pickSlotCandidate(ingr.itemId, ingr.tagMembers(), needed, { availableFor(it, unit) }, ::craftable) ?: ingr.itemId
+             } else ingr.itemId
+-            val item = Identifier.tryParse(itemId)?.let { BuiltInRegistries.ITEM.getValue(it) }
+-                ?: return@map ingr
+             // Only the item is substituted, never its data: a stored enchanted or renamed copy
+             // is only used when the set says "Metadata: Any". A tag member other than the
+             // example starts from its plain form, tags are item-based.
+-            val needs = if (itemId == ingr.itemId) ingr else RecipeIngredient(ItemStack(item), ingr.count)
++            val needs = if (itemId == ingr.itemId) ingr else ingr.replacedBy(itemId) ?: return@map ingr
+             local[itemId] = plus(local[itemId] ?: 0, needed)
+             needs
+         }
+@@ -742,6 +762,7 @@ object CraftTreeBuilder {
+         )
+ 
+         private val byItem = HashMap<String, Stock>()
++        private val byBareResource = HashMap<String, Map<String, Long>>()
+         private val read = HashMap<Any, Contents?>()
+         private val everywhere by lazy(LazyThreadSafetyMode.NONE) { contentsOf(NetworkStorageHelper.getStorageCards(snapshot)) }
+ 
+@@ -811,6 +832,13 @@ object CraftTreeBuilder {
+         fun variants(itemId: String): Collection<Pair<net.minecraft.core.component.DataComponentPatch, Long>> =
+             variantsOf(itemId).values
+ 
++        /** How much there is of each [damien.nodeworks.resource.Resource.key] that is [bare] whatever data it has. */
++        fun variantsOf(bare: damien.nodeworks.resource.Resource): Map<String, Long> = byBareResource.getOrPut(bare.key) {
++            (source as? StockSource.Remembered)?.let { bare.type.rememberedVariants(it.cache, bare.id) }
++                ?.mapKeys { bare.type.prefix + it.key }
++                ?: NetworkStorageHelper.variantsOf(level, snapshot, bare)
++        }
++
+         /** Every copy of [itemId] a crafting step may use, plain or only worn, saturating
+          *  at Int.MAX_VALUE. Enchanted, renamed or otherwise changed copies are not
+          *  counted: the CPU leaves them alone, so counting them would plan a craft
+@@ -820,9 +848,13 @@ object CraftTreeBuilder {
+         }
+ 
+         /** Every copy of [itemId] whatever data it carries, for "Metadata: Any". A worn
+-         *  copy counts only when [worn] is set, a step that can't use wear never gets one. */
+-        fun anyData(itemId: String, worn: Boolean): Int {
++         *  copy counts only when [worn] is set, a step that can't use wear never gets one.
++         *  Of a fluid only whole [unit]s of each kind count, see [CraftTreeNode.pullUnit]. */
++        fun anyData(itemId: String, worn: Boolean, unit: Int = 1): Int {
+             var total = 0L
++            ResourceTypes.of(itemId)?.let { resource ->
++                return variantsOf(resource).values.sumOf { it / unit * unit }.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
++            }
+             for ((patch, count) in variantsOf(itemId).values) {
+                 if (worn || !damien.nodeworks.script.BufferKey.isWorn(patch)) total += count
+             }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+index 93c7420faf73de089b74aee2ed3fb7deda451604..bbe941db5c82e2522be6f987249128e51416a5c7 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+@@ -1021,6 +1021,10 @@ class NetworkInventoryCache(
+     /** How much of [fluidId] the network holds, in mB. */
+     fun fluidAmount(fluidId: String): Long = fluidEntries[fluidId]?.info?.amount ?: 0L
+ 
++    /** The same for every fluid that is [bareId] whatever data it has, by id. */
++    fun fluidVariants(bareId: String): Map<String, Long> =
++        fluidEntries.filterKeys { damien.nodeworks.resource.FluidIds.bare(it) == bareId }.mapValues { it.value.info.amount }
++
+     fun getAllFluidEntries(): Collection<FluidSerialEntry> = fluidEntries.values
+ 
+     private data class Change(val serial: Long, val item: BufferKey.Key?, val fluid: String?)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index a0ca7799070e022a0474d0b4652c5073be4aaca2..3d4b84a05e54aaf6a62af60edc22aa7d2a9e989d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -219,17 +219,30 @@ object NetworkStorageHelper {
+     /** How much of [resource] the network holds, each container once. */
+     fun amountOf(level: ServerLevel, snapshot: NetworkSnapshot, resource: Resource, channel: ChannelFilter = ChannelFilter.All): Long {
+         var total = 0L
++        eachContainer(level, snapshot, resource.type, channel) { total += it.amount(resource.id) }
++        return total
++    }
++
++    /** How much the network holds of each [Resource.key] that is [bare] whatever data it has. */
++    fun variantsOf(level: ServerLevel, snapshot: NetworkSnapshot, bare: Resource): Map<String, Long> {
++        val out = LinkedHashMap<String, Long>()
++        eachContainer(level, snapshot, bare.type, ChannelFilter.All) { container ->
++            for ((id, amount) in container.variantsOf(bare.id)) out.merge(bare.type.prefix + id, amount, Long::plus)
++        }
++        return out
++    }
++
++    private inline fun eachContainer(level: ServerLevel, snapshot: NetworkSnapshot, type: ResourceType, channel: ChannelFilter, action: (ResourceContainer) -> Unit) {
+         val visited = HashSet<BlockPos>()
+         val counted = HashSet<Any>()
+         for (card in getStorageCards(snapshot)) {
+             val cap = card.capability as? StorageSideCapability ?: continue
+             if (!channel.matches(card.channel)) continue
+             if (!visited.add(cap.adjacentPos)) continue
+-            val container = open(level, card, resource.type) ?: continue
++            val container = open(level, card, type) ?: continue
+             if (container.inventory?.let { !counted.add(it) } == true) continue
+-            total += container.amount(resource.id)
++            action(container)
+         }
+-        return total
+     }
+ 
+     /** Fills the containers whose card lets [resource] in, highest priority first. Returns
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/RecipeIdentity.kt b/common/src/main/kotlin/damien/nodeworks/script/RecipeIdentity.kt
+index b6eac6da44a0ad23e3004515f9237b95958365b2..f6164c5b320eca1913a7a2a1a2acc423d6eeefb7 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/RecipeIdentity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/RecipeIdentity.kt
+@@ -62,7 +62,28 @@ data class RecipeIngredient(
+ 
+     /** Key for a set with substitutions on: a tag input keys on its tag, so sets built
+      *  from the same tag recipe share an id whatever example item each shows. */
+-    val substitutionKey: String get() = if (tag != null) "#$tag@$count" else canonicalKey
++    val substitutionKey: String get() = tagKey?.let { "$it@$count" } ?: canonicalKey
++
++    /** `#c:plates`, or `#$fluid:c:water` for a tag of anything but items. */
++    val tagKey: String? get() = tag?.let { "#" + resource?.type?.prefix.orEmpty() + it }
++
++    /** The ids of everything in [tag], of this input's own kind. */
++    fun tagMembers(): List<String> {
++        val tag = tag ?: return emptyList()
++        return if (resource != null) resource.type.membersOf(tag).map { resource.type.prefix + it }
++            else damien.nodeworks.card.ItemTagLookup.membersOf(tag).map { BuiltInRegistries.ITEM.getKey(it).toString() }
++    }
++
++    fun isIn(tag: String): Boolean =
++        if (resource != null) tag in resource.type.tagsOf(resource.id)
++        else !stack.isEmpty && damien.nodeworks.card.ItemTagLookup.isMember(stack.item, tag)
++
++    /** As much of [itemId], without data and without a tag. Null for an id that names nothing. */
++    fun replacedBy(itemId: String): RecipeIngredient? {
++        damien.nodeworks.resource.ResourceTypes.of(itemId)?.let { return of(it, count) }
++        val item = net.minecraft.resources.Identifier.tryParse(itemId)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }
++        return item?.let { RecipeIngredient(ItemStack(it), count) }
++    }
+ 
+     fun bufferKey(): BufferKey.Key = BufferKey.Key(itemId, componentsHash)
+ 
+@@ -96,6 +117,9 @@ object BufferKey {
+     data class Key(val itemId: String, val componentsHash: String) {
+         val isPlain: Boolean get() = componentsHash.isEmpty()
+ 
++        /** Carries data, in its hash or, when it isn't an item, in its id. */
++        val hasData: Boolean get() = !isPlain || damien.nodeworks.resource.ResourceTypes.bareKey(itemId) != itemId
++
+         /** What this is when it isn't an item. [itemId] is its [Resource.key] then. */
+         val resource: Resource? get() = damien.nodeworks.resource.ResourceTypes.of(itemId)
+     }
+@@ -409,7 +433,7 @@ object RecipeId {
+         registries: net.minecraft.core.HolderLookup.Provider,
+     ): String {
+         val canonical = canonicalString(inputs, outputs, fuzzy) { ingr ->
+-            if (fuzzy && ingr.tag != null) "#${ingr.tag}@${ingr.count}"
++            if (fuzzy && ingr.tag != null) "${ingr.tagKey}@${ingr.count}"
+             else "${ingr.itemId}@${ingr.count}#${BufferKey.stableComponentsHash(ingr.stack, registries)}" + (if (ingr.optional) "~" else "")
+         }
+         return digestTo(canonical)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/BufferState.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/BufferState.kt
+index 43fa10e278b64756eb84b7d79b75eb97bbcfe029..d1faf62cd9f3ee1b7b7b0126b281f7dba3803059 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/BufferState.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/BufferState.kt
+@@ -106,6 +106,12 @@ class BufferState {
+         return total
+     }
+ 
++    /** Everything that is [itemId] whatever data it carries. */
++    fun anyData(itemId: String): Long {
++        val bare = ResourceTypes.bareKey(itemId)
++        return items.entries.sumOf { (k, e) -> if (ResourceTypes.bareKey(k.itemId) == bare) e.count else 0L }
++    }
++
+     /** Representative stack for [key], or null when nothing's stored. Used by
+      *  [BufferSource] to rebuild a real [ItemStack] (with components) on extract
+      *  instead of stripping them via `ItemStack(item, count)`. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
+index 330ddf551ddcfae1713e5928e6e93a0b229ad8ec..d900f3185c826647afd4ca1d4b92b2b78db556d4 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
+@@ -81,7 +81,11 @@ object CpuFeasibility {
+                     if (c > peakSingleType) peakSingleType = c
+                     if (node.source == "storage") {
+                         leaves += c
+-                        if (node.bufferTypes > 1) extraTypes += node.bufferTypes - 1
++                        if (node.bufferTypes > 1) {
++                            extraTypes += node.bufferTypes - 1
++                            // Each kind of a fluid may start a point it doesn't fill.
++                            if (ResourceTypes.of(node.itemId) != null) leaves += node.bufferTypes - 1
++                        }
+                     } else {
+                         // Guaranteed byproducts of a process step stay in the buffer too.
+                         uniqueTypes.addAll(node.byproductKeys)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+index ea92bef1e04968be7b765bea82304655ccc9a5e1..dd6e171fb19853154b0ae6bfd455b5e1a291b772 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+@@ -295,7 +295,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         val rootConsumed = plan.ops.any { op ->
+             when (op) {
+                 is Operation.Execute -> op.recipe.any { it == root }
+-                is Operation.Process -> op.inputs.any { it.first == root }
++                is Operation.Process -> op.inputs.any { ResourceTypes.bareKey(it.first) == ResourceTypes.bareKey(root) }
+                 else -> false
+             }
+         }
+@@ -471,7 +471,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+     ): CraftScheduler.OpResult {
+         if (op.collected) return CraftScheduler.OpResult.Completed
+         shortPull?.let { (short, result) -> if (short === op) return result }
+-        ResourceTypes.of(op.itemId)?.let { return pullResource(it, op.amount, lvl, snapshot) }
++        ResourceTypes.of(op.itemId)?.let { return pullResource(it, op, lvl, snapshot) }
+         var remaining = op.amount
+         // Variant-aware pull: when the op was generated with a specific
+         // componentsHash, walk storage with a stack predicate that matches
+@@ -555,21 +555,44 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+ 
+     private fun pullResource(
+         resource: Resource,
+-        amount: Long,
++        op: Operation.Pull,
+         lvl: ServerLevel,
+         snapshot: damien.nodeworks.network.NetworkSnapshot,
+     ): CraftScheduler.OpResult {
+-        val pulled = NetworkStorageHelper.extractResource(lvl, snapshot, resource, amount)
+-        if (pulled > 0L && !cpu.addToBuffer(resource.key, pulled)) {
+-            cpu.holdUntilRoom(resource, pulled - NetworkStorageHelper.insertResource(lvl, snapshot, resource, pulled))
+-            return CraftScheduler.OpResult.Failed("Buffer refused ${resource.amountText(pulled)} of ${resource.name.string} (full)")
++        var total = 0L
++        for ((kind, amount) in kindsToPull(resource, op, lvl, snapshot)) {
++            val pulled = NetworkStorageHelper.extractResource(lvl, snapshot, kind, amount)
++            if (pulled > 0L && !cpu.addToBuffer(kind.key, pulled)) {
++                cpu.holdUntilRoom(kind, pulled - NetworkStorageHelper.insertResource(lvl, snapshot, kind, pulled))
++                return CraftScheduler.OpResult.Failed("Buffer refused ${kind.amountText(pulled)} of ${kind.name.string} (full)")
++            }
++            total += pulled
+         }
+-        if (pulled < amount) return CraftScheduler.OpResult.Failed(
+-            "Pulled ${resource.amountText(pulled)} of ${resource.name.string}, ${resource.amountText(amount - pulled)} still missing"
++        if (total < op.amount) return CraftScheduler.OpResult.Failed(
++            "Pulled ${resource.amountText(total)} of ${resource.name.string}, ${resource.amountText(op.amount - total)} still missing"
+         )
+         return CraftScheduler.OpResult.Completed
+     }
+ 
++    /** What [op] takes and how much of each. For "Metadata: Any" the plain one comes first, the
++     *  same as for items, then the largest, so the buffer holds few kinds. */
++    private fun kindsToPull(
++        resource: Resource,
++        op: Operation.Pull,
++        lvl: ServerLevel,
++        snapshot: damien.nodeworks.network.NetworkSnapshot,
++    ): List<Pair<Resource, Long>> {
++        if (!op.metadataAny) return listOf(resource to op.amount)
++        var left = op.amount
++        return NetworkStorageHelper.variantsOf(lvl, snapshot, resource).entries
++            .sortedWith(compareByDescending<Map.Entry<String, Long>> { it.key == resource.key }.thenByDescending { it.value })
++            .mapNotNull { (key, stored) ->
++                val take = minOf(left, stored / op.unit * op.unit)
++                left -= take
++                if (take > 0L) ResourceTypes.of(key)?.let { it to take } else null
++            }
++    }
++
+     // =====================================================================
+     // Execute, vanilla-style 3x3 crafting inside the buffer
+     // =====================================================================
+@@ -1046,11 +1069,11 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+             val need = needOf(idx)
+             // Processing never takes a worn copy, a damaged tool stays the player's.
+             val options = contents.entries
+-                .filter { (k, e) -> k.itemId == inputs[idx].itemId && !damien.nodeworks.script.BufferKey.isWorn(e.template.componentsPatch) }
++                .filter { (k, e) -> ResourceTypes.bareKey(k.itemId) == inputs[idx].itemId && !damien.nodeworks.script.BufferKey.isWorn(e.template.componentsPatch) }
+                 .map { it.key }.filter { free(it) >= need }
+                 // Copies with data first, plain last: the plain ones may be what an Exact
+                 // step of the same craft needs.
+-                .sortedWith(compareBy<damien.nodeworks.script.BufferKey.Key> { it.isPlain }.thenByDescending { free(it) })
++                .sortedWith(compareBy<damien.nodeworks.script.BufferKey.Key> { !it.hasData }.thenByDescending { free(it) })
+             for (key in options) {
+                 used[key] = (used[key] ?: 0L) + need
+                 choice[idx] = key
+@@ -1061,6 +1084,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         }
+         if (!assign(0)) return null
+         return inputs.mapIndexed { idx, ingr ->
++            choice[idx]?.resource?.let { return@mapIndexed ingr.copy(resource = it) }
+             val template = choice[idx]?.let { contents[it]?.template } ?: return null
+             ingr.copy(stack = template.copyWithCount(1))
+         }
+@@ -1098,9 +1122,9 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+             val perItem = LinkedHashMap<String, Long>()
+             for ((key, amount) in perKeyInputs) perItem.merge(key.itemId, amount, Long::plus)
+             for ((itemId, amount) in perItem) {
+-                if (cpu.getBufferCount(itemId) < amount) {
++                if (cpu.bufferState.anyData(itemId) < amount) {
+                     return BatchSetup.Insufficient(
+-                        "Process input missing: $itemId x$amount (buffer has ${cpu.getBufferCount(itemId)})"
++                        "Process input missing: $itemId x$amount (buffer has ${cpu.bufferState.anyData(itemId)})"
+                     )
+                 }
+             }
+@@ -1324,7 +1348,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         val allInputs = ArrayList<LuaValue>(progress.perBatchInputs.size)
+         for ((idx, slotData) in progress.perBatchInputs.withIndex()) {
+             val (itemId, batchCount) = slotData
+-            val resource = ResourceTypes.of(itemId)
++            val resource = callInputs.getOrNull(idx)?.resource
+             if (resource != null) {
+                 val handle = ItemsHandle.toLuaTable(ItemsHandle.fromBuffer(resource, batchCount, cpu, lvl))
+                 itemsTable.set(paramNames[idx], handle)
+@@ -1382,9 +1406,11 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // Aggregate per-slot inputs by item id for the conservation check. With the new
+         // per-slot format, duplicate entries like [cu@1, au@1, cu@1] collapse to
+         // {cu: 2, au: 1}, the buffer-delta check only cares about totals per item.
+-        val perBatchInputMap = progress.perBatchInputs
+-            .groupBy { it.first }
+-            .mapValues { (_, pairs) -> pairs.sumOf { it.second } }
++        // By what the call really moves, a fluid's data is part of its id.
++        val perBatchInputMap = HashMap<String, Long>()
++        for ((idx, slot) in progress.perBatchInputs.withIndex()) {
++            perBatchInputMap.merge(callInputs.getOrNull(idx)?.itemId ?: slot.first, slot.second, Long::plus)
++        }
+         // A split "Metadata: Any" op runs one batch per call, the way a serial one does.
+         if (apiMatch.api.serial || progress.split) {
+             val result = invokeHandlerAndAnalyze(op, state, perBatchInputMap, apiMatch.api.name, apiMatch.api.outputsAsPairs)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt
+index 4739439e3318edab5df9aba3f0dc04687b5416f1..8abcdfe981262f78c2e4646f5202d1e79f9ba5e5 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt
+@@ -81,6 +81,7 @@ object CraftPlanner {
+                         exactVariant = node.exactVariant,
+                         metadataAny = node.metadataAny,
+                         metadataAnyWorn = node.metadataAnyWorn,
++                        unit = node.pullUnit.toLong(),
+                     )
+                     op.outputNodeId = node.nodeId
+                     ops += op
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
+index ce043860383a82039f24d53f58f418fbf19c9c44..c4ebdb21c33c3788fdf407fa1a04cc2217aec4be 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
+@@ -68,6 +68,8 @@ sealed class Operation {
+          *  A worn copy is taken only with [metadataAnyWorn]. */
+         val metadataAny: Boolean = false,
+         val metadataAnyWorn: Boolean = false,
++        /** What "Metadata: Any" takes of a fluid comes in multiples of this from each kind. */
++        val unit: Long = 1L,
+     ) : Operation() {
+         override val baseCost: Int get() = CpuRules.PULL_BASE_COST
+ 
+@@ -168,6 +170,7 @@ sealed class Operation {
+                 if (exactVariant) tag.putBoolean("exact", true)
+                 if (metadataAny) tag.putBoolean("metaAny", true)
+                 if (metadataAnyWorn) tag.putBoolean("metaAnyWorn", true)
++                if (unit > 1L) tag.putLong("unit", unit)
+                 if (collected) tag.putBoolean("collected", true)
+                 // Persist the patch (registry-id encoded), not the hash.
+                 val patch = componentsPatch
+@@ -277,6 +280,7 @@ sealed class Operation {
+                         tag.getBooleanOr("exact", false),
+                         tag.getBooleanOr("metaAny", false),
+                         tag.getBooleanOr("metaAnyWorn", false),
++                        tag.getLongOr("unit", 1L).coerceAtLeast(1L),
+                     ).also { it.collected = tag.getBooleanOr("collected", false) }
+                 }
+                 "process" -> Process(
+diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
+index 76b897e696f26f5f07898a4b664b76e0d0af5be6..8610bba5342b76eb8c448ec4a7c961273721af31 100644
+--- a/guidebook/items-blocks/recipe_sets.md
++++ b/guidebook/items-blocks/recipe_sets.md
+@@ -82,11 +82,11 @@ Right-click to open. The GUI has:
+ - **Timeout field**: 0–999 ticks (0 = no timeout). `+` and `-` buttons step by 20, shift-click steps by 100.
+ - **Serial toggle**: when on, the CPU won't run this recipe in parallel with
+   itself.
+-- **Substitutions** lets a cycling slot use any item in its tag. Turn it off
+-  to require the item shown.
++- **Substitutions** lets a cycling slot use any item or fluid in its tag. Turn it
++  off to require the one shown.
+ - **Metadata: Exact** matches the input's data too. **Any** lets the machine
+-  use any variant, including named or enchanted items. Neither setting uses
+-  worn items.
++  use any variant, including named or enchanted items and fluids with data, like
++  potions. Neither setting uses worn items.
+ - **Clear All**: resets everything.
+ 
+ Per-slot counts are adjusted by scrolling over a filled slot (scroll up +1,
+@@ -109,7 +109,7 @@ chance per output. Mods that don't record one need the mark set by hand.
+ 
+ > **Tip:** JEI's **(+)** works here too, and it's *universal*. Any recipe category JEI
+ > knows about (smelting / blasting / modded) is fair game. An input JEI shows several
+-> items for, like the sand types in `#minecraft:smelts_to_glass`, is recorded as that
++> items or fluids for, like the sand types in `#minecraft:smelts_to_glass`, is recorded as that
+ > tag, so with Substitutions on the recipe uses whichever member you have or can craft.
+ 
+ ### Deploying it
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 053ceaa66a8325e7aef8351e26a59fc75cde7bc3..e8ee359b8f2f906edcd9f90286cd1a0d102343ef 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -768,7 +768,10 @@ class NeoForgeStorageService : StorageService {
+ 
+     override fun fluidOf(stack: Any): FluidInfo? {
+         if (stack !is FluidStack || stack.isEmpty) return null
+-        return FluidInfo(FluidStacks.idOf(stack), stack.hoverName.string, stack.amount.toLong())
++        // A recipe viewer going through a tag also shows flowing fluids, which no tank holds.
++        val source = (stack.fluid as? net.minecraft.world.level.material.FlowingFluid)?.source ?: stack.fluid
++        val still = if (source === stack.fluid) stack else FluidStack(source, stack.amount, stack.componentsPatch)
++        return FluidInfo(FluidStacks.idOf(still), still.hoverName.string, still.amount.toLong())
+     }
+ 
+     override fun simulateInsertFluids(dest: FluidStorageHandle, parts: List<Pair<String, Long>>): List<Long> {

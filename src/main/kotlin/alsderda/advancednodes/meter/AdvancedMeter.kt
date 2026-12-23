@@ -2,19 +2,22 @@ package alsderda.advancednodes.meter
 
 import alsderda.advancednodes.bridge.AdvancedStateHolder
 import alsderda.advancednodes.card.FluidRules
+import alsderda.advancednodes.craft.CraftProblems
+import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.registry.AnBlockEntities
+import alsderda.advancednodes.stock.Craftables
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.network.ChannelFilter
+import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.resource.FluidResourceType
+import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.NetworkInventoryCache
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.entity.BlockEntity
-import net.minecraft.world.level.material.Fluid
-import net.minecraft.world.level.material.Fluids
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
 
@@ -25,8 +28,8 @@ import net.minecraft.world.level.storage.ValueOutput
  */
 class AdvancedMeter private constructor(val entity: StorageMeterBlockEntity) {
 
-    /** Null while the meter watches an item, or nothing. */
-    var fluid: Fluid? = null
+    /** Its id. Null while the meter watches an item, or nothing. */
+    var fluid: String? = null
         private set
 
     var settings: MeterSettings
@@ -41,12 +44,12 @@ class AdvancedMeter private constructor(val entity: StorageMeterBlockEntity) {
         }
 
     /** Watches [next] from now on, with the same threshold in millibuckets if it was an item before. */
-    fun watch(next: Fluid) {
-        if (next === fluid) return
+    fun watch(next: String) {
+        if (next == fluid) return
         val threshold = if (fluid == null) MeterSettings.convert(entity.threshold, toFluid = true) else entity.threshold
         entity.target = ItemStack.EMPTY
         fluid = next
-        // They are about crafting the item it watched.
+        // They are about crafting what it watched.
         entity.errorLines.clear()
         entity.threshold = threshold
     }
@@ -71,7 +74,7 @@ class AdvancedMeter private constructor(val entity: StorageMeterBlockEntity) {
         }
 
         @JvmStatic
-        fun fluidOf(entity: BlockEntity?): Fluid? = of(entity)?.fluid
+        fun fluidOf(entity: BlockEntity?): String? = of(entity)?.fluid
 
         @JvmStatic
         fun targetSet(entity: StorageMeterBlockEntity) {
@@ -81,26 +84,37 @@ class AdvancedMeter private constructor(val entity: StorageMeterBlockEntity) {
         /** How much of its fluid the meter's channel holds, null for a meter that doesn't watch one. */
         @JvmStatic
         fun count(entity: StorageMeterBlockEntity, cache: NetworkInventoryCache, channel: ChannelFilter): Long? {
-            val id = FluidRules.idOf(fluidOf(entity) ?: return null)
+            val id = fluidOf(entity) ?: return null
             if (channel is ChannelFilter.Color) return cache.channelFluidCounts(channel.color)[id] ?: 0L
-            return cache.getAllFluidEntries().firstOrNull { it.info.fluidId == id }?.info?.amount ?: 0L
+            return cache.fluidAmount(id)
+        }
+
+        /** Orders the fluid the meter watches, null for a meter that doesn't watch one. */
+        @JvmStatic
+        fun submit(entity: StorageMeterBlockEntity, level: ServerLevel, amount: Int, channel: ChannelFilter): BlockCraftSubmitter.Result? {
+            val fluid = FluidRules.resource(fluidOf(entity) ?: return null)
+            // Without a recipe Nodeworks would take the fluid out of storage and put it back.
+            if (!Craftables.has(level, NetworkDiscovery.discoverNetwork(level, entity.blockPos), CraftTarget(fluid)))
+                return BlockCraftSubmitter.Result.Failed(CraftProblems.NO_RECIPE.title.string)
+            return BlockCraftSubmitter.submit(level, entity.blockPos, fluid, amount, channel) {
+                (entity.threshold - BlockCraftSubmitter.stored(level, entity.blockPos, fluid, channel)).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            }
         }
 
         /** Whether [stack] is the bucket of the fluid the meter watches. */
         @JvmStatic
-        fun isBucketOfFluid(entity: BlockEntity?, stack: ItemStack): Boolean = fluidOf(entity)?.let { it === FluidRules.fluidIn(stack.item) } == true
+        fun isBucketOfFluid(entity: BlockEntity?, stack: ItemStack): Boolean = fluidOf(entity)?.let { it == FluidRules.fluidIn(stack) } == true
 
         @JvmStatic
         fun save(entity: StorageMeterBlockEntity, output: ValueOutput) {
-            fluidOf(entity)?.let { output.putString(KEY_FLUID, FluidRules.idOf(it)) }
+            fluidOf(entity)?.let { output.putString(KEY_FLUID, it) }
         }
 
         /** Runs after the rest is loaded: setting the target, as that does, forgets the fluid. */
         @JvmStatic
         fun load(entity: StorageMeterBlockEntity, input: ValueInput) {
             val meter = of(entity) ?: return
-            meter.fluid = Identifier.tryParse(input.getStringOr(KEY_FLUID, ""))
-                ?.let { BuiltInRegistries.FLUID.getOptional(it).orElse(null) }?.takeIf { it !== Fluids.EMPTY }
+            meter.fluid = input.getStringOr(KEY_FLUID, "").takeIf(FluidResourceType::exists)
         }
 
         /** Opens the Advanced Storage Meter's screen, false for an ordinary meter. */

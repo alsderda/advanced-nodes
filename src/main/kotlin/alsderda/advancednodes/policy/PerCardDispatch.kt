@@ -9,6 +9,7 @@ import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.resource.ResourceType
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.cpu.HandlerReservations
@@ -99,13 +100,14 @@ object PerCardDispatch {
         val inputs = accessors.groupBy { it.advancedNodesKey() }.values.toList()
         @Suppress("UNCHECKED_CAST")
         val cards = inputs.map { it.first().advancedNodesCards() as List<CardSnapshot> }
+        val kinds = inputs.map { it.first().advancedNodesIngredient().resource?.type }.distinct()
         call.taken = cards.any { side -> side.any { !free(call, it) } }
         return CardChoice.choices(
             cards,
             block = { it.capability.adjacentPos },
             priority = { (it.capability as? StorageSideCapability)?.priority ?: 0 },
             free = { free(call, it) },
-            live = { NetworkStorageHelper.getStorage(call.level, it) != null },
+            live = { card -> kinds.any { reaches(call.level, card, it) } },
             fits = { i, card -> fits(call.level, card, inputs[i]) },
         ).map { choice ->
             for ((i, card) in choice.withIndex()) for (slot in inputs[i]) slot.advancedNodesSetCards(listOf(card))
@@ -137,11 +139,17 @@ object PerCardDispatch {
         CardClaims.Card(call.level.dimension(), card.capability.adjacentPos, side, card.slotIndex)
     }
 
+    /** Whether [card]'s block holds [type], items when null. */
+    private fun reaches(level: ServerLevel, card: CardSnapshot, type: ResourceType?): Boolean =
+        if (type == null) NetworkStorageHelper.getStorage(level, card) != null else NetworkStorageHelper.open(level, card, type) != null
+
     private fun fits(level: ServerLevel, card: CardSnapshot, slots: List<StepSlotAccessor>): Boolean {
-        val storage = NetworkStorageHelper.getStorage(level, card) ?: return false
+        val ingredient = slots.first().advancedNodesIngredient()
         val need = slots.sumOf { it.advancedNodesPerBatch() }.coerceAtMost(Int.MAX_VALUE.toLong())
         return try {
-            PlatformServices.storage.simulateInsertStack(storage, slots.first().advancedNodesIngredient().stack.copyWithCount(need.toInt())) >= need
+            val resource = ingredient.resource
+            if (resource != null) (NetworkStorageHelper.open(level, card, resource.type)?.simulateInsert(resource.id, need) ?: 0L) >= need
+            else NetworkStorageHelper.getStorage(level, card)?.let { PlatformServices.storage.simulateInsertStack(it, ingredient.stack.copyWithCount(need.toInt())) >= need } == true
         } catch (e: Exception) {
             // Some other mod's inventory. It is asked again on every retry, so it is logged once.
             if (failing.add(card.capability.adjacentPos)) logger.warn("Could not ask the block at {} whether it takes a batch", card.capability.adjacentPos, e)

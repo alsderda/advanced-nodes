@@ -1,5 +1,7 @@
 package alsderda.advancednodes.smoke
 
+import alsderda.advancednodes.card.FluidRules
+import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.card.CraftingCardRuntime
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.craft.CraftOrder
@@ -58,7 +60,8 @@ import net.neoforged.neoforge.network.connection.ConnectionType
 
 /** The Stock Manager in a running network, and one left for the reload run. */
 internal object StockChecks {
-    private fun key(item: Item) = StockSettings.key(ItemStack(item))
+    private fun key(item: Item) = CraftTarget.of(ItemStack(item))!!
+    private val lava = CraftTarget(FluidRules.resource(net.minecraft.world.level.material.Fluids.LAVA))
     private fun manager(net: LiveNetwork) = net.level.getBlockEntity(net.freePos) as StockManagerBlockEntity
 
     private fun start(net: LiveNetwork, cpu: Boolean = true) {
@@ -90,7 +93,7 @@ internal object StockChecks {
         val menu = InventoryTerminalMenu.createServer(97, player.inventory, level, NodeBackedSource(level.dimension(), net.freePos), net.freePos)
         player.containerMenu = menu
         fun act(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, item: Item = Items.AIR) =
-            StockViewer.act(player, StockActionPayload(97, action, group, name, number, if (item === Items.AIR) emptyList() else listOf(ItemStack(item, 5))))
+            StockViewer.act(player, StockActionPayload(97, action, group, name, number, if (item === Items.AIR) emptyList() else listOf(key(item))))
         fun groups() = entity.settings.groups
 
         val found = Craftables.on(level, NetworkDiscovery.discoverNetwork(level, net.freePos))
@@ -114,12 +117,12 @@ internal object StockChecks {
 
         val view = StockView.of(entity, 3)
         check("the screen's data survives the network", passed(net, StockViewPayload.CODEC, StockViewPayload(97, view)).view == view)
-        val sent = passed(net, StockActionPayload.CODEC, StockActionPayload(97, StockAction.STOCK, 2, "Name", 7, listOf(ItemStack(LOG), ItemStack(PLANKS))))
-        check("an action survives the network", sent.action == StockAction.STOCK && sent.group == 2 && sent.name == "Name" && sent.number == 7 && sent.items.map { it.item } == listOf(LOG.asItem(), PLANKS.asItem())) { sent }
+        val sent = passed(net, StockActionPayload.CODEC, StockActionPayload(97, StockAction.STOCK, 2, "Name", 7, listOf(key(LOG), key(PLANKS), lava)))
+        check("an action survives the network", sent.action == StockAction.STOCK && sent.group == 2 && sent.name == "Name" && sent.number == 7 && sent.items == listOf(key(LOG), key(PLANKS), lava)) { sent }
 
         act(StockAction.REMOVE, 1, item = PLANKS)
         check("an item is removed", groups()[0].items.isEmpty())
-        StockViewer.act(player, StockActionPayload(97, StockAction.ADD, 1, items = listOf(ItemStack(PLANKS), ItemStack(Items.DIAMOND), ItemStack(Items.STICK), ItemStack(PLANKS))))
+        StockViewer.act(player, StockActionPayload(97, StockAction.ADD, 1, items = listOf(key(PLANKS), key(Items.DIAMOND), key(Items.STICK), key(PLANKS))))
         check("many items are added at once, without what can't be crafted", groups()[0].items == listOf(key(PLANKS), key(Items.STICK))) { groups() }
         act(StockAction.DELETE, 2)
         check("a group is deleted", groups().map { it.id } == listOf(1))
@@ -287,7 +290,7 @@ internal object StockChecks {
     /** Two variants of one item are kept in stock side by side, each by its own orders. */
     private fun variants(net: LiveNetwork) {
         val entity = manager(net)
-        val items = net.rocketRecipes(slot = 0).map(StockSettings::key)
+        val items = net.rocketRecipes(slot = 0).map { CraftTarget.of(it)!! }
         val cpu = net.origin.below()
         SmokeScenarios.place(net.level, cpu.west(), ModBlocks.CRAFTING_STORAGE.defaultBlockState())
         SmokeScenarios.place(net.level, cpu, ModBlocks.CRAFTING_CORE.defaultBlockState())

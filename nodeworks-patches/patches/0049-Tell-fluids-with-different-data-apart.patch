@@ -1,0 +1,979 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 17:12:15 +0100
+Subject: [PATCH] Tell fluids with different data apart
+
+A fluid was known by its registry id alone, so every potion was the same fluid: counted
+together, taken for one another in crafting, and turned into the plain fluid when moved by
+amount. The id now has the data behind it, written as filters write an item's.
+
+A filter without data still matches every variant, as it does for items.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/HandlerParamNames.kt b/common/src/main/kotlin/damien/nodeworks/card/HandlerParamNames.kt
+index 0e59d256a36e633361c35ff3c02cde924632dc97..377ce76333dddabba50ae392dbdeda2f891bd63a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/HandlerParamNames.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/HandlerParamNames.kt
+@@ -29,7 +29,7 @@ object HandlerParamNames {
+      */
+     fun itemIdToParamName(itemId: String): String {
+         // Past the kind and the namespace, `$fluid:minecraft:lava` is `lava`.
+-        val shortId = itemId.substringAfterLast(':')
++        val shortId = itemId.substringBefore('[').substringAfterLast(':')
+         val parts = shortId.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
+         val joined = parts.mapIndexed { i, part ->
+             if (i == 0) part else part.replaceFirstChar { it.uppercase() }
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/InventorySyncPayload.kt b/common/src/main/kotlin/damien/nodeworks/network/InventorySyncPayload.kt
+index 4ff80f531cbc5650aae41b71245b8efe31d31e81..ec667c045f378b34c5aa2021650718459eb24311 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/InventorySyncPayload.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/InventorySyncPayload.kt
+@@ -62,7 +62,7 @@ data class InventorySyncPayload(
+                     val hasItemId = entry.itemId != null
+                     buf.writeBoolean(hasItemId)
+                     if (hasItemId) {
+-                        buf.writeUtf(entry.itemId!!, 256)
++                        buf.writeUtf(entry.itemId!!, damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                         buf.writeUtf(entry.name ?: "", 256)
+                         buf.writeVarInt(entry.maxStackSize)
+                         buf.writeBoolean(entry.hasData)
+@@ -100,7 +100,7 @@ data class InventorySyncPayload(
+                     val kind: Byte
+                     var patch = DataComponentPatch.EMPTY
+                     if (hasItemId) {
+-                        itemId = buf.readUtf(256)
++                        itemId = buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                         name = buf.readUtf(256)
+                         maxStackSize = buf.readVarInt()
+                         hasData = buf.readBoolean()
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt b/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
+index 62ed14d54bc25266964c49137022e6903c9e208c..dcb44e7f013f9d92a960e76ced83dba0e8bb88a2 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
+@@ -184,7 +184,7 @@ data class InvTerminalClickPayload(
+             { p, buf ->
+                 val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+                 buf.writeVarInt(p.containerId)
+-                buf.writeUtf(p.itemId, 256)
++                buf.writeUtf(p.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                 buf.writeVarInt(p.action)
+                 buf.writeByte(p.kind.toInt())
+                 val hasPatch = p.componentsPatch.size() > 0
+@@ -194,7 +194,7 @@ data class InvTerminalClickPayload(
+             { buf ->
+                 val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+                 val cid = buf.readVarInt()
+-                val id = buf.readUtf(256)
++                val id = buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                 val act = buf.readVarInt()
+                 val k = buf.readByte()
+                 val hasPatch = buf.readBoolean()
+@@ -345,7 +345,7 @@ data class InvTerminalCraftPayload(
+         val CODEC: StreamCodec<FriendlyByteBuf, InvTerminalCraftPayload> = CustomPacketPayload.codec(
+             { p, buf ->
+                 val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+-                buf.writeVarInt(p.containerId); buf.writeUtf(p.itemId, 256); buf.writeVarInt(p.count)
++                buf.writeVarInt(p.containerId); buf.writeUtf(p.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY); buf.writeVarInt(p.count)
+                 val hasPatch = p.componentsPatch.size() > 0
+                 buf.writeBoolean(hasPatch)
+                 if (hasPatch) net.minecraft.core.component.DataComponentPatch.STREAM_CODEC.encode(regBuf, p.componentsPatch)
+@@ -353,7 +353,7 @@ data class InvTerminalCraftPayload(
+             { buf ->
+                 val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+                 val cid = buf.readVarInt()
+-                val id = buf.readUtf(256)
++                val id = buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                 val ct = buf.readVarInt()
+                 val hasPatch = buf.readBoolean()
+                 val patch = if (hasPatch) readBoundedPatch(regBuf)
+@@ -372,8 +372,8 @@ data class InvTerminalCollectPayload(val containerId: Int, val itemId: String) :
+     companion object {
+         val TYPE: CustomPacketPayload.Type<InvTerminalCollectPayload> = CustomPacketPayload.Type(Identifier.fromNamespaceAndPath("nodeworks", "inv_terminal_collect"))
+         val CODEC: StreamCodec<FriendlyByteBuf, InvTerminalCollectPayload> = CustomPacketPayload.codec(
+-            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.itemId, 256) },
+-            { buf -> InvTerminalCollectPayload(buf.readVarInt(), buf.readUtf(256)) }
++            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY) },
++            { buf -> InvTerminalCollectPayload(buf.readVarInt(), buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY)) }
+         )
+     }
+     override fun type() = TYPE
+@@ -505,8 +505,8 @@ data class SetProcessingApiSlotResourcePayload(val containerId: Int, val slotInd
+     companion object {
+         val TYPE: CustomPacketPayload.Type<SetProcessingApiSlotResourcePayload> = CustomPacketPayload.Type(Identifier.fromNamespaceAndPath("nodeworks", "set_processing_api_slot_resource"))
+         val CODEC: StreamCodec<FriendlyByteBuf, SetProcessingApiSlotResourcePayload> = CustomPacketPayload.codec(
+-            { p, buf -> buf.writeVarInt(p.containerId); buf.writeVarInt(p.slotIndex); buf.writeUtf(p.key, 256); buf.writeVarInt(p.amount) },
+-            { buf -> SetProcessingApiSlotResourcePayload(buf.readVarInt(), buf.readVarInt(), buf.readUtf(256), buf.readVarInt()) }
++            { p, buf -> buf.writeVarInt(p.containerId); buf.writeVarInt(p.slotIndex); buf.writeUtf(p.key, damien.nodeworks.resource.ResourceTypes.MAX_KEY); buf.writeVarInt(p.amount) },
++            { buf -> SetProcessingApiSlotResourcePayload(buf.readVarInt(), buf.readVarInt(), buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY), buf.readVarInt()) }
+         )
+     }
+     override fun type() = TYPE
+@@ -618,7 +618,7 @@ data class CpuFailurePayload(val containerId: Int, val reason: String) : CustomP
+     companion object {
+         val TYPE: CustomPacketPayload.Type<CpuFailurePayload> = CustomPacketPayload.Type(Identifier.fromNamespaceAndPath("nodeworks", "cpu_failure"))
+         val CODEC: StreamCodec<FriendlyByteBuf, CpuFailurePayload> = CustomPacketPayload.codec(
+-            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.reason, 256) },
++            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.reason.take(256), 256) },
+             { buf -> CpuFailurePayload(buf.readVarInt(), buf.readUtf(256)) }
+         )
+     }
+@@ -669,7 +669,7 @@ data class CraftRequestErrorPayload(val containerId: Int, val message: String) :
+     companion object {
+         val TYPE: CustomPacketPayload.Type<CraftRequestErrorPayload> = CustomPacketPayload.Type(Identifier.fromNamespaceAndPath("nodeworks", "craft_request_error"))
+         val CODEC: StreamCodec<FriendlyByteBuf, CraftRequestErrorPayload> = CustomPacketPayload.codec(
+-            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.message, 512) },
++            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.message.take(512), 512) },
+             { buf -> CraftRequestErrorPayload(buf.readVarInt(), buf.readUtf(512)) }
+         )
+     }
+@@ -733,7 +733,7 @@ data class CraftPreviewRequestPayload(
+         val CODEC: StreamCodec<FriendlyByteBuf, CraftPreviewRequestPayload> = CustomPacketPayload.codec(
+             { p, buf ->
+                 val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+-                buf.writeVarInt(p.containerId); buf.writeBlockPos(p.networkPos); buf.writeUtf(p.itemId, 256)
++                buf.writeVarInt(p.containerId); buf.writeBlockPos(p.networkPos); buf.writeUtf(p.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                 val hasPatch = p.componentsPatch.size() > 0
+                 buf.writeBoolean(hasPatch)
+                 if (hasPatch) net.minecraft.core.component.DataComponentPatch.STREAM_CODEC.encode(regBuf, p.componentsPatch)
+@@ -742,7 +742,7 @@ data class CraftPreviewRequestPayload(
+                 val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+                 val cid = buf.readVarInt()
+                 val pos = buf.readBlockPos()
+-                val id = buf.readUtf(256)
++                val id = buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                 val hasPatch = buf.readBoolean()
+                 val patch = if (hasPatch) readBoundedPatch(regBuf)
+                     else net.minecraft.core.component.DataComponentPatch.EMPTY
+@@ -773,7 +773,7 @@ data class CraftPreviewResponsePayload(val containerId: Int, val tree: damien.no
+ 
+         private fun writeNode(buf: FriendlyByteBuf, node: damien.nodeworks.script.CraftTreeBuilder.CraftTreeNode) {
+             val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+-            buf.writeUtf(node.itemId, 256)
++            buf.writeUtf(node.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+             buf.writeUtf(node.itemName, 128)
+             buf.writeVarInt(node.count)
+             buf.writeUtf(node.source, 32)
+@@ -791,7 +791,7 @@ data class CraftPreviewResponsePayload(val containerId: Int, val tree: damien.no
+ 
+         private fun readNode(buf: FriendlyByteBuf): damien.nodeworks.script.CraftTreeBuilder.CraftTreeNode {
+             val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+-            val itemId = buf.readUtf(256)
++            val itemId = buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+             val itemName = buf.readUtf(128)
+             val count = buf.readVarInt()
+             val source = buf.readUtf(32)
+@@ -850,7 +850,7 @@ data class CraftingCpuTreePayload(
+ 
+         private fun writeNode(buf: FriendlyByteBuf, node: damien.nodeworks.script.CraftTreeBuilder.CraftTreeNode) {
+             val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+-            buf.writeUtf(node.itemId, 256)
++            buf.writeUtf(node.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+             buf.writeUtf(node.itemName, 128)
+             buf.writeVarInt(node.count)
+             buf.writeUtf(node.source, 32)
+@@ -868,7 +868,7 @@ data class CraftingCpuTreePayload(
+ 
+         private fun readNode(buf: FriendlyByteBuf): damien.nodeworks.script.CraftTreeBuilder.CraftTreeNode {
+             val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+-            val itemId = buf.readUtf(256)
++            val itemId = buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+             val itemName = buf.readUtf(128)
+             val count = buf.readVarInt()
+             val source = buf.readUtf(32)
+@@ -919,7 +919,7 @@ data class CraftQueueSyncPayload(val containerId: Int, val entries: List<QueueEn
+                 buf.writeVarInt(p.entries.size)
+                 for (e in p.entries) {
+                     buf.writeVarInt(e.id)
+-                    buf.writeUtf(e.itemId, 256)
++                    buf.writeUtf(e.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                     buf.writeUtf(e.name, 256)
+                     buf.writeVarInt(e.totalRequested)
+                     buf.writeVarInt(e.readyCount)
+@@ -938,7 +938,7 @@ data class CraftQueueSyncPayload(val containerId: Int, val entries: List<QueueEn
+                 val size = buf.readVarInt()
+                 val entries = (0 until size).map {
+                     val id = buf.readVarInt()
+-                    val itemId = buf.readUtf(256)
++                    val itemId = buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                     val name = buf.readUtf(256)
+                     val total = buf.readVarInt()
+                     val ready = buf.readVarInt()
+@@ -1201,8 +1201,8 @@ data class ProcessingHandlerSetInputChannelPayload(
+             Identifier.fromNamespaceAndPath("nodeworks", "phandler_set_input_channel")
+         )
+         val CODEC: StreamCodec<FriendlyByteBuf, ProcessingHandlerSetInputChannelPayload> = CustomPacketPayload.codec(
+-            { p, buf -> buf.writeBlockPos(p.pos); buf.writeUtf(p.itemId, 256); buf.writeUtf(p.componentsHash, 32); buf.writeVarInt(p.channelId) },
+-            { buf -> ProcessingHandlerSetInputChannelPayload(buf.readBlockPos(), buf.readUtf(256), buf.readUtf(32), buf.readVarInt()) }
++            { p, buf -> buf.writeBlockPos(p.pos); buf.writeUtf(p.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY); buf.writeUtf(p.componentsHash, 32); buf.writeVarInt(p.channelId) },
++            { buf -> ProcessingHandlerSetInputChannelPayload(buf.readBlockPos(), buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY), buf.readUtf(32), buf.readVarInt()) }
+         )
+     }
+     override fun type() = TYPE
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index 5302fe179f05b4bc9e8e982e3b73f6f6ad240474..c857fec69a3e345b69ffc755711b437ecfa20821 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -599,10 +599,12 @@ interface StorageService {
+ 
+     fun fluidName(fluidId: String): Component = Component.literal(fluidId)
+ 
+-    /** The fluid in one item of [stack], a bucket or a mod's cell. Null when it holds none, or
+-     *  one with data of its own, which an id doesn't tell apart. */
++    /** The fluid in one item of [stack], a bucket or a mod's cell. Null when it holds none. */
+     fun fluidHeldBy(stack: ItemStack): FluidInfo? = null
+ 
++    /** The item that holds a bucket of [fluidId], null when there is none that keeps its data. */
++    fun bucketOf(fluidId: String): ItemStack? = null
++
+     /** Takes up to [amount] mB out of a copy of one item of [stack]. What is left of the item
+      *  and how much came out, null when nothing does: a bucket only empties as a whole. */
+     fun drainHeldFluid(stack: ItemStack, amount: Long): Pair<ItemStack, Long>? = null
+diff --git a/common/src/main/kotlin/damien/nodeworks/resource/FluidIds.kt b/common/src/main/kotlin/damien/nodeworks/resource/FluidIds.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..deecb7061e0ae2309b33b039319ecdba6056168e
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/resource/FluidIds.kt
+@@ -0,0 +1,87 @@
++package damien.nodeworks.resource
++
++import com.mojang.brigadier.StringReader
++import com.mojang.brigadier.exceptions.CommandSyntaxException
++import damien.nodeworks.script.BufferKey
++import damien.nodeworks.script.FilterRule
++import net.minecraft.commands.arguments.item.ItemParser
++import net.minecraft.core.HolderLookup
++import net.minecraft.core.component.DataComponentPatch
++import net.minecraft.core.registries.BuiltInRegistries
++import net.minecraft.resources.Identifier
++import net.minecraft.world.level.material.Fluid
++import net.minecraft.world.level.material.Fluids
++
++/**
++ * Ids of fluids. Most are the registry id. One with data of its own, a potion, has it behind the
++ * id as filters write it for items: `mod:potion[minecraft:potion_contents={potion:"minecraft:swiftness"}]`.
++ * So whatever goes by a fluid's id keeps two such fluids apart, saves included.
++ */
++object FluidIds {
++    /** The longest id with its data, packets have to fit it. Beyond it, and for data
++     *  that is never saved, there is a hash instead, which only leads back to the fluid while one like it was seen since the start. */
++    const val MAX_LENGTH = 8192
++
++    private const val REMEMBERED = 4096
++
++    /** The registry id. */
++    fun bare(id: String): String = id.substringBefore('[')
++
++    fun hasData(id: String): Boolean = id.endsWith(']')
++
++    fun of(registryId: String, data: DataComponentPatch): String =
++        if (data.isEmpty) registryId else registryId + (memo()?.suffix(data) ?: return registryId)
++
++    /** Null for an id that names no fluid. */
++    fun fluid(id: String): Fluid? = Identifier.tryParse(bare(id))
++        ?.let { BuiltInRegistries.FLUID.getOptional(it).orElse(null) }?.takeIf { it !== Fluids.EMPTY }
++
++    /** The data in [id], null when it can't be read. */
++    fun data(id: String): DataComponentPatch? {
++        val from = id.indexOf('[')
++        return if (from < 0) DataComponentPatch.EMPTY else memo()?.data(id.substring(from))
++    }
++
++    fun parse(suffix: String, registries: HolderLookup.Provider): DataComponentPatch? = try {
++        // The syntax is the item's. Which item stands in front of it doesn't matter.
++        ItemParser(registries).parse(StringReader("minecraft:stone$suffix")).components()
++    } catch (_: CommandSyntaxException) {
++        null
++    }
++
++    /** What was written and read before, so a tank that is looked at every tick costs a lookup.
++     *  Per registry access: data can point into one, and the other side's is not the same. */
++    private class Memo(val registries: HolderLookup.Provider) {
++        private val suffixes = lru<DataComponentPatch, String>()
++        private val patches = lru<String, DataComponentPatch>()
++
++        @Synchronized
++        fun suffix(data: DataComponentPatch): String = suffixes.getOrPut(data) {
++            // In singleplayer the client's data belongs to the client's registries.
++            val full = FilterRule.formatData(data, registries, strict = true)
++                ?: BufferKey.clientRegistryProvider()?.let { FilterRule.formatData(data, it, strict = true) }
++            val suffix = if (full != null && full.length <= MAX_LENGTH - 256) full else "[#${BufferKey.componentsHash(data)}]"
++            suffix.also { patches[it] = data }
++        }
++
++        @Synchronized
++        fun data(suffix: String): DataComponentPatch? =
++            patches[suffix] ?: parse(suffix, registries)?.also { patches[suffix] = it }
++
++        private fun <K, V> lru() = object : LinkedHashMap<K, V>(16, 0.75f, true) {
++            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean = size > REMEMBERED
++        }
++    }
++
++    /** The server's and the client's, or the last world's. */
++    @Volatile
++    private var memos: List<Memo> = emptyList()
++
++    private fun memo(): Memo? {
++        val registries = BufferKey.registryProvider() ?: BufferKey.clientRegistryProvider() ?: return null
++        memos.firstOrNull { it.registries === registries }?.let { return it }
++        return synchronized(this) {
++            memos.firstOrNull { it.registries === registries } ?: Memo(registries).also { memos = (listOf(it) + memos).take(2) }
++        }
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
+index 9ccb94a73fd2e19b6cd07b46094802d1424c12e5..1eae3c2fe56b24162f0ebe93f8fabc1ba36114ac 100644
+--- a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
++++ b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
+@@ -8,9 +8,7 @@ import damien.nodeworks.script.CardHandle
+ import damien.nodeworks.script.NetworkInventoryCache
+ import net.minecraft.core.BlockPos
+ import net.minecraft.core.Direction
+-import net.minecraft.core.registries.BuiltInRegistries
+ import net.minecraft.network.chat.Component
+-import net.minecraft.resources.Identifier
+ import net.minecraft.server.level.ServerLevel
+ import net.minecraft.world.item.ItemStack
+ 
+@@ -19,10 +17,9 @@ object FluidResourceType : ResourceType {
+     override val prefix = "\$fluid:"
+     override val unit = "mB"
+     override val amountPerPoint = 1000L
+-    override val inBuckets = true
+ 
+     override fun exists(id: String): Boolean =
+-        Identifier.tryParse(id)?.let { BuiltInRegistries.FLUID.containsKey(it) } == true
++        FluidIds.fluid(id) != null && FluidIds.data(id) != null
+ 
+     override fun name(id: String): Component = PlatformServices.storage.fluidName(id)
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
+index f8506676214d3381ae276792ecd2ad4c6ab327df..61c3e43f1e2881983e130cea4e2089218af3da04 100644
+--- a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
++++ b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
+@@ -15,7 +15,7 @@ import net.minecraft.world.item.ItemStack
+  * implementation handed to [ResourceTypes.register] on both sides, and its icon handed to
+  * [ResourceIcons.register] on the client.
+  *
+- * Ids given to a type are bare registry ids, without [prefix].
++ * Ids given to a type are registry ids without [prefix], see [FluidIds] for fluids with data.
+  */
+ interface ResourceType {
+     /** What sets an id of this kind apart from an item id, like `$fluid:`. The same as the
+@@ -98,6 +98,9 @@ class Resource(val type: ResourceType, val id: String) {
+ }
+ 
+ object ResourceTypes {
++    /** The longest a [Resource.key] gets in a packet. */
++    const val MAX_KEY = FluidIds.MAX_LENGTH + 64
++
+     @Volatile
+     private var types: List<ResourceType> = listOf(FluidResourceType)
+ 
+@@ -140,7 +143,7 @@ object ResourceTypes {
+ 
+     /** A short name for [key] without asking the registry. */
+     fun shortName(key: String): String =
+-        (of(key)?.id ?: key).substringAfter(':').replace('_', ' ')
++        (of(key)?.id ?: key).substringBefore('[').substringAfter(':').replace('_', ' ')
+ }
+ 
+ /** Inserts simulated one after the other over any number of containers. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreOpenData.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreOpenData.kt
+index 3c7b122d68cd0f365c6044c8126ec3e68b58e488..77c5722a2657e74dba876200d361618bc41b0c0c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreOpenData.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreOpenData.kt
+@@ -41,7 +41,7 @@ data class CraftingCoreOpenData(
+                 buf.writeVarInt(data.bufferTypesCapacity)
+                 buf.writeBoolean(data.isFormed)
+                 buf.writeBoolean(data.isCrafting)
+-                buf.writeUtf(data.lastFailureReason, 256)
++                buf.writeUtf(data.lastFailureReason.take(256), 256)
+             }
+         }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticOpenData.kt b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticOpenData.kt
+index 6804d531807c215d7932df7789694a00a6439fff..b2ef944b2a20647afee27d45c774be5f54463865 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticOpenData.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticOpenData.kt
+@@ -91,7 +91,7 @@ data class DiagnosticOpenData(
+                 val networkColor = buf.readVarInt()
+                 val networkPos = buf.readBlockPos()
+                 val craftableCount = buf.readVarInt()
+-                val craftableItems = (0 until craftableCount).map { buf.readUtf(256) }
++                val craftableItems = (0 until craftableCount).map { buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY) }
+                 val cpuCount = buf.readVarInt()
+                 val cpuInfos = (0 until cpuCount).map {
+                     CpuInfo(buf.readBlockPos(), buf.readVarLong(), buf.readVarLong(), buf.readBoolean(), buf.readUtf(64), buf.readBoolean())
+@@ -142,7 +142,7 @@ data class DiagnosticOpenData(
+                 buf.writeVarInt(data.networkColor)
+                 buf.writeBlockPos(data.networkPos)
+                 buf.writeVarInt(data.craftableItems.size)
+-                for (item in data.craftableItems) buf.writeUtf(item, 256)
++                for (item in data.craftableItems) buf.writeUtf(item, damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                 buf.writeVarInt(data.cpuInfos.size)
+                 for (cpu in data.cpuInfos) {
+                     buf.writeBlockPos(cpu.pos)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt
+index fcf05e3aef62151e7dcb5944666b8c4dfbc21f34..ff574402a07a34e9ab459e3decb0dc52a0f7cb2a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt
+@@ -211,7 +211,7 @@ class InventoryRepo {
+     private val tagCache = HashMap<String, List<String>>()
+ 
+     private fun tagsOf(id: String, fluid: Boolean): List<String> = tagCache.getOrPut(if (fluid) "fluid/$id" else id) {
+-        val ident = net.minecraft.resources.Identifier.tryParse(id) ?: return@getOrPut emptyList()
++        val ident = net.minecraft.resources.Identifier.tryParse(damien.nodeworks.resource.FluidIds.bare(id)) ?: return@getOrPut emptyList()
+         val holder = if (fluid) net.minecraft.core.registries.BuiltInRegistries.FLUID.getValue(ident)?.builtInRegistryHolder()
+             else net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(ident)?.builtInRegistryHolder()
+         holder?.tags()?.map { it.location().toString().lowercase() }?.toList() ?: emptyList()
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index f4b1ccc09711070396540909f316193cd1f9cd6b..c2c0ff60b52d07dd791153908c5e0a6f10fb41c6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -1182,10 +1182,7 @@ class InventoryTerminalMenu(
+         val snap = snapshot ?: return false
+         val c = cache
+ 
+-        val fluidIdentifier = net.minecraft.resources.Identifier.tryParse(fluidId) ?: return false
+-        val fluid = net.minecraft.core.registries.BuiltInRegistries.FLUID.getValue(fluidIdentifier) ?: return false
+-        val filledBucketItem = fluid.bucket
+-        if (filledBucketItem == null || filledBucketItem == net.minecraft.world.item.Items.AIR) return false
++        val filled = damien.nodeworks.platform.PlatformServices.storage.bucketOf(fluidId) ?: return false
+ 
+         // Confirm the network has 1000 mB available.
+         val available = NetworkStorageHelper.countFluid(lvl, snap, fluidId, channel = channel)
+@@ -1257,7 +1254,6 @@ class InventoryTerminalMenu(
+         }
+ 
+         // Step 4, deliver the filled bucket.
+-        val filled = ItemStack(filledBucketItem)
+         if (action == 3) {
+             if (!playerInventory.add(filled)) {
+                 // No room, drop as cursor item instead of leaking into the world.
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index 8e7cb42f5e13cbd2c48a6995c509b8a2bcf76612..5efe9daa47442ad5191e19ee3c471ab7e506b964 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -1073,7 +1073,7 @@ class InventoryTerminalScreen(
+                     val status = if (slot.isComplete) "Complete" else "Crafting..."
+                     val lines = mutableListOf(resource.name,
+                         Component.literal("$status (${slot.readyCount}/${resource.amountText(slot.totalRequested.toLong())})").withStyle { it.withColor(if (slot.isComplete) 0x55FF55 else 0xFFAA00) })
+-                    if (slot.availableCount > 0 && resource.type === FluidResourceType) lines.add(Component.literal("Click to fill a bucket").withStyle { it.withColor(0xAAAAAA) })
++                    if (slot.availableCount > 0 && resource.type === FluidResourceType && damien.nodeworks.platform.PlatformServices.storage.bucketOf(resource.id) != null) lines.add(Component.literal("Click to fill a bucket").withStyle { it.withColor(0xAAAAAA) })
+                     graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
+                 }
+                 // The variant being crafted, so the tooltip names the potion or tier.
+@@ -1094,7 +1094,7 @@ class InventoryTerminalScreen(
+             if (entry != null) {
+                 if (entry.isFluid) {
+                     val lines = mutableListOf<Component>(Component.literal(entry.info.name))
+-                    lines.add(Component.literal(entry.info.itemId).withStyle { it.withColor(0x666666) })
++                    lines.add(Component.literal(damien.nodeworks.resource.FluidIds.bare(entry.info.itemId)).withStyle { it.withColor(0x666666) })
+                     lines.add(Component.literal("${formatCount(entry.info.count)} mB").withStyle { it.withColor(0xAAAAAA) })
+                     addCraftableLines(lines, entry.info)
+                     graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerOpenData.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerOpenData.kt
+index f6852cdd82b4161f12c4e4e60a0722465ba17e6f..f237febbb7d391c28042cf3a40bbff0532ec3fdb 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerOpenData.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerOpenData.kt
+@@ -64,7 +64,7 @@ data class ProcessingHandlerOpenData(
+          *  reasonable cap. 4096 stays well above the largest legacy
+          *  canonical-id string that pre-Phase-2 worlds might still carry. */
+         const val MAX_API_NAME = 4096
+-        const val MAX_ITEM_ID = 256
++        const val MAX_ITEM_ID = damien.nodeworks.resource.ResourceTypes.MAX_KEY
+         const val MAX_INPUTS = 32
+         const val MAX_OUTPUTS = 32
+         const val MAX_AVAILABLE = 64
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TerminalOpenData.kt b/common/src/main/kotlin/damien/nodeworks/screen/TerminalOpenData.kt
+index e41112cbff875e102c381858ba9d8a43a7f42484..bdd382e297c9c0f9c57705ec26e78d9d234a8fc8 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TerminalOpenData.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TerminalOpenData.kt
+@@ -35,13 +35,13 @@ data class TerminalOpenData(
+             buf.writeUtf(api.name, 128)
+             buf.writeVarInt(api.inputs.size)
+             for (ingr in api.inputs) {
+-                buf.writeUtf(ingr.itemId, 256); buf.writeVarInt(ingr.count)
++                buf.writeUtf(ingr.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY); buf.writeVarInt(ingr.count)
+                 // The tag names the Lua parameter, so autocomplete must see it too.
+                 buf.writeUtf(ingr.tag ?: "", 256)
+             }
+             buf.writeVarInt(api.outputs.size)
+             for (ingr in api.outputs) {
+-                buf.writeUtf(ingr.itemId, 256); buf.writeVarInt(ingr.count)
++                buf.writeUtf(ingr.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY); buf.writeVarInt(ingr.count)
+                 buf.writeBoolean(ingr.optional)
+             }
+             buf.writeVarInt(api.timeout)
+@@ -54,7 +54,7 @@ data class TerminalOpenData(
+             val inputCount = buf.readVarInt()
+             val inputs = ArrayList<damien.nodeworks.script.RecipeIngredient>(inputCount)
+             repeat(inputCount) {
+-                val id = buf.readUtf(256)
++                val id = buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                 val count = buf.readVarInt()
+                 val tag = buf.readUtf(256).takeIf { it.isNotEmpty() }
+                 val resource = damien.nodeworks.resource.ResourceTypes.of(id)
+@@ -71,7 +71,7 @@ data class TerminalOpenData(
+             val outputCount = buf.readVarInt()
+             val outputs = ArrayList<damien.nodeworks.script.RecipeIngredient>(outputCount)
+             repeat(outputCount) {
+-                val id = buf.readUtf(256)
++                val id = buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+                 val count = buf.readVarInt()
+                 val optional = buf.readBoolean()
+                 val resource = damien.nodeworks.resource.ResourceTypes.of(id)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt
+index d854c5de63a5b664caf5019f83adad9714d46dfd..1fe98b647db24703d60686a4dc84ba622f8fe167 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt
+@@ -75,9 +75,7 @@ object FilterRuleIcons {
+     }
+ 
+     private fun bucketFor(fluidId: String): List<ItemStack> {
+-        val fluid = Identifier.tryParse(fluidId)?.let { BuiltInRegistries.FLUID.getValue(it) } ?: return emptyList()
+-        val bucket: Item = fluid.bucket
+-        return if (bucket === net.minecraft.world.item.Items.AIR) emptyList() else listOf(ItemStack(bucket))
++        return listOfNotNull(damien.nodeworks.platform.PlatformServices.storage.bucketOf(fluidId))
+     }
+ 
+     /** The first [MAX_EXAMPLES] registered items whose id passes [test]. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
+index 5939b599df400c36c82ac127c59b4869fc1fbf46..b4c587950c1d01bd91e8d2d0a424e38f78a5a2e5 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
+@@ -3,6 +3,7 @@ package damien.nodeworks.script
+ import com.mojang.brigadier.StringReader
+ import com.mojang.brigadier.exceptions.CommandSyntaxException
+ import damien.nodeworks.platform.ResourceKind
++import damien.nodeworks.resource.FluidIds
+ import net.minecraft.commands.arguments.item.ItemParser
+ import net.minecraft.core.HolderLookup
+ import net.minecraft.core.component.DataComponentPatch
+@@ -99,7 +100,13 @@ sealed class FilterRule {
+             if (sigilKind != null) {
+                 if (depth >= MAX_SIGIL_DEPTH) return Invalid(filter, "too many kind prefixes")
+                 val prefix = if (sigilKind == ResourceKind.ITEM) "\$item:" else "\$fluid:"
+-                return Kinded(sigilKind, parse(filter.removePrefix(prefix), registries, depth + 1))
++                val inner = filter.removePrefix(prefix)
++                if (sigilKind == ResourceKind.FLUID && FluidIds.hasData(inner) && !inner.startsWith("/")) {
++                    val data = FluidIds.parse(inner.substring(inner.indexOf('[').coerceAtLeast(0)), registries)
++                        ?: return Invalid(filter, "bad fluid data")
++                    return Kinded(sigilKind, Item(FluidIds.bare(inner), data))
++                }
++                return Kinded(sigilKind, parse(inner, registries, depth + 1))
+             }
+ 
+             if (filter == "*") return Any
+@@ -169,25 +176,31 @@ sealed class FilterRule {
+          *  becomes the rule that exactly matches it. */
+         fun format(stack: ItemStack, registries: HolderLookup.Provider): String {
+             val itemId = BuiltInRegistries.ITEM.getKey(stack.item).toString()
+-            val patch = stack.componentsPatch
+-            if (patch.size() == 0) return itemId
++            return if (stack.componentsPatch.isEmpty) itemId else itemId + formatData(stack.componentsPatch, registries, strict = false)
++        }
++
++        /** The bracketed part of [format], the same text for the same data. A component that can't
++         *  be written is left out, or with [strict] makes it null. */
++        fun formatData(patch: net.minecraft.core.component.DataComponentPatch, registries: HolderLookup.Provider, strict: Boolean): String? {
+             val ops = net.minecraft.resources.RegistryOps.create(net.minecraft.nbt.NbtOps.INSTANCE, registries)
+-            val sb = StringBuilder(itemId).append('[')
++            val sb = StringBuilder("[")
+             var first = true
+-            for (entry in patch.entrySet()) {
+-                if (!first) sb.append(',')
+-                first = false
++            for (entry in patch.entrySet().sortedBy { BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(it.key).toString() }) {
+                 val type = entry.key
+                 val typeId = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type) ?: continue
+                 val opt = entry.value
+                 if (!opt.isPresent) {
++                    if (!first) sb.append(',')
++                    first = false
+                     // Removed component, vanilla `!key` syntax.
+                     sb.append('!').append(typeId.toString())
+                     continue
+                 }
+                 @Suppress("UNCHECKED_CAST")
+-                val codec = type.codecOrThrow() as com.mojang.serialization.Codec<kotlin.Any>
+-                val tag = codec.encodeStart(ops, opt.get()).result().orElse(null) ?: continue
++                val codec = type.codec() as com.mojang.serialization.Codec<kotlin.Any>?
++                val tag = codec?.encodeStart(ops, opt.get())?.result()?.orElse(null) ?: if (strict) return null else continue
++                if (!first) sb.append(',')
++                first = false
+                 sb.append(typeId.toString()).append('=').append(tag.toString())
+             }
+             sb.append(']')
+@@ -197,7 +210,7 @@ sealed class FilterRule {
+ }
+ 
+ /** Match [stack] against this rule. Item stacks only, fluid checks should
+- *  use the [String]-id overload below since fluids don't carry components.
++ *  use the [String]-id overload below, a fluid's id has its data.
+  *
+  *  For [FilterRule.Item], a non-null `componentsPatch` requires the stack's
+  *  in-session components hash to equal the patch's. Plain rules (null
+@@ -220,14 +233,20 @@ fun FilterRule.matches(stack: ItemStack): Boolean {
+     }
+ }
+ 
+-/** Backwards-compat string-id matcher for the fluid path and any caller
++/** String-id matcher for the fluid path and any caller
+  *  that doesn't have an [ItemStack] in hand. Component-bearing rules
+- *  degrade to itemId-only matching here, callers should prefer the stack
+- *  overload whenever they have the stack. */
++ *  degrade to itemId-only matching here for items, callers should prefer the stack
++ *  overload whenever they have the stack. As with items, a rule without data matches a fluid
++ *  whatever its data, see [FluidIds]. */
+ fun FilterRule.matches(resourceId: String, kind: ResourceKind): Boolean {
++    if (kind == ResourceKind.FLUID && FluidIds.hasData(resourceId)) {
++        val item = (this as? FilterRule.Kinded)?.inner as? FilterRule.Item
++        val data = item?.componentsPatch ?: return matches(FluidIds.bare(resourceId), kind)
++        return this.kind == kind && FluidIds.of(item.itemId, data) == resourceId
++    }
+     return when (this) {
+         is FilterRule.Any -> true
+-        is FilterRule.Item -> resourceId == this.itemId
++        is FilterRule.Item -> resourceId == this.itemId && (kind == ResourceKind.ITEM || this.componentsPatch == null)
+         is FilterRule.Tag -> matchesIdAsTag(resourceId, this, kind)
+         is FilterRule.Regex -> this.pattern.matcher(resourceId).matches()
+         is FilterRule.Namespace -> resourceId.startsWith("${this.namespace}:")
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt
+index 46e648fb69bd21f3f9a01d348665afe391d3bf4e..2934245af44ce13b835bf6f41358b4a7e7ee6a16 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt
+@@ -5,6 +5,7 @@ import damien.nodeworks.platform.FluidStorageHandle
+ import damien.nodeworks.platform.ItemInfo
+ import damien.nodeworks.platform.ItemStorageHandle
+ import damien.nodeworks.platform.ResourceKind
++import damien.nodeworks.resource.FluidIds
+ import damien.nodeworks.resource.Resource
+ import net.minecraft.core.registries.BuiltInRegistries
+ import net.minecraft.core.registries.Registries
+@@ -167,7 +168,7 @@ class ItemsHandle(
+                 itemName = info.name,
+                 count = info.amount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                 maxStackSize = 1,
+-                hasData = false,
++                hasData = FluidIds.hasData(info.fluidId),
+                 filter = filter,
+                 sourceStorage = { null },
+                 level = level,
+@@ -188,7 +189,7 @@ class ItemsHandle(
+             itemName = resource.name.string,
+             count = amount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+             maxStackSize = 1,
+-            hasData = false,
++            hasData = FluidIds.hasData(resource.id),
+             filter = resource.key,
+             sourceStorage = { null },
+             level = level,
+@@ -216,7 +217,7 @@ class ItemsHandle(
+         fun toLuaTable(handle: ItemsHandle): LuaTable {
+             val table = LuaTable()
+ 
+-            table.set("id", LuaValue.valueOf(handle.itemId))
++            table.set("id", LuaValue.valueOf(FluidIds.bare(handle.itemId)))
+             table.set("name", LuaValue.valueOf(handle.itemName))
+             table.set("count", LuaValue.valueOf(handle.count))
+             table.set("stackable", LuaValue.valueOf(handle.stackable))
+@@ -232,7 +233,7 @@ class ItemsHandle(
+                     val tag = tagArg.checkjstring()
+                     val tagId = if (tag.startsWith("#")) tag.substring(1) else tag
+                     val identifier = Identifier.tryParse(tagId) ?: return LuaValue.FALSE
+-                    val resIdent = Identifier.tryParse(handle.itemId) ?: return LuaValue.FALSE
++                    val resIdent = Identifier.tryParse(FluidIds.bare(handle.itemId)) ?: return LuaValue.FALSE
+                     return when (handle.kind) {
+                         ResourceKind.ITEM -> {
+                             val tagKey = TagKey.create(Registries.ITEM, identifier)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/RecipeIdentity.kt b/common/src/main/kotlin/damien/nodeworks/script/RecipeIdentity.kt
+index 8b855c590d0dd7a538faf564c9103dce6916af8c..b6eac6da44a0ad23e3004515f9237b95958365b2 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/RecipeIdentity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/RecipeIdentity.kt
+@@ -84,7 +84,7 @@ data class RecipeIngredient(
+             return of(resource, 1)
+         }
+ 
+-        private const val MAX_KEY = 256
++        private const val MAX_KEY = damien.nodeworks.resource.ResourceTypes.MAX_KEY
+     }
+ }
+ 
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+index 96fc1a9f562a1c3570e014aaef6d312c41713aa1..04f755d6d5f42b43c658fbdef28aaf725faf700d 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+@@ -586,14 +586,15 @@ object Ae2Storage {
+         for (entry in snapshot(h.me, h.grid)) {
+             val key = entry.key as? AEFluidKey ?: continue
+             if (entry.longValue <= 0L) continue
+-            if (filter(idOf(key))) visit(key, toMb(entry.longValue))
++            if (filter(fluidIdOf(key))) visit(key, toMb(entry.longValue))
+         }
+     }
+ 
++    private fun fluidIdOf(key: AEFluidKey): String =
++        if (key.hasComponents()) damien.nodeworks.platform.FluidStacks.idOf(key.toStack(1)) else idOf(key)
++
+     private fun fluidKey(fluidId: String): AEFluidKey? {
+-        val id = Identifier.tryParse(fluidId) ?: return null
+-        val fluid = BuiltInRegistries.FLUID.getValue(id)
+-        return if (fluid == Fluids.EMPTY) null else AEFluidKey.of(fluid)
++        return AEFluidKey.of(damien.nodeworks.platform.FluidStacks.of(fluidId, 1) ?: return null)
+     }
+ 
+     fun countFluid(h: Ae2FluidStorageHandle, filter: (String) -> Boolean): Long {
+@@ -603,13 +604,13 @@ object Ae2Storage {
+     }
+ 
+     fun findFirstFluidInfo(h: Ae2FluidStorageHandle, filter: (String) -> Boolean): FluidInfo? {
+-        forEachFluid(h, filter) { key, mb -> return FluidInfo(idOf(key), key.displayName.string, mb) }
++        forEachFluid(h, filter) { key, mb -> return FluidInfo(fluidIdOf(key), key.displayName.string, mb) }
+         return null
+     }
+ 
+     fun findAllFluidInfo(h: Ae2FluidStorageHandle, filter: (String) -> Boolean): List<FluidInfo> {
+         val out = ArrayList<FluidInfo>()
+-        forEachFluid(h, filter) { key, mb -> out += FluidInfo(idOf(key), key.displayName.string, mb) }
++        forEachFluid(h, filter) { key, mb -> out += FluidInfo(fluidIdOf(key), key.displayName.string, mb) }
+         return out
+     }
+ 
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index 439df0aff063b9c4f8b4f36f82564f9b4274178c..e4925868181047636780841fa28ae930f2ba8b58 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -504,6 +504,8 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         if (ae2(dest) != null) parts.map { (fluidId, amount) -> simulateInsertFluid(dest, fluidId, amount) }
+         else base.simulateInsertFluids(dest, parts)
+ 
++    override fun bucketOf(fluidId: String): ItemStack? = base.bucketOf(fluidId)
++
+     override fun fluidHeldBy(stack: ItemStack): FluidInfo? = base.fluidHeldBy(stack)
+ 
+     override fun drainHeldFluid(stack: ItemStack, amount: Long): Pair<ItemStack, Long>? = base.drainHeldFluid(stack, amount)
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/FluidStacks.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/FluidStacks.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..480053b2ffac42df610de08dc84aef3de8c9eb9e
+--- /dev/null
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/FluidStacks.kt
+@@ -0,0 +1,17 @@
++package damien.nodeworks.platform
++
++import damien.nodeworks.resource.FluidIds
++import net.minecraft.core.registries.BuiltInRegistries
++import net.neoforged.neoforge.fluids.FluidStack
++
++/** NeoForge's fluids by the ids Nodeworks gives them, see [FluidIds]. */
++object FluidStacks {
++    fun idOf(stack: FluidStack): String =
++        FluidIds.of(BuiltInRegistries.FLUID.getKey(stack.fluid).toString(), stack.componentsPatch)
++
++    /** Null for an id that names no fluid. */
++    fun of(id: String, amount: Int): FluidStack? {
++        val fluid = FluidIds.fluid(id) ?: return null
++        return FluidStack(fluid, amount, FluidIds.data(id) ?: return null)
++    }
++}
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFluidSpriteRenderer.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFluidSpriteRenderer.kt
+index 796ae434c4a6bc9ee17aa91f2b9570a3920bf2c0..f41fd6382a37bb56722781b1d42a8249914bb9c8 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFluidSpriteRenderer.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFluidSpriteRenderer.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.platform
+ 
++import damien.nodeworks.resource.FluidIds
+ import net.minecraft.client.Minecraft
+ import net.minecraft.client.gui.GuiGraphicsExtractor
+ import net.minecraft.client.renderer.RenderPipelines
+@@ -19,8 +20,7 @@ import net.minecraft.resources.Identifier
+  */
+ class NeoForgeFluidSpriteRenderer : FluidSpriteRenderer {
+     override fun render(graphics: GuiGraphicsExtractor, fluidId: String, x: Int, y: Int, size: Int) {
+-        val id = Identifier.tryParse(fluidId) ?: return fallback(graphics, x, y, size)
+-        val fluid = BuiltInRegistries.FLUID.getValue(id) ?: return fallback(graphics, x, y, size)
++        val fluid = FluidIds.fluid(fluidId) ?: return fallback(graphics, x, y, size)
+         val fluidState = fluid.defaultFluidState()
+         val models = Minecraft.getInstance().modelManager.fluidStateModelSet ?: return fallback(graphics, x, y, size)
+         val fluidModel = models.get(fluidState) ?: return fallback(graphics, x, y, size)
+@@ -33,7 +33,9 @@ class NeoForgeFluidSpriteRenderer : FluidSpriteRenderer {
+         // water doesn't render gray. Modded fluids with constant tints return their
+         // real color from color(state) and bypass the fallback cleanly.
+         val rawTint = try {
+-            fluidModel.tintSource()?.color(fluidState.createLegacyBlock()) ?: -1
++            // One with data, a potion, gets its color from it.
++            FluidStacks.of(fluidId, 1000)?.takeIf { FluidIds.hasData(fluidId) }?.let { fluidModel.fluidTintSource()?.colorAsStack(it) }
++                ?: fluidModel.tintSource()?.color(fluidState.createLegacyBlock()) ?: -1
+         } catch (_: Exception) {
+             -1
+         }
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index a1ced4e6f6e48131843e65a5821d6a0c506eb849..053ceaa66a8325e7aef8351e26a59fc75cde7bc3 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.platform
+ 
++import damien.nodeworks.resource.FluidIds
+ import net.minecraft.core.BlockPos
+ import net.minecraft.core.Direction
+ import net.minecraft.core.registries.BuiltInRegistries
+@@ -733,15 +734,20 @@ class NeoForgeStorageService : StorageService {
+     }
+ 
+     override fun fluidName(fluidId: String): net.minecraft.network.chat.Component {
+-        val fluid = net.minecraft.resources.Identifier.tryParse(fluidId)
+-            ?.let { BuiltInRegistries.FLUID.getOptional(it).orElse(null) }
+-        return if (fluid == null || fluid.isSame(net.minecraft.world.level.material.Fluids.EMPTY)) super.fluidName(fluidId)
+-            else FluidStack(fluid, 1).hoverName
++        return FluidStacks.of(fluidId, 1)?.hoverName ?: super.fluidName(fluidId)
+     }
+ 
+     override fun fluidHeldBy(stack: ItemStack): FluidInfo? =
+         fluidOf(net.neoforged.neoforge.transfer.fluid.FluidUtil.getFirstStackContained(stack))
+ 
++    override fun bucketOf(fluidId: String): ItemStack? {
++        val fluid = FluidIds.fluid(fluidId) ?: return null
++        if (!FluidIds.hasData(fluidId)) return fluid.bucket.takeIf { it !== net.minecraft.world.item.Items.AIR }?.let { ItemStack(it) }
++        val bucket = fluid.fluidType.getBucket(FluidStacks.of(fluidId, 1000) ?: return null)
++        // Most buckets forget the data.
++        return bucket.takeIf { fluidHeldBy(it)?.fluidId == fluidId }
++    }
++
+     override fun drainHeldFluid(stack: ItemStack, amount: Long): Pair<ItemStack, Long>? {
+         val held = net.neoforged.neoforge.transfer.fluid.FluidUtil.getFirstStackContained(stack)
+         if (fluidOf(held) == null) return null
+@@ -761,8 +767,8 @@ class NeoForgeStorageService : StorageService {
+     }
+ 
+     override fun fluidOf(stack: Any): FluidInfo? {
+-        if (stack !is FluidStack || stack.isEmpty || !stack.isComponentsPatchEmpty) return null
+-        return fluidIdOf(stack)?.let { FluidInfo(it, stack.hoverName.string, stack.amount.toLong()) }
++        if (stack !is FluidStack || stack.isEmpty) return null
++        return FluidInfo(FluidStacks.idOf(stack), stack.hoverName.string, stack.amount.toLong())
+     }
+ 
+     override fun simulateInsertFluids(dest: FluidStorageHandle, parts: List<Pair<String, Long>>): List<Long> {
+@@ -770,24 +776,20 @@ class NeoForgeStorageService : StorageService {
+         // Asked in the middle of simulated item inserts too, where another root can't open.
+         return Transaction.open(Transaction.getCurrentOpenedTransaction()).use { tx ->
+             parts.map { (fluidId, amount) ->
+-                val fluid = net.minecraft.resources.Identifier.tryParse(fluidId)
+-                    ?.let { BuiltInRegistries.FLUID.getOptional(it).orElse(null) }
++                val fluid = FluidStacks.of(fluidId, 1)
+                 if (fluid == null || amount <= 0L) 0L
+                 else routed.insert(FluidResource.of(fluid), minOf(amount, Int.MAX_VALUE.toLong()).toInt(), tx).toLong()
+             }
+         }
+     }
+ 
+-    private fun fluidIdOf(stack: FluidStack): String? =
+-        BuiltInRegistries.FLUID.getKey(stack.fluid)?.toString()
+-
+     override fun countFluid(storage: FluidStorageHandle, filter: (String) -> Boolean): Long {
+         val handler = (storage as NeoForgeFluidStorageHandle).handler
+         var total = 0L
+         for (tank in 0 until handler.tanks) {
+             val s = handler.getFluidInTank(tank)
+             if (s.isEmpty) continue
+-            val id = fluidIdOf(s) ?: continue
++            val id = FluidStacks.idOf(s)
+             if (filter(id)) total += s.amount.toLong()
+         }
+         return total
+@@ -802,7 +804,7 @@ class NeoForgeStorageService : StorageService {
+         for (tank in 0 until handler.tanks) {
+             val s = handler.getFluidInTank(tank)
+             if (s.isEmpty) continue
+-            val id = fluidIdOf(s) ?: continue
++            val id = FluidStacks.idOf(s)
+             if (!filter(id)) continue
+             if (firstId == null) {
+                 firstId = id
+@@ -819,7 +821,7 @@ class NeoForgeStorageService : StorageService {
+         for (tank in 0 until handler.tanks) {
+             val s = handler.getFluidInTank(tank)
+             if (s.isEmpty) continue
+-            val id = fluidIdOf(s) ?: continue
++            val id = FluidStacks.idOf(s)
+             if (!filter(id)) continue
+             val existing = aggregated[id]
+             if (existing != null) {
+@@ -841,7 +843,7 @@ class NeoForgeStorageService : StorageService {
+             if (remaining <= 0L) break
+             val s = src.getFluidInTank(tank)
+             if (s.isEmpty) continue
+-            val id = fluidIdOf(s) ?: continue
++            val id = FluidStacks.idOf(s)
+             if (!filter(id)) continue
+             val take = minOf(remaining, s.amount.toLong()).toInt()
+             val probe = s.copyWithAmount(take)
+@@ -873,7 +875,7 @@ class NeoForgeStorageService : StorageService {
+         for (tank in 0 until src.tanks) {
+             val s = src.getFluidInTank(tank)
+             if (s.isEmpty) continue
+-            val id = fluidIdOf(s) ?: continue
++            val id = FluidStacks.idOf(s)
+             if (!filter(id)) continue
+             if (chosenId == null) chosenId = id
+             if (id == chosenId) available += s.amount.toLong()
+@@ -881,7 +883,7 @@ class NeoForgeStorageService : StorageService {
+         if (chosenId == null || available < amount) return false
+ 
+         // Drain simulate, fill simulate, then execute-execute.
+-        val drainProbe = FluidStack(BuiltInRegistries.FLUID.getValue(net.minecraft.resources.Identifier.parse(chosenId)), amount.toInt())
++        val drainProbe = FluidStacks.of(chosenId, amount.toInt()) ?: return false
+         val drainedSim = src.drain(drainProbe, IFluidHandler.FluidAction.SIMULATE)
+         if (drainedSim.amount < amount.toInt()) return false
+         val fillSim = dst.fill(drainedSim.copy(), IFluidHandler.FluidAction.SIMULATE)
+@@ -908,37 +910,31 @@ class NeoForgeStorageService : StorageService {
+ 
+     override fun insertFluid(dest: FluidStorageHandle, fluidId: String, amount: Long): Long {
+         if (amount <= 0L) return 0L
+-        val id = net.minecraft.resources.Identifier.tryParse(fluidId) ?: return 0L
+-        val fluid = BuiltInRegistries.FLUID.getValue(id) ?: return 0L
+         val handler = (dest as NeoForgeFluidStorageHandle).handler
+         val toFill = minOf(amount, Int.MAX_VALUE.toLong()).toInt()
+-        val stack = FluidStack(fluid, toFill)
++        val stack = FluidStacks.of(fluidId, toFill) ?: return 0L
+         return handler.fill(stack, IFluidHandler.FluidAction.EXECUTE).toLong()
+     }
+ 
+     override fun simulateInsertFluid(dest: FluidStorageHandle, fluidId: String, maxAmount: Long): Long {
+         if (maxAmount <= 0L) return 0L
+-        val id = net.minecraft.resources.Identifier.tryParse(fluidId) ?: return 0L
+-        val fluid = BuiltInRegistries.FLUID.getValue(id) ?: return 0L
+         val handler = (dest as NeoForgeFluidStorageHandle).handler
+         val capped = minOf(maxAmount, Int.MAX_VALUE.toLong()).toInt()
+-        val stack = FluidStack(fluid, capped)
++        val stack = FluidStacks.of(fluidId, capped) ?: return 0L
+         return handler.fill(stack, IFluidHandler.FluidAction.SIMULATE).toLong()
+     }
+ 
+     override fun tryInsertAllFluid(dest: FluidStorageHandle, fluidId: String, amount: Long): Boolean {
+         if (amount <= 0L) return true
+         if (amount > Int.MAX_VALUE.toLong()) return false
+-        val id = net.minecraft.resources.Identifier.tryParse(fluidId) ?: return false
+-        val fluid = BuiltInRegistries.FLUID.getValue(id) ?: return false
+         val handler = (dest as NeoForgeFluidStorageHandle).handler
+-        val stack = FluidStack(fluid, amount.toInt())
++        val stack = FluidStacks.of(fluidId, amount.toInt()) ?: return false
+         val sim = handler.fill(stack.copy(), IFluidHandler.FluidAction.SIMULATE)
+         if (sim < amount.toInt()) return false
+         val real = handler.fill(stack.copy(), IFluidHandler.FluidAction.EXECUTE)
+         if (real < amount.toInt()) {
+             // Unexpected divergence, drain whatever landed.
+-            if (real > 0) handler.drain(FluidStack(fluid, real), IFluidHandler.FluidAction.EXECUTE)
++            if (real > 0) handler.drain(stack.copyWithAmount(real), IFluidHandler.FluidAction.EXECUTE)
+             return false
+         }
+         return true
+@@ -953,7 +949,7 @@ class NeoForgeStorageService : StorageService {
+             if (remaining <= 0L) break
+             val s = handler.getFluidInTank(tank)
+             if (s.isEmpty) continue
+-            val id = fluidIdOf(s) ?: continue
++            val id = FluidStacks.idOf(s)
+             if (!filter(id)) continue
+             val take = minOf(remaining, s.amount.toLong()).toInt()
+             val drained = handler.drain(s.copyWithAmount(take), IFluidHandler.FluidAction.EXECUTE)

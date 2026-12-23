@@ -18,6 +18,24 @@ Use a Set to edit its recipe as usual.
 
 <Recipe id="advanced_nodes:advanced_processing_set" />
 
+## Fluids
+
+Right-click a slot with a filled bucket to enter its fluid as an input or output, or let JEI's
+**+** do it. Amounts are in mB, a bucket is 1000 mB.
+
+The Crafting CPU takes the fluid out of the network's tanks (tanks with a Storage Card), fills the
+machine and brings fluids the machine makes back into the tanks. Every started 1000 mB takes one
+space in the CPU, as much as one item. When no tank has room for a result, it waits in the CPU.
+
+**Substitutions** and **Metadata: Any** work for fluids too. JEI's **+** remembers the tag of an
+input that takes several fluids, and with Substitutions on any of them is used. With Metadata: Any
+an input also takes the fluid with other data, such as a different potion. Different fluids are
+never mixed for one recipe.
+
+Order a fluid like an item: in a terminal, in the [Stock Manager](./stock_manager.md), or with an
+[Advanced Transfer Card](./advanced_transfer_card.md) or
+[Advanced Storage Meter](./advanced_storage_meter.md).
+
 ## Recipe tags
 
 Right-click the Set. In the **Tag** field below Timeout, type a name like

@@ -11,6 +11,7 @@ import mezz.jei.api.registration.IGuiHandlerRegistration
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.resources.Identifier
 import net.minecraft.world.item.ItemStack
+import damien.nodeworks.platform.FluidStacks
 import net.neoforged.neoforge.fluids.FluidStack
 
 /** Found and loaded by JEI, so only when it is installed. */
@@ -33,15 +34,15 @@ class AnJeiPlugin : IModPlugin {
     }
 }
 
-/** Items dragged from JEI into the Advanced Terminal's Processing tab. */
+/** Items and fluids dragged from JEI into the Advanced Terminal's Processing tab. */
 private object ProcessingTabDrop : IGhostIngredientHandler<InventoryTerminalScreen> {
     override fun <I : Any> getTargetsTyped(gui: InventoryTerminalScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
-        if (ingredient.ingredient !is ItemStack) return emptyList()
+        if (JeiProcessingFill.ghostOf(ingredient.ingredient) == null) return emptyList()
         return (gui as AdvancedTerminalScreenHost).advancedNodesDropSlots().also { if (doStart) AdvancedTerminalClient.jeiDrag = it.isNotEmpty() }.map { slot ->
             object : IGhostIngredientHandler.Target<I> {
                 override fun getArea() = Rect2i(slot.x + 1, slot.y + 1, 16, 16)
                 override fun accept(ingredient: I) {
-                    if (ingredient is ItemStack && !ingredient.isEmpty) slot.drop(ingredient)
+                    JeiProcessingFill.ghostOf(ingredient)?.takeIf { !it.isEmpty }?.let { slot.drop(it.copy(count = if (it.resource == null) 1 else it.count)) }
                 }
             }
         }
@@ -61,7 +62,7 @@ private object TransferCardDrop : IGhostIngredientHandler<AdvancedTransferCardSc
             override fun getArea() = area
             override fun accept(ingredient: I) {
                 if (ingredient is ItemStack && !ingredient.isEmpty) gui.drop(ingredient)
-                if (ingredient is FluidStack && !ingredient.isEmpty) gui.drop(ingredient.fluid, ingredient.amount)
+                if (ingredient is FluidStack && !ingredient.isEmpty) gui.dropFluid(FluidStacks.idOf(ingredient), ingredient.amount)
             }
         })
     }
@@ -77,7 +78,7 @@ private object MeterDrop : IGhostIngredientHandler<AdvancedMeterScreen> {
             override fun getArea() = gui.targetArea()
             override fun accept(ingredient: I) {
                 if (ingredient is ItemStack && !ingredient.isEmpty) gui.watch(ingredient)
-                if (ingredient is FluidStack && !ingredient.isEmpty) gui.watch(ingredient.fluid)
+                if (ingredient is FluidStack && !ingredient.isEmpty) gui.watch(FluidStacks.idOf(ingredient))
             }
         })
     }

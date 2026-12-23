@@ -35,7 +35,6 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
-import net.minecraft.world.level.material.Fluid
 import java.util.UUID
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
@@ -221,18 +220,17 @@ object AnHooks {
         diagnosticFluid.remove()
     }
 
-    private val diagnosticFluid = ThreadLocal<Fluid?>()
+    private val diagnosticFluid = ThreadLocal<String?>()
 
     /** The Diagnostic Tool is about to describe [block]. */
     @JvmStatic
     fun diagnosticMeter(block: Connectable?) = diagnosticFluid.set(AdvancedMeter.fluidOf(block as? BlockEntity))
 
     /** Nodeworks' lines about a Storage Meter, for one that watches [fluid]. */
-    private fun fluidDetail(detail: String, fluid: Fluid): String = when {
+    private fun fluidDetail(detail: String, fluid: String): String = when {
         detail.startsWith(NodeworksTexts.TARGET) -> NodeworksTexts.TARGET + FluidRules.nameOf(fluid).string
         detail.startsWith(NodeworksTexts.STORED) -> "$detail mB"
         detail.startsWith(NodeworksTexts.THRESHOLD) && detail.last().isDigit() -> "$detail mB"
-        detail.startsWith(NodeworksTexts.AUTOCRAFT) -> NodeworksTexts.AUTOCRAFT + "off"
         else -> detail
     }
 

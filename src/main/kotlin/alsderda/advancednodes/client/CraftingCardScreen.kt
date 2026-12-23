@@ -60,8 +60,8 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
 
     private val recipes: List<Row> = run {
         val known = menu.data.recipes.map { r ->
-            Row(r.set.name, r, ((r.set.outputs + r.set.inputs).map { it.stack.hoverName.string } + r.tag).joinToString("\n").lowercase())
-        }.sortedBy { it.recipe!!.set.outputs.firstOrNull()?.stack?.hoverName?.string.orEmpty().lowercase() }
+            Row(r.set.name, r, ((r.set.outputs + r.set.inputs).map { it.displayName } + r.tag).joinToString("\n").lowercase())
+        }.sortedBy { it.recipe!!.set.outputs.firstOrNull()?.displayName.orEmpty().lowercase() }
         val missing = settings.recipes.filter { name -> known.none { it.name == name } }.map { Row(it, null, "") }
         missing + known
     }
@@ -180,7 +180,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         icons(graphics, set.outputs, x + INPUTS * 18 + 18, y, OUTPUTS)
         shade(graphics, y, blocked(row), hovered)
         if (!hovered) return
-        fun line(it: RecipeIngredient) = tr("count_of_item", it.count, RecipeGridRenderer.shownStack(it).hoverName)
+        fun line(it: RecipeIngredient) = IngredientIcons.line(it).string
         tooltip(set.outputs.map(::line) + tr("crafting_card.made_from") + set.inputs.map(::line) + listOfNotNull(
             row.recipe.tag.takeIf { it.isNotEmpty() }?.let { tr("crafting_card.tag", it) },
             row.recipe.claimedBy.takeIf { it.isNotEmpty() }?.let { tr("crafting_card.handled_by", it) },
@@ -190,9 +190,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
     private fun icons(graphics: GuiGraphicsExtractor, items: List<RecipeIngredient>, x: Int, y: Int, room: Int) {
         val fits = if (items.size > room) room - 1 else items.size
         for (i in 0 until fits) {
-            val stack = RecipeGridRenderer.shownStack(items[i]).copyWithCount(items[i].count.coerceAtLeast(1))
-            graphics.renderItem(stack, x + i * 18, y + 2)
-            graphics.renderItemDecorations(font, stack, x + i * 18, y + 2)
+            IngredientIcons.drawWithCount(graphics, font, items[i], x + i * 18, y + 2)
         }
         if (items.size > room) graphics.drawString(font, "+${items.size - fits}", x + fits * 18 + 2, y + 6, LABEL_GRAY)
     }
@@ -202,7 +200,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         check(graphics, y, tag.tag == settings.tag)
         val icons = tag.icons.take(3)
         val iconsX = list.x + list.w - 2 - icons.size * 17
-        icons.forEachIndexed { n, stack -> graphics.renderItem(stack, iconsX + n * 17, y + 2) }
+        icons.forEachIndexed { n, icon -> IngredientIcons.draw(graphics, icon, iconsX + n * 17, y + 2) }
         val x = list.x + 3 + CHECK + 4
         graphics.drawString(font, fit(tag.tag, iconsX - 4 - x), x, y + 6, WHITE)
         shade(graphics, y, tag.claimedBy.isNotEmpty() && tag.tag != settings.tag, hovered)

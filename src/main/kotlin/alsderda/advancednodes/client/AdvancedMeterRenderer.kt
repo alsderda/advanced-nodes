@@ -7,6 +7,8 @@ import damien.nodeworks.block.StorageMeterBlock
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.render.EmissiveCubeRenderer
 import damien.nodeworks.render.StorageMeterRenderer
+import damien.nodeworks.platform.FluidStacks
+import damien.nodeworks.resource.FluidIds
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.renderer.SubmitNodeCollector
@@ -20,7 +22,6 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
 import net.minecraft.util.FormattedCharSequence
-import net.minecraft.world.level.material.Fluid
 import net.minecraft.world.phys.Vec3
 
 /** Nodeworks' Storage Meter renderer, with the fluid and its count where that draws the item and its count. */
@@ -50,7 +51,8 @@ class AdvancedMeterRenderer(context: BlockEntityRendererProvider.Context) : Bloc
         if (entity.threshold > 0) state.count = Component.literal("${short(entity.displayCount)}/${short(entity.threshold.toLong())}").visualOrderText
     }
 
-    private fun showFluid(entity: StorageMeterBlockEntity, state: State, fluid: Fluid) {
+    private fun showFluid(entity: StorageMeterBlockEntity, state: State, id: String) {
+        val fluid = FluidIds.fluid(id) ?: return
         val model = Minecraft.getInstance().modelManager.fluidStateModelSet.get(fluid.defaultFluidState())
         state.sprite = model.stillMaterial().sprite()
         val level = Minecraft.getInstance().level
@@ -58,6 +60,7 @@ class AdvancedMeterRenderer(context: BlockEntityRendererProvider.Context) : Bloc
         val fluidState = fluid.defaultFluidState()
         state.tint = when {
             source == null -> -1
+            FluidIds.hasData(id) -> FluidStacks.of(id, 1000)?.let(source::colorAsStack) ?: -1
             level == null -> source.color(fluidState)
             else -> source.colorInWorld(fluidState, fluidState.createLegacyBlock(), level, entity.blockPos)
         }

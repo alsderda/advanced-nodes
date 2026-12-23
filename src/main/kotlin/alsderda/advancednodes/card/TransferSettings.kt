@@ -2,6 +2,7 @@ package alsderda.advancednodes.card
 
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.text
+import alsderda.advancednodes.craft.CraftTarget
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import damien.nodeworks.platform.ResourceKind
@@ -81,6 +82,9 @@ data class TransferSettings(
         val type: TransferType get() = if (item != null) TransferType.ITEM else TransferType.of(rule)
         val isFluid: Boolean get() = type == TransferType.FLUID
 
+        /** The one item or fluid it names, null for a tag or pattern. */
+        val target: CraftTarget? get() = item?.let { CraftTarget(it) } ?: FluidRules.fluidOf(rule)?.let { CraftTarget(FluidRules.resource(it)) }
+
         /** Which fluids it matches, by id. */
         fun fluidMatcher(registries: HolderLookup.Provider): (String) -> Boolean = FluidRules.matcher(rule, registries)
 
@@ -121,7 +125,7 @@ data class TransferSettings(
         const val MAX_RULES = 32
         const val MAX_AMOUNT = 9999
         const val MAX_FLUID_AMOUNT = 9_999_999
-        const val MAX_RULE_LENGTH = 256
+        const val MAX_RULE_LENGTH = 2048
         const val DEFAULT_INTERVAL = 20
         const val MAX_INTERVAL = 600
 

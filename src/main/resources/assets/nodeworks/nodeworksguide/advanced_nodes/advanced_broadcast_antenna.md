@@ -21,7 +21,7 @@ Gadgets or the Logistics Networks wrench, then use your Nodeworks network instea
    so you can take it straight out again.
 
 Linked items can take items and fluids from the network's Storage Cards and put them
-back. Items that can request crafts use the network's Crafting CPUs.
+back. Items that can request crafts, of items or fluids, use the network's Crafting CPUs.
 
 It needs no AE2 blocks or power, only the AE2 mod.
 
