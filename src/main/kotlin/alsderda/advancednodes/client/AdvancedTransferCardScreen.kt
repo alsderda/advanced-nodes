@@ -471,8 +471,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         if (other != null) {
             (if (overToggle) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, toggleX(), y + 1, TOGGLE, TOGGLE)
             drawIcon(graphics, other, toggleX() + 2, y + 3, TOGGLE - 4)
-            // It still works while its type is off, but must not look as if that were on.
-            if (isOff(other) && !overToggle) graphics.fill(toggleX() + 2, y + 3, toggleX() + TOGGLE - 2, y + TOGGLE - 1, FADE_OFF)
+            // It still works, but nothing in a line that is off may look on, nor may a type that is off.
+            if ((isOff(text) || isOff(other)) && !overToggle) graphics.fill(toggleX() + 2, y + 3, toggleX() + TOGGLE - 2, y + TOGGLE - 1, FADE_OFF)
         }
         val hover = overDelete(y, mouseX, mouseY)
         (if (hover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, deleteX(), y + 3, DELETE, DELETE)
