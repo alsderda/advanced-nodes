@@ -23,7 +23,8 @@ public abstract class CardMenuHandMixin {
 
     @WrapOperation(
         method = {"<init>", "setCardName", "removed", "stillValid"},
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getItemInHand(Lnet/minecraft/world/InteractionHand;)Lnet/minecraft/world/item/ItemStack;")
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getItemInHand(Lnet/minecraft/world/InteractionHand;)Lnet/minecraft/world/item/ItemStack;"),
+        require = 4
     )
     private ItemStack advancedNodes$cardInNode(Player player, InteractionHand hand, Operation<ItemStack> original) {
         return NodeCardEdit.held(player, original.call(player, hand));

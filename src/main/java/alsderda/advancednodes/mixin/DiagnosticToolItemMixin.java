@@ -35,13 +35,13 @@ public abstract class DiagnosticToolItemMixin {
         return AnHooks.diagnosticNames(entity, original.call(entity));
     }
 
-    @ModifyExpressionValue(method = "useOn", at = @At(value = "INVOKE", target = "Ldamien/nodeworks/network/NodeConnectionHelper;getConnectable(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)Ldamien/nodeworks/network/Connectable;"))
+    @ModifyExpressionValue(method = "useOn", require = 4, at = @At(value = "INVOKE", target = "Ldamien/nodeworks/network/NodeConnectionHelper;getConnectable(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)Ldamien/nodeworks/network/Connectable;"))
     private Connectable advancedNodes$entity(Connectable entity) {
         AnHooks.diagnosticMeter(entity);
         return entity;
     }
 
-    @ModifyArg(method = "useOn", at = @At(value = "INVOKE", target = "Ljava/util/List;add(Ljava/lang/Object;)Z"))
+    @ModifyArg(method = "useOn", require = 75, at = @At(value = "INVOKE", target = "Ljava/util/List;add(Ljava/lang/Object;)Z"))
     private Object advancedNodes$line(Object detail) {
         return AnHooks.diagnosticDetail(detail);
     }

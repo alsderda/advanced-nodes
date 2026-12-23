@@ -97,7 +97,8 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
     /** As many of the layout's columns as leave the buttons on both sides on the screen. */
     @Redirect(
         method = {"getMAX_PINNED", "computeLayout", "init", "extractBackground", "extractRenderState", "mouseClicked", "mouseDragged", "handleDropAtCursor"},
-        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/screen/InventoryTerminalScreen$Layout;getCols()I")
+        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/screen/InventoryTerminalScreen$Layout;getCols()I"),
+        require = 38
     )
     private int advancedNodes$cols(InventoryTerminalScreen.Layout layout) {
         int cols = layout.getCols();
@@ -108,7 +109,8 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
     /** As many more rows as fit on the screen. */
     @Redirect(
         method = {"computeLayout", "init", "extractBackground", "extractRenderState", "mouseClicked", "mouseDragged"},
-        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/screen/InventoryTerminalScreen$Layout;getRows()I")
+        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/screen/InventoryTerminalScreen$Layout;getRows()I"),
+        require = 9
     )
     private int advancedNodes$rows(InventoryTerminalScreen.Layout layout) {
         int rows = layout.getRows();

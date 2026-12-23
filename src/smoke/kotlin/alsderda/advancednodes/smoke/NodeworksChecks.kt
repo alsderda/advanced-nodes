@@ -60,11 +60,11 @@ internal object NodeworksChecks {
     private fun hugeNumber(net: LiveNetwork) {
         val card = (net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity).getItem(Direction.UP.ordinal * NodeBlockEntity.SLOTS_PER_SIDE)
         card.set(DataComponents.CUSTOM_NAME, Component.literal("stock_99999999999"))
-        NetworkDiscovery.changed()
+        NetworkDiscovery.changed(net.level, net.origin.east())
         val name = NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.single().alias
         check("a card's name can end in any number", name == "stock_99999999999") { name }
         card.remove(DataComponents.CUSTOM_NAME)
-        NetworkDiscovery.changed()
+        NetworkDiscovery.changed(net.level, net.origin.east())
     }
 
     private fun fullInventory(net: LiveNetwork) {

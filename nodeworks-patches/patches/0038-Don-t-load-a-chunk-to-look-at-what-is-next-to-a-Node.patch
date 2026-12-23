@@ -5,7 +5,7 @@ Subject: [PATCH] Don't load a chunk to look at what is next to a Node
 
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
-index 61b62bf02879a9facd0ef2196472754ca1026f64..7536a530eced2d3f4ff051cb18e6f3a1e33f4d77 100644
+index 2eae54a2467046608b59ce9a14fdc51a73257912..66811b07a4ca5ee0914b7da41a29931dfed2c5dc 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 @@ -212,6 +212,8 @@ open class NodeBlockEntity(

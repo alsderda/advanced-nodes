@@ -1,7 +1,6 @@
 package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.client.GhostSlots
-import alsderda.advancednodes.craft.TreeBudget
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.network.EncodeProcessingPayload
 import alsderda.advancednodes.registry.AnBlockEntities
@@ -143,7 +142,7 @@ internal object TerminalChecks {
         var ended = false
         val open = ArrayDeque(listOf(tree))
         while (open.isNotEmpty()) open.removeLast().let { steps++; ended = ended || it.source == "missing"; open += it.children }
-        check("a recipe tree without end is cut short", ended && steps in TreeBudget.MAX..TreeBudget.MAX * 10) { "$steps steps, ${(System.nanoTime() - start) / 1_000_000} ms" }
+        check("a recipe tree without end is cut short", ended && steps in CraftTreeBuilder.MAX_TREE_STEPS..CraftTreeBuilder.MAX_TREE_STEPS * 10) { "$steps steps, ${(System.nanoTime() - start) / 1_000_000} ms" }
         for (i in 0 until 7) sets.setItem(1 + i, ItemStack.EMPTY)
 
         // The Advanced Wireless Terminal is recognised by the item that opened the menu.

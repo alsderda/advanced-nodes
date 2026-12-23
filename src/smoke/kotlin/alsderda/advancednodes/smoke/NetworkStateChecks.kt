@@ -40,6 +40,9 @@ internal object NetworkStateChecks {
         NetworkDiscovery.recheckTicks = NetworkDiscovery.RECHECK_TICKS
         try {
             changes(net)
+            others(net)
+            linked(net)
+            antenna(net)
             halfAChest(net)
         } finally {
             NetworkDiscovery.recheckTicks = 1
@@ -110,6 +113,93 @@ internal object NetworkStateChecks {
         net.run((NetworkDiscovery.RECHECK_TICKS * 5 / 4).toInt() + 1)
         check("and is found by the regular check", now().storageCards.single().alias == "sneaky" && NetworkDiscovery.missedChanges == missed + 1) { NetworkDiscovery.missedChanges - missed }
         expectedMisses = 1
+    }
+
+    /** A second network a few blocks above, with one named block. */
+    private fun neighbour(net: LiveNetwork): VariableBlockEntity {
+        val controller = net.origin.above(6)
+        SmokeScenarios.place(net.level, controller, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+        SmokeScenarios.place(net.level, controller.east(), ModBlocks.VARIABLE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(net.level, controller)
+        net.run(5)
+        return net.level.getBlockEntity(controller.east()) as VariableBlockEntity
+    }
+
+    /** A change in one network leaves what is remembered of the others alone. */
+    private fun others(net: LiveNetwork) {
+        val level = net.level
+        val variable = neighbour(net)
+        fun now() = NetworkDiscovery.discoverNetwork(level, net.origin)
+        fun other() = NetworkDiscovery.discoverNetwork(level, variable.blockPos)
+        val before = now()
+        other()
+        // Unreported, so only a new walk would find it.
+        val card = (level.getBlockEntity(net.origin.east()) as NodeBlockEntity).getItem(Direction.UP.ordinal * NodeBlockEntity.SLOTS_PER_SIDE)
+        val name = card.get(DataComponents.CUSTOM_NAME)
+        card.set(DataComponents.CUSTOM_NAME, Component.literal("unseen"))
+        variable.variableName = "elsewhere"
+        check("a change is noticed in its own network", other().variables.single().name == "elsewhere") { other() }
+        check("and makes no other network walk again", now() === before)
+        level.removeBlock(variable.blockPos, false)
+        check("nor does a block taken away there", other().variables.isEmpty() && now() === before)
+        NetworkDiscovery.changed(level, net.origin.east())
+        check("until something changes there too", now().storageCards.single().alias == "unseen") { now() }
+        if (name == null) card.remove(DataComponents.CUSTOM_NAME) else card.set(DataComponents.CUSTOM_NAME, name)
+        NetworkDiscovery.changed(level, net.origin.east())
+        level.removeBlock(variable.blockPos.west(), false)
+        net.run(5)
+    }
+
+    /** A laser link joins two networks, and both notice. */
+    private fun linked(net: LiveNetwork) {
+        val level = net.level
+        val near = net.freePos
+        val far = near.above(6)
+        val variable = far.above()
+        SmokeScenarios.place(level, near, ModBlocks.FOCUS_NODE.defaultBlockState())
+        SmokeScenarios.place(level, far, ModBlocks.FOCUS_NODE.defaultBlockState())
+        SmokeScenarios.place(level, variable, ModBlocks.VARIABLE.defaultBlockState())
+        (level.getBlockEntity(variable) as VariableBlockEntity).variableName = "far"
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        NodeConnectionHelper.propagateNetworkId(level, far)
+        net.run(5)
+        fun at(pos: BlockPos) = NetworkDiscovery.discoverNetwork(level, pos)
+        check("two networks before a link", at(near).variables.isEmpty() && at(far).variables.size == 1 && at(far).controller == null) { "${at(near)}, ${at(far)}" }
+        val link = NodeConnectionHelper.connect(level, far, near)
+        check("a link is noticed at both ends", at(near).variables.size == 1 && at(far).controller != null) { "$link, ${at(near)}, ${at(far)}" }
+        NodeConnectionHelper.disconnect(level, near, far)
+        check("also when it goes", at(near).variables.isEmpty() && at(far).controller == null) { "${at(near)}, ${at(far)}" }
+        for (pos in listOf(variable, far, near)) level.removeBlock(pos, false)
+        net.run(5)
+    }
+
+    /** Recipes that come in over an antenna change in the network that sends them. */
+    private fun antenna(net: LiveNetwork) {
+        val level = net.level
+        val storagePos = net.origin.above(10)
+        val sender = storagePos.east()
+        SmokeScenarios.place(level, storagePos, ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, storagePos.west(), ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, sender, ModBlocks.BROADCAST_ANTENNA.defaultBlockState())
+        SmokeScenarios.place(level, net.freePos, ModBlocks.RECEIVER_ANTENNA.defaultBlockState())
+        val crystal = ItemStack(ModItems.LINK_CRYSTAL)
+        (level.getBlockEntity(sender) as Container).setItem(0, crystal)
+        (level.getBlockEntity(net.freePos) as Container).setItem(0, crystal.copy())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.run(5)
+        fun recipes() = NetworkDiscovery.discoverNetwork(level, net.origin).processingApis.sumOf { it.apis.size }
+        check("an antenna without recipes", recipes() == 0) { recipes() }
+        val near = level.getBlockEntity(storagePos) as Container
+        val second = level.getBlockEntity(storagePos.west()) as Container
+        near.setItem(0, SmokeScenarios.recipe(level, ModItems.PROCESSING_SET, Items.SAND, Items.GLASS))
+        check("a recipe put in behind the antenna is noticed right away", recipes() == 1) { recipes() }
+        second.setItem(0, SmokeScenarios.recipe(level, ModItems.PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT))
+        check("also in the next storage", recipes() == 2) { recipes() }
+        near.setItem(0, ItemStack.EMPTY)
+        second.setItem(0, ItemStack.EMPTY)
+        check("and when they are gone", recipes() == 0) { recipes() }
+        for (pos in listOf(net.freePos, sender, storagePos, storagePos.west())) level.removeBlock(pos, false)
+        net.run(5)
     }
 
     /** Both halves show the same items, so one stands for both until it is gone. */

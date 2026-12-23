@@ -3,6 +3,7 @@ package alsderda.advancednodes.item
 import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.upgrade.BlockUpgrade
 import alsderda.advancednodes.upgrade.UpgradeTarget
+import damien.nodeworks.platform.PlatformServices
 import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
@@ -30,8 +31,10 @@ class AdvancedUpgradeItem(properties: Properties) : Item(properties) {
         if (level !is ServerLevel) return InteractionResult.SUCCESS
         val player = context.player
         val upgraded = BlockUpgrade.upgraded(level.getBlockState(pos)) ?: return InteractionResult.PASS
-        if (BlockPlacing.refused(level, pos, context.clickedFace, player, upgraded)) return InteractionResult.FAIL
-        when (val result = BlockPlacing.asked(level) { BlockUpgrade.upgrade(level, pos) }) {
+        var outcome: BlockUpgrade.Result = BlockUpgrade.Result.NotUpgradable
+        val allowed = PlatformServices.fakePlayer.tryReplace(level, pos, context.clickedFace, player, upgraded) { outcome = BlockUpgrade.upgrade(level, pos) }
+        if (!allowed) return InteractionResult.FAIL
+        when (val result = outcome) {
             is BlockUpgrade.Result.Upgraded -> {
                 if (player?.abilities?.instabuild != true) context.itemInHand.shrink(1)
                 level.playSound(null, pos, SoundEvents.SMITHING_TABLE_USE, SoundSource.BLOCKS, 0.8f, 1.2f)

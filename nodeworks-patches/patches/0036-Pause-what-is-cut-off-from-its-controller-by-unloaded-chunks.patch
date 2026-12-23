@@ -17,7 +17,7 @@ index 95bbfabd023b4da5f165fe970df1834f583a66ce..9ba9f2f8c5edefa4263dcfe69bfc45fa
                  PlatformServices.modState.stopScript(level, pos)
              } else if (terminal.scriptText.isNotBlank()) {
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
-index 32d9ab61ae750fddec1d72ee78bdab2eccba045b..f0f7ad6efd94844f5920c0365633b373abf5f43e 100644
+index 3f1bd13a09c306d11a46ae49306ae533829999e4..8b2a167f57e8fb46f740f17424edfe3e87f8c4e8 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
 @@ -221,6 +221,7 @@ class BreakerBlockEntity(
@@ -41,7 +41,7 @@ index 901a21af681fbebb7a009f2eb981fb176c69e257..4404629dff2db54b91a99cbd546e2011
              attemptDue = false
              submitCraft(level)
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
-index 5a87c718305a9686b24a4ef7ed88c59d1439cf85..818cf0bbf6d062e97085ad5250cf7c070a881474 100644
+index 9676cd27d78b0d5669ebb60ea9060bf3597425de..9dbc13311387d1f456ae32fb732b0134fb5cad6f 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
 @@ -184,6 +184,11 @@ class CraftingCoreBlockEntity(
@@ -144,7 +144,7 @@ index 19852a5666151f071c863e042feb0fcdd43793dd..425dfacd4fb5e11c74a8583ad0b151e3
          val cursor = if (roundRobin) roundRobinCursor else null
          var changed = false
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
-index 8d30cce0fb3d8fa98c1fb8cfbaf29afdac33aa76..61b62bf02879a9facd0ef2196472754ca1026f64 100644
+index a19123eb75427efd352436de33a4d85b963917e6..2eae54a2467046608b59ce9a14fdc51a73257912 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 @@ -409,7 +409,7 @@ open class NodeBlockEntity(
@@ -166,7 +166,7 @@ index 8d30cce0fb3d8fa98c1fb8cfbaf29afdac33aa76..61b62bf02879a9facd0ef2196472754c
          // Any Storage Card facing the same inventory as this card, on this Node's face or
          // another Node's, is neither source nor sink. A chest can then carry a Storage
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
-index 4a769ef17bbaae55730c0de72773d2b320fea005..0d451290b937376a3eb4f1b9711a5c01560e54fa 100644
+index 406a8b081b0546bfa41135ca3ba19a8defb65f54..99df1fa257f39eedf51158dd232ddbeee44dbcd3 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
 @@ -180,6 +180,7 @@ class PlacerBlockEntity(
@@ -226,7 +226,7 @@ index cc4d57c9d3acb1c3523b3a8d9d3d1ca9a0b61a13..f14b8a62f57ea83a1ce4e1c0552627f1
              damien.nodeworks.script.NetworkInventoryCache.getOrCreate(level, worldPosition)
                  .variantCount(channel, itemId, target.componentsPatch)
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
-index 1cd9ec7f9fd5ac0098b1857ab4a0b5df39554387..e39420c0f5ac74801b0d9a297d720aaa6a713bb1 100644
+index fddee8b7fe4b4eca107a7ada96afe80627c81509..85f25f8e91cbe9443d79492155f792b915a32206 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
 @@ -423,6 +423,7 @@ class UserBlockEntity(
@@ -247,11 +247,11 @@ index 1cd9ec7f9fd5ac0098b1857ab4a0b5df39554387..e39420c0f5ac74801b0d9a297d720aaa
              }
          }
 diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-index 4ab274f9e6f0f048f196cb4dbd37c1212e742239..e49304b5085993cb5bcbaf8ff29b289195c8c412 100644
+index 0e11cdeed65c2555902ecf96a8d8a60947501598..dbb1ee40a77e8d94c82126db2740c40381e9e1f5 100644
 --- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
-@@ -100,6 +100,11 @@ object NetworkDiscovery {
-         revision.incrementAndGet()
+@@ -151,6 +151,11 @@ object NetworkDiscovery {
+         }
      }
  
 +    /** Whether what works on its own at [pos] should wait, see [NetworkSnapshot.isCutOff]. */
@@ -262,8 +262,8 @@ index 4ab274f9e6f0f048f196cb4dbd37c1212e742239..e49304b5085993cb5bcbaf8ff29b2891
      /** Forgets every network, for a server that stops. */
      fun clear() {
          walks.clear()
-@@ -164,6 +169,8 @@ object NetworkDiscovery {
-         val before = revision.get()
+@@ -216,6 +221,8 @@ object NetworkDiscovery {
+         val before = changeCount.get()
          val (walked, found) = walk(level, startPos, id)
          val snapshot = previous?.snapshot?.takeIf { it == found } ?: found
 +        // The lowest block tells the parts of one network apart.
@@ -271,7 +271,7 @@ index 4ab274f9e6f0f048f196cb4dbd37c1212e742239..e49304b5085993cb5bcbaf8ff29b2891
          // Inside another network's walk the antennas already being followed are left out.
          if (activeProviderWalks.get().isNotEmpty()) return walked to snapshot
  
-@@ -568,19 +575,25 @@ data class NetworkSnapshot(
+@@ -622,19 +629,25 @@ data class NetworkSnapshot(
      val controller: ControllerSnapshot? = null,
      /** Id lent by a micro or Node anchor when there is no controller. */
      val anchorId: UUID? = null,

@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     id("org.jetbrains.kotlin.jvm") version "2.3.10"
     id("net.neoforged.moddev")
@@ -27,7 +29,7 @@ kotlin {
     }
 }
 
-/** In-game checks, a mod of its own that only the smoke server loads. */
+/** In-game checks, a mod of its own that only the smoke server and the client check load. */
 val smoke: SourceSet by sourceSets.creating {
     compileClasspath += sourceSets.main.get().output
     runtimeClasspath += sourceSets.main.get().output
@@ -36,6 +38,13 @@ kotlin.target.compilations.named("smoke") { associateWith(kotlin.target.compilat
 configurations.named(smoke.compileOnlyConfigurationName) { extendsFrom(configurations.compileOnly.get()) }
 configurations.named(smoke.implementationConfigurationName) { extendsFrom(configurations.implementation.get()) }
 configurations.named(smoke.runtimeOnlyConfigurationName) { extendsFrom(configurations.runtimeOnly.get()) }
+
+/** The classpath of the client check: the smoke checks, and JEI for the Mixins on its plugin. */
+val clientCheck: SourceSet by sourceSets.creating {
+    runtimeClasspath += smoke.output + sourceSets.main.get().output
+}
+configurations.named(clientCheck.implementationConfigurationName) { extendsFrom(configurations[smoke.implementationConfigurationName]) }
+configurations.named(clientCheck.runtimeOnlyConfigurationName) { extendsFrom(configurations[smoke.runtimeOnlyConfigurationName]) }
 
 /** Nodeworks with the patches of :nodeworks-patches applied, see there. */
 val patchedNodeworks: Configuration by configurations.creating { isTransitive = false }
@@ -70,6 +79,7 @@ neoForge {
     // Minecraft on the unit-test classpath too, the tests use vanilla types.
     addModdingDependenciesTo(sourceSets.test.get())
     addModdingDependenciesTo(smoke)
+    addModdingDependenciesTo(clientCheck)
 
     val addon = mods.register(modId) {
         sourceSet(sourceSets.main.get())
@@ -100,6 +110,13 @@ neoForge {
             systemProperty("mixin.debug.export", "true")
             gameDirectory = layout.projectDirectory.dir("run/smoke")
         }
+        // Starts a client, loads every class the Mixins and patches change and stops it.
+        register("clientCheck") {
+            client()
+            sourceSet = clientCheck
+            loadedMods.add(smokeChecks)
+            gameDirectory = layout.projectDirectory.dir("run/client-check")
+        }
     }
 }
 
@@ -122,6 +139,7 @@ dependencies {
 
     // JEI's API only, for the Mixins on Nodeworks' own JEI plugin. Players may run without JEI.
     compileOnly("mezz.jei:jei-${providers.gradleProperty("minecraft_version").get()}-common-api:${providers.gradleProperty("jei_version").get()}")
+    add(clientCheck.runtimeOnlyConfigurationName, "mezz.jei:jei-${providers.gradleProperty("minecraft_version").get()}-neoforge:${providers.gradleProperty("jei_version").get()}")
 
     // AE2, for the Advanced Broadcast Antenna's compatibility. Players may run without it. Dev
     // and smoke runs load it with -Pae2.
@@ -158,6 +176,9 @@ tasks.processResources {
     }
     from(patchedResources)
 }
+
+// A game that can't load stays open on its error screen.
+tasks.matching { it.name == "runClientCheck" }.configureEach { timeout = Duration.ofMinutes(3) }
 
 /** The commit in the jar's name tells builds of one version apart, `-dirty` when something isn't committed. */
 val commit = providers.exec {

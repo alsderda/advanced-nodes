@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 13:49:53 +0100
+Subject: [PATCH] Scroll a count from 1 to a round number
+
+Ctrl and Shift went from 1 to 65 and 11, one past the stack or ten that was wanted.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
+index 3ea0228aa51cd1b0364ff8d07e813ff9219e08e9..9dcdc8bd68dc366ca69eb7d56792e065695c7c37 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
+@@ -13,7 +13,8 @@ import net.minecraft.network.chat.Component
+  * counts).
+  *
+  * Inputs:
+- *  * Scroll up / down → ±1, ±10 with Shift held, ±64 with Ctrl held.
++ *  * Scroll up / down → ±1, ±10 with Shift held, ±64 with Ctrl held. From 1 the big
++ *    steps go to 10 and 64.
+  *  * Click + type → standard EditBox text entry, non-digit characters are
+  *    silently rejected by the responder.
+  *
+@@ -74,7 +75,9 @@ class ScrollableCountField(
+             hasShiftDownCompat() -> 10
+             else -> 1
+         }
+-        setCurrentValue(currentValue + direction * step)
++        val next = currentValue + direction * step
++        // From 1 a big step lands on the round number, 64 or 10 instead of 65 or 11.
++        setCurrentValue(if (currentValue == 1 && next > 2) next - 1 else next)
+         return true
+     }
+ }
