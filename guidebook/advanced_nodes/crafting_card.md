@@ -5,7 +5,7 @@ navigation:
   title: Crafting Card
 categories:
   - advanced_nodes_cards
-description: handles Processing Set recipes for the machine it faces
+description: runs recipes on one machine without a Processing Handler
 item_ids:
 - advanced_nodes:crafting_card
 - advanced_nodes:advanced_crafting_card
@@ -15,8 +15,9 @@ item_ids:
 
 <ItemImage id="advanced_nodes:crafting_card" scale="4" />
 
-Handles [Processing Set](../items-blocks/recipe_sets.md#processing-set) recipes for the machine it
-faces. It replaces a <ItemLink id="processing_handler" /> with its micro-network and Storage Cards.
+The Crafting Card runs [Processing Set](../items-blocks/recipe_sets.md#processing-set) recipes on
+one machine without a <ItemLink id="processing_handler" />. You don't need a separate network or
+Storage Cards for the machine.
 
 1. Put the card in an [Advanced Node](./advanced_node.md), on the side that faces the machine.
 2. Right-click the card and tick the recipes the machine should make.

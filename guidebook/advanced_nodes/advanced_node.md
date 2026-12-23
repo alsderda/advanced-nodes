@@ -5,7 +5,7 @@ navigation:
   title: Advanced Node
 categories:
   - advanced_nodes_cards
-description: a Node that lets you configure its cards in place
+description: lets you change card settings without taking the card out
 item_ids:
 - advanced_nodes:advanced_node
 ---

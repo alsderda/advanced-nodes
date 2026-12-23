@@ -5,7 +5,7 @@ navigation:
   title: Advanced Multi-Processing Handler
 categories:
   - advanced_nodes_autocrafting
-description: a Multi-Processing Handler that can select recipes by tag
+description: selects recipes by tag and lets you choose how to distribute batches between machines
 item_ids:
 - advanced_nodes:advanced_multi_processing_handler
 ---
