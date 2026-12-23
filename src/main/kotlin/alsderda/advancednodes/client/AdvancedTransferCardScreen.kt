@@ -97,6 +97,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         /** Text and icon cover of a rule that is not crafted. */
         private const val FADED = 0xFF909090.toInt()
         private const val FADE = 0x80202020.toInt()
+        /** Over the icons of a type that is off. */
+        private const val FADE_OFF = 0xC0202020.toInt()
         private const val DIMMED = 0x80000000.toInt()
     }
 
@@ -406,6 +408,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
             s.amount.setX(deleteX() - 3 - amountW)
             s.box.setX(toggleX() + if (counterpart(s.box.value) != null) TOGGLE + 3 else 0)
             s.box.setWidth((if (s.amount.visible) s.amount.x else deleteX()) - 3 - s.box.x)
+            s.amount.setTextColor(if (isOff(s.box.value) && focused !== s.amount) FADED else WHITE)
             s.box.setTextColor(when {
                 focused === s.box -> WHITE
                 matchesNothing(s.box.value) -> PROBLEM
@@ -461,13 +464,15 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         val slotX = list.x + 2
         NineSlice.SLOT.draw(graphics, slotX, y, ICON, ICON)
         if (text.isNotEmpty() && drawIcon(graphics, text, slotX + 1, y + 1, 14) && (isOff(text) || notCrafted(text)) && focused !== row.box) {
-            graphics.fill(slotX + 1, y + 1, slotX + ICON - 1, y + ICON - 1, FADE)
+            graphics.fill(slotX + 1, y + 1, slotX + ICON - 1, y + ICON - 1, if (isOff(text)) FADE_OFF else FADE)
         }
         val other = counterpart(text)
         val overToggle = other != null && overToggle(y, mouseX, mouseY)
         if (other != null) {
             (if (overToggle) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, toggleX(), y + 1, TOGGLE, TOGGLE)
             drawIcon(graphics, other, toggleX() + 2, y + 3, TOGGLE - 4)
+            // It still works while its type is off, but must not look as if that were on.
+            if (isOff(other) && !overToggle) graphics.fill(toggleX() + 2, y + 3, toggleX() + TOGGLE - 2, y + TOGGLE - 1, FADE_OFF)
         }
         val hover = overDelete(y, mouseX, mouseY)
         (if (hover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, deleteX(), y + 3, DELETE, DELETE)
