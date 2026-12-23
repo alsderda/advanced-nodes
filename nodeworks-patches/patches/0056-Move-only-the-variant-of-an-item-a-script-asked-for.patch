@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 22:44:23 +0100
+Subject: [PATCH] Move only the variant of an item a script asked for
+
+A handle found with data, such as one potion, moved any potion when inserted into a
+card or the network. A card's own rules about data were skipped by card:insert as
+well. Both now look at the whole stack.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index c857fec69a3e345b69ffc755711b437ecfa20821..3da4c3864b058e7b92a9c2281e6ef2f0b9d00707 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -555,7 +555,7 @@ interface StorageService {
+     fun tryMoveAll(
+         source: ItemStorageHandle,
+         dest: ItemStorageHandle,
+-        filter: (String) -> Boolean,
++        filter: (ItemStack) -> Boolean,
+         count: Long
+     ): Boolean
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+index 6d890d63be076ef1ccf58251b3cadaec7427c1e1..28803879323e3f0ffedd4cd07787344fd65ad276 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+@@ -479,21 +479,16 @@ class CardHandle private constructor(
+         // gate the insert on its [acceptsItem] check too. Direct `card:insert`
+         // calls respect the card's configuration so a script dumping a mixed
+         // bag into a logs-only card correctly leaves everything except logs
+-        // in the source. Atomic path uses `tryMoveAll` whose predicate is
+-        // `(String) -> Boolean`, so the per-stack `hasData` isn't visible
+-        // there. We approximate by checking the rules + stackability gates
+-        // and skipping the NBT gate for atomic moves; non-atomic uses
+-        // `moveItemsVariant` which has full info.
++        // in the source.
+         val destCap = card.capability as? damien.nodeworks.card.StorageSideCapability
++        val registries = level.registryAccess()
++        val predicate: (net.minecraft.world.item.ItemStack) -> Boolean = {
++            matchesFilter(it, itemsHandle.filter, registries) && (destCap == null || destCap.acceptsItem(it, registries))
++        }
+         if (atomic) {
+-            val predicate: (String) -> Boolean = if (destCap != null) {
+-                { matchesFilter(it, itemsHandle.filter) && destCap.acceptsItem(it) }
+-            } else {
+-                { matchesFilter(it, itemsHandle.filter) }
+-            }
+             val alias = card.effectiveAlias
+             // Refuse up front when the move can't complete, so nothing is extracted and put back.
+-            val preview = preview(sourceStorage, destStorage, requested) { predicate(idOf(it)) }
++            val preview = preview(sourceStorage, destStorage, requested, filter = predicate)
+             if (preview != null) {
+                 if (preview.available < requested) {
+                     val where = if (destCap != null) "in the source that this card's filter allows" else "in the source"
+@@ -518,29 +513,19 @@ class CardHandle private constructor(
+             if (!ok) reportFailure("refused", "card:insert into '$alias' moved nothing: the destination refused some of the items.")
+             return if (ok) requested else 0L
+         }
+-        val variantPredicate: (String, Boolean) -> Boolean = if (destCap != null) {
+-            { id, hasData -> matchesFilter(id, itemsHandle.filter) && destCap.acceptsItem(id, hasData) }
+-        } else {
+-            { id, _ -> matchesFilter(id, itemsHandle.filter) }
+-        }
+         // A full destination costs a cheap dry run instead of an extract and a give back.
+         // The move is only skipped when the dry run saw everything the source has.
+         val previewed = minOf(requested, NetworkBudget.MAX_ATOMIC_ITEMS)
+-        val preview = preview(sourceStorage, destStorage, previewed, NetworkBudget.FULLNESS_CHECK_STACKS) {
+-            variantPredicate(idOf(it), it.componentsPatch.size() > 0)
+-        }
++        val preview = preview(sourceStorage, destStorage, previewed, NetworkBudget.FULLNESS_CHECK_STACKS, predicate)
+         if (preview != null && preview.fits == 0L && preview.sawAll) return 0L
+         return try {
+-            withSpill { PlatformServices.storage.moveItemsVariant(sourceStorage, destStorage, variantPredicate, requested) }
++            withSpill { PlatformServices.storage.moveItemsByStackPredicate(sourceStorage, destStorage, predicate, requested) }
+         } catch (e: Exception) {
+             logger.warn("card:tryInsert into '{}' failed", card.effectiveAlias, e)
+             0L
+         }
+     }
+ 
+-    private fun idOf(stack: net.minecraft.world.item.ItemStack): String =
+-        BuiltInRegistries.ITEM.getKey(stack.item).toString()
+-
+     /** Dry run of a move. A preview that throws is skipped, the move itself still runs
+      *  with its own rollback. */
+     private fun preview(
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 768bdd22efe1f1dcee4da21525e1b23c87463013..80daa05aa63459c981000ea924cf69bfd8ba3393 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -456,8 +456,10 @@ object NetworkStorageHelper {
+         // actually hold `requested` matching items, demand sums short and we fail fast.
+         val demand = LinkedHashMap<String, Long>()
+         var remainingDemand = requested
++        val variant = parsedVariantInfo(filter)?.let { BufferKey.componentsHash(it.second) }
+         for (info in PlatformServices.storage.findAllItemInfo(source) { CardHandle.matchesFilter(it, filter) }) {
+             if (remainingDemand <= 0L) break
++            if (variant != null && BufferKey.componentsHash(info.componentsPatch) != variant) continue
+             val take = minOf(remainingDemand, info.count)
+             if (take > 0L) {
+                 demand.merge(info.itemId, take, Long::plus)
+@@ -791,6 +793,10 @@ object NetworkStorageHelper {
+         placed: MutableList<Placed>? = null,
+     ): Long {
+         val cache = cache ?: NetworkInventoryCache.existing(snapshot)
++        val registries = level.registryAccess()
++        // The moves below compare [filter] by id, one that names a variant needs the real stack.
++        val stackPred = if (parsedVariantInfo(filter) == null) stackPred
++            else { stack -> CardHandle.matchesFilter(stack, filter, registries) && (stackPred == null || stackPred(stack)) }
+         if (routeTable == null && onInsertCallback == null) {
+             // No routing, fast path, use all storages
+             return insertItemsDefault(level, snapshot, source, filter, maxCount, cache, channel, stackPred, sourceCard, placed)
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index e4925868181047636780841fa28ae930f2ba8b58..124fbcacc912964dcb96ff4d339eee4c46271a07 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -410,11 +410,11 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     /** Atomic. A request larger than one extraction can materialize fails cleanly
+      *  (everything goes back) rather than allocating without bound. Used for every
+      *  backend, the base version regroups stacks by item and strips their components. */
+-    override fun tryMoveAll(source: ItemStorageHandle, dest: ItemStorageHandle, filter: (String) -> Boolean, count: Long): Boolean {
++    override fun tryMoveAll(source: ItemStorageHandle, dest: ItemStorageHandle, filter: (ItemStack) -> Boolean, count: Long): Boolean {
+         if (count <= 0L) return true
+-        if (countItems(source, filter) < count) return false
++        if (countStacksByPredicate(source, filter) < count) return false
+ 
+-        val taken = extractItemStacksMatching(source, filter, count)
++        val taken = extractStacksByPredicate(source, filter, count)
+         if (taken.sumOf { it.count.toLong() } < count) {
+             for (s in taken) returnToSource(source, dest, s)
+             return false
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index e8ee359b8f2f906edcd9f90286cd1a0d102343ef..976ff36c8019834e1574d19cf9fec208a9b5e930 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -537,7 +537,7 @@ class NeoForgeStorageService : StorageService {
+     override fun tryMoveAll(
+         source: ItemStorageHandle,
+         dest: ItemStorageHandle,
+-        filter: (String) -> Boolean,
++        filter: (ItemStack) -> Boolean,
+         count: Long
+     ): Boolean {
+         if (count <= 0L) return true
+@@ -552,8 +552,7 @@ class NeoForgeStorageService : StorageService {
+             if (remaining <= 0L) break
+             val s = src.getStackInSlot(slot)
+             if (s.isEmpty) continue
+-            val itemId = BuiltInRegistries.ITEM.getKey(s.item)?.toString() ?: continue
+-            if (!filter(itemId)) continue
++            if (!filter(s)) continue
+             val take = minOf(remaining, s.count.toLong()).toInt()
+             val e = src.extractItem(slot, take, false)
+             if (e.isEmpty) continue

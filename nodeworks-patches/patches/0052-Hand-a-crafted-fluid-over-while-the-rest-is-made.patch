@@ -8,7 +8,7 @@ machine made beyond the recipe was only collected for items. Both now work for
 fluids too.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt b/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt
-index 52add5edf4eeecb09de8b58795e654eb33c1975e..1ac5274642ebf71930abc56f0c3e624350f3e7a0 100644
+index 2131cd5ceac228623dd95e39132a165edfb511d3..248a70cea317359833fd049bee29e376fa8d2023 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt
 @@ -271,8 +271,7 @@ internal class OutputCollector(
@@ -21,7 +21,7 @@ index 52add5edf4eeecb09de8b58795e654eb33c1975e..1ac5274642ebf71930abc56f0c3e6243
              if (want <= 0L) continue
              if (resource != null) {
                  val container = reader.getter.open(resource.type) ?: continue
-@@ -402,8 +401,11 @@ internal class OutputCollector(
+@@ -410,8 +409,11 @@ internal class OutputCollector(
      private fun drainOnce(d: Drain, now: Long, claimed: Set<BufferKey.Key>): Boolean {
          for (type in d.types.keys) {
              if (type in claimed) continue
@@ -35,7 +35,7 @@ index 52add5edf4eeecb09de8b58795e654eb33c1975e..1ac5274642ebf71930abc56f0c3e6243
              val filter = filterFor(type)
              for (readerKey in d.readers) {
                  val budget = DRAIN_MAX_PER_TYPE - (d.taken[type] ?: 0L)
-@@ -442,6 +444,25 @@ internal class OutputCollector(
+@@ -450,6 +452,25 @@ internal class OutputCollector(
          return true
      }
  

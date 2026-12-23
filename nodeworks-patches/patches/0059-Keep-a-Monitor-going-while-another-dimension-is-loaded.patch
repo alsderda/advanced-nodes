@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 22:44:49 +0100
+Subject: [PATCH] Keep a Monitor going while another dimension is loaded
+
+Monitors were remembered by their coordinates only. A chunk loaded in another
+dimension, with no Monitor at the same coordinates, made the game forget the one here,
+and it showed the same count until its chunk loaded again.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/MonitorBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/MonitorBlockEntity.kt
+index ad86961f45b337490343851dd2245add5b8ce778..a255949720a4c0241af03624ba6e04e60604f2fe 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/MonitorBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/MonitorBlockEntity.kt
+@@ -8,6 +8,7 @@ import damien.nodeworks.compat.getStringOrNull
+ import damien.nodeworks.compat.getBlockPosList
+ import damien.nodeworks.compat.putBlockPosList
+ import net.minecraft.core.BlockPos
++import net.minecraft.core.GlobalPos
+ import net.minecraft.core.HolderLookup
+ import net.minecraft.nbt.CompoundTag
+ import net.minecraft.network.protocol.Packet
+@@ -91,7 +92,7 @@ class MonitorBlockEntity(
+         if (newLevel is ServerLevel) {
+             NodeConnectionHelper.trackNode(newLevel, worldPosition)
+             NodeConnectionHelper.queueRevalidation(newLevel, worldPosition)
+-            damien.nodeworks.script.MonitorUpdateHelper.trackMonitor(worldPosition)
++            damien.nodeworks.script.MonitorUpdateHelper.trackMonitor(GlobalPos.of(newLevel.dimension(), worldPosition))
+         }
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+@@ -100,7 +101,7 @@ class MonitorBlockEntity(
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val currentLevel = level
+         if (currentLevel is ServerLevel) {
+-            damien.nodeworks.script.MonitorUpdateHelper.untrackMonitor(worldPosition)
++            damien.nodeworks.script.MonitorUpdateHelper.untrackMonitor(GlobalPos.of(currentLevel.dimension(), worldPosition))
+             NodeConnectionHelper.removeAllConnections(currentLevel, this)
+             NodeConnectionHelper.untrackNode(currentLevel, worldPosition)
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/MonitorUpdateHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/MonitorUpdateHelper.kt
+index f97128ddde559be4e7e20499ff7f26fbe7a50ec4..6fc30daa9985b140dbae0beb16259f5353d75f0f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/MonitorUpdateHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/MonitorUpdateHelper.kt
+@@ -1,7 +1,7 @@
+ package damien.nodeworks.script
+ 
+ import damien.nodeworks.block.entity.MonitorBlockEntity
+-import net.minecraft.core.BlockPos
++import net.minecraft.core.GlobalPos
+ import net.minecraft.server.level.ServerLevel
+ import java.util.concurrent.ConcurrentHashMap
+ 
+@@ -21,13 +21,13 @@ import java.util.concurrent.ConcurrentHashMap
+  */
+ object MonitorUpdateHelper {
+ 
+-    private val monitored = ConcurrentHashMap.newKeySet<BlockPos>()
++    private val monitored = ConcurrentHashMap.newKeySet<GlobalPos>()
+ 
+-    fun trackMonitor(pos: BlockPos) {
++    fun trackMonitor(pos: GlobalPos) {
+         monitored.add(pos)
+     }
+ 
+-    fun untrackMonitor(pos: BlockPos) {
++    fun untrackMonitor(pos: GlobalPos) {
+         monitored.remove(pos)
+     }
+ 
+@@ -35,16 +35,18 @@ object MonitorUpdateHelper {
+         if (tickCount % 20 != 0L) return
+         if (monitored.isEmpty()) return
+ 
+-        val toRemove = mutableListOf<BlockPos>()
++        val toRemove = mutableListOf<GlobalPos>()
+         data class Entry(val be: MonitorBlockEntity, val itemId: String)
+         val entries = mutableListOf<Entry>()
+         val orphans = mutableListOf<Entry>()
+ 
+-        for (pos in monitored) {
++        for (tracked in monitored) {
++            if (tracked.dimension() != level.dimension()) continue
++            val pos = tracked.pos()
+             if (!level.isLoaded(pos)) continue
+             val be = level.getBlockEntity(pos) as? MonitorBlockEntity
+             if (be == null) {
+-                toRemove.add(pos)
++                toRemove.add(tracked)
+                 continue
+             }
+             val itemId = be.trackedItemId ?: continue

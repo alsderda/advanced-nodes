@@ -202,10 +202,15 @@ index 6716a46a070efd4e3e2f5acc52cdf3c724a6f40e..c48f61b68d1ffcd7fc3fdab2af10b1ab
      override var blockDestroyed: Boolean = false
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
-index cc4d57c9d3acb1c3523b3a8d9d3d1ca9a0b61a13..f14b8a62f57ea83a1ce4e1c0552627f186d6cd74 100644
+index cc4d57c9d3acb1c3523b3a8d9d3d1ca9a0b61a13..b83cd0de17315b15f7837be6597a4ba33839fc72 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
-@@ -197,6 +197,9 @@ class StorageMeterBlockEntity(
+@@ -193,10 +193,13 @@ class StorageMeterBlockEntity(
+                 pendingJob = null
+                 // The CPU scan in updateCount notices the job is gone and refreshes the
+                 // count, so a duplicate submit doesn't fire off stale data.
+-                updateCount(level, tick)
++                if (!NetworkDiscovery.isCutOff(level, worldPosition)) updateCount(level, tick)
              }
          }
  

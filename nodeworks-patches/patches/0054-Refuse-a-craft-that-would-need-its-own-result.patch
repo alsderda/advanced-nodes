@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 22:41:46 +0100
+Subject: [PATCH] Refuse a craft that would need its own result
+
+With recipes for ingots from nuggets and for nuggets from ingots, and neither in
+storage, the last step of the circle counted as in storage. The craft started,
+failed at its first step with "Pulled 0 of 9", and whatever keeps an item in stock
+tried it again and again. It is now refused up front, naming what is missing.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index 697bb7ef14962b2a1b4ecc0ada13b1a12a7df4df..f7cf6fa6dde1339773e3692aef96361b638e7dd4 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -174,7 +174,8 @@ object CraftTreeBuilder {
+             itemId, damien.nodeworks.script.BufferKey.componentsHash(componentsPatch),
+         )
+         if (variantKey in visited) {
+-            return CraftTreeNode(itemId, itemName, count, "storage", "", "circular", availableFromStorage, emptyList(), componentsPatch = componentsPatch)
++            // Only what storage lacks gets here, and making it would take the item itself.
++            return CraftTreeNode(itemId, itemName, count, "missing", "", "circular", availableFromStorage, emptyList(), componentsPatch = componentsPatch)
+         }
+         visited.add(variantKey)
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
+index d900f3185c826647afd4ca1d4b92b2b78db556d4..e27cc8f095f633b1541e7dd7ee24700eb3c843e6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
+@@ -201,8 +201,6 @@ object CpuFeasibility {
+                     names.putIfAbsent(node.itemId, node.itemName)
+                     node.inStorage.toLong()
+                 }
+-                // A circular stand-in reserves nothing, so it leaves what it saw.
+-                node.source == "storage" && node.resolvedBy == "circular" -> node.inStorage.toLong()
+                 node.source == "storage" -> (node.inStorage - node.count).toLong()
+                 else -> null
+             }
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityShortfallTest.kt b/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityShortfallTest.kt
+index 7ada85422ca9959eee1c28294243767e5fe1bc02..76b07648b2e7591030cbc444e3ab6aabf4795056 100644
+--- a/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityShortfallTest.kt
++++ b/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityShortfallTest.kt
+@@ -57,11 +57,9 @@ class CpuFeasibilityShortfallTest {
+     }
+ 
+     @Test
+-    fun aCircularStandInReservesNothing() {
+-        val tree = root(
+-            node("minecraft:redstone", 8, "storage", 20, resolvedBy = "circular"),
+-            node("minecraft:redstone", 30, "missing", 20),
+-        )
+-        assertEquals(10L, CpuFeasibility.shortfalls(tree).single().count)
++    fun whatARecipeNeedsOfItsOwnOutputIsShort() {
++        // 1 ingot from 9 nuggets, which only come from an ingot.
++        val tree = root(node("minecraft:iron_ingot", 1, "missing", 0, resolvedBy = "circular"))
++        assertEquals(listOf("iron_ingot" to 1L), CpuFeasibility.shortfalls(tree).map { it.name to it.count })
+     }
+ }

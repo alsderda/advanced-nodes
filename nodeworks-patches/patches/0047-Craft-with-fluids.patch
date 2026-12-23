@@ -2555,7 +2555,7 @@ index 75db598cccb788cfbad876c3eb553afb018b4d75..46e648fb69bd21f3f9a01d348665afe3
                  }
              })
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
-index 0ed44e0356b837d59510e75ec44fa71baeb867a3..93c7420faf73de089b74aee2ed3fb7deda451604 100644
+index 0ed44e0356b837d59510e75ec44fa71baeb867a3..0e7ef5eafbc23e296a4abd6ed9c1da3c095cc5c7 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
 @@ -9,6 +9,8 @@ import damien.nodeworks.network.NodeConnectionHelper
@@ -2567,18 +2567,26 @@ index 0ed44e0356b837d59510e75ec44fa71baeb867a3..93c7420faf73de089b74aee2ed3fb7de
  import damien.nodeworks.platform.ItemInfo
  import damien.nodeworks.platform.ItemStorageHandle
  import damien.nodeworks.platform.PlatformServices
-@@ -742,7 +744,9 @@ class NetworkInventoryCache(
+@@ -651,8 +653,7 @@ class NetworkInventoryCache(
+         if (delta == 0L) return
+         try {
+             forInventory(card) { storage ->
+-                // The id stands in for the name until the next read finds the real one.
+-                storage.fluids.move(fluidId, delta, level.gameTime, { FluidInfo(fluidId, fluidId, 0L) }) { id, before, after ->
++                storage.fluids.move(fluidId, delta, level.gameTime, { FluidInfo(fluidId, PlatformServices.storage.fluidName(fluidId).string, 0L) }) { id, before, after ->
+                     fluidChanged(storage, id, before, after)
+                 }
+             }
+@@ -742,7 +743,7 @@ class NetworkInventoryCache(
          val existing = fluidEntries[id]
          val amount = ((existing?.info?.amount ?: 0L) + delta).coerceAtLeast(0L)
          val entry = existing ?: FluidSerialEntry(nextSerial++, sample)
 -        if (amount > 0L) fluidEntries[id] = entry.copy(info = entry.info.copy(name = sample.name, amount = amount))
-+        // A noted move only knows the id.
-+        val name = if (sample.name == id) entry.info.name else sample.name
-+        if (amount > 0L || entry.info.isCraftable) fluidEntries[id] = entry.copy(info = entry.info.copy(name = name, amount = amount))
++        if (amount > 0L || entry.info.isCraftable) fluidEntries[id] = entry.copy(info = entry.info.copy(name = sample.name, amount = amount))
          else if (existing != null) fluidEntries.remove(id)
          else return
          noteChange(Change(entry.serial, null, id))
-@@ -781,6 +785,10 @@ class NetworkInventoryCache(
+@@ -781,6 +782,10 @@ class NetworkInventoryCache(
              val key = BufferKey.of(stack)
              outputs.add(RecipeOutput(key, describe(key.itemId, stack.componentsPatch), source, api))
          }
@@ -2589,7 +2597,7 @@ index 0ed44e0356b837d59510e75ec44fa71baeb867a3..93c7420faf73de089b74aee2ed3fb7de
          for (crafter in network.crafters) for (set in crafter.instructionSets) {
              if (set.outputItemId.isEmpty()) continue
              val item = Identifier.tryParse(set.outputItemId)?.let { BuiltInRegistries.ITEM.getValue(it) } ?: continue
-@@ -789,7 +797,8 @@ class NetworkInventoryCache(
+@@ -789,7 +794,8 @@ class NetworkInventoryCache(
          }
          for (source in network.processingApis) for (api in source.apis) for (output in api.outputs) {
              // A chance output can't be crafted on demand, the planner skips it too.
@@ -2599,7 +2607,7 @@ index 0ed44e0356b837d59510e75ec44fa71baeb867a3..93c7420faf73de089b74aee2ed3fb7de
          }
          recipeOutputs = outputs
          recipeOutputsOf = network
-@@ -813,6 +822,8 @@ class NetworkInventoryCache(
+@@ -813,6 +819,8 @@ class NetworkInventoryCache(
              val known = now[output.key]
              if (known == null || warning < known.warning) now[output.key] = Craftable(output.template, warning)
          }
@@ -2608,7 +2616,7 @@ index 0ed44e0356b837d59510e75ec44fa71baeb867a3..93c7420faf73de089b74aee2ed3fb7de
          val before = craftables
          craftables = now
          for (key in before.keys) if (key !in now) {
-@@ -829,6 +840,27 @@ class NetworkInventoryCache(
+@@ -829,6 +837,27 @@ class NetworkInventoryCache(
          }
      }
  
@@ -2636,7 +2644,7 @@ index 0ed44e0356b837d59510e75ec44fa71baeb867a3..93c7420faf73de089b74aee2ed3fb7de
      /** Whether something on the network would run the Processing Set [apiName] if a
       *  craft asked for it: a script handler on one of the terminals, or a Processing
       *  Handler block bound to it. Resolved the way the CPU resolves it, against the
-@@ -986,6 +1018,9 @@ class NetworkInventoryCache(
+@@ -986,6 +1015,9 @@ class NetworkInventoryCache(
  
      fun getAllEntries(): Collection<SerialEntry> = entries.values
  
@@ -2744,7 +2752,7 @@ index afd6da773f417101e0dae57c6bb8c50fe8432e5b..a0ca7799070e022a0474d0b4652c5073
       *  cards win on a tie. Use this anywhere the same physical inventory
       *  shouldn't be counted/visited twice when the player has cards on
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt b/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt
-index d643fe0197e9d02fbbbc05cbca27ce664ac4bff1..52add5edf4eeecb09de8b58795e654eb33c1975e 100644
+index d643fe0197e9d02fbbbc05cbca27ce664ac4bff1..2131cd5ceac228623dd95e39132a165edfb511d3 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt
 @@ -2,6 +2,8 @@ package damien.nodeworks.script
@@ -2771,24 +2779,47 @@ index d643fe0197e9d02fbbbc05cbca27ce664ac4bff1..52add5edf4eeecb09de8b58795e654eb
 +                val total = container.extract(resource.id, want)
 +                if (total <= 0L) continue
 +                foundAny = true
-+                distribute(resource, container, OutputAllocation.allocate(total, demands), parts)
++                distribute(resource, container, OutputAllocation.allocate(total, demands), parts, demands)
 +                continue
 +            }
 +            val source = storage ?: reader.getter.getStorage() ?: continue
              storage = source
              val found = extract(source, type, want)
              val total = found.sumOf { it.count.toLong() }
-@@ -336,6 +348,18 @@ internal class OutputCollector(
+@@ -298,10 +310,7 @@ internal class OutputCollector(
+         parts: List<ProcessingJob>,
+         demands: List<OutputAllocation.Demand>,
+     ) {
+-        // Surplus goes through a live job's network when there is one, it has a buffer to
+-        // fall back on if storage is full.
+-        val router = parts.indices.firstOrNull { demands[it].mode == OutputAllocation.Mode.LIVE }?.let { parts[it] }
+-            ?: parts.first()
++        val router = surplusRouter(parts, demands)
+         val portions = ArrayList<Triple<ProcessingJob, Int, Long>>()
+         for ((i, share) in plan.shares.withIndex()) if (share.required > 0L) portions += Triple(parts[i], REQUIRED, share.required)
+         for ((i, share) in plan.shares.withIndex()) if (share.optional > 0L) portions += Triple(parts[i], OPTIONAL, share.optional)
+@@ -336,6 +345,29 @@ internal class OutputCollector(
          }
      }
  
-+    private fun distribute(resource: Resource, source: ResourceContainer, plan: OutputAllocation.Plan, parts: List<ProcessingJob>) {
++    /** Surplus goes through a live job's network when there is one, it has a buffer to
++     *  fall back on if storage is full. */
++    private fun surplusRouter(parts: List<ProcessingJob>, demands: List<OutputAllocation.Demand>): ProcessingJob =
++        parts.indices.firstOrNull { demands[it].mode == OutputAllocation.Mode.LIVE }?.let { parts[it] } ?: parts.first()
++
++    private fun distribute(
++        resource: Resource,
++        source: ResourceContainer,
++        plan: OutputAllocation.Plan,
++        parts: List<ProcessingJob>,
++        demands: List<OutputAllocation.Demand>,
++    ) {
 +        try {
 +            for ((i, share) in plan.shares.withIndex()) {
 +                if (share.required > 0L) parts[i].takeRequired(resource, share.required, source)
 +                if (share.optional > 0L) parts[i].takeOptional(resource, share.optional)
 +            }
-+            if (plan.surplus > 0L) parts.first().takeSurplus(resource, plan.surplus)
++            if (plan.surplus > 0L) surplusRouter(parts, demands).takeSurplus(resource, plan.surplus)
 +        } finally {
 +            for (job in parts) job.saveProgress()
 +        }
@@ -2797,7 +2828,7 @@ index d643fe0197e9d02fbbbc05cbca27ce664ac4bff1..52add5edf4eeecb09de8b58795e654eb
      /** Drop drains past their lifetime or whose CPU is gone. */
      private fun expireDrains(now: Long) {
          for (d in drains.filter { now - it.since >= DRAIN_MAX_TICKS || it.router.cpuRemoved }) endDrain(d)
-@@ -378,6 +402,8 @@ internal class OutputCollector(
+@@ -378,6 +410,8 @@ internal class OutputCollector(
      private fun drainOnce(d: Drain, now: Long, claimed: Set<BufferKey.Key>): Boolean {
          for (type in d.types.keys) {
              if (type in claimed) continue

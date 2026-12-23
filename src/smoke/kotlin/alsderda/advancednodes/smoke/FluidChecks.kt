@@ -226,6 +226,13 @@ internal object FluidChecks {
         set(TransferMode.STOCK, rule("\$fluid:minecraft:water", 2000))
         net.runUntil(10) { tank.count(WATER) == 2000 }
         check("and sees at once what the card took", counted() == 4000L) { counted() }
+        fun lavaName() = cache.getAllFluidEntries().firstOrNull { it.info.fluidId == "minecraft:lava" }?.info?.name
+        tank.empty()
+        tank.put(0, LAVA, 1000)
+        set(TransferMode.EXTRACT, rule("\$fluid:minecraft:lava"))
+        check("a fluid new to the network has its name right away", net.runUntil(20) { lavaName() != null } && lavaName() == "Lava") { lavaName() }
+        net.run(60)
+        check("and keeps it", lavaName() == "Lava") { lavaName() }
 
         // A block with items and one with fluids, on one card's list.
         SmokeScenarios.place(level, net.storagePos, Blocks.BARREL.defaultBlockState())
