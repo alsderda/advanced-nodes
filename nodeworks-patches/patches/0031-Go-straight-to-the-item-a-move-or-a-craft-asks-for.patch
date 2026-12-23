@@ -77,19 +77,27 @@ index f92244ee7efc9c895a09d4ded3432201de20fbec..98f1b64cd3d90f0943dcc60891c6f50a
                              (pass == 1 || stack.componentsPatch.size() == 0) &&
                              BuiltInRegistries.ITEM.getKey(stack.item)?.toString()
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
-index 422fee788e9a074be25a494a7224ed8375ae9016..0753a0989480a75668f4a23b83c401583dd5e0ee 100644
+index 422fee788e9a074be25a494a7224ed8375ae9016..1fb3ebe44d00f4fee6e9858237f8f62325ea0d95 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
-@@ -409,6 +409,26 @@ object Ae2Storage {
+@@ -409,6 +409,34 @@ object Ae2Storage {
          return out
      }
  
-+    /** The variants of [item] that pass [filter], one stack of each with how many there are. A
-+     *  list of its own, so the caller may move them. */
-+    fun stacksOfItem(h: Ae2ItemStorageHandle, item: Item, filter: (ItemStack) -> Boolean): List<Pair<ItemStack, Long>> {
-+        val out = ArrayList<Pair<ItemStack, Long>>(1)
-+        forEachKeyOf(h, item) { key, count -> if (filter(key.readOnlyStack)) out += key.toStack(1) to count }
-+        return out
++    /** Copy the keys before moving anything since extraction can change the index. */
++    fun forEachStackOfItemFrom(
++        h: Ae2ItemStorageHandle, item: Item, filter: (ItemStack) -> Boolean,
++        from: Any?, skipFrom: Boolean, visit: (ItemStack, Long) -> Boolean,
++    ): Any? {
++        val keys = ArrayList<Pair<AEItemKey, Long>>(1)
++        forEachKeyOf(h, item) { key, count -> if (filter(key.readOnlyStack)) keys += key to count }
++        val previous = if (from == null) -1 else keys.indexOfFirst { it.first == from }
++        val start = if (previous < 0) 0 else if (skipFrom) previous + 1 else previous
++        for (i in keys.indices) {
++            val (key, count) = keys[(start + i) % keys.size]
++            if (!visit(key.toStack(1), count)) return key
++        }
++        return null
 +    }
 +
 +    fun extractStacksOfItem(h: Ae2ItemStorageHandle, item: Item, filter: (ItemStack) -> Boolean, maxCount: Long): List<ItemStack> {
@@ -107,7 +115,7 @@ index 422fee788e9a074be25a494a7224ed8375ae9016..0753a0989480a75668f4a23b83c40158
      fun countStacksByPredicate(h: Ae2ItemStorageHandle, filter: (ItemStack) -> Boolean): Long {
          var total = 0L
          forEachItemKey(h) { key, n -> if (filter(key.readOnlyStack)) total += n }
-@@ -425,11 +445,14 @@ object Ae2Storage {
+@@ -425,11 +453,14 @@ object Ae2Storage {
      }.orElse(null)
  
      /** Each variant of [item] with its count, through the counter's per-item index. */
@@ -124,7 +132,7 @@ index 422fee788e9a074be25a494a7224ed8375ae9016..0753a0989480a75668f4a23b83c40158
              return
          }
          for (entry in snapshot(h.me, h.grid).findFuzzy(probe, FuzzyMode.IGNORE_ALL)) {
-@@ -437,7 +460,7 @@ object Ae2Storage {
+@@ -437,7 +468,7 @@ object Ae2Storage {
              if (key.item !== item) continue
              // For an item with one variant AE2 looks the count up again on every read.
              val count = entry.longValue
@@ -134,7 +142,7 @@ index 422fee788e9a074be25a494a7224ed8375ae9016..0753a0989480a75668f4a23b83c40158
      }
  
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
-index addbd8211ffc5f7f031fcb76495faeb2b7fb5612..2c76404236ef409cd8ed179407eab5007db26049 100644
+index addbd8211ffc5f7f031fcb76495faeb2b7fb5612..27435ab7df2817ce235375149f003bce9c629236 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
 @@ -121,6 +121,11 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
@@ -157,18 +165,20 @@ index addbd8211ffc5f7f031fcb76495faeb2b7fb5612..2c76404236ef409cd8ed179407eab500
      ): Long {
          var remaining = maxCount
          var moved = 0L
-@@ -268,6 +274,10 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+@@ -268,6 +274,12 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
              }
              remaining > 0L && !MoveDeadline.expired()
          }
 +        if (item != null) {
-+            for ((template, available) in Ae2Storage.stacksOfItem(s, item, filter)) if (!step(template, available)) break
++            val stopped = Ae2Storage.forEachStackOfItemFrom(s, item, filter, cursor?.key, cursor?.keyDone ?: false, step)
++            cursor?.key = stopped
++            cursor?.keyDone = remaining > 0L
 +            return moved
 +        }
          val accepted = base.acceptedTypes(dest)
          if (accepted == null) {
              // Resuming where the last call stopped means every type gets its turn, even when
-@@ -296,15 +306,16 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+@@ -296,15 +308,16 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
          maxCount: Long,
          cursor: ScanCursor?,
          accept: ((ItemStack) -> Boolean)?,

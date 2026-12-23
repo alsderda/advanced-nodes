@@ -250,7 +250,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
                 if (result.reason == CraftingHelper.ALL_CPUS_BUSY) {
                     // Nothing is wrong, others are first.
                     status.state = StockState.WAITING
-                    status.wait.start(now)
+                    status.wait.start(level, snapshot, now)
                 } else {
                     val known = status.problem?.takeIf { status.reason == result.reason }
                     fail(status, now, known ?: CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf))

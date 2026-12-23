@@ -6,6 +6,7 @@ import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.craft.CraftOrder
+import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.registry.AnItems
@@ -315,6 +316,14 @@ internal object TransferChecks {
         SmokeScenarios.place(net.level, cpu, ModBlocks.CRAFTING_CORE.defaultBlockState())
         net.run(40)
         check("there are two CPUs", NetworkDiscovery.discoverNetwork(net.level, net.nodePos).cpus.size == 2)
+        val both = NetworkDiscovery.discoverNetwork(net.level, net.nodePos)
+        val original = both.copy(cpus = both.cpus.filterNot { it.pos == cpu })
+        val wait = CpuWait()
+        val now = net.level.gameTime
+        wait.start(net.level, original, now)
+        check("an unchanged rejected CPU does not trigger a new plan", wait.mustWait(net.level, original, now + 1))
+        check("a newly connected CPU gets a chance immediately", !wait.mustWait(net.level, both, now + 1))
+        check("a changed recipe gets another chance within two seconds", !wait.mustWait(net.level, original, now + 40))
         for (mode in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
             reset(16)
             net.storage.setItem(1, ItemStack.EMPTY)

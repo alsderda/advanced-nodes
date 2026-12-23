@@ -401,7 +401,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 if (result.reason == CraftingHelper.ALL_CPUS_BUSY) {
                     // Nothing is wrong, others are first.
                     order.problem = reason
-                    order.wait.start(now)
+                    order.wait.start(run.level, run.network, now)
                 } else fail(order, now, reason)
             }
         }

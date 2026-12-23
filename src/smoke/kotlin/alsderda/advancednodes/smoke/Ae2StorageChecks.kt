@@ -15,6 +15,9 @@ import appeng.api.stacks.AEItemKey
 import appeng.blockentity.storage.DriveBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.platform.MoveDeadline
+import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.platform.ScanCursor
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import net.minecraft.core.BlockPos
@@ -53,6 +56,21 @@ internal object Ae2StorageChecks {
         me()!!.insert(log, 16, Actionable.MODULATE, source)
         me()!!.insert(AEItemKey.of(Items.STONE), 64, Actionable.MODULATE, source)
         net.run(40)
+
+        val storage = PlatformServices.storage
+        val from = storage.getItemStorage(level, node.above(), Direction.DOWN)!!
+        val to = storage.getItemStorage(level, net.targetPos, Direction.DOWN)!!
+        val cursor = ScanCursor()
+        // A full barrel and an expired deadline give each move exactly one rejected variant.
+        for (i in 0 until net.target.containerSize) net.target.setItem(i, ItemStack(Items.DIRT, 64))
+        fun tryOne() = MoveDeadline.within(0L) {
+            storage.moveItems(from, to, { true }, 1L, cursor, item = LOG)
+            cursor.key
+        }
+        val first = tryOne()
+        val second = tryOne()
+        check("ae2 storage: timed moves resume after a rejected variant", setOf(first, second) == setOf(log, named))
+        net.target.clearContent()
 
         fun card(item: Item, amount: Int, craft: CraftMode) = TransferChecks.card(
             TransferSettings(TransferMode.STOCK, craft, interval = 1, entries = listOf(TransferSettings.Entry(ItemStackTemplate(item), amount))),

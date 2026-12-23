@@ -18,9 +18,8 @@ object StockRules {
     /** Wait after loading before the first order, for the rest of the network to load. */
     const val SETTLE_TICKS = 40L
 
-    /** How long an order for which only busy CPUs are big enough waits for just those. After that
-     *  it is planned anew, since its ingredients or the CPUs may have changed. */
-    const val BUSY_TICKS = 600L
+    /** Ingredients can change the required space even when no CPU changes. */
+    const val BUSY_TICKS = 40L
 
     /** Wait after the numbers of a group were changed: they are sent with every key typed, and
      *  half a number shouldn't be ordered. */

@@ -1,29 +1,49 @@
 package alsderda.advancednodes.craft
 
 import alsderda.advancednodes.stock.StockRules
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.script.CraftingHelper
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 
-/** An order that waits for a free CPU. Seeing that none is free is much cheaper than planning the order. */
+/** Remember the free space that was insufficient, never a fixed list of CPUs to wait for. */
 class CpuWait {
-    private var cpus: List<BlockPos> = emptyList()
+    private data class Space(val count: Long, val types: Int)
+    private var rejected: Map<BlockPos, Space>? = null
     private var until = 0L
 
-    /** After an order that failed since all CPUs big enough for it were busy. */
-    fun start(now: Long) {
-        cpus = CraftingHelper.lastBusyFittingCpus
+    fun start(level: ServerLevel, network: NetworkSnapshot, now: Long) {
+        rejected = buildMap {
+            forEachIdle(level, network) { cpu ->
+                put(cpu.blockPos, Space(cpu.bufferCapacity - cpu.bufferUsed, cpu.bufferTypesCapacity - cpu.bufferTypesUsed))
+            }
+        }
         until = now + StockRules.BUSY_TICKS
     }
 
     fun end() {
-        cpus = emptyList()
+        rejected = null
     }
 
-    /** Whether the order can't start now. */
     fun mustWait(level: ServerLevel, network: NetworkSnapshot, now: Long): Boolean {
-        if (cpus.isNotEmpty() && now < until && !CraftingHelper.anyIdle(level, network, cpus)) return true
+        val previous = rejected
+        if (previous != null && now < until) {
+            forEachIdle(level, network) { cpu ->
+                val space = previous[cpu.blockPos] ?: return false
+                if (cpu.bufferCapacity - cpu.bufferUsed > space.count ||
+                    cpu.bufferTypesCapacity - cpu.bufferTypesUsed > space.types) return false
+            }
+            return true
+        }
         return CraftingHelper.cpuAvailability(level, network) == CraftingHelper.CpuAvailability.ALL_BUSY
+    }
+
+    private inline fun forEachIdle(level: ServerLevel, network: NetworkSnapshot, visit: (CraftingCoreBlockEntity) -> Unit) {
+        for (info in network.cpus) {
+            if (!level.isLoaded(info.pos) || !level.shouldTickBlocksAt(info.pos)) continue
+            val cpu = level.getBlockEntity(info.pos) as? CraftingCoreBlockEntity ?: continue
+            if (cpu.isFormed && cpu.scheduler.isIdle && !cpu.isCrafting) visit(cpu)
+        }
     }
 }
