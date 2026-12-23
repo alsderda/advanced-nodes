@@ -7,8 +7,12 @@ import alsderda.advancednodes.card.TransferType
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.card.StorageCard
+import damien.nodeworks.card.TransferCard
+import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.script.NetworkInventoryCache
+import damien.nodeworks.script.NetworkStorageHelper
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -96,6 +100,55 @@ internal object FluidChecks {
             TransferSettings.CODEC.parse(ops, TransferSettings.CODEC.encodeStart(ops, settings).getOrThrow()).getOrThrow() == settings)
     }
 
+    fun storageCard(vararg rules: String, deny: Boolean = false) = ItemStack(ModItems.STORAGE_CARD).also {
+        StorageCard.setFilterRules(it, rules.toList())
+        if (deny) StorageCard.setFilterMode(it, StorageCard.Companion.FilterMode.DENY)
+    }
+
+    /** What the rules of a Storage Card keep out, whichever way a fluid comes. [stored] and
+     *  [other] are the network's tanks, [firstNode] holds the cards of both. */
+    private fun TestTanks.cardRules(
+        net: LiveNetwork, stored: FluidStacksResourceHandler, other: FluidStacksResourceHandler, tank: FluidStacksResourceHandler,
+        firstNode: NodeBlockEntity, set: (TransferMode, Array<out TransferSettings.Entry>, Boolean, Set<TransferType>) -> Unit,
+    ) {
+        fun state() = "water ${stored.count(WATER)}, ${other.count(WATER)} and ${tank.count(WATER)} left, lava ${stored.count(LAVA)}, ${other.count(LAVA)} and ${tank.count(LAVA)} left"
+        fun start(first: ItemStack, second: ItemStack) {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            firstNode.setStack(Direction.UP, 0, first)
+            firstNode.setStack(Direction.DOWN, 0, second)
+            listOf(stored, other, tank).forEach { it.empty() }
+            net.run(25)
+            tank.put(0, WATER, 5000)
+            tank.put(1, LAVA, 5000)
+        }
+        fun extract(roundRobin: Boolean) = set(TransferMode.EXTRACT, arrayOf(rule("\$fluid:*")), roundRobin, ALL)
+        for (roundRobin in listOf(false, true)) {
+            val how = if (roundRobin) "round-robin" else "extract"
+            start(storageCard("\$fluid:minecraft:lava"), storageCard("\$fluid:minecraft:lava", deny = true))
+            extract(roundRobin)
+            net.run(40)
+            check("$how puts each fluid where the Storage Cards' rules want it", stored.count(LAVA) == 5000 && other.count(WATER) == 5000 && stored.count(WATER) == 0 && other.count(LAVA) == 0, ::state)
+            start(storageCard("minecraft:cobblestone"), storageCard("\$fluid:minecraft:lava"))
+            extract(roundRobin)
+            net.run(40)
+            check("$how leaves a fluid no Storage Card wants", tank.count(WATER) == 5000 && other.count(LAVA) == 5000 && stored.count(LAVA) == 0, ::state)
+        }
+
+        start(storageCard("\$fluid:minecraft:lava"), storageCard("minecraft:cobblestone"))
+        net.node.setStack(Direction.UP, 0, ItemStack(ModItems.TRANSFER_CARD).also { TransferCard.setFilterRules(it, listOf("\$fluid:*")) })
+        net.run(60)
+        check("a plain Transfer Card follows the rules too", stored.count(LAVA) == 5000 && tank.count(WATER) == 5000 && other.count(LAVA) == 0, ::state)
+
+        start(storageCard("\$fluid:minecraft:lava"), storageCard("minecraft:cobblestone"))
+        val network = NetworkDiscovery.discoverNetwork(net.level, net.nodePos)
+        fun insert(fluid: String, giveBack: Boolean = false) = NetworkStorageHelper.insertFluidAcrossNetwork(net.level, network, fluid, 1000, giveBack = giveBack)
+        check("scripts and terminals follow the rules", insert("minecraft:water") == 0L && insert("minecraft:lava") == 1000L &&
+            !NetworkStorageHelper.tryInsertFluidAcrossNetwork(net.level, network, "minecraft:water", 1000) && stored.count(LAVA) == 1000, ::state)
+        check("what was just taken out can always go back", insert("minecraft:water", giveBack = true) == 1000L && stored.count(WATER) + other.count(WATER) == 1000, ::state)
+        start(ItemStack(ModItems.STORAGE_CARD), ItemStack(ModItems.STORAGE_CARD))
+        tank.empty()
+    }
+
     private fun TestTanks.moves(net: LiveNetwork) {
         val level = net.level
         val stored = place(level, net.storagePos)
@@ -158,6 +211,7 @@ internal object FluidChecks {
         set(TransferMode.EXTRACT, rule("\$fluid:minecraft:water"), roundRobin = true)
         net.runUntil(40) { tank.count(WATER) == 0 }
         check("round-robin spreads a fluid over the Storage Cards", stored.count(WATER) == 4000 && other.count(WATER) == 4000) { "${stored.count(WATER)} and ${other.count(WATER)}" }
+        cardRules(net, stored, other, tank, firstNode) { mode, entries, roundRobin, types -> set(mode, *entries, roundRobin = roundRobin, types = types) }
         firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         level.removeBlock(second, false)
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)

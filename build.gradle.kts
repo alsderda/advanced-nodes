@@ -169,6 +169,7 @@ tasks.processResources {
     val props = mapOf(
         "version" to project.version,
         "nodeworks_version" to providers.gradleProperty("nodeworks_version").get(),
+        "neoforge_version" to providers.gradleProperty("neoforge_version").get(),
     )
     inputs.properties(props)
     filesMatching("META-INF/neoforge.mods.toml") {

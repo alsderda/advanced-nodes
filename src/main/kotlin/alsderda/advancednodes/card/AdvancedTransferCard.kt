@@ -415,6 +415,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             if (!settings.roundRobin) {
                 for (to in run.cards) {
                     if (run.fluidLeft <= 0L || MoveDeadline.expired()) return
+                    if (!NetworkStorageHelper.acceptsFluid(to.card, fluid.fluidId)) continue
                     moveFluid(run, tank, to.tank ?: continue, fluid.fluidId, run.fluidLeft, to.card, intoNetwork = true)
                 }
                 continue
@@ -425,7 +426,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 if (run.fluidLeft <= 0L || MoveDeadline.expired()) return
                 val to = run.cards[nextTank.mod(run.cards.size)]
                 nextTank = (nextTank + 1).mod(run.cards.size)
-                val moved = to.tank?.let { moveFluid(run, tank, it, fluid.fluidId, minOf(run.fluidLeft, FluidRules.BUCKET.toLong()), to.card, intoNetwork = true) } ?: 0L
+                val moved = to.tank?.takeIf { NetworkStorageHelper.acceptsFluid(to.card, fluid.fluidId) }?.let { moveFluid(run, tank, it, fluid.fluidId, minOf(run.fluidLeft, FluidRules.BUCKET.toLong()), to.card, intoNetwork = true) } ?: 0L
                 refused = if (moved > 0L) 0 else refused + 1
             }
         }

@@ -268,6 +268,14 @@ internal object Ae2AntennaChecks {
         check("ae2: the fluid is listed", grid.stored(lava) == 1000L) { grid.stored(lava) }
         check("ae2: the fluid comes out", grid.extract(lava, 1000, Actionable.SIMULATE) == 1000L && grid.stored(lava) == 1000L &&
             grid.extract(lava, 1000) == 1000L && net.level.getBlockState(tank).block === Blocks.CAULDRON)
+        node.setStack(Direction.DOWN, 0, FluidChecks.storageCard("\$fluid:minecraft:water"))
+        net.run(2)
+        check("ae2: a Storage Card's rules keep a fluid out", grid.insert(lava, 1000, Actionable.SIMULATE) == 0L && grid.insert(lava, 1000) == 0L &&
+            net.level.getBlockState(tank).block === Blocks.CAULDRON)
+        node.setStack(Direction.DOWN, 1, FluidChecks.storageCard("\$fluid:minecraft:lava"))
+        net.run(2)
+        check("ae2: a second card on the block can still let it in", grid.insert(lava, 1000, Actionable.SIMULATE) == 1000L && grid.insert(lava, 1000) == 1000L)
+        node.setStack(Direction.DOWN, 1, ItemStack.EMPTY)
         node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         net.level.removeBlock(tank, false)
     }

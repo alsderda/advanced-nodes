@@ -110,7 +110,10 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         val cache = NetworkInventoryCache.existing(network)
         val mes = ArrayList<Triple<CardSnapshot, Ae2FluidStorageHandle, Long>>()
         val tanks = ArrayList<Pair<CardSnapshot, ResourceHandler<FluidResource>>>()
-        for (card in NetworkStorageHelper.getDedupedStorageCards(network)) {
+        // Filtered first: of two cards on one block, only one may let the fluid in.
+        val cards = NetworkStorageHelper.getStorageCards(network).filter { NetworkStorageHelper.acceptsFluid(it, id) }
+            .distinctBy { (it.capability as? StorageSideCapability)?.adjacentPos }
+        for (card in cards) {
             val me = NetworkStorageHelper.getFluidStorage(level, card) as? Ae2FluidStorageHandle
             if (me != null) mes += Triple(card, me, storage.simulateInsertFluid(me, id, amount))
             else tank(level, card)?.let { tanks += card to it }
