@@ -48,7 +48,7 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
     private var craftablesAt = Long.MIN_VALUE
 
     private fun craftables(): Set<AEKey> {
-        val (level, network) = grid.network(20) ?: return emptySet()
+        val (level, network) = grid.network() ?: return emptySet()
         if (craftablesAt == Long.MIN_VALUE || level.gameTime - craftablesAt !in 0L..<20L) {
             craftables = Craftables.on(level, network).mapNotNullTo(LinkedHashSet()) { AEItemKey.of(it) }
             craftablesAt = level.gameTime
@@ -69,7 +69,7 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
         val output = GenericStack(what, amount)
         val used = KeyCounter()
         val missing = KeyCounter()
-        val network = if (source == null || grid.reaches(source)) grid.network() else null
+        val network = if (source == null) grid.network() else grid.network(source)
         if (network == null || what !is AEItemKey || amount !in 1..Int.MAX_VALUE || !isCraftable(what)) {
             missing.add(what, amount)
             return Plan(output, used, missing)
@@ -101,11 +101,11 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
     ): ICraftingSubmitResult {
         val what = (job as? Plan)?.finalOutput()?.what() as? AEItemKey ?: return Refused(CraftingSubmitErrorCode.INCOMPLETE_PLAN)
         if (job.simulation()) return Refused(CraftingSubmitErrorCode.INCOMPLETE_PLAN)
-        val (level, network) = (if (grid.reaches(source)) grid.network() else null) ?: return Refused(CraftingSubmitErrorCode.CPU_OFFLINE)
+        val (level, network) = grid.network(source) ?: return Refused(CraftingSubmitErrorCode.CPU_OFFLINE)
         val amount = job.finalOutput().amount()
         val result = CraftingHelper.craft(
             what.id.toString(), amount.toInt(), level, network,
-            cache = NetworkInventoryCache.existing(network.networkId),
+            cache = NetworkInventoryCache.existing(network),
             submitterUuid = source.player().map { it.uuid }.orElse(null),
             omitDeliver = requester != null,
             componentsPatch = what.patch,

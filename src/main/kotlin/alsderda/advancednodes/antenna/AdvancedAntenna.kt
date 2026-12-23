@@ -7,6 +7,7 @@ import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSnapshot
+import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.screen.BroadcastAntennaOpenData
@@ -27,18 +28,25 @@ import net.minecraft.world.level.block.state.BlockState
 object AdvancedAntenna {
     fun isAdvanced(antenna: BroadcastAntennaBlockEntity): Boolean = AnBlocks.isAdvancedAntenna(antenna.blockState.block)
 
-    /** The network next to [antenna], as it was at most [maxAgeTicks] ago. Null without one that has a controller. */
-    fun network(antenna: BroadcastAntennaBlockEntity, maxAgeTicks: Long = 0): Pair<ServerLevel, NetworkSnapshot>? {
+    /** The network next to [antenna]. Null without one that has a controller. */
+    fun network(antenna: BroadcastAntennaBlockEntity): Pair<ServerLevel, NetworkSnapshot>? {
         val level = antenna.level as? ServerLevel ?: return null
         if (antenna.isRemoved) return null
         for (side in Direction.entries) {
             val pos = antenna.blockPos.relative(side)
             if (!level.isLoaded(pos) || level.getBlockEntity(pos) !is Connectable) continue
-            val network = NetworkDiscovery.discoverNetwork(level, pos, maxAgeTicks)
+            val network = NetworkDiscovery.discoverNetwork(level, pos)
             if (network.hasController) return level to network
         }
         return null
     }
+
+    /** What the [network] found next to [antenna] has in storage. */
+    fun inventory(antenna: BroadcastAntennaBlockEntity, level: ServerLevel, network: NetworkSnapshot): NetworkInventoryCache? =
+        NetworkInventoryCache.existing(network)?.takeIf { it.touch() }
+            ?: Direction.entries.map(antenna.blockPos::relative)
+                .firstOrNull { level.isLoaded(it) && (level.getBlockEntity(it) as? Connectable)?.networkId == network.networkId }
+                ?.let { NetworkInventoryCache.getOrCreate(level, it) }
 
     /** The rule of Nodeworks' own handheld terminal, range upgrades included. */
     fun reaches(antenna: BroadcastAntennaBlockEntity, player: Player): Boolean {

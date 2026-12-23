@@ -5,7 +5,6 @@ import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.craft.Problem
-import alsderda.advancednodes.node.distinctStorages
 import alsderda.advancednodes.registry.AnBlockEntities
 import damien.nodeworks.compat.getBlockPosList
 import damien.nodeworks.compat.getStringOrNull
@@ -19,11 +18,13 @@ import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.render.NodeConnectionRenderer
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.cpu.CraftPlan
 import damien.nodeworks.screen.InventoryTerminalMenu
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.HolderLookup
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.game.ClientGamePacketListener
@@ -57,7 +58,7 @@ enum class StockState {
  * The Stock Manager: keeps the items of its groups in the network's storage by ordering
  * crafts, a batch at a time, with no more than [StockSettings.maxCpus] running at once.
  *
- * It counts storage for all its items at once, once a round, and again right before it orders.
+ * It reads what is stored from the network's inventory cache, which knows of a craft's result as soon as it is delivered.
  * Running orders are read from the plans on the network's CPUs, which are saved with them
  * and name the block that ordered them. So nothing is ordered twice after a reload.
  */
@@ -75,7 +76,11 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         internal val wait = CpuWait()
     }
 
-    private class Entry(val group: StockGroup, val item: ItemStackTemplate, val status: Status, val count: StockCounts.Count)
+    private class Entry(val group: StockGroup, val item: ItemStackTemplate, val status: Status) {
+        private val id = BuiltInRegistries.ITEM.getKey(item.item().value()).toString()
+
+        fun stored(cache: NetworkInventoryCache): Long = cache.variantCount(ChannelFilter.All, id, item.components())
+    }
 
     var settings = StockSettings()
         private set
@@ -89,8 +94,6 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
     private val statuses = HashMap<ItemStackTemplate, Status>()
     /** The items of the groups that are on, null after a change of [settings]. */
     private var round: List<Entry>? = null
-    private var counts = StockCounts()
-    private var countedAt = -1L
     /** How many items this round has looked at, starting from [first]. */
     private var next = 0
     private var first = 0
@@ -134,9 +137,8 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
     }
 
     private fun entries(): List<Entry> = round ?: run {
-        counts = StockCounts()
         settings.groups.filter { it.enabled }
-            .flatMap { group -> group.items.map { Entry(group, it, statuses.getOrPut(it) { Status() }, counts.of(it)) } }
+            .flatMap { group -> group.items.map { Entry(group, it, statuses.getOrPut(it) { Status() }) } }
             .also { round = it }
     }
 
@@ -159,7 +161,8 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         val entries = entries()
         val starts = next == 0 || next >= entries.size
         if (starts && now < nextRoundAt) return
-        val snapshot = NetworkDiscovery.discoverNetwork(level, worldPosition, StockRules.ROUND_TICKS)
+        val snapshot = NetworkDiscovery.discoverNetwork(level, worldPosition)
+        if (snapshot.isCutOff) return
         val plans = plans(level, snapshot)
         running = count(level, plans)
         if (starts) {
@@ -167,22 +170,17 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             next = 0
             if (entries.isEmpty()) return
             first = lastOrder + 1
-            countStorage(level, snapshot, now)
         }
+        val cache = NetworkInventoryCache.getOrCreate(level, worldPosition)
         var orders = 0
         val end = minOf(entries.size, next + StockRules.ITEMS_PER_TICK)
         while (next < end && orders < StockRules.ORDERS_PER_TICK) {
             val at = (first + next++) % entries.size
-            if (look(level, snapshot, entries[at], plans, now)) {
+            if (look(level, snapshot, cache, entries[at], plans, now)) {
                 lastOrder = at
                 orders++
             }
         }
-    }
-
-    private fun countStorage(level: ServerLevel, snapshot: NetworkSnapshot, now: Long) {
-        counts.refresh(distinctStorages(level, snapshot).map { it.second })
-        countedAt = now
     }
 
     private fun plans(level: ServerLevel, snapshot: NetworkSnapshot) = CraftOrder.plansOf(level, snapshot, worldPosition)
@@ -193,11 +191,11 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         plans.size + statuses.values.count { s -> s.job?.let { job -> !job.isComplete && !job.isLost(level) && plans.none { it === job.plan } } == true }
 
     /** Looks after one item. True when it tried to order it. */
-    private fun look(level: ServerLevel, snapshot: NetworkSnapshot, entry: Entry, plans: List<CraftPlan>, now: Long): Boolean {
+    private fun look(level: ServerLevel, snapshot: NetworkSnapshot, cache: NetworkInventoryCache, entry: Entry, plans: List<CraftPlan>, now: Long): Boolean {
         val group = entry.group
         val item = entry.item
         val status = entry.status
-        status.stored = entry.count.stored
+        status.stored = entry.stored(cache)
         status.job?.let { job ->
             if (!job.isComplete && !job.isLost(level)) {
                 status.state = StockState.CRAFTING
@@ -226,24 +224,23 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             return false
         }
         if (waited && !Craftables.has(level, snapshot, item)) return fail(status, now, CraftProblems.NO_RECIPE)
-        // What a craft delivered since the round began must not be ordered again.
-        if (countedAt != now) {
-            countStorage(level, snapshot, now)
-            status.stored = entry.count.stored
-            if (isStocked(status, group)) return false
-        }
         // [plans] can be from a slightly older look at the network than the order will use.
         if (plans(level, NetworkDiscovery.discoverNetwork(level, worldPosition)).any { CraftOrder.isFor(it, item) }) {
             status.state = StockState.CRAFTING
             return false
         }
         status.wait.end()
-        when (val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), group.batch, ChannelFilter.All)) {
+        val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), group.batch, ChannelFilter.All) {
+            status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.create(), ChannelFilter.All)
+            StockRules.order(status.stored, group.stock, group.batch)
+        }
+        when (result) {
             is BlockCraftSubmitter.Result.Submitted -> {
                 status.job = CraftOrder(level, item, result)
                 status.state = StockState.CRAFTING
                 running++
             }
+            BlockCraftSubmitter.Result.NotNeeded -> isStocked(status, group)
             BlockCraftSubmitter.Result.NoNetwork -> fail(status, now, CraftProblems.NO_CONTROLLER)
             BlockCraftSubmitter.Result.NoCpu -> fail(status, now, CraftProblems.NO_CPU)
             is BlockCraftSubmitter.Result.Failed ->
@@ -253,7 +250,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
                     status.wait.start(level, snapshot, now)
                 } else {
                     val known = status.problem?.takeIf { status.reason == result.reason }
-                    fail(status, now, known ?: CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf))
+                    fail(status, now, known ?: CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf), result.isMissingIngredients)
                     status.reason = result.reason
                 }
         }
@@ -268,12 +265,12 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         return true
     }
 
-    private fun fail(status: Status, now: Long, reason: Problem): Boolean {
-        status.failures++
+    private fun fail(status: Status, now: Long, reason: Problem, onlyMissing: Boolean = false): Boolean {
+        if (!onlyMissing) status.failures++
         status.state = StockState.PROBLEM
         status.problem = reason
         status.reason = null
-        status.retryAt = now + TransferRules.retryDelay(status.failures)
+        status.retryAt = now + if (onlyMissing) TransferRules.MISSING_RETRY_TICKS else TransferRules.retryDelay(status.failures)
         return false
     }
 

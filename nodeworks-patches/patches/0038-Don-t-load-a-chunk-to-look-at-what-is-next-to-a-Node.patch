@@ -1,0 +1,19 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 11:52:44 +0100
+Subject: [PATCH] Don't load a chunk to look at what is next to a Node
+
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index 61b62bf02879a9facd0ef2196472754ca1026f64..7536a530eced2d3f4ff051cb18e6f3a1e33f4d77 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -212,6 +212,8 @@ open class NodeBlockEntity(
+     fun faceRole(side: Direction): FaceRole {
+         val lvl = level ?: return FaceRole.FREE
+         val neighborPos = worldPosition.relative(side)
++        // Looking would load the chunk. A pipe there is noticed once it loads.
++        if (!lvl.isLoaded(neighborPos)) return FaceRole.DEVICE
+         val neighborBe = lvl.getBlockEntity(neighborPos)
+         val neighborConnectable = neighborBe as? damien.nodeworks.network.Connectable
+         // Wrench force-block on either side demotes the face out of PIPE so

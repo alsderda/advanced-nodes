@@ -48,7 +48,7 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
     internal fun openData(level: ServerLevel, runtime: CraftingCardRuntime, stack: ItemStack): CraftingCardOpenData {
         val settings = CraftingCardSettings.of(stack)
         val handler = runtime.handler
-        val snapshot = handler.network(0L)
+        val snapshot = handler.network()
             ?: return CraftingCardOpenData(settings, advanced, emptyList(), emptyList(), runtime.problem())
         val tagByName = NetworkTags.tagByName(level, snapshot)
         // The packet holds a limited number, the chosen ones must be among them.

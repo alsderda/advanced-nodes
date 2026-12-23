@@ -9,10 +9,10 @@ plan took, and a craft that can't start pays for it on every retry. The slots ar
 once per plan. AE2 storage has an index by item and is still asked per item.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
-index 7d868a2e130b075b2906e0e9f739ad7e55812403..1478477120fdb2c1871f9d5b61cbe40120ea9c0b 100644
+index c1257490d8d07c14bdc1adc93b7955a3cb2434df..7c332001138021d071e6e215e30cca2ea339c9e9 100644
 --- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
-@@ -351,6 +351,11 @@ interface StorageService {
+@@ -332,6 +332,11 @@ interface StorageService {
          for (info in findAllItemInfo(storage) { it == id }) visit(info.componentsPatch, info.count)
      }
  
@@ -177,24 +177,24 @@ index ea3e15fcbd5d6792a8b3a7e45639a04b6d08cdfe..9e7e8a3bf17f3b637dd8a62b31c278db
  
      /** Pick a candidate item id for a slot. Prefers [preferred] when it has enough
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
-index 13f27ba39156a84a29c5a37e7e8ed8e5d594e7a0..addbd8211ffc5f7f031fcb76495faeb2b7fb5612 100644
+index deb1e8e0a0cc6c6010e0b0b0879cd0dde16c32bf..f6f080b96805700d186c92782d780ba234103bd8 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
-@@ -156,6 +156,9 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+@@ -146,6 +146,9 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
          if (a != null) Ae2Storage.forEachVariantOf(a, item, visit) else base.forEachVariantOf(storage, item, visit)
      }
  
 +    override fun variantsByItem(storage: ItemStorageHandle): Map<Item, Map<net.minecraft.core.component.DataComponentPatch, Long>>? =
 +        if (ae2(storage) != null) null else base.variantsByItem(storage)
 +
-     override fun countStock(storage: ItemStorageHandle, items: Set<Item>, maxAgeTicks: Long?, filter: (ItemStack) -> Boolean): damien.nodeworks.platform.StockCount {
+     override fun countStacksOfItems(storage: ItemStorageHandle, items: Set<Item>, filter: (ItemStack) -> Boolean): Long {
          val a = ae2(storage)
-         return if (a != null) Ae2Storage.countStock(a, items, maxAgeTicks, filter)
+         return if (a != null) Ae2Storage.countStacksOfItems(a, items, filter)
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-index f54ebc980d6b7f9bf518d069a8dc9ab5c5c9afea..ba4f1d0441ef437ac2f5fa7fa9731cd0c9fb9525 100644
+index 8c1cdf838df5dd9b614b151b52ff7b4efd467a88..b1b146b5dd581b47eac71c8e1610a32c00a5b72e 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-@@ -466,6 +466,27 @@ class NeoForgeStorageService : StorageService {
+@@ -353,6 +353,27 @@ class NeoForgeStorageService : StorageService {
          }
      }
  

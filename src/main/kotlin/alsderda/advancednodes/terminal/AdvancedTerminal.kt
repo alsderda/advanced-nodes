@@ -137,7 +137,6 @@ object AdvancedTerminal {
         )
         val (storageIndex, slot) = free
         storages[storageIndex].setItem(slot, blank)
-        snapshot.networkId?.let(NetworkDiscovery::invalidate)
         tell(player, "saved_crafting", output.hoverName, ok = true)
     }
 
@@ -191,7 +190,6 @@ object AdvancedTerminal {
         blank.applyComponents(draft.componentsPatch)
         val (storageIndex, slot) = free
         storages[storageIndex].setItem(slot, blank)
-        snapshot.networkId?.let(NetworkDiscovery::invalidate)
         val tag = AdvancedProcessingSet.getRecipeTag(blank)
         if (tag.isEmpty()) tell(player, "saved_processing", made, ok = true) else tell(player, "saved_processing_tagged", made, tag, ok = true)
     }

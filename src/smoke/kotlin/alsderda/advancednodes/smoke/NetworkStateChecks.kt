@@ -1,0 +1,258 @@
+package alsderda.advancednodes.smoke
+
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
+import alsderda.advancednodes.smoke.SmokeScenarios.check
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
+import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.block.entity.VariableBlockEntity
+import damien.nodeworks.card.InstructionSet
+import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NetworkSnapshot
+import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.NetworkInventoryCache
+import damien.nodeworks.script.ScriptEngine
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponents
+import net.minecraft.network.chat.Component
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.FullChunkStatus
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.Container
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.minecraft.world.level.ChunkPos
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.ChestBlock
+import java.util.UUID
+
+/** What the game remembers of a network: kept until something changes, and on its own in a part cut off from its controller. */
+internal object NetworkStateChecks {
+
+    fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos, far: BlockPos) {
+        val net = LiveNetwork(server, level, origin)
+        net.build()
+        // As in a real game, where only a reported change makes for a new walk.
+        NetworkDiscovery.recheckTicks = NetworkDiscovery.RECHECK_TICKS
+        try {
+            changes(net)
+            halfAChest(net)
+        } finally {
+            NetworkDiscovery.recheckTicks = 1
+            net.clear()
+        }
+        cutOff(net, level, far)
+    }
+
+    private fun changes(net: LiveNetwork) {
+        val level = net.level
+        fun now() = NetworkDiscovery.discoverNetwork(level, net.origin)
+        net.run(5)
+        val before = now()
+        net.run(100)
+        check("a network that stays the same is not looked up again", now() === before)
+        check("from any of its blocks", NetworkDiscovery.discoverNetwork(level, net.nodePos) === before)
+
+        var last = before
+        /** Within the same tick, before anything runs. */
+        fun noticed(what: String, change: () -> Unit, seen: (NetworkSnapshot) -> Boolean) {
+            change()
+            val after = now()
+            check("$what is noticed right away", after !== last && seen(after)) { after }
+            last = after
+        }
+
+        noticed("a card put in", { net.node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD)) }) { it.storageCards.size == 2 }
+        noticed("a card taken out", { net.node.setStack(Direction.UP, 0, ItemStack.EMPTY) }) { it.storageCards.size == 1 }
+        val sets = level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity
+        val set = sets.getItem(0).copy()
+        noticed("an Instruction Set taken out", { sets.removeItem(0, 1) }) { it.crafters.isEmpty() }
+        noticed("an Instruction Set put in", { sets.setItem(0, set.copy()) }) { it.crafters.size == 1 }
+        noticed("an Instruction Set taken without an update", { sets.removeItemNoUpdate(0) }) { it.crafters.isEmpty() }
+        sets.setItem(0, set)
+        last = now()
+        noticed("a block put next to it", {
+            SmokeScenarios.place(level, net.freePos, ModBlocks.VARIABLE.defaultBlockState())
+            (level.getBlockEntity(net.freePos) as VariableBlockEntity).variableName = "first"
+        }) { it.variables.singleOrNull()?.name == "first" }
+        noticed("a new name", { (level.getBlockEntity(net.freePos) as VariableBlockEntity).variableName = "second" }) { it.variables.singleOrNull()?.name == "second" }
+        noticed("a block taken away", { level.removeBlock(net.freePos, false) }) { it.variables.isEmpty() }
+
+        val cpuPos = now().cpus.single().pos
+        val capacity = now().cpus.single().bufferCapacity
+        val storage = BlockPos.betweenClosedStream(cpuPos.offset(-1, -1, -1), cpuPos.offset(1, 1, 1)).map { it.immutable() }
+            .filter { level.getBlockState(it).block === ModBlocks.CRAFTING_STORAGE }.findFirst().orElseThrow()
+        level.removeBlock(storage, false)
+        net.run(3)
+        check("a Crafting CPU that lost its storage is noticed", now().cpus.single().bufferCapacity < capacity) { now().cpus }
+        SmokeScenarios.place(level, storage, ModBlocks.CRAFTING_STORAGE.defaultBlockState())
+        net.run(3)
+        check("and one that got it back", now().cpus.single().bufferCapacity == capacity) { now().cpus }
+
+        val idle = now()
+        net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 1))
+        val craft = CraftingHelper.craft("minecraft:oak_planks", 4, level, idle)
+        check("a craft starts", craft != null) { CraftingHelper.lastFailReason }
+        check("a Crafting CPU at work reads as busy without a new walk", (level.getBlockEntity(cpuPos) as CraftingCoreBlockEntity).isCrafting == idle.cpus.single().isBusy && now() === idle)
+        net.runUntil(3000) { !idle.cpus.single().isBusy }
+        check("the craft finishes", net.storage.count(LiveNetwork.PLANKS) == 4 && !idle.cpus.single().isBusy) { "${net.storage.count(LiveNetwork.PLANKS)}, busy ${idle.cpus.single().isBusy}" }
+
+        // Changed behind everyone's back, which only the regular check can find.
+        val stale = now()
+        (level.getBlockEntity(net.origin.east()) as NodeBlockEntity).getItem(Direction.UP.ordinal * NodeBlockEntity.SLOTS_PER_SIDE)
+            .set(DataComponents.CUSTOM_NAME, Component.literal("sneaky"))
+        val missed = NetworkDiscovery.missedChanges
+        check("a change nobody reported goes unseen at first", now() === stale)
+        net.run((NetworkDiscovery.RECHECK_TICKS * 5 / 4).toInt() + 1)
+        check("and is found by the regular check", now().storageCards.single().alias == "sneaky" && NetworkDiscovery.missedChanges == missed + 1) { NetworkDiscovery.missedChanges - missed }
+        expectedMisses = 1
+    }
+
+    /** Both halves show the same items, so one stands for both until it is gone. */
+    private fun halfAChest(net: LiveNetwork) {
+        net.doubleChest()
+        val cache = NetworkInventoryCache.getOrCreate(net.level, net.origin)
+        val halves = listOf(net.storagePos, net.origin.east().south().above())
+        for ((gone, left) in listOf(halves, halves.reversed())) {
+            for (half in halves) (net.level.getBlockEntity(half) as Container).clearContent()
+            (net.level.getBlockEntity(left) as Container).setItem(0, ItemStack(Items.COBBLESTONE, 9))
+            net.run(25)
+            check("a double chest counts once", cache.count("minecraft:cobblestone") == 9L) { cache.count("minecraft:cobblestone") }
+            val state = net.level.getBlockState(gone)
+            net.level.removeBlock(gone, false)
+            net.run(25)
+            check("what is in the half that is left still counts", cache.count("minecraft:cobblestone") == 9L) { cache.count("minecraft:cobblestone") }
+            SmokeScenarios.place(net.level, gone, state)
+            net.level.setBlockAndUpdate(left, net.level.getBlockState(left).setValue(ChestBlock.TYPE, state.getValue(ChestBlock.TYPE).opposite))
+            net.run(5)
+        }
+        net.singleBarrel()
+    }
+
+    /** Misses the check above provoked. */
+    var expectedMisses = 0
+        private set
+
+    private const val LENGTH = 96
+
+    /** A row of pipes with a storage at both ends, the controller at one. Then the chunks of one end unload. */
+    private fun cutOff(net: LiveNetwork, level: ServerLevel, near: BlockPos) {
+        val chunks = (near.x - 16 shr 4)..(near.x + LENGTH + 16 shr 4)
+        fun load(which: IntRange, on: Boolean) {
+            for (x in which) for (dz in -1..1) level.setChunkForced(x, (near.z shr 4) + dz, on)
+        }
+        val nearNode = near.east()
+        val farNode = near.east(LENGTH)
+        val farChest = farNode.south()
+        val farCpu = farNode.east(2)
+        /** Chunks load, start ticking and unload in the background, which takes long when ticks go by this fast. */
+        fun eventually(done: () -> Boolean): Boolean {
+            val until = System.nanoTime() + 20_000_000_000L
+            while (!done() && System.nanoTime() < until) {
+                net.run(1)
+                Thread.sleep(2)
+            }
+            return done()
+        }
+        fun works(pos: BlockPos) = eventually {
+            level.isLoaded(pos) && level.areEntitiesLoaded(ChunkPos.pack(pos)) && level.getChunkAt(pos).fullStatus.isOrAfter(FullChunkStatus.ENTITY_TICKING)
+        }
+        load(chunks, true)
+        check("both ends tick", works(near) && works(farChest))
+        SmokeScenarios.place(level, near, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+        for (node in listOf(nearNode, farNode)) {
+            SmokeScenarios.place(level, node, ModBlocks.NODE.defaultBlockState())
+            SmokeScenarios.place(level, node.above(), Blocks.BARREL.defaultBlockState())
+            (level.getBlockEntity(node) as NodeBlockEntity).setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+        }
+        for (i in 2 until LENGTH) SmokeScenarios.place(level, near.east(i), ModBlocks.PIPE.defaultBlockState())
+        SmokeScenarios.place(level, farChest, ModBlocks.IMPORT_CHEST.defaultBlockState())
+        SmokeScenarios.place(level, farNode.east(), ModBlocks.INSTRUCTION_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, farCpu.east(), ModBlocks.CRAFTING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, farCpu, ModBlocks.CRAFTING_CORE.defaultBlockState())
+        val set = ItemStack(ModItems.INSTRUCTION_SET)
+        InstructionSet.setRecipe(set, listOf("minecraft:oak_log") + List(8) { "" }, "minecraft:oak_planks", outputCount = 4)
+        (level.getBlockEntity(farNode.east()) as InstructionStorageBlockEntity).setItem(0, set)
+        NodeConnectionHelper.propagateNetworkId(level, near)
+        fun barrel(node: BlockPos) = level.getBlockEntity(node.above()) as Container
+        fun chest() = level.getBlockEntity(farChest) as Container
+        fun at(pos: BlockPos) = NetworkDiscovery.discoverNetwork(level, pos)
+        fun stored(pos: BlockPos) = NetworkInventoryCache.getOrCreate(level, pos).also { it.readAllNow() }.count("minecraft:cobblestone")
+        barrel(nearNode).setItem(0, ItemStack(Items.COBBLESTONE, 10))
+        barrel(farNode).setItem(0, ItemStack(Items.COBBLESTONE, 20))
+        net.run(5)
+        check("both ends are one network", at(near) === at(farChest) && at(near).storageCards.size == 2) { at(farChest) }
+        check("with one count", stored(farChest) == 30L && stored(near) == 30L)
+
+        fun cpu() = level.getBlockEntity(farCpu) as CraftingCoreBlockEntity
+        barrel(farNode).setItem(5, ItemStack(LiveNetwork.LOG))
+        check("a craft starts", CraftingHelper.craft("minecraft:oak_planks", 4, level, at(farChest)) != null) { CraftingHelper.lastFailReason }
+        val nearChunks = chunks.first..(chunks.first + 3)
+        load(chunks.first..(chunks.last - 3), false)
+        // Every walk touches the chunks it goes through, and one per tick would keep them loaded.
+        NetworkDiscovery.recheckTicks = NetworkDiscovery.RECHECK_TICKS
+        check("the controller unloads", eventually { !level.isLoaded(near) } && works(farChest))
+        NetworkDiscovery.recheckTicks = 1
+        net.run(5)
+        check("the far end knows that it is cut off", at(farChest).let { it.isCutOff && !it.hasController && it.storageCards.size == 1 }) { at(farChest) }
+        check("and counts only its own storage", stored(farChest) == 20L) { stored(farChest) }
+        chest().setItem(0, ItemStack(Items.DIRT, 8))
+        net.run(100)
+        check("nothing works on its own there", chest().count(Items.DIRT) == 8)
+        fun order() = CraftingHelper.craft("minecraft:oak_planks", 12, level, at(farChest), submitterUuid = UUID(0, 1))
+        check("a craft a player orders there is refused", order() == null && "Controller" in CraftingHelper.lastFailReason.orEmpty()) { CraftingHelper.lastFailReason }
+        check("a script doesn't start there", !ScriptEngine(level, farNode, farNode) { _, _ -> }.start(mapOf("main" to "local a = 1")))
+        net.run(1000)
+        net.reload(farCpu)
+        net.run(2000)
+        check("a craft from before waits, also when its CPU loads anew", cpu().isCrafting && barrel(farNode).count(LiveNetwork.PLANKS) == 0) { "${cpu().isCrafting}, ${barrel(farNode).count(LiveNetwork.PLANKS)}" }
+
+        load(chunks, true)
+        check("the connection comes back", works(near) && works(farChest) && net.runUntil(1200) { at(farChest).controller != null })
+        check("and it goes on by itself", net.runUntil(100) { chest().isEmpty })
+        check("both ends count as one again", net.runUntil(20) { stored(farChest) == 30L } && at(near) === at(farChest)) { stored(farChest) }
+
+        check("and the craft", net.runUntil(3000) { !cpu().isCrafting } && barrel(farNode).count(LiveNetwork.PLANKS) == 4) { barrel(farNode).count(LiveNetwork.PLANKS) }
+
+        // Now only the middle goes, with both ends at work.
+        val whole = ScriptEngine(level, farNode, farNode) { _, _ -> }
+        check("a script starts", whole.start(mapOf("main" to "local a = 1")))
+        check("on the count of the whole network", whole.inventoryCache === NetworkInventoryCache.getOrCreate(level, near))
+        val ends = listOf(near.x shr 4, farCpu.x shr 4)
+        load(chunks, false)
+        for (x in ends) load(x..x, true)
+        check("the middle unloads", eventually { !level.isLoaded(near.east(LENGTH / 2)) } && works(near) && works(farChest))
+        net.run(5)
+        check("the ends are apart", at(near).let { it.controller != null && !it.isCutOff } && at(farChest).let { it.isCutOff }) { "${at(near)}, ${at(farChest)}" }
+        fun counted(pos: BlockPos) = NetworkInventoryCache.getOrCreate(level, pos).count("minecraft:cobblestone")
+        check("each comes to count its own by itself", net.runUntil(40) { counted(near) == 10L && counted(farChest) == 20L }) { "${counted(near)}, ${counted(farChest)}" }
+        check("each counts its own", stored(near) == 10L && stored(farChest) == 20L) { "${stored(near)}, ${stored(farChest)}" }
+        check("the script goes by its own end", whole.inventoryCache === NetworkInventoryCache.getOrCreate(level, farChest))
+        whole.stop()
+        load(chunks, true)
+        check("the middle comes back", works(near) && works(farChest) && net.runUntil(1200) { at(farChest) === at(near) })
+        check("with one count again", stored(near) == 30L) { stored(near) }
+
+        // The far end is the last to use the count, and nobody else asks for it afterwards.
+        val shared = NetworkInventoryCache.getOrCreate(level, farChest)
+        var lowest = Long.MAX_VALUE
+        load((chunks.first + 4)..chunks.last, false)
+        check("the far end unloads", eventually { lowest = minOf(lowest, shared.count("minecraft:cobblestone")); !level.isLoaded(farChest) } && works(near))
+        net.runUntil(60) { lowest = minOf(lowest, shared.count("minecraft:cobblestone")); false }
+        check("the count goes on without whoever used it last", lowest == 10L && shared.count("minecraft:cobblestone") == 10L) { "$lowest, ${shared.count("minecraft:cobblestone")}" }
+        net.run(5)
+        check("the end with the controller goes on", at(near).let { it.controller != null && !it.isCutOff && it.storageCards.size == 1 }) { at(near) }
+        check("without what it can't reach", stored(near) == 10L) { stored(near) }
+        check("only those chunks are left", level.isLoaded(BlockPos(nearChunks.first * 16, near.y, near.z)))
+
+        load(chunks, true)
+        works(near) && works(farChest)
+        for (i in 0..LENGTH + 3) for (y in 1 downTo 0) level.removeBlock(near.offset(i, y, 0), false)
+        level.removeBlock(farChest, false)
+        load(chunks, false)
+    }
+}

@@ -60,6 +60,9 @@ object SmokeScenarios {
         passed = 0
         failed = 0
         val level = server.overworld()
+        // Every kept walk is compared with a new one a tick later, so a change that nothing
+        // reported fails the run even when no scenario trips over it.
+        NetworkDiscovery.recheckTicks = 1
         // High in the air at spawn, away from anything the flat world generates.
         val base = BlockPos(0, 200, 0)
         val persisted = base.offset(0, 0, 12)
@@ -87,6 +90,7 @@ object SmokeScenarios {
             scenario("inline recipe tags") { recipeTagMenu(level) }
             scenario("ghost slots") { TerminalChecks.ghostSlots() }
             scenario("patched Nodeworks") { NodeworksChecks.run(server, level, base.offset(0, 0, 104)) }
+            scenario("network state") { NetworkStateChecks.run(server, level, base.offset(0, 0, 120), base.offset(1600, 0, 0)) }
             scenario("advanced terminal") { TerminalChecks.run(level, base.offset(0, 0, 28)) }
             scenario("ordering a new recipe") { TerminalChecks.orderNewRecipe(server, level, base.offset(0, 0, 96)) }
             scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }
@@ -102,6 +106,7 @@ object SmokeScenarios {
             // Last, so its order is still running when the server stops.
             scenario("running order setup") { StockChecks.leaveRunning(server, level, base.offset(0, 0, 72)) }
         }
+        check("every change to a network was noticed", NetworkDiscovery.missedChanges == NetworkStateChecks.expectedMisses) { NetworkDiscovery.missedChanges }
         logger.info("SMOKE RESULT: {} passed, {} failed", passed, failed)
         return failed == 0
     }
@@ -425,14 +430,14 @@ object SmokeScenarios {
         rival.setBoundTag("smelting")
         check("a tag another handler has gives nothing", rival.resolvedSetNames().isEmpty() && BlockHandlerRegistry.find(net, ironId) == handlerPos) { rival.resolvedSetNames() }
         handler.setBoundTag("")
-        rival.refreshDerived(fresh = true)
+        rival.refreshDerived()
         check("the other handler takes over once it is free", BlockHandlerRegistry.find(net, ironId) == rivalPos) { BlockHandlerRegistry.find(net, ironId) }
         rival.setBoundTag("")
         handler.setBoundTag("smelting")
 
         // A name binding elsewhere wins over the tag.
         check("a name binding made elsewhere is accepted", named.bindSet(goldId))
-        handler.refreshDerived(fresh = true)
+        handler.refreshDerived()
         check("named set leaves the tag's resolution", handler.resolvedSetNames() == listOf(ironId)) { handler.resolvedSetNames() }
         check("registry routes the named set to its binder", BlockHandlerRegistry.find(net, goldId) == namedPos)
 
@@ -441,21 +446,21 @@ object SmokeScenarios {
         AdvancedProcessingSet.setRecipeTag(retagged, "blasting")
         storage.setItem(0, retagged)
         storage.setChanged()
-        handler.refreshDerived(fresh = true)
+        handler.refreshDerived()
         check("retagged set leaves the tag", handler.resolvedSetNames().isEmpty() && BlockHandlerRegistry.find(net, ironId) == null) { handler.resolvedSetNames() }
         AdvancedProcessingSet.setRecipeTag(retagged.also { storage.setItem(0, it) }, "smelting")
         storage.setChanged()
-        handler.refreshDerived(fresh = true)
+        handler.refreshDerived()
         check("set tagged back returns", handler.resolvedSetNames() == listOf(ironId)) { handler.resolvedSetNames() }
         storage.setItem(0, ItemStack.EMPTY)
         storage.setChanged()
-        handler.refreshDerived(fresh = true)
+        handler.refreshDerived()
         check("removed set is released", handler.resolvedSetNames().isEmpty() && BlockHandlerRegistry.find(net, ironId) == null) { handler.resolvedSetNames() }
 
         // Switching back to Recipes mode drops the derived claims.
         storage.setItem(0, iron)
         storage.setChanged()
-        handler.refreshDerived(fresh = true)
+        handler.refreshDerived()
         handler.setTagMode(false)
         check("recipes mode drops tag claims", BlockHandlerRegistry.find(net, ironId) == null)
 

@@ -98,7 +98,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
         names = emptySet()
         if (networkId == null) return
         BlockHandlerRegistry.syncFromBE(this)
-        refreshDerived(fresh = true)
+        refreshDerived()
     }
 
     /** Start or go on working on the node's network, or stop when [works] is false. */
@@ -110,7 +110,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
         names = emptySet()
         // Taken out of the registries under the old id and put in under the new one.
         networkId = id
-        if (id != null) refreshDerived(fresh = true) else AdvancedHandlerTracker.remove(this)
+        if (id != null) refreshDerived() else AdvancedHandlerTracker.remove(this)
     }
 
     override val registeredAt: BlockPos get() = blockPos
@@ -118,17 +118,20 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     override val ownNetwork: UUID? get() = networkId
     override val gone: Boolean get() = networkId == null
 
-    fun network(maxAge: Long): NetworkSnapshot? =
-        (level as? ServerLevel)?.let { NetworkDiscovery.discoverNetwork(it, node.blockPos, maxAge) }
+    fun network(): NetworkSnapshot? =
+        (level as? ServerLevel)?.let { NetworkDiscovery.discoverNetwork(it, node.blockPos) }
 
-    override fun refreshDerived(fresh: Boolean) {
+    /** Its own position only stands for the machine. */
+    override fun isPaused(level: ServerLevel): Boolean = NetworkDiscovery.isCutOff(level, node.blockPos)
+
+    override fun refreshDerived() {
         val level = level as? ServerLevel ?: return
         val network = networkId ?: return
         val elsewhere = { name: String -> AnTagRegistry.heldElsewhere(network, name, blockPos) }
         val now = when {
             !settings.tagMode -> settings.recipes.filterNotTo(LinkedHashSet(), elsewhere)
             settings.tag.isEmpty() -> emptySet()
-            else -> TagResolution.resolve(NetworkTags.tagByName(level, network(if (fresh) 0L else 20L) ?: return), settings.tag, elsewhere).toSet()
+            else -> TagResolution.resolve(NetworkTags.tagByName(level, network() ?: return), settings.tag, elsewhere).toSet()
         }
         if (now == names) return
         names = now
@@ -156,7 +159,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
         for (chosen in listOf(settings.insertFace, settings.extractFace)) {
             if (PlatformServices.storage.getItemStorage(level, machine, face(chosen)) == null) return text("crafting_card.no_inventory.${face(chosen).serializedName}")
         }
-        val snapshot = network(0L) ?: return null
+        val snapshot = network() ?: return null
         if (settings.tagMode) {
             if (settings.tag.isEmpty()) return null
             AdvancedHandlerServerLogic.tagClaimedBy(this, settings.tag, snapshot)?.let { return text("crafting_card.tag_taken", it) }

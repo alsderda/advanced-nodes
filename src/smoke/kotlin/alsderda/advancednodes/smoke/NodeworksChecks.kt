@@ -2,19 +2,28 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.LOG
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.PLANKS
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
+import damien.nodeworks.block.entity.CraftRequesterBlockEntity
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.ExportChestBlockEntity
+import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.InventoryTerminalMenu
+import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.CraftingRecipeCache
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
+import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.Item
@@ -23,6 +32,8 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.item.crafting.CraftingInput
 import net.minecraft.world.item.crafting.RecipeType
+import net.minecraft.world.level.block.Blocks
+import net.neoforged.neoforge.common.util.FakePlayerFactory
 import java.lang.ref.WeakReference
 
 /** What the Nodeworks patches change and only a running game can show. */
@@ -34,7 +45,124 @@ internal object NodeworksChecks {
         net.build(cpu = false)
         recipeCache(net)
         exportChest(net)
+        level.removeBlock(net.freePos, false)
+        hugeNumber(net)
+        fullInventory(net)
+        net.placeCpu()
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        net.run(5)
+        craftRequester(net)
+        lostController(net)
+        lostCallback(net)
         net.clear()
+    }
+
+    private fun hugeNumber(net: LiveNetwork) {
+        val card = (net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity).getItem(Direction.UP.ordinal * NodeBlockEntity.SLOTS_PER_SIDE)
+        card.set(DataComponents.CUSTOM_NAME, Component.literal("stock_99999999999"))
+        NetworkDiscovery.changed()
+        val name = NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.single().alias
+        check("a card's name can end in any number", name == "stock_99999999999") { name }
+        card.remove(DataComponents.CUSTOM_NAME)
+        NetworkDiscovery.changed()
+    }
+
+    private fun fullInventory(net: LiveNetwork) {
+        val level = net.level
+        SmokeScenarios.place(level, net.freePos, ModBlocks.INVENTORY_TERMINAL.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val player = FakePlayerFactory.getMinecraft(level)
+        player.inventory.clearContent()
+        for (i in 0 until 36) player.inventory.setItem(i, ItemStack(Items.STONE, 64))
+        player.inventory.setItem(0, ItemStack(LOG, 60))
+        val menu = InventoryTerminalMenu.createServer(94, player.inventory, level, NodeBackedSource(level.dimension(), net.freePos), net.freePos)
+        val grid = InventoryTerminalMenu.CRAFT_INPUT_START
+        menu.slots[grid].set(ItemStack(LOG, 10))
+        menu.quickMoveStack(player, grid)
+        check("a stack that half fits a full inventory isn't doubled", player.inventory.countItem(LOG) == 64 && menu.slots[grid].item.count == 6) {
+            "${player.inventory.countItem(LOG)} and ${menu.slots[grid].item}"
+        }
+        menu.slots[grid].set(ItemStack.EMPTY)
+        menu.removed(player)
+        player.inventory.clearContent()
+        level.removeBlock(net.freePos, false)
+    }
+
+    private fun craftRequester(net: LiveNetwork) {
+        val level = net.level
+        SmokeScenarios.place(level, net.freePos, ModBlocks.CRAFT_REQUESTER.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val requester = level.getBlockEntity(net.freePos) as CraftRequesterBlockEntity
+        requester.target = ItemStack(PLANKS)
+        requester.batchSize = 4
+        net.storage.setItem(0, ItemStack(LOG, 32))
+        net.run(30)
+        fun press() {
+            level.setBlockAndUpdate(net.freePos.above(), Blocks.REDSTONE_BLOCK.defaultBlockState())
+            net.run(13)
+            level.removeBlock(net.freePos.above(), false)
+        }
+        for (i in 1..4) {
+            press()
+            check("a short signal orders one craft", net.runUntil(3000) { net.storage.count(PLANKS) >= 4 * i } && net.runUntil(3000) { !requester.hasActiveJob }) { "${net.storage.count(PLANKS)} after $i" }
+            // Another moment within the second each time.
+            net.run(47)
+            check("and only one", net.storage.count(PLANKS) == 4 * i && !requester.hasActiveJob) { "${net.storage.count(PLANKS)} after $i" }
+        }
+        press()
+        check("the next is on its way", net.runUntil(40) { requester.hasActiveJob })
+        net.reloadCpu()
+        check("a craft whose CPU loads anew is finished", net.runUntil(3000) { net.storage.count(PLANKS) == 20 }) { net.storage.count(PLANKS) }
+        check("and no longer waited for", net.runUntil(3000) { !requester.hasActiveJob })
+        net.run(47)
+        press()
+        check("so the next can be ordered", net.runUntil(3000) { net.storage.count(PLANKS) == 24 }) { net.storage.count(PLANKS) }
+        level.removeBlock(net.freePos, false)
+        net.storage.clearContent()
+        net.run(40)
+    }
+
+    /** A script's craft that is done, but whose callback a reload lost. */
+    private fun lostCallback(net: LiveNetwork) {
+        val at = net.origin.east(4)
+        fun cpu() = net.level.getBlockEntity(at) as CraftingCoreBlockEntity
+        net.runUntil(3000) { !cpu().isCrafting }
+        cpu().addToBuffer(ItemStack(PLANKS), 4)
+        cpu().setCrafting(true, "planks")
+        net.run(50)
+        check("a finished craft waits for its script", cpu().isCrafting && net.storage.count(PLANKS) == 0)
+        net.reloadCpu()
+        check("one whose script is gone puts its items away", net.runUntil(50) { !cpu().isCrafting && net.storage.count(PLANKS) == 4 }) { "${cpu().isCrafting}, ${net.storage.count(PLANKS)}" }
+        net.storage.clearContent()
+    }
+
+    private fun lostController(net: LiveNetwork) {
+        val level = net.level
+        fun cpu() = level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
+        fun waits(what: String, change: () -> Unit, back: () -> Unit) {
+            net.storage.clearContent()
+            net.storage.setItem(0, ItemStack(LOG))
+            net.recount()
+            net.runUntil(3000) { !cpu().isCrafting }
+            check("a craft starts before $what", CraftingHelper.craft("minecraft:oak_planks", 4, level, NetworkDiscovery.discoverNetwork(level, net.nodePos)) != null) { CraftingHelper.lastFailReason }
+            change()
+            net.run(3000) // longer than the craft takes
+            check("the craft waits when $what", cpu().isCrafting && net.storage.count(PLANKS) == 0) { "${cpu().lastFailureReason}, ${net.storage.count(PLANKS)}" }
+            back()
+            check("and goes on after $what", net.runUntil(3000) { net.storage.count(PLANKS) == 4 && !cpu().isCrafting }) { "${cpu().lastFailureReason}, ${net.storage.count(PLANKS)}" }
+        }
+        waits("the controller is taken away", { level.removeBlock(net.origin, false) }) {
+            SmokeScenarios.place(level, net.origin, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+            NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        }
+        waits("a second controller is added", {
+            SmokeScenarios.place(level, net.freePos, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+            NodeConnectionHelper.propagateNetworkId(level, net.freePos)
+        }) {
+            level.removeBlock(net.freePos, false)
+            NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        }
+        net.storage.clearContent()
     }
 
     /** Sets that don't say whether they are Metadata: Exact or Any, see [OldSets]. */
@@ -104,7 +232,7 @@ internal object NodeworksChecks {
         val chest = level.getBlockEntity(net.freePos) as ExportChestBlockEntity
         chest.tickInterval = 1
         val scanned = ExportChestBlockEntity::class.java.getDeclaredField("lastLiveScan").apply { isAccessible = true }
-        fun cache() = NetworkInventoryCache.existing(NetworkDiscovery.discoverNetwork(level, net.freePos).networkId)
+        fun cache() = NetworkInventoryCache.existing(NetworkDiscovery.discoverNetwork(level, net.freePos))
         fun state() = "${chest.count(Items.COBBLESTONE)} cobblestone, ${chest.count(Items.DIRT)} dirt, ${net.storage.count(Items.COBBLESTONE)} and ${net.storage.count(Items.DIRT)} in storage"
         fun empty() {
             chest.clearContent()

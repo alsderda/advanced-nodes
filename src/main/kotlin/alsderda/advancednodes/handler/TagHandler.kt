@@ -21,8 +21,8 @@ interface TagHandler {
     /** The recipe ids [activeTag] resolved to. */
     fun derivedSetNames(): Collection<String>
 
-    /** Re-resolve against the network, walked now when [fresh]. */
-    fun refreshDerived(fresh: Boolean)
+    /** Re-resolve against the network. */
+    fun refreshDerived()
 
     /** What a player reads when this one already has a recipe or tag, such as "a handler at 1, 2, 3". */
     fun ownerLabel(): String

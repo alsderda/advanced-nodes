@@ -113,7 +113,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         if (tagMode == enabled) return
         tagMode = enabled
         markDirtyAndSync()
-        refreshDerived(fresh = true)
+        refreshDerived()
         syncRegistry()
     }
 
@@ -124,7 +124,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         if (boundTag == normalized) return
         boundTag = normalized
         markDirtyAndSync()
-        refreshDerived(fresh = true)
+        refreshDerived()
         syncRegistry()
     }
 
@@ -142,13 +142,12 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     }
 
     /**
-     * Re-resolve [boundTag] against the parent network. [fresh] walks the network now,
-     * otherwise a walk up to a second old will do. Registers the result when it changed.
+     * Re-resolve [boundTag] against the parent network. Registers the result when it changed.
      */
-    override fun refreshDerived(fresh: Boolean) {
+    override fun refreshDerived() {
         val serverLevel = entity.level as? ServerLevel ?: return
         val names = if (!tagMode || boundTag.isEmpty()) emptyList() else {
-            val snapshot = NetworkDiscovery.discoverNetwork(serverLevel, blockPos.relative(entity.backFace), if (fresh) 0L else 20L)
+            val snapshot = NetworkDiscovery.discoverNetwork(serverLevel, blockPos.relative(entity.backFace))
             val networkId = snapshot.networkId ?: networkId
             TagResolution.resolve(NetworkTags.tagByName(serverLevel, snapshot), boundTag) { name -> AnTagRegistry.heldElsewhere(networkId, name, blockPos) }
         }

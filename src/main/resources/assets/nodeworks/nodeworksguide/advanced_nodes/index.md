@@ -24,3 +24,15 @@ other items with AE2 support to your network.
 
 Advanced Nodes also picks the smallest idle CPU that fits each craft by default,
 leaving larger CPUs free for big orders.
+
+## Big networks
+
+The network checks its storage once a second, and four times a second while a player has a
+terminal open. Crafts that start by themselves, from a Stock Manager for example, can be a second
+or two late. What you do in a terminal always uses what is there at that moment. Both times are
+settings in Nodeworks' server config, `storageCheckIntervalTicks` and
+`storageCheckIntervalTerminalOpenTicks`.
+
+If the chunk of the <ItemLink id="network_controller" /> unloads, the parts of the network that
+are still loaded pause until it is back. You can still put items in and take them out at an
+Inventory Terminal there, but nothing moves by itself and nothing can be crafted.

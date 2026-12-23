@@ -8,18 +8,10 @@ that key hashes every component of the stack, on every count, and cost more than
 The key is now made once per item.
 
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
-index ac4a812eca2bd6bf4877abbbfe2eb92833c280e6..422fee788e9a074be25a494a7224ed8375ae9016 100644
+index 4d9a654ea5b5272ffc550ba6aef644f502f14b9b..043322f22575005b251a9b21cc7f7fce519f91ae 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
-@@ -177,6 +177,7 @@ object Ae2Storage {
-         aged.clear()
-         lastCopiedAt.clear()
-         unstableAt.clear()
-+        probes.clear()
-     }
- 
-     /** A copy of [h]'s storage at most [maxAgeTicks] old, and whether it was made on an
-@@ -414,18 +415,29 @@ object Ae2Storage {
+@@ -305,18 +305,29 @@ object Ae2Storage {
          return total
      }
  
@@ -53,7 +45,7 @@ index ac4a812eca2bd6bf4877abbbfe2eb92833c280e6..422fee788e9a074be25a494a7224ed83
          }
      }
  
-@@ -442,8 +454,8 @@ object Ae2Storage {
+@@ -329,8 +340,8 @@ object Ae2Storage {
          // empty or different stack there) are counted by a full walk instead.
          var unindexed: MutableSet<Item>? = null
          for (item in items) {
