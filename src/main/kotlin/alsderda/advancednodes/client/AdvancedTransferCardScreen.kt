@@ -15,7 +15,6 @@ import damien.nodeworks.card.ItemTagLookup
 import damien.nodeworks.client.RegistryIdCache
 import damien.nodeworks.compat.buttonNum
 import damien.nodeworks.compat.drawString
-import damien.nodeworks.compat.hasControlDownCompat
 import damien.nodeworks.compat.hasShiftDownCompat
 import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
@@ -180,7 +179,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     /** An [amount] of buckets as one of the fluid in them, or back. */
     private fun convert(amount: Int, toFluid: Boolean): Int =
-        (if (toFluid) amount * FluidRules.BUCKET else (amount + FluidRules.BUCKET - 1) / FluidRules.BUCKET).coerceIn(1, maxAmount(toFluid))
+        FluidRules.convert(amount, toFluid).coerceIn(1L, maxAmount(toFluid).toLong()).toInt()
 
     /** What the button of a line turns it into: the bucket's fluid or the fluid's bucket. Null when there is no other. */
     private fun counterpart(text: String): String? {
@@ -541,17 +540,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     override fun mouseReleased(event: MouseButtonEvent): Boolean = suggestions.release() || super.mouseReleased(event)
 
-    /** One more or less is nothing for a fluid, so its steps are larger. */
-    private fun scrollAmount(line: Shown, mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
-        val field = line.amount
-        if (!FluidRules.isFluid(line.row.text)) return field.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
-        if (!field.isMouseOver(mouseX, mouseY)) return false
-        val step = if (hasControlDownCompat()) 10_000 else if (hasShiftDownCompat()) 1000 else 100
-        // From 1 to the round number, not one past it.
-        val from = if (field.currentValue == 1) 0 else field.currentValue
-        field.setCurrentValue(from + if (scrollY > 0) step else -step)
-        return true
-    }
+    private fun scrollAmount(line: Shown, mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean =
+        if (FluidRules.isFluid(line.row.text)) line.amount.scrollFluid(mouseX, mouseY, scrollY) else line.amount.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean =
         suggestions.scroll(mouseX.toInt(), mouseY.toInt(), scrollY) ||

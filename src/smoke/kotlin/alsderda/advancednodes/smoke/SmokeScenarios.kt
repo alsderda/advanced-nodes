@@ -96,6 +96,7 @@ object SmokeScenarios {
             scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }
             scenario("transfer card") { TransferChecks.run(server, level, base.offset(0, 0, 48)) }
             scenario("transfer card fluids") { FluidChecks.run(server, level, base.offset(0, 0, 120)) }
+            scenario("storage meter") { MeterChecks.run(server, level, base.offset(0, 0, 128)) }
             scenario("crafting card") { CraftingCardChecks.run(server, level, base.offset(0, 0, 56)) }
             scenario("stock manager") { StockChecks.run(server, level, base.offset(0, 0, 64)) }
             scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }

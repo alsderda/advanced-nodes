@@ -44,7 +44,9 @@
 		"ProcessingSetMenuMixin",
 		"ProcessingStorageBlockEntityMixin",
 		"SchedulerImplAccessor",
-		"StepSlotAccessor"
+		"StepSlotAccessor",
+		"StorageMeterBlockEntityMixin",
+		"StorageMeterBlockMixin"
 	],
 	"client": ["ProcessingSetScreenMixin", "ScrollableCountFieldMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "StockManagerScreenMixin", "InventoryRepoMixin",
     "ItemAtlasMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],

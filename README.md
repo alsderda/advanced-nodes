@@ -13,6 +13,7 @@ the official Nodeworks **0.11.3**, exactly that version.
   a machine from a single card, Transfer Cards move and stock items and fluids, and order items.
 - **Stock Manager**: keeps items in stock by crafting them, in groups.
 - **Advanced Broadcast Antenna**: lets items that link to AE2 use a Nodeworks network.
+- **Advanced Storage Meter**: gives a redstone signal when an item or a fluid runs low.
 - **Smarter crafting**: jobs go to the smallest CPU that fits, and you choose how handlers share
   work across machines.
 - **Advanced Upgrade Kit**: turns placed blocks into their Advanced versions.

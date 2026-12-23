@@ -27,6 +27,7 @@ object AnClient {
         event.register(AnMenus.ADVANCED_MULTI_PROCESSING_HANDLER) { menu, inventory, title -> AdvancedHandlerScreen(menu, inventory, title) }
         event.register(AnMenus.ADVANCED_BROADCAST_ANTENNA) { menu, inventory, title -> AdvancedAntennaScreen(menu, inventory, title) }
         event.register(AnMenus.CRAFTING_CARD) { menu, inventory, title -> CraftingCardScreen(menu, inventory, title) }
+        event.register(AnMenus.ADVANCED_STORAGE_METER) { menu, inventory, title -> AdvancedMeterScreen(menu, inventory, title) }
         event.register(AnMenus.ADVANCED_TRANSFER_CARD) { menu, inventory, title -> AdvancedTransferCardScreen(menu, inventory, title) }
     }
 
@@ -36,6 +37,7 @@ object AnClient {
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_INSTRUCTION_STORAGE) { ctx -> InstructionStorageRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_TERMINAL) { ctx -> InventoryTerminalRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_NODE) { ctx -> NodeRenderer(ctx) }
+        event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_STORAGE_METER) { ctx -> AdvancedMeterRenderer(ctx) }
         colorCards()
     }
 

@@ -13,6 +13,8 @@ import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.item.AdvancedUpgradeItem
+import alsderda.advancednodes.meter.AdvancedMeterMenu
+import alsderda.advancednodes.meter.MeterOpenData
 import alsderda.advancednodes.node.AdvancedNodeBlock
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
@@ -24,11 +26,13 @@ import damien.nodeworks.block.InstructionStorageBlock
 import damien.nodeworks.block.InventoryTerminalBlock
 import damien.nodeworks.block.MultiProcessingHandlerBlock
 import damien.nodeworks.block.ProcessingStorageBlock
+import damien.nodeworks.block.StorageMeterBlock
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.InventoryTerminalBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
+import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.item.NodeBlockItem
 import damien.nodeworks.item.PortableInventoryTerminalItem
@@ -76,12 +80,15 @@ object AnBlocks {
         private set
     lateinit var ADVANCED_BROADCAST_ANTENNA: Block
         private set
+    lateinit var ADVANCED_STORAGE_METER: Block
+        private set
 
     fun isAdvancedStorage(block: Block): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && block === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(block: Block): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && block === ADVANCED_MULTI_PROCESSING_HANDLER
     fun isAdvancedInstructionStorage(block: Block): Boolean = ::ADVANCED_INSTRUCTION_STORAGE.isInitialized && block === ADVANCED_INSTRUCTION_STORAGE
     fun isAdvancedTerminal(block: Block): Boolean = ::ADVANCED_TERMINAL.isInitialized && block === ADVANCED_TERMINAL
     fun isAdvancedAntenna(block: Block): Boolean = ::ADVANCED_BROADCAST_ANTENNA.isInitialized && block === ADVANCED_BROADCAST_ANTENNA
+    fun isAdvancedMeter(block: Block): Boolean = ::ADVANCED_STORAGE_METER.isInitialized && block === ADVANCED_STORAGE_METER
 
     internal fun register() {
         ADVANCED_PROCESSING_STORAGE = block(
@@ -112,6 +119,10 @@ object AnBlocks {
         ADVANCED_BROADCAST_ANTENNA = block(
             "advanced_broadcast_antenna", ::BroadcastAntennaBlock,
             BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops().noOcclusion(),
+        )
+        ADVANCED_STORAGE_METER = block(
+            "advanced_storage_meter", ::StorageMeterBlock,
+            BlockBehaviour.Properties.of().strength(2.0f, 4.0f).requiresCorrectToolForDrops().noOcclusion(),
         )
     }
 
@@ -192,10 +203,13 @@ object AnBlockEntities {
         private set
     lateinit var ADVANCED_BROADCAST_ANTENNA: BlockEntityType<BroadcastAntennaBlockEntity>
         private set
+    lateinit var ADVANCED_STORAGE_METER: BlockEntityType<StorageMeterBlockEntity>
+        private set
 
     fun isAdvancedStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && type === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(type: BlockEntityType<*>): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && type === ADVANCED_MULTI_PROCESSING_HANDLER
     fun isAdvancedInstructionStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_INSTRUCTION_STORAGE.isInitialized && type === ADVANCED_INSTRUCTION_STORAGE
+    fun isAdvancedMeter(type: BlockEntityType<*>): Boolean = ::ADVANCED_STORAGE_METER.isInitialized && type === ADVANCED_STORAGE_METER
 
     internal fun register() {
         ADVANCED_PROCESSING_STORAGE = type("advanced_processing_storage", ::ProcessingStorageBlockEntity, AnBlocks.ADVANCED_PROCESSING_STORAGE)
@@ -205,6 +219,7 @@ object AnBlockEntities {
         ADVANCED_NODE = type("advanced_node", ::AdvancedNodeBlockEntity, AnBlocks.ADVANCED_NODE)
         STOCK_MANAGER = type("stock_manager", ::StockManagerBlockEntity, AnBlocks.STOCK_MANAGER)
         ADVANCED_BROADCAST_ANTENNA = type("advanced_broadcast_antenna", ::BroadcastAntennaBlockEntity, AnBlocks.ADVANCED_BROADCAST_ANTENNA)
+        ADVANCED_STORAGE_METER = type("advanced_storage_meter", ::StorageMeterBlockEntity, AnBlocks.ADVANCED_STORAGE_METER)
     }
 
     private fun <T : BlockEntity> type(
@@ -224,6 +239,8 @@ object AnMenus {
         private set
     lateinit var ADVANCED_BROADCAST_ANTENNA: MenuType<AdvancedAntennaMenu>
         private set
+    lateinit var ADVANCED_STORAGE_METER: MenuType<AdvancedMeterMenu>
+        private set
 
     internal fun register() {
         ADVANCED_MULTI_PROCESSING_HANDLER = Registry.register(
@@ -241,6 +258,10 @@ object AnMenus {
         ADVANCED_BROADCAST_ANTENNA = Registry.register(
             BuiltInRegistries.MENU, id("advanced_broadcast_antenna"),
             IMenuTypeExtension.create { syncId, inv, buf -> AdvancedAntennaMenu.clientFactory(syncId, inv, BroadcastAntennaOpenData.STREAM_CODEC.decode(buf)) },
+        )
+        ADVANCED_STORAGE_METER = Registry.register(
+            BuiltInRegistries.MENU, id("advanced_storage_meter"),
+            IMenuTypeExtension.create { syncId, inv, buf -> AdvancedMeterMenu(syncId, inv, MeterOpenData.STREAM_CODEC.decode(buf)) },
         )
         ADVANCED_TRANSFER_CARD = Registry.register(
             BuiltInRegistries.MENU, id("advanced_transfer_card"),
@@ -269,6 +290,7 @@ object AnCreativeTab {
                     output.accept(AnBlocks.ADVANCED_NODE)
                     output.accept(AnBlocks.STOCK_MANAGER)
                     output.accept(AnBlocks.ADVANCED_BROADCAST_ANTENNA)
+                    output.accept(AnBlocks.ADVANCED_STORAGE_METER)
                     output.accept(AnItems.CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_TRANSFER_CARD)

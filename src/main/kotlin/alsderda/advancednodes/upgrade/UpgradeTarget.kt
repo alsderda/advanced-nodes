@@ -11,7 +11,8 @@ enum class UpgradeTarget(val from: Block, val to: Block, val message: String) {
     INSTRUCTION_STORAGE(ModBlocks.INSTRUCTION_STORAGE, AnBlocks.ADVANCED_INSTRUCTION_STORAGE, "message.advanced_nodes.upgraded_instruction_storage"),
     INVENTORY_TERMINAL(ModBlocks.INVENTORY_TERMINAL, AnBlocks.ADVANCED_TERMINAL, "message.advanced_nodes.upgraded_terminal"),
     NODE(ModBlocks.NODE, AnBlocks.ADVANCED_NODE, "message.advanced_nodes.upgraded_node"),
-    BROADCAST_ANTENNA(ModBlocks.BROADCAST_ANTENNA, AnBlocks.ADVANCED_BROADCAST_ANTENNA, "message.advanced_nodes.upgraded_antenna");
+    BROADCAST_ANTENNA(ModBlocks.BROADCAST_ANTENNA, AnBlocks.ADVANCED_BROADCAST_ANTENNA, "message.advanced_nodes.upgraded_antenna"),
+    STORAGE_METER(ModBlocks.STORAGE_METER, AnBlocks.ADVANCED_STORAGE_METER, "message.advanced_nodes.upgraded_storage_meter");
 
     companion object {
         /** Null for a block with no Advanced version, and for one that is Advanced already. */

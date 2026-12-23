@@ -21,6 +21,7 @@ to keep your existing blocks and settings.
 The [Stock Manager](./stock_manager.md) keeps items your network can craft in stock.
 The [Advanced Broadcast Antenna](./advanced_broadcast_antenna.md) links Building Gadgets and
 other items with AE2 support to your network.
+The [Advanced Storage Meter](./advanced_storage_meter.md) watches an item or a fluid.
 
 Advanced Nodes also picks the smallest idle CPU that fits each craft by default,
 leaving larger CPUs free for big orders.
