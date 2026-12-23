@@ -1,6 +1,8 @@
 package alsderda.advancednodes.card
 
 import damien.nodeworks.platform.ResourceKind
+import damien.nodeworks.resource.FluidResourceType
+import damien.nodeworks.resource.Resource
 import damien.nodeworks.script.FilterRule
 import damien.nodeworks.script.matches
 import java.util.regex.Pattern
@@ -34,6 +36,8 @@ object FluidRules {
 
     /** The rule for one [fluid]. */
     fun rule(fluid: Fluid): String = PREFIX + idOf(fluid)
+
+    fun resource(fluid: Fluid): Resource = Resource(FluidResourceType, idOf(fluid))
 
     /** The one fluid [rule] names, null for anything else. */
     fun fluidOf(rule: String): Fluid? = if (!isFluid(rule)) null else

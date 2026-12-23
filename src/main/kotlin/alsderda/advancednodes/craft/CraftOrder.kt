@@ -3,6 +3,7 @@ package alsderda.advancednodes.craft
 import alsderda.advancednodes.bridge.OrderedItem
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.network.NetworkSnapshot
+import damien.nodeworks.resource.ResourceTypes
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.cpu.CraftPlan
@@ -13,15 +14,14 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.item.ItemStackTemplate
 
-/** A craft of [item] that a block or card just ordered and waits for. */
-class CraftOrder(level: ServerLevel, private val item: ItemStackTemplate, submitted: BlockCraftSubmitter.Result.Submitted) {
-    val plan: CraftPlan? = CraftingHelper.currentPlan?.also { (it as Any as OrderedItem).advancedNodesOrdered = item }
+/** A craft of [target] that a block or card just ordered and waits for. */
+class CraftOrder(level: ServerLevel, private val target: CraftTarget, submitted: BlockCraftSubmitter.Result.Submitted) {
+    val plan: CraftPlan? = CraftingHelper.currentPlan?.also { (it as Any as OrderedItem).advancedNodesOrdered = target.item }
     private val pending = submitted.pending
     private val cpu = submitted.cpuPos?.let { level.getBlockEntity(it) as? CraftingCoreBlockEntity }
 
-    /** How many it makes: a recipe only runs whole, so it can be more than was asked for. */
+    /** How many it makes, in mB for a fluid: a recipe only runs whole, so it can be more than was asked for. */
     val makes: Long = plan?.rootCount ?: 0L
 
     /** Why it failed. Only the CPU knows, and only until its next craft, so it is asked right then. */
@@ -52,7 +52,7 @@ class CraftOrder(level: ServerLevel, private val item: ItemStackTemplate, submit
     fun goesOn(level: ServerLevel): Boolean {
         val scheduler = (level.getBlockEntity(cpu?.blockPos ?: return false) as? CraftingCoreBlockEntity)?.scheduler ?: return false
         val same = (listOfNotNull(scheduler.currentPlan) + scheduler.queuedPlans).filter {
-            it.requester == plan?.requester && isFor(it, item) && it.rootCount == plan?.rootCount
+            it.requester == plan?.requester && isFor(it, target) && it.rootCount == plan?.rootCount
         }
         if (same.any { it === resumed?.plan }) return true
         // One that something else waits for already is another order for the same.
@@ -70,10 +70,11 @@ class CraftOrder(level: ServerLevel, private val item: ItemStackTemplate, submit
     val finishedLater get() = resumed?.succeeded == true
 
     companion object {
-        /** Whether [plan] was ordered for [item], and not for a variant of it. One from an old version only knows the item. */
-        fun isFor(plan: CraftPlan, item: ItemStackTemplate): Boolean {
+        /** Whether [plan] was ordered for [target], and not for a variant of it. One from an old version only knows the item. */
+        fun isFor(plan: CraftPlan, target: CraftTarget): Boolean {
+            val item = target.item ?: return plan.rootItemId == target.id
             val ordered = (plan as Any as OrderedItem).advancedNodesOrdered
-                ?: return plan.rootItemId == BuiltInRegistries.ITEM.getKey(item.item().value()).toString()
+                ?: return plan.rootItemId == target.id
             return ordered.item() == item.item() && ordered.components() == item.components()
         }
 
@@ -86,7 +87,7 @@ class CraftOrder(level: ServerLevel, private val item: ItemStackTemplate, submit
             (listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans).filter { it.requester == requester }.map { info.pos to it }
         }
 
-        fun nameOf(id: String): Component =
+        fun nameOf(id: String): Component = ResourceTypes.of(id)?.name ?:
             Identifier.tryParse(id)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }?.let { ItemStack(it).hoverName } ?: Component.literal(id)
     }
 }

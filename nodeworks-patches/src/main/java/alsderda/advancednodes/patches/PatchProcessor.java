@@ -35,6 +35,12 @@ final class PatchProcessor implements ClassProcessor {
         return Set.of();
     }
 
+    /** The loader only looks for a class in packages it knows. */
+    @Override
+    public Set<String> generatesPackages() {
+        return index.packages();
+    }
+
     @Override
     public OrderingHint orderingHint() {
         return OrderingHint.EARLY;

@@ -502,7 +502,7 @@ internal object TransferChecks {
         // The plain one last, as any rocket counts for it.
         net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, interval = 1, entries = items.reversed().map { TransferSettings.Entry(it, 3) })))
         fun ordered() = CraftOrder.plansOf(net.level, NetworkDiscovery.discoverNetwork(net.level, net.nodePos), net.nodePos)
-            .map { plan -> items.indexOfFirst { CraftOrder.isFor(plan, it) } }.sorted()
+            .map { plan -> items.indexOfFirst { CraftOrder.isFor(plan, alsderda.advancednodes.craft.CraftTarget(it)) } }.sorted()
         check("a card orders two variants of an item at once", net.runUntil(400) { ordered() == listOf(0, 1) }, ::ordered)
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.runUntil(4000) { ordered().isEmpty() }

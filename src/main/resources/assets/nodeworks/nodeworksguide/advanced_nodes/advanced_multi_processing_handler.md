@@ -29,6 +29,11 @@ Only the active mode runs.
 **Greyed out?** Another Handler already owns that tag, or a Handler or script
 already runs that recipe by name. Each Handler can use one tag at a time.
 
+## Fluids
+
+Recipes can use and make [fluids](./advanced_processing_set.md#fluids). They go through the same
+Storage Cards as items: a tank with an input card is filled, one with an output card is emptied.
+
 ## Distributed
 
 Leave **Distributed** on to share a craft across machines. Eight equal-priority

@@ -197,13 +197,16 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     private fun matchesNothing(text: String): Boolean = if (FluidRules.isFluid(text)) fluidsMatching(text.trim()).isEmpty() else text.isNotBlank() &&
         FilterRule.parse(text.trim(), registries) !is FilterRule.Any && FilterRuleIcons.exampleStack(text.trim(), registries).isEmpty
 
-    /** Stock keeps an amount of everything. A craft needs one for items, a tag or pattern doesn't say what to craft. */
+    /** One item or fluid, which can be crafted. A tag or pattern doesn't say what to craft. */
+    private fun namesOne(text: String) = itemOf(text) != null || FluidRules.fluidOf(text) != null
+
+    /** Stock keeps an amount of everything. A craft needs one for what it makes. */
     private fun showsAmount(text: String) =
-        settings.mode == TransferMode.STOCK || (settings.mode == TransferMode.INSERT && settings.craft != CraftMode.NEVER && itemOf(text) != null)
+        settings.mode == TransferMode.STOCK || (settings.mode == TransferMode.INSERT && settings.craft != CraftMode.NEVER && namesOne(text))
 
     /** A tag or pattern while crafting is on, which it takes no part in. */
     private fun notCrafted(text: String) = settings.mode != TransferMode.EXTRACT && settings.craft != CraftMode.NEVER &&
-        text.isNotBlank() && itemOf(text) == null
+        text.isNotBlank() && !namesOne(text)
 
     // ---- Suggestions ----
 

@@ -1,0 +1,270 @@
+package alsderda.advancednodes.smoke
+
+import alsderda.advancednodes.card.CraftMode
+import alsderda.advancednodes.card.CraftingCardRuntime
+import alsderda.advancednodes.card.CraftingCardSettings
+import alsderda.advancednodes.card.FluidRules
+import alsderda.advancednodes.card.TransferMode
+import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.card.TransferType
+import alsderda.advancednodes.craft.CraftTarget
+import alsderda.advancednodes.handler.AdvancedHandler
+import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.meter.AdvancedMeter
+import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.registry.AnItems
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
+import alsderda.advancednodes.smoke.SmokeScenarios.check
+import alsderda.advancednodes.stock.StockGroup
+import alsderda.advancednodes.stock.StockManagerBlockEntity
+import alsderda.advancednodes.stock.StockSettings
+import alsderda.advancednodes.stock.StockState
+import damien.nodeworks.block.ProcessingHandlerBlock
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
+import damien.nodeworks.block.entity.StorageMeterBlockEntity
+import damien.nodeworks.card.CardChannel
+import damien.nodeworks.card.ProcessingSet
+import damien.nodeworks.network.ChannelFilter
+import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.InventoryTerminalMenu
+import damien.nodeworks.screen.NodeBackedSource
+import damien.nodeworks.script.BlockCraftSubmitter
+import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.RecipeIngredient
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.nbt.NbtOps
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.Container
+import net.minecraft.world.item.DyeColor
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.minecraft.world.level.material.Fluid
+import net.minecraft.world.level.material.Fluids
+import net.neoforged.neoforge.common.util.FakePlayerFactory
+
+/** Recipes that take and make fluids, in a running network whose machine has a tank and slots. */
+internal object FluidCraftChecks {
+    private val WATER: Fluid = Fluids.WATER
+    private val LAVA: Fluid = Fluids.LAVA
+
+    private lateinit var net: LiveNetwork
+    private val machine get() = TestTanks.at(net.targetPos)
+    private val tank get() = TestTanks.at(tankPos)
+    private val tankPos get() = net.origin.east().below()
+    private val setsPos get() = net.origin.south()
+    private val cpu get() = net.level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
+
+    private fun fluid(fluid: Fluid, amount: Int) = RecipeIngredient.of(FluidRules.resource(fluid), amount)
+    private fun item(item: Item, count: Int) = RecipeIngredient(ItemStack(item), count)
+
+    private fun recipe(slot: Int, inputs: List<RecipeIngredient>, outputs: List<RecipeIngredient>): String {
+        val sets = net.level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity
+        val set = ItemStack(AnItems.ADVANCED_PROCESSING_SET)
+        ProcessingSet.setRecipe(set, "", inputs, outputs, 0, registryAccess = net.level.registryAccess())
+        sets.setItem(slot, set)
+        return ProcessingSet.computeRecipeId(set, net.level.registryAccess())
+    }
+
+    private fun state() = with(TestTanks) {
+        "network: water ${tank.count(WATER)}, lava ${tank.count(LAVA)}, ${items(net.storage)}; machine: water ${machine.count(WATER)}, lava ${machine.count(LAVA)}, ${items(net.target)}; " +
+            "CPU ${cpu.bufferUsed} points ${cpu.bufferState.contentsByItemId()}; ${CraftingHelper.lastFailReason}, ${cpu.scheduler.currentFailureReason}"
+    }
+
+    private fun items(at: Container) = (0 until at.containerSize).map(at::getItem).filter { !it.isEmpty }
+
+    private fun order(fluid: Fluid, amount: Int) =
+        BlockCraftSubmitter.submit(net.level, net.nodePos, FluidRules.resource(fluid), amount, ChannelFilter.All)
+
+    private fun order(item: Item, count: Int) =
+        BlockCraftSubmitter.submit(net.level, net.nodePos, ItemStack(item), count, ChannelFilter.All)
+
+    private val BlockCraftSubmitter.Result.done get() = (this as? BlockCraftSubmitter.Result.Submitted)?.pending?.let { it.isComplete && it.success } == true
+
+    fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        net = LiveNetwork(server, level, origin)
+        net.build()
+        TestTanks.place(level, tankPos)
+        (level.getBlockEntity(origin.east()) as NodeBlockEntity).setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        SmokeScenarios.place(level, setsPos, AnBlocks.ADVANCED_PROCESSING_STORAGE.defaultBlockState())
+        TestTanks.place(level, net.targetPos, TestTanks.MACHINE)
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        net.run(30)
+        card()
+        orderers()
+        handler()
+        level.removeBlock(setsPos, false)
+        net.clear()
+    }
+
+    private fun handle(vararg names: String) {
+        net.node.setStack(Direction.UP, 0, ItemStack(AnItems.CRAFTING_CARD).also { CraftingCardSettings.set(it, CraftingCardSettings(names.toList())) })
+        net.run(30)
+    }
+
+    /** A Crafting Card: 1500 mB of lava and two cobblestone make an obsidian and 250 mB of water. */
+    private fun card() = with(TestTanks) {
+        val mixed = recipe(0, listOf(fluid(LAVA, 1500), item(Items.COBBLESTONE, 2)), listOf(item(Items.OBSIDIAN, 1), fluid(WATER, 250)))
+        handle(mixed)
+        val card = (net.node.runtime(Direction.UP, 0) as CraftingCardRuntime).handler
+        check("a card on a machine with a tank has no problem", card.problem() == null) { card.problem() }
+
+        tank.put(0, LAVA, 2000)
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 10))
+        net.run(30)
+        val short = order(Items.OBSIDIAN, 2)
+        check("too little fluid is named with its amount", short is BlockCraftSubmitter.Result.Failed && "mB" in short.reason && short.isMissingIngredients) { "$short ${state()}" }
+
+        tank.put(0, LAVA, 10_000)
+        net.run(30)
+        val job = order(Items.OBSIDIAN, 2)
+        check("every started bucket takes one point", cpu.bufferUsed == 7L && cpu.getBufferCount("\$fluid:minecraft:lava") == 3000L && tank.count(LAVA) == 7000) { "$job ${state()}" }
+        check("fluid and items go into the machine", net.runUntil(4000) { machine.count(LAVA) == 3000 && net.target.count(Items.COBBLESTONE) == 4 }, ::state)
+        machine.empty()
+        net.target.clearContent()
+        net.target.setItem(0, ItemStack(Items.OBSIDIAN, 2))
+        machine.put(0, WATER, 300)
+        net.run(100)
+        check("a result that isn't complete is waited for", !job.done, ::state)
+        machine.put(0, WATER, machine.count(WATER) + 200)
+        check("the results come back into storage", net.runUntil(4000) { job.done } && net.runUntil(100) { tank.count(WATER) == 500 && net.storage.count(Items.OBSIDIAN) == 2 }, ::state)
+        check("nothing is left behind", cpu.bufferUsed == 0L && machine.count(WATER) == 0 && net.target.isEmpty && tank.count(LAVA) == 7000 && net.storage.count(Items.COBBLESTONE) == 6, ::state)
+
+        handle(recipe(1, listOf(fluid(WATER, 1000)), listOf(fluid(LAVA, 500))))
+        // Another ordered from the terminal, with the CPU loading anew while the machine works.
+        val player = FakePlayerFactory.getMinecraft(net.level)
+        val menu = InventoryTerminalMenu.createServer(98, player.inventory, net.level, NodeBackedSource(net.level.dimension(), net.nodePos), net.nodePos)
+        tank.put(1, WATER, 5000)
+        net.run(30)
+        menu.handleCraftRequest(player, "\$fluid:minecraft:lava", 700)
+        check("a terminal orders a fluid, in whole recipes", net.runUntil(4000) { machine.count(WATER) == 2000 }, ::state)
+        net.reloadCpu()
+        net.run(5)
+        machine.empty()
+        machine.put(0, LAVA, 1000)
+        check("a craft with fluids goes on after a reload", net.runUntil(4000) { tank.count(LAVA) == 8000 && cpu.bufferUsed == 0L }, ::state)
+        menu.removed(player)
+
+        // No tank has room for what was made.
+        tank.put(0, WATER, CAPACITY)
+        tank.put(1, WATER, CAPACITY)
+        net.run(30)
+        val full = order(LAVA, 1500)
+        check("the machine starts", net.runUntil(4000) { machine.count(WATER) == 3000 }) { "$full ${state()}" }
+        tank.put(0, WATER, CAPACITY)
+        machine.empty()
+        machine.put(0, LAVA, 1500)
+        net.run(400)
+        check("a fluid without room stays, and none is lost", machine.count(LAVA) + cpu.getBufferCount("\$fluid:minecraft:lava") + tank.count(LAVA) == 1500L, ::state)
+        tank.put(1, WATER, 0)
+        check("and is stored once there is room", net.runUntil(4000) { tank.count(LAVA) == 1500 } && net.runUntil(400) { cpu.bufferUsed == 0L }, ::state)
+        reset()
+    }
+
+    private fun reset() = with(TestTanks) {
+        net.runUntil(2000) { cpu.scheduler.isIdle }
+        tank.empty()
+        machine.empty()
+        net.storage.clearContent()
+        (net.level.getBlockEntity(net.targetPos) as? Container)?.clearContent()
+        net.run(30)
+    }
+
+    /** What orders fluids: Stock Manager, Storage Meter and Transfer Card. Water makes half as much lava, the machine is instant. */
+    private fun orderers() = with(TestTanks) {
+        val level = net.level
+        fun work() {
+            val water = machine.count(WATER) / 1000 * 1000
+            if (water == 0) return
+            machine.put(0, WATER, 0)
+            machine.put(1, LAVA, machine.count(LAVA) + water / 2)
+        }
+        fun until(max: Int, done: () -> Boolean) = net.runUntil(max) { work(); done() }
+        tank.put(0, WATER, 30_000)
+
+        SmokeScenarios.place(level, net.freePos, AnBlocks.STOCK_MANAGER.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val stock = level.getBlockEntity(net.freePos) as StockManagerBlockEntity
+        val lava = CraftTarget(FluidRules.resource(LAVA))
+        val settings = StockSettings(listOf(StockGroup(1, "Fluids", stock = 3, batch = 2, items = listOf(lava))))
+        val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
+        check("a group with a fluid survives saving", StockSettings.CODEC.parse(ops, StockSettings.CODEC.encodeStart(ops, settings).getOrThrow()).getOrThrow() == settings)
+        stock.change(settings)
+        check("a fluid is kept in stock, counted in buckets", until(6000) { tank.count(LAVA) >= 3000 && stock.status(lava)?.state == StockState.STOCKED } && tank.count(LAVA) == 4000 && tank.count(WATER) == 22_000) {
+            "${stock.status(lava)?.state} ${stock.status(lava)?.problem} ${state()}"
+        }
+        level.removeBlock(net.freePos, false)
+        net.run(5)
+
+        SmokeScenarios.place(level, net.freePos, AnBlocks.ADVANCED_STORAGE_METER.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val meter = AdvancedMeter.of(level.getBlockEntity(net.freePos))!!
+        meter.settings = meter.settings.of(LAVA).copy(threshold = 5500, autocraft = true)
+        check("a meter crafts its fluid", until(6000) { tank.count(LAVA) >= 5500 && !(level.getBlockEntity(net.freePos) as StorageMeterBlockEntity).hasActiveJob } && tank.count(LAVA) == 5500) {
+            "${meter.entity.errorLines} ${state()}"
+        }
+        level.removeBlock(net.freePos, false)
+
+        // A card on the same node's other side, into a tank of its own.
+        val out = net.nodePos.below()
+        val block = place(level, out)
+        fun transfer(mode: CraftMode, amount: Int) = net.node.setStack(Direction.DOWN, 0, TransferChecks.card(TransferSettings(
+            TransferMode.STOCK, mode, interval = 1, entries = listOf(FluidChecks.rule("\$fluid:minecraft:lava", amount)), types = setOf(TransferType.FLUID))))
+        transfer(CraftMode.MISSING, 7000)
+        check("a card crafts the fluid storage lacks", until(6000) { block.count(LAVA) == 7000 } && tank.count(LAVA) == 0) { "${block.count(LAVA)} in the block, ${net.node.runtime(Direction.DOWN, 0)?.problem()}, ${state()}" }
+        block.empty()
+        tank.put(1, LAVA, 2000)
+        transfer(CraftMode.ALWAYS, 1000)
+        check("always craft leaves what is stored", until(6000) { block.count(LAVA) == 1000 } && tank.count(LAVA) == 2000) { "${block.count(LAVA)} in the block, ${net.node.runtime(Direction.DOWN, 0)?.problem()}, ${state()}" }
+        net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        level.removeBlock(out, false)
+        reset()
+    }
+
+    /** An Advanced Multi-Processing Handler whose own network has a machine for inputs and a tank for outputs. */
+    private fun handler() = with(TestTanks) {
+        val level = net.level
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.run(5)
+        val pos = setsPos.south()
+        val front = pos.south()
+        val into = front.east()
+        val outOf = front.west()
+        SmokeScenarios.place(level, pos, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER.defaultBlockState().setValue(ProcessingHandlerBlock.FACING, Direction.SOUTH))
+        SmokeScenarios.place(level, front, ModBlocks.NODE.defaultBlockState())
+        val input = place(level, into, MACHINE)
+        val output = place(level, outOf)
+        val node = level.getBlockEntity(front) as NodeBlockEntity
+        fun card(color: DyeColor) = ItemStack(ModItems.STORAGE_CARD).also { CardChannel.set(it, color) }
+        node.setStack(Direction.EAST, 0, card(DyeColor.BLUE))
+        node.setStack(Direction.WEST, 0, card(DyeColor.RED))
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val handler = AdvancedHandler.of(level.getBlockEntity(pos))!!
+        val slots = level.getBlockEntity(into) as Container
+        val name = recipe(0, listOf(fluid(LAVA, 1500), item(Items.COBBLESTONE, 2)), listOf(fluid(WATER, 250)))
+        handler.entity.bindSet(name)
+        net.run(30)
+        for (mode in ParallelMode.entries) {
+            handler.setParallelMode(mode)
+            tank.put(0, LAVA, 5000)
+            net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 4))
+            net.run(30)
+            val job = order(WATER, 500)
+            check("the Handler fills a machine with fluid and items ($mode)", net.runUntil(4000) { input.count(LAVA) == 3000 && slots.count(Items.COBBLESTONE) == 4 }) {
+                "$job, machine ${input.count(LAVA)} ${items(slots)}, ${state()}"
+            }
+            input.empty()
+            slots.clearContent()
+            output.put(0, WATER, 500)
+            check("and collects the fluid it makes ($mode)", net.runUntil(4000) { job.done } && net.runUntil(100) { tank.count(WATER) == 500 } && output.count(WATER) == 0, ::state)
+            reset()
+        }
+        for (at in listOf(into, outOf, front, pos)) level.removeBlock(at, false)
+    }
+}

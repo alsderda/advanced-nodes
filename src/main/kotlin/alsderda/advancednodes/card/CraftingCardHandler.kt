@@ -21,6 +21,7 @@ import damien.nodeworks.network.NodeSnapshot
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.registry.ModBlockEntities
 import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.resource.ResourceTypes
 import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import damien.nodeworks.screen.widget.RelDir
 import damien.nodeworks.script.BufferKey
@@ -157,7 +158,9 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
         if (level == null || networkId == null) return text(if (node.networkId == null) "crafting_card.no_network" else "crafting_card.no_machine")
         val machine = (worldPosition as CardHandlerPos).machine
         for (chosen in listOf(settings.insertFace, settings.extractFace)) {
-            if (PlatformServices.storage.getItemStorage(level, machine, face(chosen)) == null) return text("crafting_card.no_inventory.${face(chosen).serializedName}")
+            val holds = PlatformServices.storage.getItemStorage(level, machine, face(chosen)) != null ||
+                ResourceTypes.all.any { it.open(level, machine, face(chosen)) != null }
+            if (!holds) return text("crafting_card.no_inventory.${face(chosen).serializedName}")
         }
         val snapshot = network() ?: return null
         if (settings.tagMode) {

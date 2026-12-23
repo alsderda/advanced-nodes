@@ -55,7 +55,6 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
         private const val INVENTORY_PANEL_Y = TOP_H + 2
         private const val HEIGHT = INVENTORY_PANEL_Y + 94
         private const val GAP = 6
-        private const val FADED = 0xFF777777.toInt()
         private const val HOVER = 0x80FFFFFF.toInt()
         /** Ticks without a change until a typed or scrolled amount is sent, so the meter doesn't switch on every step. */
         private const val SETTLE = 10
@@ -122,9 +121,7 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
         status.x = leftPos + SLOT_X
         status.y = topPos + STATUS_Y
         add(ToggleButton(leftPos + autocraftX() + font.width(tr("meter.autocraft")) + GAP, topPos + AUTOCRAFT_Y, tr("meter.autocraft"),
-            settings.autocraft && !settings.isFluid) { change(settings.copy(autocraft = it)) }.also { it.active = !settings.isFluid }) {
-            trLines(if (settings.isFluid) "meter.autocraft.fluid.tip" else "meter.autocraft.tip")
-        }
+            settings.autocraft) { change(settings.copy(autocraft = it)) }) { trLines("meter.autocraft.tip") }
     }
 
     private fun step(up: Boolean) {
@@ -159,7 +156,7 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
         }
 
         status.render(graphics, font)
-        label(graphics, tr("meter.autocraft"), autocraftX(), AUTOCRAFT_Y + 4, if (settings.isFluid) FADED else LABEL_GRAY)
+        label(graphics, tr("meter.autocraft"), autocraftX(), AUTOCRAFT_Y + 4)
 
         label(graphics, playerInventoryTitle.string, AdvancedMeterMenu.INVENTORY_X - 1, INVENTORY_PANEL_Y + 4)
         NineSlice.drawPlayerInventory(graphics, leftPos + AdvancedMeterMenu.INVENTORY_X - 1, topPos + AdvancedMeterMenu.INVENTORY_Y - 1, 4)

@@ -1,5 +1,6 @@
 package alsderda.advancednodes.stock
 
+import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.network.StockActionPayload
 import alsderda.advancednodes.network.StockViewPayload
@@ -11,12 +12,11 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.player.Player
-import net.minecraft.world.item.ItemStackTemplate
 
 /** The groups as the screen shows them, with how each item is doing. */
 data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int, val cpus: Int) {
     data class Group(val group: StockGroup, val items: List<Item>)
-    data class Item(val item: ItemStackTemplate, val state: StockState, val stored: Long, val problem: Problem?)
+    data class Item(val item: CraftTarget, val state: StockState, val stored: Long, val problem: Problem?)
 
     companion object {
         val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, StockView> = StreamCodec.of(
@@ -33,7 +33,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
                     buf.writeVarInt(g.batch)
                     buf.writeVarInt(items.size)
                     for (i in items) {
-                        ItemStackTemplate.STREAM_CODEC.encode(buf, i.item)
+                        CraftTarget.STREAM_CODEC.encode(buf, i.item)
                         buf.writeEnum(i.state)
                         buf.writeVarLong(i.stored)
                         Problem.writeOptional(buf, i.problem)
@@ -47,7 +47,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
                 val groups = List(buf.readVarInt()) {
                     val g = StockGroup(buf.readVarInt(), buf.readUtf(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt())
                     val items = List(buf.readVarInt()) {
-                        Item(ItemStackTemplate.STREAM_CODEC.decode(buf), buf.readEnum(StockState::class.java), buf.readVarLong(), Problem.readOptional(buf))
+                        Item(CraftTarget.STREAM_CODEC.decode(buf), buf.readEnum(StockState::class.java), buf.readVarLong(), Problem.readOptional(buf))
                     }
                     Group(g.copy(items = items.map { it.item }), items)
                 }
@@ -125,7 +125,7 @@ class StockViewer(private val entity: StockManagerBlockEntity, private val playe
             val now = entity.settings
             val group = now.group(action.group)
             if (group == null && action.action != StockAction.NEW && action.action != StockAction.CPUS) return
-            val items = action.items.filter { !it.isEmpty }.map { StockSettings.key(it) }
+            val items = action.items
             entity.change(when (action.action) {
                 StockAction.NEW -> now.withNewGroup(action.name)
                 StockAction.DELETE -> now.without(action.group)
@@ -139,7 +139,7 @@ class StockViewer(private val entity: StockManagerBlockEntity, private val playe
             })
         }
 
-        private fun craftable(entity: StockManagerBlockEntity, items: List<ItemStackTemplate>): List<ItemStackTemplate> {
+        private fun craftable(entity: StockManagerBlockEntity, items: List<CraftTarget>): List<CraftTarget> {
             val level = entity.level as? ServerLevel ?: return emptyList()
             val all = Craftables.on(level, NetworkDiscovery.discoverNetwork(level, entity.blockPos))
             return items.filter { it in all }

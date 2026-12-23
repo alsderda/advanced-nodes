@@ -97,8 +97,8 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
     /** One set, with what it is searched and sorted by. */
     private class Row(val entry: AdvancedHandlerOpenData.SetEntry) {
         val name: String = entry.set.name
-        private val outputs = entry.set.outputs.map { it.stack.hoverName.string }
-        val searchText = (outputs + entry.set.inputs.map { it.stack.hoverName.string } + name).joinToString(" ").lowercase()
+        private val outputs = entry.set.outputs.map { it.displayName }
+        val searchText = (outputs + entry.set.inputs.map { it.displayName } + name).joinToString(" ").lowercase()
         val sortKey = (outputs.firstOrNull() ?: name).lowercase()
         /** Its Processing Set is no longer on the network. */
         val missing = entry.set.inputs.isEmpty() && entry.set.outputs.isEmpty()
@@ -339,7 +339,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         graphics.drawString(font, count, countX, y + 5, LABEL_GRAY)
         val icons = tag.icons.take(TAG_ICONS)
         val iconsX = countX - 2 - icons.size * 16
-        icons.forEachIndexed { i, stack -> graphics.renderItem(stack, iconsX + i * 16, y) }
+        icons.forEachIndexed { i, icon -> IngredientIcons.draw(graphics, icon, iconsX + i * 16, y) }
         val nameX = list.x + 5
         graphics.drawString(font, fit(tag.tag, iconsX - 4 - nameX), nameX, y + 5, WHITE)
         finishRow(graphics, y, tag.claimedBy.isNotEmpty(), hovered) {

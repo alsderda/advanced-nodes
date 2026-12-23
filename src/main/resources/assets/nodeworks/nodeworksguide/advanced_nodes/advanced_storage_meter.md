@@ -25,8 +25,9 @@ For a bucket, the button next to the slot switches to the fluid inside. The mete
 the tanks with a Storage Card hold, and the amount is in mB. A bucket is 1000 mB. The same button
 switches back to the bucket, if the fluid has one.
 
-Nodeworks has no recipes that make a fluid, so Autocraft only works for items. Use the redstone
-signal to start a pump or a machine instead.
+**Autocraft** crafts what is missing, for a fluid too if a
+[Processing Set](./advanced_processing_set.md#fluids) makes it. For one that comes from a pump, use
+the redstone signal.
 
 The channel limits which Storage Cards count. With none set all of them do.
 

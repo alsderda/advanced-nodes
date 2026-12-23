@@ -232,7 +232,6 @@ object AnHooks {
         detail.startsWith(NodeworksTexts.TARGET) -> NodeworksTexts.TARGET + FluidRules.nameOf(fluid).string
         detail.startsWith(NodeworksTexts.STORED) -> "$detail mB"
         detail.startsWith(NodeworksTexts.THRESHOLD) && detail.last().isDigit() -> "$detail mB"
-        detail.startsWith(NodeworksTexts.AUTOCRAFT) -> NodeworksTexts.AUTOCRAFT + "off"
         else -> detail
     }
 

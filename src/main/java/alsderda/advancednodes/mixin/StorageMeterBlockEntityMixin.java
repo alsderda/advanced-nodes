@@ -8,7 +8,9 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import damien.nodeworks.block.entity.StorageMeterBlockEntity;
 import damien.nodeworks.network.ChannelFilter;
+import damien.nodeworks.script.BlockCraftSubmitter;
 import damien.nodeworks.script.NetworkInventoryCache;
+import kotlin.jvm.functions.Function0;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.server.level.ServerLevel;
@@ -73,10 +75,14 @@ public abstract class StorageMeterBlockEntityMixin implements AdvancedStateHolde
         return fluid != null ? fluid : original.call(cache, channel, itemId, patch);
     }
 
-    /** Nodeworks has no recipes that make a fluid. */
-    @Inject(method = "submitCraft", at = @At("HEAD"), cancellable = true)
-    private void advancedNodes$fluidsAreNotCrafted(ServerLevel level, CallbackInfo ci) {
-        if (AdvancedMeter.fluidOf(advancedNodes$self()) != null) ci.cancel();
+    @WrapOperation(
+        method = "submitCraft",
+        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/script/BlockCraftSubmitter;submit(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/item/ItemStack;ILdamien/nodeworks/network/ChannelFilter;Lkotlin/jvm/functions/Function0;)Ldamien/nodeworks/script/BlockCraftSubmitter$Result;")
+    )
+    private BlockCraftSubmitter.Result advancedNodes$craftFluid(BlockCraftSubmitter submitter, ServerLevel level, BlockPos pos, ItemStack target, int count,
+                                                                ChannelFilter channel, Function0<Integer> confirm, Operation<BlockCraftSubmitter.Result> original) {
+        BlockCraftSubmitter.Result fluid = AdvancedMeter.submit(advancedNodes$self(), level, count, channel);
+        return fluid != null ? fluid : original.call(submitter, level, pos, target, count, channel, confirm);
     }
 
     @Inject(method = "setTarget", at = @At("HEAD"))

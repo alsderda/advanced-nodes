@@ -32,6 +32,7 @@ class CraftProblemsTest {
             CpuSelection.NO_FORMED_CPU to "CPU isn't complete",
             "Network storage full, dropped 3 × oak planks on ground" to "Storage is full",
             "Pulled 1 of minecraft:oak_log, 3 still missing" to "Missing 3× Oak Log",
+            "Pulled 500 mB of Lava, 1500 mB still missing" to "Missing 1500 mB Lava",
             "Handler '3fa9' never appeared after 50 retries (no handler)." to "No machine for Iron Ingot",
             "Processing handler '3fa9' couldn't progress for 50 retries (full)." to "Machine takes no items",
             "Processing handler failed: 3fa9" to "Machine didn't finish",

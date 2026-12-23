@@ -33,15 +33,15 @@ class AnJeiPlugin : IModPlugin {
     }
 }
 
-/** Items dragged from JEI into the Advanced Terminal's Processing tab. */
+/** Items and fluids dragged from JEI into the Advanced Terminal's Processing tab. */
 private object ProcessingTabDrop : IGhostIngredientHandler<InventoryTerminalScreen> {
     override fun <I : Any> getTargetsTyped(gui: InventoryTerminalScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
-        if (ingredient.ingredient !is ItemStack) return emptyList()
+        if (JeiProcessingFill.ghostOf(ingredient.ingredient) == null) return emptyList()
         return (gui as AdvancedTerminalScreenHost).advancedNodesDropSlots().also { if (doStart) AdvancedTerminalClient.jeiDrag = it.isNotEmpty() }.map { slot ->
             object : IGhostIngredientHandler.Target<I> {
                 override fun getArea() = Rect2i(slot.x + 1, slot.y + 1, 16, 16)
                 override fun accept(ingredient: I) {
-                    if (ingredient is ItemStack && !ingredient.isEmpty) slot.drop(ingredient)
+                    JeiProcessingFill.ghostOf(ingredient)?.takeIf { !it.isEmpty }?.let { slot.drop(it.copy(count = if (it.resource == null) 1 else it.count)) }
                 }
             }
         }

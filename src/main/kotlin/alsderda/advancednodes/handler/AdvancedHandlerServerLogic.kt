@@ -90,10 +90,9 @@ object AdvancedHandlerServerLogic {
                 setCount = counts[name] ?: 0,
                 icons = local.asSequence()
                     .filter { tagByName[it.name] == name }
-                    .mapNotNull { api -> api.outputs.firstOrNull { !it.optional }?.stack }
-                    .distinctBy { BuiltInRegistries.ITEM.getKey(it.item) }
+                    .mapNotNull { api -> api.outputs.firstOrNull { !it.optional } }
+                    .distinctBy { it.itemId }
                     .take(AdvancedHandlerOpenData.MAX_TAG_ICONS)
-                    .map { it.copyWithCount(1) }
                     .toList(),
                 claimedBy = tagClaimedBy(self, name, snapshot) ?: "",
             )

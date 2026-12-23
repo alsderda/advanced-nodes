@@ -16,7 +16,6 @@ import alsderda.advancednodes.text
 import alsderda.advancednodes.tr
 import alsderda.advancednodes.trLines
 import damien.nodeworks.compat.drawString
-import damien.nodeworks.compat.renderItem
 import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.ScrollableCountField
@@ -112,7 +111,7 @@ internal class StockGroupList(panel: StockPanel) : StockPage(panel) {
         val items = if (query.isEmpty()) g.items else g.items.filter { panel.found(it, query) }.ifEmpty { g.items }
         val icons = items.take(ICONS)
         val iconsX = x + pane.w - 2 - icons.size * 17
-        icons.forEachIndexed { n, item -> graphics.renderItem(panel.shown(item.item).stack, iconsX + n * 17, y + 3) }
+        icons.forEachIndexed { n, item -> IngredientIcons.draw(graphics, panel.shown(item.item).icon, iconsX + n * 17, y + 3) }
         val width = iconsX - x - 22
         graphics.drawString(font, font.fit(nameOf(g), width), x + 19, y + 3, if (g.group.enabled) WHITE else GRAY)
         val problems = g.items.count { it.state == StockState.PROBLEM }

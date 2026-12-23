@@ -20,6 +20,7 @@ import net.minecraft.world.Container
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluid
 import net.minecraft.world.level.material.Fluids
@@ -31,18 +32,20 @@ import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler
 /** Vanilla has no tank with more than a bucket, so for these checks a sponge is one with two compartments. */
 internal object TestTanks {
     const val CAPACITY = 50_000
+    /** Holds items as well. */
+    val MACHINE: Block = Blocks.DROPPER
     private val tanks = HashMap<BlockPos, FluidStacksResourceHandler>()
 
     fun at(pos: BlockPos) = tanks.getOrPut(pos.immutable()) { FluidStacksResourceHandler(2, CAPACITY) }
 
-    fun place(level: ServerLevel, pos: BlockPos): FluidStacksResourceHandler {
+    fun place(level: ServerLevel, pos: BlockPos, block: Block = Blocks.SPONGE): FluidStacksResourceHandler {
         tanks.remove(pos)
-        SmokeScenarios.place(level, pos, Blocks.SPONGE.defaultBlockState())
+        SmokeScenarios.place(level, pos, block.defaultBlockState())
         return at(pos)
     }
 
     fun register(event: RegisterCapabilitiesEvent) =
-        event.registerBlock(Capabilities.Fluid.BLOCK, { _, pos, _, _, _ -> at(pos) }, Blocks.SPONGE)
+        event.registerBlock(Capabilities.Fluid.BLOCK, { _, pos, _, _, _ -> at(pos) }, Blocks.SPONGE, MACHINE)
 
     fun FluidStacksResourceHandler.count(fluid: Fluid): Int =
         (0 until size()).sumOf { if (getResource(it).`is`(fluid)) getAmountAsInt(it) else 0 }

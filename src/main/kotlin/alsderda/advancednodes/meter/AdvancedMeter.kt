@@ -2,14 +2,20 @@ package alsderda.advancednodes.meter
 
 import alsderda.advancednodes.bridge.AdvancedStateHolder
 import alsderda.advancednodes.card.FluidRules
+import alsderda.advancednodes.craft.CraftProblems
+import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.registry.AnBlockEntities
+import alsderda.advancednodes.stock.Craftables
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.network.ChannelFilter
+import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.NetworkInventoryCache
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.entity.BlockEntity
@@ -46,7 +52,7 @@ class AdvancedMeter private constructor(val entity: StorageMeterBlockEntity) {
         val threshold = if (fluid == null) MeterSettings.convert(entity.threshold, toFluid = true) else entity.threshold
         entity.target = ItemStack.EMPTY
         fluid = next
-        // They are about crafting the item it watched.
+        // They are about crafting what it watched.
         entity.errorLines.clear()
         entity.threshold = threshold
     }
@@ -83,7 +89,19 @@ class AdvancedMeter private constructor(val entity: StorageMeterBlockEntity) {
         fun count(entity: StorageMeterBlockEntity, cache: NetworkInventoryCache, channel: ChannelFilter): Long? {
             val id = FluidRules.idOf(fluidOf(entity) ?: return null)
             if (channel is ChannelFilter.Color) return cache.channelFluidCounts(channel.color)[id] ?: 0L
-            return cache.getAllFluidEntries().firstOrNull { it.info.fluidId == id }?.info?.amount ?: 0L
+            return cache.fluidAmount(id)
+        }
+
+        /** Orders the fluid the meter watches, null for a meter that doesn't watch one. */
+        @JvmStatic
+        fun submit(entity: StorageMeterBlockEntity, level: ServerLevel, amount: Int, channel: ChannelFilter): BlockCraftSubmitter.Result? {
+            val fluid = FluidRules.resource(fluidOf(entity) ?: return null)
+            // Without a recipe Nodeworks would take the fluid out of storage and put it back.
+            if (!Craftables.has(level, NetworkDiscovery.discoverNetwork(level, entity.blockPos), CraftTarget(fluid)))
+                return BlockCraftSubmitter.Result.Failed(CraftProblems.NO_RECIPE.title.string)
+            return BlockCraftSubmitter.submit(level, entity.blockPos, fluid, amount, channel) {
+                (entity.threshold - BlockCraftSubmitter.stored(level, entity.blockPos, fluid, channel)).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            }
         }
 
         /** Whether [stack] is the bucket of the fluid the meter watches. */

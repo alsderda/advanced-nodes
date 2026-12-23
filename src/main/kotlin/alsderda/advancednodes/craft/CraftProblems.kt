@@ -1,6 +1,7 @@
 package alsderda.advancednodes.craft
 
 import alsderda.advancednodes.text
+import damien.nodeworks.resource.ResourceTypes
 import net.minecraft.network.chat.Component
 
 /**
@@ -43,11 +44,11 @@ object CraftProblems {
         rule("""^No formed Crafting CPU""") { problem("cpu_incomplete") },
         rule("""^No Crafting CPU on the network\.$""") { NO_CPU },
         rule("""^Network storage full, dropped (.+) on ground""") { problem("storage_full", details = listOf(it[1])) },
-        rule("""^Pulled \d+ of (\S+), (\d+) still missing""") { problem("taken_meanwhile", title = listOf(it[2], it.item(1))) },
+        rule("""^Pulled \d+(?: \S+)? of (.+), (\d+(?: \S+)?) still missing""") { problem("taken_meanwhile", title = listOf(times(it[2]), it.item(1))) },
         rule("""^Missing ingredient while crafting (.+)\. Needed (.+), had (\d+)""") { problem("ran_out", details = listOf(it[1], it[2], it[3])) },
-        rule("""^Process input missing: (\S+) x(\d+) \(buffer has (\d+)\)""") { problem("ran_out_processing", details = listOf(it.made, it[2], it.item(1), it[3])) },
+        rule("""^Process input missing: (\S+) x(\d+) \(buffer has (\d+)\)""") { problem("ran_out_processing", details = listOf(it.made, times(amount(it[1], it[2])), it.item(1), amount(it[1], it[3]))) },
         rule("""^Buffer refused""") { problem("cpu_full") },
-        rule("""^Deliver wanted (\d+) of (\S+) but buffer has (\d+)""") { problem("made_too_few", details = listOf(it[3], it[1], it.item(2))) },
+        rule("""^Deliver wanted (\d+(?: \S+)?) of (.+) but buffer has (\d+(?: \S+)?)""") { problem("made_too_few", details = listOf(it[3], times(it[1]), it.item(2))) },
         rule("""never appeared after""") { noHandler(it.made) },
         rule("""^No processing API for""") { noHandler(it.made) },
         rule("""no output storage cards on micro-network with channel (\w+)""") {
@@ -65,6 +66,9 @@ object CraftProblems {
     )
 
     private fun rule(pattern: String, say: (Match) -> Problem) = Rule(Regex(pattern), say)
+    /** `3×`, or `1500 mB` as it is. */
+    private fun times(amount: String) = if (amount.last().isDigit()) "$amount×" else amount
+    private fun amount(id: String, count: String) = ResourceTypes.of(id)?.amountText(count.toLong()) ?: count
     private fun noHandler(item: Any) = problem("no_machine", title = listOf(item))
     private fun unfinished(found: Match) = problem("unfinished", details = listOf(found.made))
 

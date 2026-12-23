@@ -1,26 +1,25 @@
 package alsderda.advancednodes.stock
 
+import alsderda.advancednodes.craft.CraftTarget
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
-import net.minecraft.world.item.ItemStack
-import net.minecraft.world.item.ItemStackTemplate
 
-/** Items kept in stock with one set of numbers. */
+/** Items and fluids kept in stock with one set of numbers. */
 data class StockGroup(
     val id: Int,
     val name: String,
     val enabled: Boolean = true,
-    /** How many of each item to keep. */
+    /** How many of each item to keep, or buckets of each fluid. */
     val stock: Int = 64,
     /** How many to craft at a time when there are fewer. */
     val batch: Int = 16,
-    val items: List<ItemStackTemplate> = emptyList(),
+    val items: List<CraftTarget> = emptyList(),
 ) {
     fun sane() = copy(
         name = name.filter { it >= ' ' }.trim().take(StockRules.MAX_NAME),
         stock = stock.coerceIn(1, StockRules.MAX_STOCK),
         batch = batch.coerceIn(1, StockRules.MAX_BATCH),
-        items = items.map { it.withCount(1) }.distinct().take(StockRules.MAX_ITEMS),
+        items = items.distinct().take(StockRules.MAX_ITEMS),
     )
 
     companion object {
@@ -31,7 +30,7 @@ data class StockGroup(
                 Codec.BOOL.optionalFieldOf("enabled", true).forGetter(StockGroup::enabled),
                 Codec.INT.optionalFieldOf("stock", 64).forGetter(StockGroup::stock),
                 Codec.INT.optionalFieldOf("batch", 16).forGetter(StockGroup::batch),
-                ItemStackTemplate.CODEC.listOf().optionalFieldOf("items", emptyList()).forGetter(StockGroup::items),
+                CraftTarget.CODEC.listOf().optionalFieldOf("items", emptyList()).forGetter(StockGroup::items),
             ).apply(i, ::StockGroup)
         }
     }
@@ -41,7 +40,7 @@ data class StockGroup(
 data class StockSettings(val groups: List<StockGroup> = emptyList(), val maxCpus: Int = 1) {
 
     fun group(id: Int): StockGroup? = groups.firstOrNull { it.id == id }
-    fun groupOf(item: ItemStackTemplate): StockGroup? = groups.firstOrNull { item in it.items }
+    fun groupOf(item: CraftTarget): StockGroup? = groups.firstOrNull { item in it.items }
 
     /** With a new empty group called [name] at the end, or unchanged when there is no room for one. */
     fun withNewGroup(name: String): StockSettings {
@@ -53,7 +52,7 @@ data class StockSettings(val groups: List<StockGroup> = emptyList(), val maxCpus
 
     fun edit(id: Int, change: (StockGroup) -> StockGroup) = copy(groups = groups.map { if (it.id == id) change(it).copy(id = id).sane() else it })
 
-    fun withItem(id: Int, item: ItemStackTemplate): StockSettings =
+    fun withItem(id: Int, item: CraftTarget): StockSettings =
         if (groupOf(item) != null || (group(id)?.items?.size ?: return this) >= StockRules.MAX_ITEMS) this
         else edit(id) { it.copy(items = it.items + item) }
 
@@ -66,7 +65,5 @@ data class StockSettings(val groups: List<StockGroup> = emptyList(), val maxCpus
                 StockSettings(groups.map { it.sane() }.distinctBy { it.id }.take(StockRules.MAX_GROUPS), cpus.coerceIn(1, StockRules.MAX_CPUS))
             }
         }
-
-        fun key(stack: ItemStack): ItemStackTemplate = ItemStackTemplate.fromNonEmptyStack(stack.copyWithCount(1))
     }
 }

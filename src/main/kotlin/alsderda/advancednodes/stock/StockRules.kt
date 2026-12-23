@@ -26,7 +26,7 @@ object StockRules {
     const val EDIT_TICKS = 100L
 
     /** How many to order: a whole batch once storage holds less than the stock. */
-    fun order(stored: Long, stock: Int, batch: Int): Int = if (stored < stock) batch else 0
+    fun order(stored: Long, stock: Long, batch: Int): Int = if (stored < stock) batch else 0
 
     fun mayOrder(running: Int, maxCpus: Int): Boolean = running < maxCpus
 

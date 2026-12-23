@@ -149,22 +149,23 @@ object AdvancedTerminal {
         return RecipeTagSuggestions.onNetwork(player, level, snapshot)
     }
 
-    fun encodeProcessing(player: ServerPlayer, containerId: Int, inputs: List<ItemStack>, outputs: List<ItemStack>, optional: BooleanArray, rawTag: String) {
+    fun encodeProcessing(player: ServerPlayer, containerId: Int, inputs: List<RecipeIngredient>, outputs: List<RecipeIngredient>, optional: BooleanArray, rawTag: String) {
         val menu = openMenu(player, containerId) ?: return
         val inCounts = inputs.map { if (it.isEmpty) 0 else it.count }
         val outCounts = outputs.map { if (it.isEmpty) 0 else it.count }
         (EncodeRules.checkProcessing(inCounts, outCounts, optional.toList()) as? EncodeRules.Check.Refused)?.let { return tell(player, it.reason) }
+        if ((inputs + outputs).any { slot -> slot.resource?.let { !it.type.exists(it.id) } == true }) return tell(player, "malformed")
         if (!inReach(player, menu)) return tell(player, "too_far")
         val (level, snapshot) = network(player, menu) ?: return tell(player, "no_network")
         val registries = level.registryAccess()
 
         val inIngredients = ArrayList<RecipeIngredient>()
         val inPositions = ArrayList<Int>()
-        inputs.forEachIndexed { i, s -> if (!s.isEmpty) { inIngredients += RecipeIngredient(s.copyWithCount(1), s.count); inPositions += i } }
+        inputs.forEachIndexed { i, s -> if (!s.isEmpty) { inIngredients += s; inPositions += i } }
         val outIngredients = ArrayList<RecipeIngredient>()
         val outPositions = ArrayList<Int>()
-        outputs.forEachIndexed { i, s -> if (!s.isEmpty) { outIngredients += RecipeIngredient(s.copyWithCount(1), s.count, optional = optional[i]); outPositions += i } }
-        val made = outIngredients.first { !it.optional }.stack.hoverName
+        outputs.forEachIndexed { i, s -> if (!s.isEmpty) { outIngredients += s.copy(optional = optional[i]); outPositions += i } }
+        val made = outIngredients.first { !it.optional }.let { it.resource?.name ?: it.stack.hoverName }
 
         // Built on a scratch copy first, so its recipe id can be checked before anything moves.
         val draft = ItemStack(AnItems.ADVANCED_PROCESSING_SET)

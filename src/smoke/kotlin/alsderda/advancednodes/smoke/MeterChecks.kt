@@ -64,7 +64,7 @@ internal object MeterChecks {
             check("its fluid takes over the amount", meter().fluid === Fluids.WATER && entity().target.isEmpty && entity().threshold == 3000 && entity().errorLines.isEmpty(), ::state)
             net.run(80)
             check("a fluid is counted in mB and gives a signal while it is low", entity().displayCount == 2500L && signal() == 15, ::state)
-            check("a fluid is not crafted", !entity().hasActiveJob && entity().errorLines.isEmpty(), ::state)
+            check("a fluid without a recipe isn't crafted, and the meter says so", !entity().hasActiveJob && entity().errorLines.isNotEmpty(), ::state)
             tank.put(0, Fluids.WATER, 3000)
             check("the signal stops once there is enough", net.runUntil(80) { signal() == 0 } && entity().displayCount == 3000L, ::state)
 
@@ -87,7 +87,7 @@ internal object MeterChecks {
         AnHooks.diagnosticMeter(entity())
         val lines = listOf("Target: (none)", "Stored: 3000", "Threshold: 3000", "Autocraft: on", "Below threshold: no").map(AnHooks::diagnosticDetail)
         AnHooks.diagnosticReset()
-        check("the Diagnostic Tool names the fluid", lines.drop(1) == listOf("Stored: 3000 mB", "Threshold: 3000 mB", "Autocraft: off", "Below threshold: no") &&
+        check("the Diagnostic Tool names the fluid", lines.drop(1) == listOf("Stored: 3000 mB", "Threshold: 3000 mB", "Autocraft: on", "Below threshold: no") &&
             lines[0] != "Target: (none)") { lines }
 
         use(ItemStack(Items.COAL, 5))

@@ -3,6 +3,7 @@ package alsderda.advancednodes.network
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.meter.MeterSettings
 import alsderda.advancednodes.screen.RecipeTagSuggestions
@@ -12,6 +13,7 @@ import alsderda.advancednodes.stock.StockRules
 import alsderda.advancednodes.stock.StockView
 import alsderda.advancednodes.tag.RecipeTags
 import alsderda.advancednodes.terminal.EncodeRules
+import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.BlockPos
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.network.RegistryFriendlyByteBuf
@@ -183,8 +185,8 @@ data class EncodeCraftingPayload(val containerId: Int) : CustomPacketPayload {
  *  is the recipe's count for that slot, sent apart since it may exceed a stack. */
 data class EncodeProcessingPayload(
     val containerId: Int,
-    val inputs: List<ItemStack>,
-    val outputs: List<ItemStack>,
+    val inputs: List<RecipeIngredient>,
+    val outputs: List<RecipeIngredient>,
     /** Which outputs the machine only sometimes makes, by slot. */
     val optional: BooleanArray,
     val recipeTag: String,
@@ -192,29 +194,28 @@ data class EncodeProcessingPayload(
     companion object {
         val TYPE: CustomPacketPayload.Type<EncodeProcessingPayload> = type("terminal_encode_processing")
 
-        private fun writeStacks(buf: RegistryFriendlyByteBuf, stacks: List<ItemStack>) {
-            buf.writeVarInt(stacks.size)
-            for (s in stacks) {
-                ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, if (s.isEmpty) s else s.copyWithCount(1))
-                buf.writeVarInt(if (s.isEmpty) 0 else s.count)
+        private fun writeSlots(buf: RegistryFriendlyByteBuf, slots: List<RecipeIngredient>) {
+            buf.writeVarInt(slots.size)
+            for (slot in slots) {
+                RecipeIngredient.writeKind(buf, slot)
+                buf.writeVarInt(if (slot.isEmpty) 0 else slot.count)
             }
         }
 
-        private fun readStacks(buf: RegistryFriendlyByteBuf, max: Int): List<ItemStack> {
+        private fun readSlots(buf: RegistryFriendlyByteBuf, max: Int): List<RecipeIngredient> {
             val n = buf.readVarInt()
-            if (n < 0 || n > max) throw IllegalArgumentException("too many stacks: $n")
+            if (n < 0 || n > max) throw IllegalArgumentException("too many slots: $n")
             return List(n) {
-                val s = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf)
-                val count = buf.readVarInt()
-                if (s.isEmpty || count <= 0) ItemStack.EMPTY else s.copyWithCount(count)
+                val slot = RecipeIngredient.readKind(buf).copy(count = buf.readVarInt())
+                if (slot.count > 0) slot else RecipeIngredient(ItemStack.EMPTY, 0)
             }
         }
 
         val CODEC: StreamCodec<RegistryFriendlyByteBuf, EncodeProcessingPayload> = CustomPacketPayload.codec(
             { p, buf ->
                 buf.writeVarInt(p.containerId)
-                writeStacks(buf, p.inputs)
-                writeStacks(buf, p.outputs)
+                writeSlots(buf, p.inputs)
+                writeSlots(buf, p.outputs)
                 var mask = 0
                 p.optional.forEachIndexed { i, on -> if (on) mask = mask or (1 shl i) }
                 buf.writeVarInt(mask)
@@ -223,8 +224,8 @@ data class EncodeProcessingPayload(
             { buf ->
                 EncodeProcessingPayload(
                     buf.readVarInt(),
-                    readStacks(buf, EncodeRules.INPUTS),
-                    readStacks(buf, EncodeRules.OUTPUTS),
+                    readSlots(buf, EncodeRules.INPUTS),
+                    readSlots(buf, EncodeRules.OUTPUTS),
                     buf.readVarInt().let { mask -> BooleanArray(EncodeRules.OUTPUTS) { mask and (1 shl it) != 0 } },
                     buf.readUtf(MAX_TAG_WIRE),
                 )
@@ -315,11 +316,11 @@ data class StockActionPayload(
     val group: Int = 0,
     val name: String = "",
     val number: Int = 0,
-    val items: List<ItemStack> = emptyList(),
+    val items: List<CraftTarget> = emptyList(),
 ) : CustomPacketPayload {
     companion object {
         private const val MAX_NAME = 64
-        private val ITEMS = ItemStack.STREAM_CODEC.apply(
+        private val ITEMS = CraftTarget.STREAM_CODEC.apply(
             ByteBufCodecs.list(StockRules.MAX_ITEMS),
         )
         val TYPE: CustomPacketPayload.Type<StockActionPayload> = type("stock_action")

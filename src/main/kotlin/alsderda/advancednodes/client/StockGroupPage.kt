@@ -10,6 +10,7 @@ import alsderda.advancednodes.client.StockPanel.Companion.W
 import alsderda.advancednodes.client.StockPanel.Companion.WHITE
 import alsderda.advancednodes.client.StockPanel.Companion.short
 import alsderda.advancednodes.config.AnClientConfig
+import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.stock.StockAction
 import alsderda.advancednodes.stock.StockGroup
 import alsderda.advancednodes.stock.StockRules
@@ -19,21 +20,19 @@ import alsderda.advancednodes.text
 import alsderda.advancednodes.tr
 import alsderda.advancednodes.trLines
 import damien.nodeworks.compat.drawString
-import damien.nodeworks.compat.renderItem
 import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.widget.ScrollableCountField
 import damien.nodeworks.screen.widget.SlicedButton
 import net.minecraft.ChatFormatting
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
-import net.minecraft.world.item.ItemStackTemplate
 
 /** An open group: its name, numbers and items. */
 internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel) {
     override val pane = ScrollPane(ROW_H)
     /** The items in the order they are listed. */
     private var rows: List<StockView.Item> = emptyList()
-    private var known: Set<ItemStackTemplate> = emptySet()
+    private var known: Set<CraftTarget> = emptySet()
     private var mouseOnList = false
     private var deleteAsked = false
     private var enabledButton: ChoiceButton? = null
@@ -192,7 +191,7 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
             if (i == hovered) {
                 graphics.fill(pane.x, y, pane.x + pane.w, y + ROW_H, HOVERED)
                 panel.tooltip = if (overRemove(mouseX)) trLines("stock.remove.tip")
-                else trLines("stock.item.tip", panel.shown(rows[i].item).name, rows[i].stored) + rows[i].problem?.lines().orEmpty()
+                else trLines("stock.item.tip", panel.shown(rows[i].item).name, amount(rows[i].item, rows[i].stored.toString())) + rows[i].problem?.lines().orEmpty()
             }
         }
         if (rows.isEmpty()) panel.note(graphics, pane, trLines(if (g.items.isEmpty()) "stock.empty_group" else "stock.none_with_status"))
@@ -206,7 +205,7 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
         val x = pane.x
         val font = panel.font
         val shown = panel.shown(item.item)
-        graphics.renderItem(shown.stack, x + 2, y + 2)
+        IngredientIcons.draw(graphics, shown.icon, x + 2, y + 2)
         val removeX = x + pane.w - 14
         Icons.X.draw(graphics, removeX, y + 4, 12)
         graphics.drawString(font, font.fit(shown.name, removeX - x - 26), x + 22, y + 2, WHITE)
@@ -214,7 +213,7 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
             !group.enabled -> tr("stock.off") to GRAY
             item.state == StockState.PROBLEM -> (item.problem?.title?.string ?: textOf(item.state)) to RED
             item.state == StockState.UNKNOWN -> textOf(item.state) to GRAY
-            else -> tr("stock.stored", short(item.stored), short(group.stock.toLong()), textOf(item.state)) to when (item.state) {
+            else -> tr("stock.stored", short(item.stored), amount(item.item, short(item.item.amountOf(group.stock))), textOf(item.state)) to when (item.state) {
                 StockState.STOCKED -> GREEN
                 StockState.CRAFTING -> BLUE
                 else -> GRAY
@@ -223,6 +222,8 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
         graphics.drawString(font, font.fit(text, removeX - x - 26), x + 22, y + 11, color)
     }
 
+    private fun amount(item: CraftTarget, number: String) = item.resource?.let { "$number ${it.type.unit}" } ?: number
+
     private fun textOf(state: StockState) = tr("stock.state.${state.name.lowercase()}")
 
     // ---- Input ----
@@ -230,7 +231,7 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
     override fun clickedRow(row: Int, mouseX: Int) {
         if (!overRemove(mouseX)) return
         click()
-        panel.send(StockAction.REMOVE, id, items = listOf(panel.shown(rows[row].item).stack))
+        panel.send(StockAction.REMOVE, id, items = listOf(rows[row].item))
     }
 
     override fun dropTarget(mouseX: Int, mouseY: Int): Int? = id.takeIf { panel.contains(mouseX, mouseY) }
