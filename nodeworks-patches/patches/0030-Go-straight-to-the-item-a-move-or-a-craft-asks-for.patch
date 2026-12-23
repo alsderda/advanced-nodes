@@ -8,7 +8,7 @@ string for each. AE2 finds an item through its index, and a slot with another it
 over without reading its stack. moveItems takes the item for callers that know it.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
-index 1478477120fdb2c1871f9d5b61cbe40120ea9c0b..52e2ada4543886f4a9b3ce31dc5d7b854896157c 100644
+index 7c332001138021d071e6e215e30cca2ea339c9e9..f5dd032e7803ab9aa7ab3cb8dc3ef9ad7dfdd812 100644
 --- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
 @@ -169,6 +169,9 @@ interface StorageService {
@@ -77,10 +77,10 @@ index f92244ee7efc9c895a09d4ded3432201de20fbec..98f1b64cd3d90f0943dcc60891c6f50a
                              (pass == 1 || stack.componentsPatch.size() == 0) &&
                              BuiltInRegistries.ITEM.getKey(stack.item)?.toString()
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
-index 422fee788e9a074be25a494a7224ed8375ae9016..1fb3ebe44d00f4fee6e9858237f8f62325ea0d95 100644
+index 043322f22575005b251a9b21cc7f7fce519f91ae..96fc1a9f562a1c3570e014aaef6d312c41713aa1 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
-@@ -409,6 +409,34 @@ object Ae2Storage {
+@@ -299,6 +299,34 @@ object Ae2Storage {
          return out
      }
  
@@ -115,7 +115,7 @@ index 422fee788e9a074be25a494a7224ed8375ae9016..1fb3ebe44d00f4fee6e9858237f8f623
      fun countStacksByPredicate(h: Ae2ItemStorageHandle, filter: (ItemStack) -> Boolean): Long {
          var total = 0L
          forEachItemKey(h) { key, n -> if (filter(key.readOnlyStack)) total += n }
-@@ -425,11 +453,14 @@ object Ae2Storage {
+@@ -315,11 +343,14 @@ object Ae2Storage {
      }.orElse(null)
  
      /** Each variant of [item] with its count, through the counter's per-item index. */
@@ -132,7 +132,7 @@ index 422fee788e9a074be25a494a7224ed8375ae9016..1fb3ebe44d00f4fee6e9858237f8f623
              return
          }
          for (entry in snapshot(h.me, h.grid).findFuzzy(probe, FuzzyMode.IGNORE_ALL)) {
-@@ -437,7 +468,7 @@ object Ae2Storage {
+@@ -327,7 +358,7 @@ object Ae2Storage {
              if (key.item !== item) continue
              // For an item with one variant AE2 looks the count up again on every read.
              val count = entry.longValue
@@ -142,7 +142,7 @@ index 422fee788e9a074be25a494a7224ed8375ae9016..1fb3ebe44d00f4fee6e9858237f8f623
      }
  
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
-index addbd8211ffc5f7f031fcb76495faeb2b7fb5612..27435ab7df2817ce235375149f003bce9c629236 100644
+index f6f080b96805700d186c92782d780ba234103bd8..f3a606ad7744bd0dd867f7983e34a465e918f95d 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
 @@ -121,6 +121,11 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
@@ -157,7 +157,7 @@ index addbd8211ffc5f7f031fcb76495faeb2b7fb5612..27435ab7df2817ce235375149f003bce
      override fun peekStack(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean, cursor: ScanCursor?): ItemStack? {
          val a = ae2(storage)
          return if (a != null) Ae2Storage.peekStack(a, filter, cursor) else base.peekStack(storage, filter, cursor)
-@@ -254,6 +259,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+@@ -244,6 +249,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
          maxCount: Long,
          cursor: ScanCursor? = null,
          onMoved: ((ItemStack, Long) -> Unit)? = null,
@@ -165,7 +165,7 @@ index addbd8211ffc5f7f031fcb76495faeb2b7fb5612..27435ab7df2817ce235375149f003bce
      ): Long {
          var remaining = maxCount
          var moved = 0L
-@@ -268,6 +274,12 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+@@ -258,6 +264,12 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
              }
              remaining > 0L && !MoveDeadline.expired()
          }
@@ -178,7 +178,7 @@ index addbd8211ffc5f7f031fcb76495faeb2b7fb5612..27435ab7df2817ce235375149f003bce
          val accepted = base.acceptedTypes(dest)
          if (accepted == null) {
              // Resuming where the last call stopped means every type gets its turn, even when
-@@ -296,15 +308,16 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+@@ -286,15 +298,16 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
          maxCount: Long,
          cursor: ScanCursor?,
          accept: ((ItemStack) -> Boolean)?,
@@ -199,10 +199,10 @@ index addbd8211ffc5f7f031fcb76495faeb2b7fb5612..27435ab7df2817ce235375149f003bce
          if (cursor != null && d != null && handler != null) return moveSlotsToMe(source, handler, d, pred, maxCount, cursor, onMoved)
          return moveInRounds(source, dest, maxCount, onMoved) { extractStacksByPredicate(source, pred, it) }
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-index ba4f1d0441ef437ac2f5fa7fa9731cd0c9fb9525..24d965feb8a9d9161cb6d3c2822252295c59e709 100644
+index b1b146b5dd581b47eac71c8e1610a32c00a5b72e..01355f4d532fa1e82e40c24e103abb6b94e89952 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-@@ -148,9 +148,11 @@ class NeoForgeStorageService : StorageService {
+@@ -35,9 +35,11 @@ class NeoForgeStorageService : StorageService {
          maxCount: Long,
          cursor: ScanCursor?,
          accept: ((ItemStack) -> Boolean)?,
@@ -214,7 +214,7 @@ index ba4f1d0441ef437ac2f5fa7fa9731cd0c9fb9525..24d965feb8a9d9161cb6d3c282225229
          val dst = (dest as NeoForgeItemStorageHandle).handler
          var total = 0L
          var remaining = maxCount
-@@ -168,8 +170,9 @@ class NeoForgeStorageService : StorageService {
+@@ -55,8 +57,9 @@ class NeoForgeStorageService : StorageService {
              }
              // A source can shrink mid-scan, never read past its current end.
              if (slot >= src.slots) continue

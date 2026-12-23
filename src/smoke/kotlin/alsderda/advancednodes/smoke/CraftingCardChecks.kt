@@ -84,7 +84,7 @@ internal object CraftingCardChecks {
         check("the card has no problem", handler(net).problem() == null) { handler(net).problem() }
 
         val other = object : ProcessingHandlerBlockEntity(net.origin.above(9), ModBlocks.PROCESSING_HANDLER.defaultBlockState()) {}
-        val claim = ProcessingHandlerServerLogic.claimedBy(net.level, other, ironName, handler(net).network(0L)!!)
+        val claim = ProcessingHandlerServerLogic.claimedBy(net.level, other, ironName, handler(net).network()!!)
         check("another Handler is told the card has the recipe", claim == "a Crafting Card at ${net.nodePos.x}, ${net.nodePos.y}, ${net.nodePos.z}") { claim }
 
         net.storage.setItem(0, ItemStack(Items.RAW_IRON, 5))

@@ -44,7 +44,7 @@ class AdvancedAntennaMenu private constructor(
     }
 
     private fun updateNetwork() {
-        if (antenna != null) network.set(if (AdvancedAntenna.network(antenna, 20) != null) 1 else 0)
+        if (antenna != null) network.set(if (AdvancedAntenna.network(antenna) != null) 1 else 0)
     }
 
     override fun broadcastChanges() {

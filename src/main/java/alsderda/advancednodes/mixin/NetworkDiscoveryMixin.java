@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class NetworkDiscoveryMixin {
 
     @Inject(method = "discoverNetwork", at = @At("HEAD"), cancellable = true)
-    private void advancedNodes$cardNetwork(ServerLevel level, BlockPos start, long maxAge, CallbackInfoReturnable<NetworkSnapshot> cir) {
+    private void advancedNodes$cardNetwork(ServerLevel level, BlockPos start, CallbackInfoReturnable<NetworkSnapshot> cir) {
         NetworkSnapshot card = AnHooks.cardNetwork(start);
         if (card != null) cir.setReturnValue(card);
     }

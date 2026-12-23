@@ -220,7 +220,7 @@ internal object TransferChecks {
         val other = net.level.getBlockEntity(second) as Container
         net.storage.clearContent()
         net.target.setItem(0, ItemStack(Items.COAL, 32))
-        net.run(TransferCard.SNAPSHOT_MAX_AGE_TICKS.toInt() + 5)
+        net.run(25)
         net.storage.clearContent()
         other.clearContent()
         net.target.setItem(0, ItemStack(Items.COAL, 32))
@@ -309,6 +309,18 @@ internal object TransferChecks {
             net.target.clearContent()
             check("$mode orders again after that", net.runUntil(4000) { net.target.count(PLANKS) == 10 } && net.storage.count(LOG) in 10..11, ::state)
         }
+
+        // Until its ingredients come, however slow a card with nothing to move gets otherwise.
+        reset(16)
+        net.storage.clearContent()
+        net.run(100)
+        net.node.setStack(Direction.UP, 0, card(stock.copy(craft = CraftMode.MISSING, interval = 20)))
+        net.run(200)
+        check("a card waits for ingredients", net.node.runtime(Direction.UP, 0)?.problem() != null)
+        net.storage.setItem(0, ItemStack(LOG, 16))
+        check("and orders soon after they came", net.runUntil(45) { NetworkDiscovery.discoverNetwork(net.level, net.nodePos).cpus.any { it.isBusy } }, ::state)
+        check("and brings the craft", net.runUntil(4000) { net.target.count(PLANKS) == 10 }, ::state)
+        net.runUntil(1000) { NetworkDiscovery.discoverNetwork(net.level, net.nodePos).cpus.none { it.isBusy } }
 
         // A second CPU, so that nothing but the card itself keeps it from ordering twice.
         val cpu = net.origin.below()

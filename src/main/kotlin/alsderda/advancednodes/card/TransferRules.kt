@@ -18,6 +18,9 @@ object TransferRules {
     fun toCraft(amount: Long, moved: Long, inStorage: Long, room: Long): Int =
         if (room < amount - moved) 0 else (amount - moved - inStorage).coerceIn(0L, TransferSettings.MAX_AMOUNT.toLong()).toInt()
 
+    /** Wait after an order that only lacked ingredients. Looking for them again reads no storage. */
+    const val MISSING_RETRY_TICKS = 20L
+
     /** Ticks to wait before trying again after [failures] orders in a row didn't start or failed. */
     fun retryDelay(failures: Int): Long = (100L shl (failures - 1).coerceIn(0, 4)).coerceAtMost(1200L)
 }

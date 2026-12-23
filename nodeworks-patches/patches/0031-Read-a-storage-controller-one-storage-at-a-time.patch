@@ -84,10 +84,10 @@ index 0000000000000000000000000000000000000000..a9e38ca4fd892751747bee7758281f92
 +    }
 +}
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-index 24d965feb8a9d9161cb6d3c2822252295c59e709..5d7ea876d18e08a90af95d92935f11af356e23b5 100644
+index 01355f4d532fa1e82e40c24e103abb6b94e89952..14afeeca98ff41bb2c601da54667e85707021a00 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-@@ -448,7 +448,7 @@ class NeoForgeStorageService : StorageService {
+@@ -335,7 +335,7 @@ class NeoForgeStorageService : StorageService {
  
      /** Visits the stacks whose item passes [wanted]. A storage's own handler says what is in a
       *  slot without making a stack, which only the slots that pass are worth. */
@@ -96,7 +96,7 @@ index 24d965feb8a9d9161cb6d3c2822252295c59e709..5d7ea876d18e08a90af95d92935f11af
          handle: NeoForgeItemStorageHandle,
          wanted: (net.minecraft.world.item.Item) -> Boolean,
          visit: (ItemStack) -> Unit,
-@@ -461,10 +461,8 @@ class NeoForgeStorageService : StorageService {
+@@ -348,10 +348,8 @@ class NeoForgeStorageService : StorageService {
              }
              return
          }
@@ -109,7 +109,7 @@ index 24d965feb8a9d9161cb6d3c2822252295c59e709..5d7ea876d18e08a90af95d92935f11af
              if (!stack.isEmpty) visit(stack)
          }
      }
-@@ -477,10 +475,7 @@ class NeoForgeStorageService : StorageService {
+@@ -364,10 +362,7 @@ class NeoForgeStorageService : StorageService {
          val handle = storage as NeoForgeItemStorageHandle
          val slots = handle.routed
          if (slots != null) {
@@ -121,7 +121,7 @@ index 24d965feb8a9d9161cb6d3c2822252295c59e709..5d7ea876d18e08a90af95d92935f11af
          } else {
              for (slot in 0 until handle.handler.slots) {
                  val stack = handle.handler.getStackInSlot(slot)
-@@ -1025,6 +1020,18 @@ class NeoForgeStorageService : StorageService {
+@@ -912,6 +907,18 @@ class NeoForgeStorageService : StorageService {
      }
  }
  

@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Keeps every loaded [TagHandler]'s tag resolution current. A change
  * to an Advanced Processing Storage (a set added, removed, edited or retagged) marks the
- * tracker dirty and every Handler re-resolves on the next server tick with a fresh walk.
+ * tracker dirty and every Handler re-resolves on the next server tick.
  * A slower timer catches the rest: name bindings made elsewhere, chunks loading, storage
  * reached through pipes being rebuilt.
  */
@@ -33,15 +33,14 @@ object AdvancedHandlerTracker {
     }
 
     fun tick(tick: Long) {
-        val fresh = dirty
-        if (!fresh && tick % REFRESH_INTERVAL != 0L) return
+        if (!dirty && tick % REFRESH_INTERVAL != 0L) return
         dirty = false
         for (handler in loaded.toList()) {
             if (handler.gone) {
                 loaded.remove(handler)
                 continue
             }
-            handler.refreshDerived(fresh)
+            handler.refreshDerived()
         }
     }
 

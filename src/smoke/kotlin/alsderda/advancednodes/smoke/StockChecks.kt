@@ -363,6 +363,7 @@ internal object StockChecks {
             net.storage.clearContent()
             net.storage.setItem(0, ItemStack(LOG, 16))
             net.storage.setItem(1, ItemStack(PLANKS, 4))
+            net.recount()
         }
         fun submit(item: Item) = BlockCraftSubmitter.submit(net.level, net.freePos, ItemStack(item), 1, ChannelFilter.All) as BlockCraftSubmitter.Result.Submitted
         fun cpu(job: BlockCraftSubmitter.Result.Submitted) = net.level.getBlockEntity(job.cpuPos!!) as CraftingCoreBlockEntity

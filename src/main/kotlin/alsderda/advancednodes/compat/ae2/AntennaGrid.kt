@@ -40,13 +40,19 @@ class AntennaGrid(val antenna: BroadcastAntennaBlockEntity) : IGrid {
     private val crafting = AntennaCrafting(this)
 
     /** Asked often, so it may be up to a second behind. */
-    val isActive: Boolean get() = network(20) != null
+    val isActive: Boolean get() = network() != null
 
-    internal fun network(maxAgeTicks: Long = 0): Pair<ServerLevel, NetworkSnapshot>? = AdvancedAntenna.network(antenna, maxAgeTicks)
+    internal fun network(): Pair<ServerLevel, NetworkSnapshot>? = AdvancedAntenna.network(antenna)
 
-    /** AE2 leaves the range to the item, and few check it, so it is checked here for every player asking. */
-    internal fun reaches(source: IActionSource): Boolean =
-        source.player().map { AdvancedAntenna.reaches(antenna, it) }.orElse(true)
+    /** The network for [source] to use, null when it can't now. AE2 leaves the range to the item, and few check
+     *  it, so it is checked here for every player asking. A machine waits while the network is paused. */
+    internal fun network(source: IActionSource): Pair<ServerLevel, NetworkSnapshot>? {
+        val player = source.player().orElse(null)
+        if (player != null && !AdvancedAntenna.reaches(antenna, player)) return null
+        val (level, network) = network() ?: return null
+        if (player != null) network.usedByPlayer(level) else if (network.isPaused(level)) return null
+        return level to network
+    }
 
     @Suppress("UNCHECKED_CAST")
     override fun <C : IGridService> getService(type: Class<C>): C = when (type) {

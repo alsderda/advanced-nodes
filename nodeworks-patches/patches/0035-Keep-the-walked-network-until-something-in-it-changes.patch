@@ -1,0 +1,863 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 10:56:30 +0100
+Subject: [PATCH] Keep the walked network until something in it changes
+
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
+index 68f4df5df9ee4f5b8ed6f2ddb12586c30e922df0..32d9ab61ae750fddec1d72ee78bdab2eccba045b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
+@@ -47,12 +47,14 @@ class BreakerBlockEntity(
+     var deviceName: String = ""
+         set(value) {
+             field = value.take(32)
++            if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+             markDirtyAndSync()
+         }
+ 
+     var channel: DyeColor = DyeColor.WHITE
+         set(value) {
+             field = value
++            if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+             markDirtyAndSync()
+         }
+ 
+@@ -413,6 +415,7 @@ class BreakerBlockEntity(
+             try { UUID.fromString(it) } catch (_: Exception) { null }
+         }
+         if (level != null) damien.nodeworks.network.NetworkSettingsRegistry.notifyBlockSynced(worldPosition)
++        if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+         connections.clear()
+         connections.addAll(input.getBlockPosList("connections"))
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
+index aea1bcc63aaa669f05c0783c695474852361d574..5a87c718305a9686b24a4ef7ed88c59d1439cf85 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
+@@ -807,6 +807,7 @@ class CraftingCoreBlockEntity(
+         val serverLevel = level as? ServerLevel
+         val hasController = networkId != null && serverLevel != null &&
+             damien.nodeworks.network.NetworkDiscovery.discoverNetwork(serverLevel, worldPosition).hasController
++        val capacityBefore = bufferCapacity
+         isFormed = drivenBy == null && bufferCount > 0 && hasController
+         coProcessorCount = coProcessors
+         heatGenerated = totalHeat
+@@ -823,6 +824,7 @@ class CraftingCoreBlockEntity(
+         } else {
+             bufferState.setCapacities(0L, 0)
+         }
++        if (serverLevel != null && bufferCapacity != capacityBefore) damien.nodeworks.network.NetworkDiscovery.changed()
+         // Push formed + overheating flags out to each heat-gen component so emissive
+         // variants reflect cooling status per block. Only issues setBlock when the
+         // state actually changes. A driven Core leaves the components to their driver,
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+index eed73595d51347d06d3a533b4c199ba776632151..c613114aeaa76ea842acfc92f36446ba566aab2e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+@@ -64,9 +64,6 @@ class ExportChestBlockEntity(
+         private const val MAX_PULL_CURSORS = 1024
+         /** How long an edited rule list waits before the chest pulls by it. */
+         private const val RULE_SETTLE_TICKS = 40L
+-        /** How old a network snapshot a pull may reuse. Changes to the network itself
+-         *  drop the snapshot, so this only ages card contents, which the pull reads live. */
+-        private const val SNAPSHOT_MAX_AGE_TICKS = 20L
+         /** Longest wait, in ticks, between full scans that keep finding nothing on a
+          *  network with no inventory cache to say when something arrives. */
+         private const val IDLE_BACKOFF_MAX_TICKS = 100L
+@@ -362,9 +359,7 @@ class ExportChestBlockEntity(
+         lastRefillAt = now
+         if (totalSpace != idleSpace) resetIdle()
+ 
+-        val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(
+-            level, worldPosition, maxAgeTicks = SNAPSHOT_MAX_AGE_TICKS,
+-        )
++        val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, worldPosition)
+         val cache = damien.nodeworks.script.NetworkInventoryCache.existing(snapshot.networkId)
+         var cacheSaidMatch = false
+         cache?.adoptEntryIfUnloaded(worldPosition)
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt
+index 626fdc4d8df2390ed90366f52e07929c8ab3b38e..19852a5666151f071c863e042feb0fcdd43793dd 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt
+@@ -58,8 +58,6 @@ class ImportChestBlockEntity(
+ ) : BlockEntity(ModBlockEntities.IMPORT_CHEST, pos, state), Container, Connectable, LidBlockEntity {
+ 
+     companion object {
+-        /** How old a network snapshot an import may reuse. */
+-        private const val SNAPSHOT_MAX_AGE_TICKS = 20L
+         const val SLOT_COUNT = 9
+         const val DEFAULT_TICK_INTERVAL = 20
+         const val MIN_TICK_INTERVAL = 1
+@@ -191,11 +189,7 @@ class ImportChestBlockEntity(
+         // are real, routable networks too - the controller-only gate
+         // silently disabled the chest on every micro-net.
+         if (networkId == null) return
+-        // A snapshot up to a second old will do, as for the Transfer Cards. Changes to the
+-        // network itself drop it, the card inventories are read live.
+-        val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(
+-            level, worldPosition, maxAgeTicks = SNAPSHOT_MAX_AGE_TICKS,
+-        )
++        val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, worldPosition)
+ 
+         // The cache lookup here is best-effort, used to fire onInserted hooks for the
+         // Inventory Terminal's delta sync. Null when no consumer has opened a cache yet,
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
+index ccda12b6ad4a9eb1e2e0f5bca60ce0b000f98c45..61f7259a7c4961422256b4bb7d84f1f4437257c6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
+@@ -79,8 +79,13 @@ class InstructionStorageBlockEntity(
+         return result
+     }
+ 
+-    override fun setChanged() {
++    private fun recipesChanged() {
+         instructionSetsCache = null
++        if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
++    }
++
++    override fun setChanged() {
++        recipesChanged()
+         super.setChanged()
+     }
+ 
+@@ -231,7 +236,7 @@ class InstructionStorageBlockEntity(
+     }
+ 
+     override fun removeItemNoUpdate(slot: Int): ItemStack {
+-        instructionSetsCache = null
++        recipesChanged()
+         return ContainerHelper.takeItem(items, slot)
+     }
+ 
+@@ -249,7 +254,7 @@ class InstructionStorageBlockEntity(
+ 
+     override fun clearContent() {
+         items.clear()
+-        instructionSetsCache = null
++        recipesChanged()
+     }
+ 
+     // --- Serialization ---
+@@ -265,7 +270,7 @@ class InstructionStorageBlockEntity(
+         super.loadAdditional(input)
+         items.clear()
+         ContainerHelper.loadAllItems(input, items)
+-        instructionSetsCache = null
++        recipesChanged()
+         networkId = input.getStringOrNull("networkId")?.takeIf { it.isNotEmpty() }?.let {
+             try { UUID.fromString(it) } catch (_: Exception) { null }
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index c0324cde2825694759ecca694586a07f4d9a8a81..8d30cce0fb3d8fa98c1fb8cfbaf29afdac33aa76 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -395,9 +395,8 @@ open class NodeBlockEntity(
+         transferScanCursors.keys.removeIf { (slot, _) -> transferConfigs[slot] == null }
+         java.util.Arrays.fill(transferViews, null)
+         val serverLevel = level as? net.minecraft.server.level.ServerLevel ?: return
+-        // The cards are part of what a network walk reports, so a walk kept for card runs
+-        // is stale from here on.
+-        networkId?.let { damien.nodeworks.network.NetworkDiscovery.invalidate(it) }
++        // The cards are part of what a network walk reports.
++        damien.nodeworks.network.NetworkDiscovery.changed()
+         if (any) TransferCardTicker.register(serverLevel, worldPosition)
+         else TransferCardTicker.unregister(serverLevel, worldPosition)
+     }
+@@ -458,11 +457,7 @@ open class NodeBlockEntity(
+         val fluidTarget = damien.nodeworks.platform.PlatformServices.storage.getFluidStorage(level, adjacentPos, face)
+         if (itemTarget == null && fluidTarget == null) return false
+         var movedAny = false
+-        // A walk up to a second old is good enough to move items by, and a card at the
+-        // shortest interval then costs one walk a second rather than one a tick.
+-        val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(
+-            level, worldPosition, damien.nodeworks.card.TransferCard.SNAPSHOT_MAX_AGE_TICKS,
+-        )
++        val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, worldPosition)
+         // Time comes from the Transfer Cards' own budget, items from the network's shared cap.
+         val budget = damien.nodeworks.script.NetworkRateLimits.forTransferCards(networkId)
+         val itemCap = damien.nodeworks.script.NetworkRateLimits.forNetwork(networkId)
+@@ -988,6 +983,7 @@ open class NodeBlockEntity(
+                     }
+                 }
+                 if (dropped > 0) {
++                    refreshTransferFlag()
+                     setChanged()
+                     logger.info(
+                         "Dropped $dropped card(s) from now-pipe faces on node at {} (pipe-refactor migration).",
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
+index ebfa89f7357051c752ace3955a160a68c5f993ce..4a769ef17bbaae55730c0de72773d2b320fea005 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
+@@ -57,12 +57,14 @@ class PlacerBlockEntity(
+     var deviceName: String = ""
+         set(value) {
+             field = value.take(32)
++            if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+             markDirtyAndSync()
+         }
+ 
+     var channel: DyeColor = DyeColor.WHITE
+         set(value) {
+             field = value
++            if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+             markDirtyAndSync()
+         }
+ 
+@@ -316,6 +318,7 @@ class PlacerBlockEntity(
+             try { UUID.fromString(it) } catch (_: Exception) { null }
+         }
+         if (level != null) damien.nodeworks.network.NetworkSettingsRegistry.notifyBlockSynced(worldPosition)
++        if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+         connections.clear()
+         connections.addAll(input.getBlockPosList("connections"))
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
+index 43cdbb21bfcb9264621fb9c5418255dfbde633c6..702968504f10bd991ab5586698f0a8798a452599 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
+@@ -306,7 +306,17 @@ class ProcessingStorageBlockEntity(
+         return result
+     }
+ 
++    private fun recipesChanged() {
++        if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
++    }
++
++    override fun setChanged() {
++        recipesChanged()
++        super.setChanged()
++    }
++
+     override fun removeItemNoUpdate(slot: Int): ItemStack {
++        recipesChanged()
+         return ContainerHelper.takeItem(items, slot)
+     }
+ 
+@@ -324,6 +334,7 @@ class ProcessingStorageBlockEntity(
+ 
+     override fun clearContent() {
+         items.clear()
++        recipesChanged()
+     }
+ 
+     // --- Serialization ---
+@@ -339,6 +350,7 @@ class ProcessingStorageBlockEntity(
+         super.loadAdditional(input)
+         items.clear()
+         ContainerHelper.loadAllItems(input, items)
++        recipesChanged()
+         networkId = input.getStringOrNull("networkId")?.takeIf { it.isNotEmpty() }?.let {
+             try { UUID.fromString(it) } catch (_: Exception) { null }
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
+index 1d9f9f91a7e1e164791e56d4387ed5a18d8ca938..1cd9ec7f9fd5ac0098b1857ab4a0b5df39554387 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
+@@ -97,12 +97,14 @@ class UserBlockEntity(
+     var deviceName: String = ""
+         set(value) {
+             field = value.take(32)
++            if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+             markDirtyAndSync()
+         }
+ 
+     var channel: DyeColor = DyeColor.WHITE
+         set(value) {
+             field = value
++            if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+             markDirtyAndSync()
+         }
+ 
+@@ -345,6 +347,7 @@ class UserBlockEntity(
+             try { UUID.fromString(it) } catch (_: Exception) { null }
+         }
+         if (level != null) damien.nodeworks.network.NetworkSettingsRegistry.notifyBlockSynced(worldPosition)
++        if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+         connections.clear()
+         connections.addAll(input.getBlockPosList("connections"))
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/VariableBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/VariableBlockEntity.kt
+index 8ed53f74fb7edc7a4a702cd32aa55852cbfa488a..9b93f9f6e08b6f5d1cb38000a98105afe5448454 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/VariableBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/VariableBlockEntity.kt
+@@ -39,6 +39,7 @@ class VariableBlockEntity(
+     var variableName: String = ""
+         set(value) {
+             field = value.take(32)
++            if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+             markDirtyAndSync()
+         }
+ 
+@@ -53,12 +54,14 @@ class VariableBlockEntity(
+     var channel: net.minecraft.world.item.DyeColor = net.minecraft.world.item.DyeColor.WHITE
+         set(value) {
+             field = value
++            if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+             markDirtyAndSync()
+         }
+ 
+     fun setType(type: VariableType) {
+         variableType = type
+         variableValue = type.defaultValue
++        if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+         markDirtyAndSync()
+     }
+ 
+@@ -225,6 +228,7 @@ class VariableBlockEntity(
+             try { UUID.fromString(it) } catch (_: Exception) { null }
+         }
+         if (level != null) damien.nodeworks.network.NetworkSettingsRegistry.notifyBlockSynced(worldPosition)
++        if (level?.isClientSide == false) damien.nodeworks.network.NetworkDiscovery.changed()
+         connections.clear()
+         connections.addAll(input.getBlockPosList("connections"))
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
+index 1874af76f39fd4a9340eac66bd087e92dee8ffc1..6c8344a5a9cb014cc58e41b37dc0f895e127b8b5 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
+@@ -108,11 +108,6 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
+          *  run, the fluid counterpart of nine stacks. */
+         const val MAX_FLUID_PER_RUN = 9L * BUCKET_MB
+ 
+-        /** A card reuses the network walk for up to a second. Items it moves do not change
+-         *  the network, and anything that does drops the cached walk at once, so an
+-         *  interval of one tick costs one walk a second, not one a tick. */
+-        const val SNAPSHOT_MAX_AGE_TICKS = 20L
+-
+         /** Round robin spreads each stack over at most this many Storage Cards per run,
+          *  starting at the rotation index, and the window moves on next run. Small setups
+          *  fit inside it, large ones are covered a window at a time, and a run never
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
+index ee8d97d42a014a65fc4e416dffbe8cf785446d20..4ab274f9e6f0f048f196cb4dbd37c1212e742239 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
+@@ -4,6 +4,7 @@ import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
+ import damien.nodeworks.block.entity.InstructionStorageBlockEntity
+ import damien.nodeworks.block.entity.NetworkControllerBlockEntity
+ import damien.nodeworks.block.entity.NodeBlockEntity
++import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
+ import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+ import damien.nodeworks.block.entity.ReceiverAntennaBlockEntity
+ import damien.nodeworks.block.entity.TerminalBlockEntity
+@@ -17,7 +18,7 @@ import java.util.UUID
+ 
+ /**
+  * Discovers all reachable nodes and crafters from a starting position
+- * by walking the connection graph. Returns an ephemeral network snapshot.
++ * by walking the connection graph. A walk is kept until something in a network changes.
+  */
+ object NetworkDiscovery {
+ 
+@@ -31,55 +32,181 @@ object NetworkDiscovery {
+     private val activeProviderWalks: ThreadLocal<MutableSet<Pair<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, BlockPos>>> =
+         ThreadLocal.withInitial { mutableSetOf() }
+ 
+-    /** Per-tick snapshot cache keyed by `(dimension, network UUID)`. Concurrent
+-     *  because [Connectable.loadAdditional] runs on async chunk IO threads. */
+-    private val cache: java.util.concurrent.ConcurrentHashMap<
+-        Pair<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, UUID>,
+-        CachedSnapshot,
+-    > = java.util.concurrent.ConcurrentHashMap()
++    /** How long a kept walk goes unchecked. Every change to a network bumps [revision], so the
++     *  check only finds something when a change was not reported, and says so in the log. */
++    const val RECHECK_TICKS = 600L
+ 
+-    private data class CachedSnapshot(val tick: Long, val snapshot: NetworkSnapshot)
++    /** [RECHECK_TICKS], lower in tests that want every change verified right away. */
++    @Volatile
++    var recheckTicks: Long = RECHECK_TICKS
+ 
+-    fun invalidate(networkId: UUID) {
+-        cache.entries.removeIf { it.key.second == networkId }
++    /** Changes the regular check found that nothing had reported. */
++    @Volatile
++    var missedChanges: Int = 0
++        private set
++
++    /** Walks nobody asked for in this long are forgotten. */
++    private const val FORGET_TICKS = 1200L
++
++    private val logger = org.slf4j.LoggerFactory.getLogger("nodeworks-network")
++
++    /** One number for every network of the server: working out which networks a change
++     *  touches takes a walk itself. Atomic because blocks load on chunk IO threads. */
++    private val revision = java.util.concurrent.atomic.AtomicLong()
++
++    /** Kept walks by dimension and network id. A network cut in two by unloaded chunks has
++     *  one id and several walks. */
++    private val walks = HashMap<Pair<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, UUID>, MutableList<KeptWalk>>()
++
++    private class WatchedChunk(val level: ServerLevel, val x: Int, val z: Int, val loaded: Boolean) {
++        fun unchanged() = level.hasChunk(x, z) == loaded
++    }
++
++    private class WatchedReceiver(val level: ServerLevel, val receiver: ReceiverAntennaBlockEntity, val source: BroadcastAntennaBlockEntity?) {
++        fun unchanged() = receiver.getBroadcastAntenna(level) === source
++    }
++
++    /** What a walk went by besides the blocks' own state, collected while walking. */
++    private class Walked(val start: BlockPos) {
++        val members = HashSet<BlockPos>()
++        val chunks = HashMap<Triple<ServerLevel, Int, Int>, WatchedChunk>()
++        val receivers = HashMap<ReceiverAntennaBlockEntity, WatchedReceiver>()
++        private var last: WatchedChunk? = null
++
++        /** [ServerLevel.isLoaded], remembered so a chunk that comes or goes is noticed. */
++        fun isLoaded(level: ServerLevel, pos: BlockPos): Boolean {
++            val x = pos.x shr 4
++            val z = pos.z shr 4
++            // Neighbours are nearly always in the chunk asked about last.
++            last?.let { if (it.x == x && it.z == z && it.level === level) return it.loaded }
++            return chunks.getOrPut(Triple(level, x, z)) { WatchedChunk(level, x, z, level.isLoaded(pos)) }.also { last = it }.loaded
++        }
++    }
++
++    private class KeptWalk(
++        val walked: Walked,
++        val snapshot: NetworkSnapshot,
++        val revision: Long,
++        val walkedAt: Long,
++    ) {
++        var checkedAt = walkedAt
++        var usedAt = walkedAt
++
++        fun unchangedAround() = walked.chunks.values.all { it.unchanged() } && walked.receivers.values.all { it.unchanged() }
+     }
+ 
+-    fun invalidateAll() {
+-        cache.clear()
++    /** Something a walk reads has changed: blocks, links, cards, recipes, names, channels. */
++    fun changed() {
++        revision.incrementAndGet()
+     }
+ 
+-    /** [maxAgeTicks] lets a caller that can live with a slightly old picture, a Transfer
+-     *  Card moving items, reuse a snapshot walked up to that many ticks ago. Any change
+-     *  to the network itself drops the cached entry, so the age only covers card
+-     *  contents and the like. Zero, the default, means walked this tick. */
+-    fun discoverNetwork(level: ServerLevel, startPos: BlockPos, maxAgeTicks: Long = 0L): NetworkSnapshot {
+-        val callerEntity = NodeConnectionHelper.getConnectable(level, startPos)
+-        val callerId = callerEntity?.networkId
+-        if (callerId != null) {
+-            val cached = cache[level.dimension() to callerId]
+-            if (cached != null) {
+-                val age = level.gameTime - cached.tick
+-                if (age in 0L..maxAgeTicks) return cached.snapshot
++    /** Forgets every network, for a server that stops. */
++    fun clear() {
++        walks.clear()
++        changed()
++    }
++
++    /** The network at [startPos]. The same instance as last time for as long as nothing in the
++     *  network changed, so a caller can tell by identity whether to work things out again. */
++    fun discoverNetwork(level: ServerLevel, startPos: BlockPos): NetworkSnapshot {
++        val caller = NodeConnectionHelper.getConnectable(level, startPos)
++        val id = caller?.networkId ?: return walk(level, startPos, null).second
++        // A walk that starts at a Handler goes out of both its faces, into two networks.
++        if (caller is damien.nodeworks.block.entity.ProcessingHandlerBlockEntity) {
++            val behind = startPos.relative(caller.backFace)
++            if (NodeConnectionHelper.getConnectable(level, behind)?.networkId != id) return walk(level, startPos, id).second
++            return keptOrWalked(level, behind, id)
++        }
++        return keptOrWalked(level, startPos, id)
++    }
++
++    private fun keptOrWalked(level: ServerLevel, startPos: BlockPos, id: UUID): NetworkSnapshot {
++        val now = level.gameTime
++        val kept = walks[level.dimension() to id]?.firstOrNull { startPos in it.walked.members }
++        if (kept != null && kept.revision == revision.get()) {
++            if (kept.checkedAt == now || kept.unchangedAround()) {
++                kept.checkedAt = now
++                kept.usedAt = now
++                // Spread by id, so networks loaded together are not all checked together.
++                val due = recheckTicks + Math.floorMod(id.hashCode().toLong(), maxOf(1L, recheckTicks / 4))
++                if (now - kept.walkedAt in 0L until due) {
++                    rememberFor(kept.walked)
++                    return kept.snapshot
++                }
++                return recheck(level, kept, id)
+             }
+         }
++        // From where the last walk started when that still leads here: unnamed cards are
++        // numbered in walk order, so they keep their numbers.
++        val origin = kept?.walked?.start?.takeIf {
++            it != startPos && NodeConnectionHelper.getConnectable(level, it)?.networkId == id
++        }
++        if (origin != null) {
++            val (walked, snapshot) = walkAndKeep(level, origin, id, kept)
++            if (startPos in walked.members) return snapshot
++        }
++        return walkAndKeep(level, startPos, id, kept).second
++    }
+ 
+-        val raw = doDiscoverNetwork(level, startPos)
+-        // With no controller the subgraph's id is whatever propagation lent it from
+-        // its anchor, which is what the caller carries.
+-        val snapshot = if (raw.controller == null && callerId != null) raw.copy(anchorId = callerId) else raw
+-
+-        // Key by the resolved controller id (stable across conflicts) so all
+-        // BEs on the network converge on the same cache entry regardless of
+-        // which startPos was passed in.
+-        val cacheId = snapshot.controller?.networkId ?: callerId
+-        if (cacheId != null) {
+-            cache[level.dimension() to cacheId] = CachedSnapshot(level.gameTime, snapshot)
++    private fun recheck(level: ServerLevel, kept: KeptWalk, id: UUID): NetworkSnapshot {
++        val (_, snapshot) = walkAndKeep(level, kept.walked.start, id, kept)
++        if (snapshot !== kept.snapshot) {
++            missedChanges++
++            logger.warn(
++                "Network {} at {} had changed without notice ({}), it is up to date again now",
++                id, kept.walked.start.toShortString(), kept.snapshot.differenceTo(snapshot),
++            )
+         }
+         return snapshot
+     }
+ 
+-    private fun doDiscoverNetwork(level: ServerLevel, startPos: BlockPos): NetworkSnapshot {
+-        val visited = mutableSetOf<BlockPos>()
++    private fun walkAndKeep(level: ServerLevel, startPos: BlockPos, id: UUID, previous: KeptWalk?): Pair<Walked, NetworkSnapshot> {
++        val before = revision.get()
++        val (walked, found) = walk(level, startPos, id)
++        val snapshot = previous?.snapshot?.takeIf { it == found } ?: found
++        // Inside another network's walk the antennas already being followed are left out.
++        if (activeProviderWalks.get().isNotEmpty()) return walked to snapshot
++
++        val now = level.gameTime
++        walks.values.removeIf { parts ->
++            parts.removeIf { now - it.usedAt !in 0L..FORGET_TICKS }
++            parts.isEmpty()
++        }
++        // A controller's id is the network's, also while its blocks still carry another.
++        val key = level.dimension() to (snapshot.controller?.networkId ?: id)
++        val parts = walks.getOrPut(key) { ArrayList(1) }
++        parts.removeIf { it.walked.start in walked.members || startPos in it.walked.members }
++        parts.add(KeptWalk(walked, snapshot, before, now))
++        return walked to snapshot
++    }
++
++    /** What the walk now running in this thread went by, null between walks. */
++    private val walking: ThreadLocal<Walked?> = ThreadLocal()
++
++    /** The walk now running depends on whatever [inner], another network's, does. */
++    private fun rememberFor(inner: Walked) {
++        val outer = walking.get() ?: return
++        outer.chunks.putAll(inner.chunks)
++        outer.receivers.putAll(inner.receivers)
++    }
++
++    private fun walk(level: ServerLevel, startPos: BlockPos, callerId: UUID?): Pair<Walked, NetworkSnapshot> {
++        val outer = walking.get()
++        val walked = Walked(startPos)
++        walking.set(walked)
++        val raw = try {
++            doDiscoverNetwork(level, startPos, walked)
++        } finally {
++            walking.set(outer)
++        }
++        rememberFor(walked)
++        // With no controller the subgraph's id is whatever propagation lent it from
++        // its anchor, which is what the caller carries.
++        return walked to if (raw.controller == null && callerId != null) raw.copy(anchorId = callerId) else raw
++    }
++
++    private fun doDiscoverNetwork(level: ServerLevel, startPos: BlockPos, walked: Walked): NetworkSnapshot {
++        val visited = walked.members
+         // BFS threads `entryFace` so boundary Connectables (Processing Handler)
+         // can hide their other-side neighbors. See [NodeConnectionHelper.propagateNetworkId]
+         // for the same shape.
+@@ -108,6 +235,7 @@ object NetworkDiscovery {
+ 
+         queue.add(startPos to null)
+         visited.add(startPos)
++        walked.isLoaded(level, startPos)
+ 
+         while (queue.isNotEmpty()) {
+             val (pos, entryFace) = queue.removeFirst()
+@@ -136,6 +264,7 @@ object NetworkDiscovery {
+                 }
+                 is ReceiverAntennaBlockEntity -> {
+                     val broadcast = connectable.getBroadcastAntenna(level)
++                    walked.receivers[connectable] = WatchedReceiver(level, connectable, broadcast)
+                     val broadcastLevel = broadcast?.level as? ServerLevel
+                     if (broadcast != null && broadcastLevel != null) {
+                         val activeWalks = activeProviderWalks.get()
+@@ -168,9 +297,7 @@ object NetworkDiscovery {
+                         ControllerSnapshot(connectable.blockPos, connectable.permanentId)
+                     else null
+                 }
+-                is CraftingCoreBlockEntity -> cpus.add(CpuSnapshot(
+-                    connectable.blockPos, connectable.bufferUsed, connectable.bufferCapacity, connectable.isCrafting
+-                ))
++                is CraftingCoreBlockEntity -> cpus.add(CpuSnapshot(connectable.blockPos, connectable.bufferCapacity).also { it.level = level })
+                 is VariableBlockEntity -> if (connectable.variableName.isNotEmpty()) {
+                     variables.add(
+                         VariableSnapshot(
+@@ -215,7 +342,7 @@ object NetworkDiscovery {
+ 
+             for (connection in connectable.connectionsFromFace(entryFace)) {
+                 if (connection in visited) continue
+-                if (!level.isLoaded(connection)) continue
++                if (!walked.isLoaded(level, connection)) continue
+                 if (level is net.minecraft.server.level.ServerLevel
+                     && NodeConnectionHelper.isPairBlocked(level, pos, connection)
+                 ) continue
+@@ -234,7 +361,7 @@ object NetworkDiscovery {
+                     if (!connectable.adjacencyFaceAllowed(dir, entryFace)) continue
+                     val adjPos = pos.relative(dir)
+                     if (adjPos in visited) continue
+-                    if (!level.isLoaded(adjPos)) continue
++                    if (!walked.isLoaded(level, adjPos)) continue
+                     val neighbor = level.getBlockEntity(adjPos) as? Connectable ?: continue
+                     if (!neighbor.usesAdjacency()) continue
+                     if (!neighbor.adjacencyFaceAllowed(dir.opposite, dir.opposite)) continue
+@@ -348,10 +475,19 @@ data class ControllerSnapshot(
+ 
+ data class CpuSnapshot(
+     val pos: BlockPos,
+-    val bufferUsed: Long,
+     val bufferCapacity: Long,
+-    val isBusy: Boolean
+-)
++) {
++    internal var level: ServerLevel? = null
++
++    private val core: CraftingCoreBlockEntity?
++        get() = level?.takeIf { it.isLoaded(pos) }?.getBlockEntity(pos) as? CraftingCoreBlockEntity
++
++    // Read from the CPU itself, they change all the time while the network stays the same.
++    val bufferUsed: Long get() = core?.bufferUsed ?: 0L
++
++    /** Also for a CPU that is gone, nothing can start on it. */
++    val isBusy: Boolean get() = core?.isCrafting ?: true
++}
+ 
+ data class VariableSnapshot(
+     val pos: BlockPos,
+@@ -446,6 +582,26 @@ data class NetworkSnapshot(
+         get() = controller != null ||
+             (anchorId != null && !NetworkIds.isNodeAnchor(anchorId) && anchorId !in microAnchorIds)
+ 
++    /** Which parts of the network differ in [other], for the log. */
++    internal fun differenceTo(other: NetworkSnapshot): String = buildList {
++        fun <T> compare(what: String, mine: List<T>, theirs: List<T>, pos: (T) -> BlockPos) {
++            if (mine == theirs) return
++            val changed = (mine - theirs.toSet()) + (theirs - mine.toSet())
++            add(if (changed.isEmpty()) "order of $what" else what + " at " + changed.map(pos).distinct().take(5).joinToString { it.toShortString() })
++        }
++        compare("nodes", nodes, other.nodes) { it.pos }
++        compare("instruction sets", crafters, other.crafters) { it.pos }
++        compare("variables", variables, other.variables) { it.pos }
++        compare("breakers", breakers, other.breakers) { it.pos }
++        compare("placers", placers, other.placers) { it.pos }
++        compare("users", users, other.users) { it.pos }
++        compare("crafting CPUs", cpus, other.cpus) { it.pos }
++        compare("processing sets", processingApis, other.processingApis) { it.pos }
++        compare("terminals", terminalPositions, other.terminalPositions) { it }
++        if (controller != other.controller) add("controller")
++        if (anchorId != other.anchorId || microAnchorIds != other.microAnchorIds) add("network id")
++    }.joinToString()
++
+     /** The network's UUID: the controller's, else the anchor's, else null. */
+     val networkId: UUID? get() = controller?.networkId ?: anchorId
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+index 57a5e3c8a52642522c0cc07b70f12623f29e9a5d..3ccccc52e6ed9d82be2a1a93aa45f194eb91c78f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+@@ -68,7 +68,10 @@ object NodeConnectionHelper {
+         val data = blockedData(level)
+         val key = pairKey(a, b)
+         val changed = if (blocked) data.pairs.add(key) else data.pairs.remove(key)
+-        if (changed) data.setDirty()
++        if (changed) {
++            data.setDirty()
++            NetworkDiscovery.changed()
++        }
+     }
+ 
+     /** Per-tick LOS result cache. A walk that traverses a link asks `is the
+@@ -152,7 +155,7 @@ object NodeConnectionHelper {
+         blockedDataCache.clear()
+         nodesByDimension.clear()
+         WirelessBroadcastRegistry.clear()
+-        NetworkDiscovery.invalidateAll()
++        NetworkDiscovery.clear()
+     }
+ 
+     // --- Per-dimension Connectable chunk index, used by [onBlockChanged] ---
+@@ -190,6 +193,7 @@ object NodeConnectionHelper {
+      * events in one tick keeps the union, so a removal is never softened by a load.
+      */
+     fun queueRevalidation(level: ServerLevel, pos: BlockPos, mustReach: Collection<BlockPos> = emptyList()) {
++        NetworkDiscovery.changed()
+         val required: Set<Long> = if (mustReach.isEmpty()) emptySet() else mustReach.mapTo(HashSet()) { it.asLong() }
+         pendingRevalidateByDim
+             .computeIfAbsent(level.dimension()) { ConcurrentHashMap() }
+@@ -232,6 +236,7 @@ object NodeConnectionHelper {
+     /** Add a Connectable to the chunk index so [onBlockChanged] can find it
+      *  when a block changes nearby. Called from each Connectable's `setLevel`. */
+     fun trackNode(level: ServerLevel, pos: BlockPos) {
++        NetworkDiscovery.changed()
+         chunkIndex(level).computeIfAbsent(chunkKeyOf(pos)) {
+             java.util.Collections.newSetFromMap(ConcurrentHashMap())
+         }.add(pos)
+@@ -240,6 +245,7 @@ object NodeConnectionHelper {
+     /** Remove a Connectable from the chunk index. The chunk's set is left
+      *  in place when empty, cleanup happens lazily on the next [trackNode]. */
+     fun untrackNode(level: ServerLevel, pos: BlockPos) {
++        NetworkDiscovery.changed()
+         val chunks = nodesByDimension[level.dimension()] ?: return
+         val key = chunkKeyOf(pos)
+         chunks[key]?.remove(pos)
+@@ -395,6 +401,8 @@ object NodeConnectionHelper {
+      * load or a placement names nothing, neither can split.
+      */
+     fun propagateNetworkId(level: ServerLevel, startPos: BlockPos, mustReach: Collection<BlockPos> = emptyList()) {
++        // Also for a walk skipped below, what asked for it did change something.
++        NetworkDiscovery.changed()
+         val coveredThisTick = propagatedThisTick(level)
+         if (!coveredThisTick.add(startPos.asLong())) return
+ 
+@@ -602,8 +610,7 @@ object NodeConnectionHelper {
+             )
+         }
+ 
+-        foundId?.let { NetworkDiscovery.invalidate(it) }
+-        for (id in previousIds) NetworkDiscovery.invalidate(id)
++        if (changedPositions.isNotEmpty()) NetworkDiscovery.changed()
+         // The network's inventory cache follows the id, so a chunk loading a lower Node
+         // or a controller coming back changes nothing a terminal on it can see: no
+         // rescan, no resync.
+@@ -822,6 +829,7 @@ object NodeConnectionHelper {
+     }
+ 
+     fun removeAllConnections(level: ServerLevel, entity: Connectable) {
++        NetworkDiscovery.changed()
+         val pos = entity.getBlockPos()
+         val neighbors = entity.getConnections().toList()
+         for (neighborPos in neighbors) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index 88123e4148219789739b61a41c2da3d404d25fca..19a5552797f0c4ec6951b14d92d59b64ca539a1f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -548,6 +548,17 @@ class InventoryTerminalMenu(
+      *     resolve. This is what lets the menu recover transparently when the antenna's
+      *     chunk loads back in or the player walks back into range.
+      */
++    /** Follows the network as it changes, so nothing goes through a card that is gone or
++     *  into a part that was cut off since the terminal was opened. */
++    private fun refreshNetwork() {
++        val lvl = serverLevel ?: return
++        val src = source ?: return
++        val now = NetworkDiscovery.discoverNetwork(lvl, src.entryPoint)
++        if (now === snapshot) return
++        snapshot = now
++        refreshCacheBinding()
++    }
++
+     /** The registry can replace a cache underneath us when its network's id moves to
+      *  another anchor or a controller, or when an orphan is evicted. Runs once a second
+      *  for every terminal, fixed or handheld, so the view never freezes on a cache
+@@ -1950,6 +1961,8 @@ class InventoryTerminalMenu(
+         componentsPatch: net.minecraft.core.component.DataComponentPatch = net.minecraft.core.component.DataComponentPatch.EMPTY,
+     ) {
+         val lvl = serverLevel ?: return
++        // A recipe saved a moment ago can be ordered right away.
++        refreshNetwork()
+         val snap = snapshot ?: return
+         if (count <= 0 || count > 999) return
+ 
+@@ -2206,6 +2219,7 @@ class InventoryTerminalMenu(
+     override fun broadcastChanges() {
+         cache?.markViewed()
+         if (batchCrafting) return
++        refreshNetwork()
+         if (!inSlotsChanged) pendingCraft?.let { pending ->
+             val slot = slots[CRAFT_OUTPUT_SLOT]
+             val more = slot.hasItem() &&
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/StorageCardConfigurator.kt b/common/src/main/kotlin/damien/nodeworks/script/StorageCardConfigurator.kt
+index fa747ca601aac1fd48c425f119ca0214f946eddc..c5b8bf9dff27c5b598be4d614fdde9d19b5a5a2b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/StorageCardConfigurator.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/StorageCardConfigurator.kt
+@@ -161,9 +161,8 @@ object StorageCardConfigurator {
+                 anyChanged = true
+             }
+         }
+-        // Snapshots carry each card's rules, and devices reuse one for a few ticks, so an
+-        // edited card would keep routing by its old rules until the next walk.
+-        if (anyChanged) snapshot.networkId?.let { damien.nodeworks.network.NetworkDiscovery.invalidate(it) }
++        // A network walk carries each card's rules.
++        if (anyChanged) damien.nodeworks.network.NetworkDiscovery.changed()
+     }
+ 
+     /** Glob-to-regex: `*` becomes `.*`, every other char is escaped literally
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
+index e13c4236867ed0701a509ce5e65f5d2d878376a2..5e28a78d8df4c9b41dfedb790ff52a6b6279d795 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
+@@ -148,6 +148,7 @@ class ImporterBuilder(
+ 
+     fun to(targets: List<CardRef>): ImporterBuilder {
+         this.targets = targets
++        configurationChanged()
+         return this
+     }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt
+index 280f25981ae5cbac746cabf1b90e34035bb85e06..54db6db8a550dd2b484ec1448fa356b2596d965d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/PresetBuilder.kt
+@@ -43,6 +43,14 @@ abstract class PresetBuilder<TSelf : PresetBuilder<TSelf>>(
+     protected var lastSnapshotSeen: NetworkSnapshot? = null
+         private set
+ 
++    /** Set when the preset itself changed what it looks up, the network being the same. */
++    private var lookUpAgain = false
++
++    /** For configuration that [onSnapshotChanged] resolves, it can change on a running preset. */
++    protected fun configurationChanged() {
++        lookUpAgain = true
++    }
++
+     /** Items this run may still move. Reset before each run from
+      *  [damien.nodeworks.script.ServerSafetySettings.maxItemsPerPresetRun], so a big
+      *  backlog drains over several runs instead of all in one tick. */
+@@ -165,11 +173,12 @@ abstract class PresetBuilder<TSelf : PresetBuilder<TSelf>>(
+         // Live-refresh the snapshot before each tick so card NBT changes the
+         // player makes mid-script (Storage Card filter mode/rules, channel,
+         // priority, etc.) take effect on the very next preset run instead of
+-        // sticking around until the script is restarted. Cost is one
+-        // network walk per preset interval, fine for typical networks.
++        // sticking around until the script is restarted. Without a change it
++        // is the same instance as before.
+         engine.refreshSnapshot()
+         val snap = engine.currentSnapshot() ?: return
+-        if (snap !== lastSnapshotSeen) {
++        if (snap !== lastSnapshotSeen || lookUpAgain) {
++            lookUpAgain = false
+             onSnapshotChanged(snap)
+             lastSnapshotSeen = snap
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index 0168f1efa16eb16549f266a570c436e9f8315abd..4dad379886eb0de02bb84783c8fa872078167524 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -162,6 +162,7 @@ class StockerBuilder(
+ 
+     fun to(dest: CardRef): StockerBuilder {
+         target = dest
++        configurationChanged()
+         return this
+     }
+ 
+@@ -214,7 +215,7 @@ class StockerBuilder(
+     }
+ 
+     override fun onSnapshotChanged(snapshot: NetworkSnapshot) {
+-        // The snapshot is rebuilt on every run, so only a real change to the CPUs (one
++        // Any change to the network brings a new snapshot, but only one to the CPUs (one
+         // added, removed or resized) ends the wait for the busy ones: a stocker whose
+         // fitting CPUs are gone, or that could use a new one, plans again right away.
+         if (waitingOnCpus != null) {

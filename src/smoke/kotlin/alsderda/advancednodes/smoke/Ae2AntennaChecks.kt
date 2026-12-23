@@ -126,6 +126,7 @@ internal object Ae2AntennaChecks {
         net.storage.setItem(0, ItemStack(Items.STONE, 64))
         net.storage.setItem(1, ItemStack(Items.STONE, 36))
         net.storage.setItem(2, named)
+        net.recount()
         check("ae2: storage is listed, each variant apart", grid.stored(stone) == 100L && grid.stored(other) == 5L)
         check("ae2: a simulated extract takes nothing", grid.extract(stone, 70, Actionable.SIMULATE) == 70L && net.storage.count(Items.STONE) == 105)
         check("ae2: more than there is gives what there is", grid.extract(stone, 500, Actionable.SIMULATE) == 100L)
@@ -160,6 +161,7 @@ internal object Ae2AntennaChecks {
             "${NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.map { it.capability }}, ${net.level.getBlockState(net.storagePos)}"
         }
         net.storage.setItem(0, ItemStack(Items.STONE, 10))
+        net.recount()
         check("ae2: it is listed once", grid.stored(stone) == 10L) { grid.stored(stone) }
         check("ae2: it promises what it has", grid.extract(stone, 64, Actionable.SIMULATE) == 10L) { grid.extract(stone, 64, Actionable.SIMULATE) }
         val got = grid.extract(stone, 64)

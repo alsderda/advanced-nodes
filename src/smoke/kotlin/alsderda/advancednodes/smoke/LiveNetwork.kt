@@ -8,6 +8,7 @@ import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.NetworkInventoryCache
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.registries.BuiltInRegistries
@@ -163,6 +164,9 @@ internal class LiveNetwork(private val server: MinecraftServer, val level: Serve
         }
         SmokeScenarios.check("the chunk at $nodePos ticks", ticking())
     }
+
+    /** Has the network notice what was just put into [storage], which takes it up to a second otherwise. */
+    fun recount() = NetworkInventoryCache.getOrCreate(level, origin).readAllNow()
 
     fun run(ticks: Int) = runUntil(ticks) { false }
 

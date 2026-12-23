@@ -49,7 +49,6 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
-import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.TooltipFlag
@@ -174,6 +173,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         countdown = 0
         idle = 0
         cursors.clear()
+        cardsOf = null
         matchers = null
         nextEntry = 0
         val wanted = if (TransferType.ITEM in settings.types && settings.craft != CraftMode.NEVER && settings.mode != TransferMode.EXTRACT) settings.entries.mapNotNull { it.item }.toSet() else emptySet()
@@ -222,8 +222,10 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             suspend()
             return
         }
-        val moved = node.networkId != null && run(level)
-        idle = if (moved) 0 else (idle + 1).coerceAtMost(2)
+        val moved = node.networkId != null && !NetworkDiscovery.isPaused(level, node.blockPos) && run(level)
+        // One that waits for ingredients tries again soon, however little there is to move.
+        val retries = orders.values.any { it.retryAt - level.gameTime in 1L..TransferRules.MISSING_RETRY_TICKS }
+        idle = if (moved || retries) 0 else (idle + 1).coerceAtMost(2)
         countdown = (settings.interval shl idle).coerceAtMost(TransferSettings.MAX_INTERVAL) - 1
     }
 
@@ -237,11 +239,10 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val tank: FluidStorageHandle?,
         val pos: BlockPos,
         val face: Direction,
-        val cards: List<Pair<CardSnapshot, ItemStorageHandle>>,
-        val tanks: List<Pair<CardSnapshot, FluidStorageHandle>>,
+        val cards: List<Source>,
         val cache: NetworkInventoryCache?,
-        /** The channel of a Storage Card on the same block: its items count as stored already. */
-        val counterpart: DyeColor?,
+        /** A Storage Card on the same block: its items count as stored already. */
+        val counterpart: CardSnapshot?,
         var left: Long,
         var fluidLeft: Long = TransferCard.MAX_FLUID_PER_RUN,
     )
@@ -250,13 +251,42 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private fun moves(type: TransferType) = type in settings.types &&
         (settings.entries.any { it.type == type } || (settings.entries.isEmpty() && settings.mode == TransferMode.EXTRACT))
 
+    /** A Storage Card the run may use. What it stores is looked up when the run gets to it. */
+    private class Source(level: ServerLevel, val card: CardSnapshot) {
+        val storage: ItemStorageHandle? by lazy(LazyThreadSafetyMode.NONE) { NetworkStorageHelper.getStorage(level, card) }
+        val tank: FluidStorageHandle? by lazy(LazyThreadSafetyMode.NONE) { NetworkStorageHelper.getFluidStorage(level, card) }
+        val pos: BlockPos? get() = (card.capability as? StorageSideCapability)?.adjacentPos
+    }
+
+    /** The Storage Cards of [cardsOf] this card may use, but for those at [cardsExclude]. */
+    private var cards: List<CardSnapshot> = emptyList()
+    private var cardsOf: NetworkSnapshot? = null
+    private var cardsExclude: Set<BlockPos> = emptySet()
+
+    private fun cards(snapshot: NetworkSnapshot, exclude: Set<BlockPos>): List<CardSnapshot> {
+        if (cardsOf !== snapshot || cardsExclude != exclude) {
+            cards = NetworkTransfer.destinationCards(snapshot, channel, exclude)
+            cardsOf = snapshot
+            cardsExclude = exclude
+        }
+        return cards
+    }
+
+    /** Where to look for [item]: only in inventories it was last seen in, or all without one item to look for. */
+    private fun sources(run: Run, item: ItemStackTemplate?): List<Source> {
+        if (item == null || run.cache == null) return run.cards
+        val holding = run.cache.storagesHolding(BuiltInRegistries.ITEM.getKey(item.item().value()).toString())
+            .mapNotNullTo(HashSet()) { (it.capability as? StorageSideCapability)?.adjacentPos }
+        return if (holding.isEmpty()) emptyList() else run.cards.filter { it.pos in holding }
+    }
+
     private fun run(level: ServerLevel): Boolean {
         val pos = node.blockPos.relative(side)
         val face = settings.face?.resolve(side) ?: side.opposite
         val target = if (moves(TransferType.ITEM)) PlatformServices.storage.getItemStorage(level, pos, face) else null
         val tank = if (moves(TransferType.FLUID)) PlatformServices.storage.getFluidStorage(level, pos, face) else null
         if (target == null && tank == null) return false
-        val snapshot = NetworkDiscovery.discoverNetwork(level, node.blockPos, TransferCard.SNAPSHOT_MAX_AGE_TICKS)
+        val snapshot = NetworkDiscovery.discoverNetwork(level, node.blockPos)
         val tick = PlatformServices.modState.tickCount
         val itemCap = NetworkRateLimits.forNetwork(node.networkId)
         val cap = minOf(itemCap.availableItems(tick), TransferCard.MAX_ITEMS_PER_RUN)
@@ -265,13 +295,12 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         // A Storage Card on the same block is no source or target, the card would only
         // move the block's items in circles.
         val excluded = sameInventory(level, pos)
-        val cards = NetworkTransfer.destinationCards(snapshot, channel, excluded)
         val run = Run(
             level, snapshot, target.takeIf { cap > 0L }, tank, pos, face,
-            if (target == null) emptyList() else cards.mapNotNull { card -> NetworkStorageHelper.getStorage(level, card)?.let { card to it } },
-            if (tank == null) emptyList() else cards.mapNotNull { card -> NetworkStorageHelper.getFluidStorage(level, card)?.let { card to it } },
-            NetworkInventoryCache.existing(snapshot.networkId),
-            snapshot.storageCards.firstOrNull { (it.capability as? StorageSideCapability)?.adjacentPos in excluded }?.channel,
+            cards(snapshot, excluded).map { Source(level, it) },
+            if (settings.mode == TransferMode.EXTRACT) NetworkInventoryCache.existing(snapshot)
+            else NetworkInventoryCache.getOrCreate(level, node.blockPos),
+            snapshot.storageCards.firstOrNull { (it.capability as? StorageSideCapability)?.adjacentPos in excluded },
             cap,
         )
         val matchers = matchers ?: settings.entries.map { it.matcher(level.registryAccess()) }.also {
@@ -311,23 +340,26 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             val result = PlatformServices.storage.moveItemsRoundRobin(
                 target, run.cards.size,
                 { i ->
-                    val (card, storage) = run.cards[i]
+                    val source = run.cards[i]
+                    val card = source.card
                     val cap = card.capability as? StorageSideCapability
-                    RoundRobinTarget({ storage }, cap?.let { c -> { stack: ItemStack -> c.acceptsItem(stack, registries) } }, card)
+                    RoundRobinTarget({ source.storage }, cap?.let { c -> { stack: ItemStack -> c.acceptsItem(stack, registries) } }, card)
                 },
                 wanted, run.left, cursor(-1, run.pos), nextCard, TransferCard.ROUND_ROBIN_WINDOW,
-            ) { to, stack, n -> note(run, stack, n, (to.tag as CardSnapshot).channel, intoNetwork = true) }
+            ) { to, stack, n -> note(run, stack, n, to.tag as CardSnapshot, intoNetwork = true) }
             nextCard = result.nextIndex
             run.left -= result.moved
             return
         }
-        for ((card, storage) in run.cards) {
+        for (source in run.cards) {
             if (run.left <= 0L || MoveDeadline.expired()) return
+            val card = source.card
             val cap = card.capability as? StorageSideCapability ?: continue
+            val storage = source.storage ?: continue
             run.left -= PlatformServices.storage.moveItems(
                 target, storage, { true }, run.left, cursor(-1, cap.adjacentPos),
                 { stack -> wanted(stack) && cap.acceptsItem(stack, registries) },
-            ) { stack, n -> note(run, stack, n, card.channel, intoNetwork = true) }
+            ) { stack, n -> note(run, stack, n, card, intoNetwork = true) }
         }
     }
 
@@ -343,13 +375,14 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (always) wanted = minOf(wanted, order.made)
         val takes = if (always && order.made > 0) crafted(run, order, entry.item!!, matches) else matches
         var moved = 0L
-        for ((card, source) in run.cards) {
+        if (wanted > 0L) for (source in sources(run, entry.item)) {
             if (moved >= wanted || MoveDeadline.expired()) break
+            val card = source.card
             val cap = card.capability as? StorageSideCapability ?: continue
             moved += storage.moveItems(
-                source, target, { true }, wanted - moved, cursor(index, cap.adjacentPos), takes,
+                source.storage ?: continue, target, { true }, wanted - moved, cursor(index, cap.adjacentPos), takes,
                 entry.item?.item()?.value(),
-            ) { stack, n -> note(run, stack, n, card.channel, intoNetwork = false) }
+            ) { stack, n -> note(run, stack, n, card, intoNetwork = false) }
         }
         run.left -= moved
         if (always) order.made -= moved
@@ -362,19 +395,19 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         // One fluid at a time, or one that no Storage Card takes could keep the others from moving.
         for (fluid in storage.findAllFluidInfo(tank) { id -> settings.entries.isEmpty() || fluidMatchers.any { it != null && it(id) } }) {
             if (!settings.roundRobin) {
-                for ((card, to) in run.tanks) {
+                for (to in run.cards) {
                     if (run.fluidLeft <= 0L || MoveDeadline.expired()) return
-                    moveFluid(run, tank, to, fluid.fluidId, run.fluidLeft, card, intoNetwork = true)
+                    moveFluid(run, tank, to.tank ?: continue, fluid.fluidId, run.fluidLeft, to.card, intoNetwork = true)
                 }
                 continue
             }
             // A bucket for each in turn, until a whole round moves nothing.
             var refused = 0
-            while (refused < run.tanks.size) {
+            while (refused < run.cards.size) {
                 if (run.fluidLeft <= 0L || MoveDeadline.expired()) return
-                val (card, to) = run.tanks[nextTank.mod(run.tanks.size)]
-                nextTank = (nextTank + 1).mod(run.tanks.size)
-                val moved = moveFluid(run, tank, to, fluid.fluidId, minOf(run.fluidLeft, FluidRules.BUCKET.toLong()), card, intoNetwork = true)
+                val to = run.cards[nextTank.mod(run.cards.size)]
+                nextTank = (nextTank + 1).mod(run.cards.size)
+                val moved = to.tank?.let { moveFluid(run, tank, it, fluid.fluidId, minOf(run.fluidLeft, FluidRules.BUCKET.toLong()), to.card, intoNetwork = true) } ?: 0L
                 refused = if (moved > 0L) 0 else refused + 1
             }
         }
@@ -385,11 +418,12 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val storage = PlatformServices.storage
         val inBlock = if (settings.mode == TransferMode.STOCK) storage.countFluid(tank, matches) else 0L
         var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.fluidLeft)
-        for ((card, from) in run.tanks) {
+        for (source in run.cards) {
             if (wanted <= 0L) return
+            val from = source.tank ?: continue
             for (fluid in storage.findAllFluidInfo(from, matches)) {
                 if (wanted <= 0L || MoveDeadline.expired()) return
-                wanted -= moveFluid(run, from, tank, fluid.fluidId, wanted, card, intoNetwork = false)
+                wanted -= moveFluid(run, from, tank, fluid.fluidId, wanted, source.card, intoNetwork = false)
             }
         }
     }
@@ -399,7 +433,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (moved <= 0L) return 0L
         MoveDeadline.progressed()
         run.fluidLeft -= moved
-        noteFluid(run, id, moved, card.channel, intoNetwork)
+        noteFluid(run, id, moved, card, intoNetwork)
         return moved
     }
 
@@ -420,7 +454,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     }
 
     private fun stored(run: Run, template: ItemStackTemplate, matches: (ItemStack) -> Boolean): Long =
-        distinctInventories(run.level, run.cards).sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(template.item().value()), matches) }
+        distinctInventories(run.level, sources(run, template).mapNotNull { source -> source.storage?.let { source.card to it } }).sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(template.item().value()), matches) }
 
     /** Takes note of an order that ended. */
     private fun settle(run: Run, order: Order) {
@@ -443,7 +477,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (order.job != null || amount <= moved) return
         val item = template.create()
         // After a reload only the CPU knows of an order.
-        val plans = CraftOrder.plansByCpu(run.level, NetworkDiscovery.discoverNetwork(run.level, node.blockPos, TransferCard.SNAPSHOT_MAX_AGE_TICKS), node.blockPos)
+        val plans = CraftOrder.plansByCpu(run.level, NetworkDiscovery.discoverNetwork(run.level, node.blockPos), node.blockPos)
         order.earlier?.let { (cpu, watch) ->
             if (!run.level.isLoaded(cpu) || plans.any { it.second === watch.plan }) return
             order.earlier = null
@@ -473,6 +507,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 order.counts = settings.craft == CraftMode.ALWAYS
                 order.problem = null
             }
+            BlockCraftSubmitter.Result.NotNeeded -> {} // storage was counted just above
             BlockCraftSubmitter.Result.NoNetwork -> fail(order, now, CraftProblems.NO_CONTROLLER)
             BlockCraftSubmitter.Result.NoCpu -> fail(order, now, CraftProblems.NO_CPU)
             is BlockCraftSubmitter.Result.Failed -> {
@@ -481,15 +516,15 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                     // Nothing is wrong, others are first.
                     order.problem = reason
                     order.wait.start(run.level, run.network, now)
-                } else fail(order, now, reason)
+                } else fail(order, now, reason, result.isMissingIngredients)
             }
         }
     }
 
-    private fun fail(order: Order, now: Long, reason: Problem) {
-        order.failures++
+    private fun fail(order: Order, now: Long, reason: Problem, onlyMissing: Boolean = false) {
+        if (!onlyMissing) order.failures++
         order.problem = reason
-        order.retryAt = now + TransferRules.retryDelay(order.failures)
+        order.retryAt = now + if (onlyMissing) TransferRules.MISSING_RETRY_TICKS else TransferRules.retryDelay(order.failures)
     }
 
     /** How many of [item] the block would still take, up to [max]. Nothing is moved. */
@@ -498,30 +533,19 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         return Transaction.openRoot().use { handler.insert(ItemResource.of(item), max, it) }.toLong()
     }
 
-    /** Keeps an open terminal's counts in step, as Nodeworks' Transfer Card does. */
-    private fun note(run: Run, stack: ItemStack, count: Long, channel: DyeColor, intoNetwork: Boolean) {
+    /** Keeps the network's counts in step, as Nodeworks' Transfer Card does. */
+    private fun note(run: Run, stack: ItemStack, count: Long, card: CardSnapshot, intoNetwork: Boolean) {
         val cache = run.cache ?: return
-        val id = BuiltInRegistries.ITEM.getKey(stack.item).toString()
-        val patch = stack.componentsPatch
         val signed = if (intoNetwork) count else -count
-        if (run.counterpart != null) {
-            // The block is network storage too: the totals stand, only the channels shift.
-            if (run.counterpart == channel) return
-            cache.onChannelDelta(run.counterpart, id, patch, -signed)
-        } else if (intoNetwork) cache.onInserted(id, !patch.isEmpty, count, patch)
-        else cache.onExtracted(id, !patch.isEmpty, count, patch)
-        cache.onChannelDelta(channel, id, patch, signed)
+        cache.onMoved(card, stack, signed)
+        run.counterpart?.let { cache.onMoved(it, stack, -signed) }
     }
 
     /** [note] for a fluid. */
-    private fun noteFluid(run: Run, id: String, amount: Long, channel: DyeColor, intoNetwork: Boolean) {
+    private fun noteFluid(run: Run, id: String, amount: Long, card: CardSnapshot, intoNetwork: Boolean) {
         val cache = run.cache ?: return
         val signed = if (intoNetwork) amount else -amount
-        if (run.counterpart != null) {
-            if (run.counterpart == channel) return
-            cache.onChannelFluidDelta(run.counterpart, id, -signed)
-        } else if (intoNetwork) cache.onFluidInserted(id, amount)
-        else cache.onFluidExtracted(id, amount)
-        cache.onChannelFluidDelta(channel, id, signed)
+        cache.onFluidMoved(card, id, signed)
+        run.counterpart?.let { cache.onFluidMoved(it, id, -signed) }
     }
 }

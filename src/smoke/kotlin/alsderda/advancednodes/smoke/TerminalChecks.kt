@@ -137,7 +137,6 @@ internal object TerminalChecks {
             ProcessingSet.setRecipe(made, "step $i", List(9) { RecipeIngredient(ItemStack(chain[i + 1]), 1) }, listOf(RecipeIngredient(ItemStack(chain[i + 2]), 1)), 0,
                 inputPositions = IntArray(9) { it }, outputPositions = intArrayOf(0), registryAccess = registries)
         })
-        apis.networkId?.let(damien.nodeworks.network.NetworkDiscovery::invalidate)
         val start = System.nanoTime()
         val tree = CraftTreeBuilder.buildCraftTree(BuiltInRegistries.ITEM.getKey(chain[8]).toString(), 1, level, damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, terminalPos))
         var steps = 0

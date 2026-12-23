@@ -104,7 +104,7 @@ internal object NodeworksChecks {
         val chest = level.getBlockEntity(net.freePos) as ExportChestBlockEntity
         chest.tickInterval = 1
         val scanned = ExportChestBlockEntity::class.java.getDeclaredField("lastLiveScan").apply { isAccessible = true }
-        fun cache() = NetworkInventoryCache.existing(NetworkDiscovery.discoverNetwork(level, net.freePos).networkId)
+        fun cache() = NetworkInventoryCache.existing(NetworkDiscovery.discoverNetwork(level, net.freePos))
         fun state() = "${chest.count(Items.COBBLESTONE)} cobblestone, ${chest.count(Items.DIRT)} dirt, ${net.storage.count(Items.COBBLESTONE)} and ${net.storage.count(Items.DIRT)} in storage"
         fun empty() {
             chest.clearContent()
