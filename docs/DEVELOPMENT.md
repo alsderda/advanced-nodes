@@ -1,7 +1,7 @@
 # Development
 
 ```sh
-./gradlew build            # jar in build/libs, runs the unit tests
+./gradlew build            # jar in build/libs, named after the commit, runs the unit tests
 ./gradlew runClient        # play it
 
 rm -rf run/smoke/world

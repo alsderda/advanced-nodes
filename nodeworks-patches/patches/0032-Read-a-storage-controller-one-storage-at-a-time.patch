@@ -1,0 +1,142 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 08:58:36 +0100
+Subject: [PATCH] Read a storage controller one storage at a time
+
+A Sophisticated Storage controller looks up which storage a slot is in, and whether it is
+loaded, on every read of a slot: twice for each slot with an item. That was more than half of
+the time a count or a plan spent on it. It is now looked up once per storage.
+
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/SophisticatedControllers.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/SophisticatedControllers.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a9e38ca4fd892751747bee7758281f9239b2461c
+--- /dev/null
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/SophisticatedControllers.kt
+@@ -0,0 +1,70 @@
++package damien.nodeworks.compat
++
++import net.minecraft.world.item.Item
++import net.neoforged.neoforge.transfer.ResourceHandler
++import net.neoforged.neoforge.transfer.item.ItemResource
++import org.slf4j.LoggerFactory
++import java.lang.invoke.MethodHandle
++import java.lang.invoke.MethodHandles
++import java.lang.invoke.MethodType
++
++/**
++ * The storages behind a Sophisticated Storage controller. The controller looks up which storage a
++ * slot is in, and whether that is loaded, on every read of a slot. Reading its storages one by one
++ * does that once per storage. The accessor isn't public, so without it (another version) the
++ * controller is read slot by slot like any other handler.
++ */
++object SophisticatedControllers {
++    private const val CONTROLLER = "net.p3pp3rf1y.sophisticatedcore.controller.ControllerBlockEntityBase"
++
++    private val type: Class<*>?
++    /** (controller, index) -> the storage's own handler, an empty one when it isn't loaded. */
++    private val handlerAt: MethodHandle?
++    /** (controller, index) -> how many of the controller's slots are that storage's. */
++    private val slotsAt: MethodHandle?
++
++    init {
++        var found: Class<*>? = null
++        var handler: MethodHandle? = null
++        var slots: MethodHandle? = null
++        try {
++            val c = Class.forName(CONTROLLER, false, SophisticatedControllers::class.java.classLoader)
++            val method = c.getDeclaredMethod("getHandlerFromIndex", Int::class.javaPrimitiveType).apply { isAccessible = true }
++            val lookup = MethodHandles.lookup()
++            val generic = MethodType.methodType(Any::class.java, Any::class.java, Int::class.javaPrimitiveType)
++            handler = lookup.unreflect(method).asType(generic)
++            slots = lookup.unreflect(c.getMethod("getSlots", Int::class.javaPrimitiveType)).asType(generic)
++            found = c
++        } catch (_: ClassNotFoundException) {
++        } catch (e: Exception) {
++            LoggerFactory.getLogger("nodeworks").warn("Storage controllers are read slot by slot: {}", e.toString())
++        }
++        type = found
++        handlerAt = handler
++        slotsAt = slots
++    }
++
++    fun isController(handler: ResourceHandler<ItemResource>): Boolean = type != null && type.isInstance(handler)
++
++    /** Visits what is in each slot of [controller] with a [wanted] item, and how much. */
++    fun forEachSlot(controller: ResourceHandler<ItemResource>, wanted: (Item) -> Boolean, visit: (ItemResource, Int) -> Unit) {
++        val total = controller.size()
++        var seen = 0
++        var index = 0
++        while (seen < total) {
++            val slots = slotsAt!!.invoke(controller, index) as Int
++            if (slots > 0) {
++                @Suppress("UNCHECKED_CAST")
++                val storage = handlerAt!!.invoke(controller, index) as ResourceHandler<ItemResource>
++                // A storage that just changed size may have fewer slots than the controller thinks.
++                for (slot in 0 until minOf(slots, storage.size())) {
++                    val resource = storage.getResource(slot)
++                    if (!resource.isEmpty && wanted(resource.item)) visit(resource, storage.getAmountAsInt(slot))
++                }
++            }
++            seen += slots
++            // Its slots add up to its size, so running past the last storage means it is changing.
++            if (++index > total) return
++        }
++    }
++}
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 24d965feb8a9d9161cb6d3c2822252295c59e709..5d7ea876d18e08a90af95d92935f11af356e23b5 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -448,7 +448,7 @@ class NeoForgeStorageService : StorageService {
+ 
+     /** Visits the stacks whose item passes [wanted]. A storage's own handler says what is in a
+      *  slot without making a stack, which only the slots that pass are worth. */
+-    private inline fun forEachStackOf(
++    private fun forEachStackOf(
+         handle: NeoForgeItemStorageHandle,
+         wanted: (net.minecraft.world.item.Item) -> Boolean,
+         visit: (ItemStack) -> Unit,
+@@ -461,10 +461,8 @@ class NeoForgeStorageService : StorageService {
+             }
+             return
+         }
+-        for (slot in 0 until slots.size()) {
+-            val resource = slots.getResource(slot)
+-            if (resource.isEmpty || !wanted(resource.item)) continue
+-            val stack = resource.toStack(slots.getAmountAsInt(slot))
++        forEachSlot(slots, wanted) { resource, count ->
++            val stack = resource.toStack(count)
+             if (!stack.isEmpty) visit(stack)
+         }
+     }
+@@ -477,10 +475,7 @@ class NeoForgeStorageService : StorageService {
+         val handle = storage as NeoForgeItemStorageHandle
+         val slots = handle.routed
+         if (slots != null) {
+-            for (slot in 0 until slots.size()) {
+-                val resource = slots.getResource(slot)
+-                if (!resource.isEmpty) add(resource.item, resource.componentsPatch, slots.getAmountAsInt(slot))
+-            }
++            forEachSlot(slots, { true }) { resource, count -> add(resource.item, resource.componentsPatch, count) }
+         } else {
+             for (slot in 0 until handle.handler.slots) {
+                 val stack = handle.handler.getStackInSlot(slot)
+@@ -1025,6 +1020,18 @@ class NeoForgeStorageService : StorageService {
+     }
+ }
+ 
++/** Visits what is in each slot of a storage's own handler with a [wanted] item, and how much. */
++fun forEachSlot(slots: ResourceHandler<ItemResource>, wanted: (net.minecraft.world.item.Item) -> Boolean, visit: (ItemResource, Int) -> Unit) {
++    if (damien.nodeworks.compat.SophisticatedControllers.isController(slots)) {
++        damien.nodeworks.compat.SophisticatedControllers.forEachSlot(slots, wanted, visit)
++        return
++    }
++    for (slot in 0 until slots.size()) {
++        val resource = slots.getResource(slot)
++        if (!resource.isEmpty && wanted(resource.item)) visit(resource, slots.getAmountAsInt(slot))
++    }
++}
++
+ /** [routed] is the storage's own handler when it was resolved from a capability, used by
+  *  [NeoForgeStorageService] for inserts the storage can route itself. Null for slot views. */
+ class NeoForgeItemStorageHandle(

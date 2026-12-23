@@ -1,5 +1,6 @@
 package alsderda.advancednodes.smoke
 
+import alsderda.advancednodes.antenna.AntennaLinks
 import alsderda.advancednodes.bridge.AdvancedStateHolder
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
@@ -93,6 +94,7 @@ object SmokeScenarios {
             scenario("crafting card") { CraftingCardChecks.run(server, level, base.offset(0, 0, 56)) }
             scenario("stock manager") { StockChecks.run(server, level, base.offset(0, 0, 64)) }
             scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }
+            if (AntennaLinks.available) scenario("ME network as storage") { Ae2StorageChecks.run(server, level, base.offset(0, 0, 112)) }
             scenario("antenna reload setup") { AntennaChecks.leave(level, base.offset(0, 0, 88)) }
             scenario("storage and terminal upgrades") { simpleUpgrades(level, base.offset(0, 0, 34)) }
             scenario("reload setup") { reloadSetup(level, persisted) }

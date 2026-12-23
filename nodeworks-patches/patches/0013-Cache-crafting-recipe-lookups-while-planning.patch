@@ -42,10 +42,10 @@ index 20686384e808d9cc35faa33949c76827455e4dda..1826abb4815bc589041e4d0872176c83
      }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftingRecipeCache.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftingRecipeCache.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..85f872eb76ff1eb351c9a0994021db326937d7a2
+index 0000000000000000000000000000000000000000..fbcfefd45a75a1289eb0beffd9d1e5fbed193dbd
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftingRecipeCache.kt
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,158 @@
 +package damien.nodeworks.script
 +
 +import net.minecraft.core.component.DataComponentPatch
@@ -92,8 +92,10 @@ index 0000000000000000000000000000000000000000..85f872eb76ff1eb351c9a0994021db32
 +     *  is picked up soon. */
 +    private const val MISS_TTL_TICKS = 100L
 +
-+    /** How long a match is trusted before the full lookup runs again, 1 min at 20 tps. */
-+    private const val HIT_TTL_TICKS = 1200L
++    /** How long a match is trusted before the full lookup runs again, 5 min at 20 tps. Much
++     *  longer than crafts wait between retries, or each retry would come right after the
++     *  match was forgotten. */
++    private const val HIT_TTL_TICKS = 6000L
 +
 +    /** Full lookups per tick for expired matches that still match: this many go to the
 +     *  longest-waiting queued grids, as many again to whichever grids ask first. */
@@ -114,7 +116,7 @@ index 0000000000000000000000000000000000000000..85f872eb76ff1eb351c9a0994021db32
 +    private var freeLeft = 0
 +
 +    /** How long an owed turn waits for its grid to be asked for again, 6 min at 20 tps. */
-+    private const val OWED_TTL_TICKS = 6 * HIT_TTL_TICKS
++    private const val OWED_TTL_TICKS = 7200L
 +
 +    /** A lookup result: the recipe, or null for a miss, remembered at game tick [at]. */
 +    private class Entry(val holder: RecipeHolder<CraftingRecipe>?, val at: Long)

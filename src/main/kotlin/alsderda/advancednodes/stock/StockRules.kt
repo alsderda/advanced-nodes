@@ -9,14 +9,16 @@ object StockRules {
     const val MAX_ITEMS = 128
     const val MAX_NAME = 32
 
-    /** Items looked at per tick. A round over all of them takes at least [ROUND_TICKS]. */
-    const val ITEMS_PER_TICK = 4
+    /** Storage is counted once a round for all items, so looking at one costs next to nothing.
+     *  Planning an order doesn't. A round that has more of either goes on in the next tick. */
+    const val ITEMS_PER_TICK = 256
+    const val ORDERS_PER_TICK = 4
     const val ROUND_TICKS = 20L
 
     /** Wait after loading before the first order, for the rest of the network to load. */
     const val SETTLE_TICKS = 40L
 
-    /** Wait before trying again when all CPUs were busy. */
+    /** Ingredients can change the required space even when no CPU changes. */
     const val BUSY_TICKS = 40L
 
     /** Wait after the numbers of a group were changed: they are sent with every key typed, and

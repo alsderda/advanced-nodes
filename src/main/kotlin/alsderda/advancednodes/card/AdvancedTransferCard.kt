@@ -1,5 +1,6 @@
 package alsderda.advancednodes.card
 
+import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.craft.PlanWatch
@@ -11,7 +12,6 @@ import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.node.distinctInventories
 import alsderda.advancednodes.node.sameInventory
 import alsderda.advancednodes.registry.AnMenus
-import alsderda.advancednodes.stock.StockRules
 import alsderda.advancednodes.text
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
@@ -140,6 +140,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         var counts = false
         /** An order from before a reload, and the CPU it is on, while it runs. */
         var earlier: Pair<BlockPos, PlanWatch>? = null
+        val wait = CpuWait()
     }
 
     private var settings = TransferSettings()
@@ -168,6 +169,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         orders.keys.retainAll(wanted)
         orders.values.forEach {
             it.retryAt = 0L
+            it.wait.end()
             it.problem = null
             if (settings.craft != CraftMode.ALWAYS) {
                 it.made = 0L
@@ -308,13 +310,13 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
         if (always) wanted = minOf(wanted, order.made)
         val takes = if (always && order.made > 0) crafted(run, order, entry.item!!, matches) else matches
-        val id = entry.item?.let { BuiltInRegistries.ITEM.getKey(it.item().value()).toString() }
         var moved = 0L
         for ((card, source) in run.cards) {
             if (moved >= wanted || MoveDeadline.expired()) break
             val cap = card.capability as? StorageSideCapability ?: continue
             moved += storage.moveItems(
-                source, run.target, { id == null || it == id }, wanted - moved, cursor(index, cap.adjacentPos), takes,
+                source, run.target, { true }, wanted - moved, cursor(index, cap.adjacentPos), takes,
+                entry.item?.item()?.value(),
             ) { stack, n -> note(run, stack, n, card.channel, intoNetwork = false) }
         }
         run.left -= moved
@@ -376,11 +378,16 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (!node.settled || now < order.retryAt) return
         val room = room(run, item, (amount - moved).toInt())
         if (room < amount - moved) return
+        if (order.wait.mustWait(run.level, run.network, now)) {
+            order.problem = CraftProblems.CPUS_BUSY
+            return
+        }
         // What was made may have been taken by someone else.
         if (order.made > 0) order.made = minOf(order.made, stored(run, template, takes))
         val inStorage = if (settings.craft == CraftMode.ALWAYS) order.made else stored(run, template, matches)
         val count = TransferRules.toCraft(amount, moved, inStorage, room)
         if (count <= 0) return
+        order.wait.end()
         when (val result = BlockCraftSubmitter.submit(run.level, node.blockPos, item, count, channel)) {
             is BlockCraftSubmitter.Result.Submitted -> {
                 order.job = CraftOrder(run.level, template, result)
@@ -394,7 +401,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 if (result.reason == CraftingHelper.ALL_CPUS_BUSY) {
                     // Nothing is wrong, others are first.
                     order.problem = reason
-                    order.retryAt = now + StockRules.BUSY_TICKS
+                    order.wait.start(run.level, run.network, now)
                 } else fail(order, now, reason)
             }
         }

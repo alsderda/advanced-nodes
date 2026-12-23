@@ -182,6 +182,16 @@ internal object StockChecks {
         check("two groups are kept in stock", done) { left() }
         check("no more CPUs are used than allowed", most == 1 && waited) { "$most at once, waited $waited" }
 
+        // The first group never has enough, and both wait for the one CPU.
+        entity.change(StockSettings())
+        net.runUntil(4000) { plans(net).all { it.isEmpty() } }
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(LOG, 64))
+        entity.change(StockSettings(listOf(wood.copy(enabled = true, stock = 1000), StockGroup(2, "Sticks", stock = 4, batch = 4, items = listOf(key(Items.STICK))))))
+        check("an item that is always short leaves the others their turn", net.runUntil(6000) { net.storage.count(Items.STICK) >= 4 }) { left() }
+        entity.change(StockSettings())
+        net.runUntil(4000) { plans(net).all { it.isEmpty() } }
+
         problems(net)
         shared(net)
         exact(net)

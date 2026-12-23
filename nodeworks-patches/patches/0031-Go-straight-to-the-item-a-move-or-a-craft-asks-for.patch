@@ -1,0 +1,227 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 08:44:59 +0100
+Subject: [PATCH] Go straight to the item a move or a craft asks for
+
+A craft's Pull and a move of one item tested every type an ME network holds, building an id
+string for each. AE2 finds an item through its index, and a slot with another item is passed
+over without reading its stack. moveItems takes the item for callers that know it.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index 1478477120fdb2c1871f9d5b61cbe40120ea9c0b..52e2ada4543886f4a9b3ce31dc5d7b854896157c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -169,6 +169,9 @@ interface StorageService {
+         /** Extra per-stack check on top of [filter], for a destination with its own rules
+          *  such as a Storage Card. Sees the real stack, components included. */
+         accept: ((ItemStack) -> Boolean)? = null,
++        /** When set, only this item is moved, so a source indexed by item (AE2) goes straight
++         *  to it and a slot with another one is passed over without reading its stack. */
++        item: net.minecraft.world.item.Item? = null,
+         /** Told each stack that landed and how much of it, so a caller can keep an
+          *  inventory cache current without rescanning anything. */
+         onMoved: ((ItemStack, Long) -> Unit)? = null,
+@@ -267,6 +270,15 @@ interface StorageService {
+         maxCount: Long,
+     ): List<ItemStack>
+ 
++    /** [extractStacksByPredicate] for stacks of [item] only, which a backend indexed by item
++     *  (AE2) finds without testing every type it holds. */
++    fun extractStacksOfItem(
++        storage: ItemStorageHandle,
++        item: net.minecraft.world.item.Item,
++        filter: (ItemStack) -> Boolean,
++        maxCount: Long,
++    ): List<ItemStack> = extractStacksByPredicate(storage, { it.item === item && filter(it) }, maxCount)
++
+     /** Stack-aware extract: the [filter] sees the full [ItemStack] of each
+      *  candidate slot, so callers can match by (itemId + DataComponents).
+      *  Used by the planner's Pull op to extract a specific variant (e.g. a
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+index f92244ee7efc9c895a09d4ded3432201de20fbec..98f1b64cd3d90f0943dcc60891c6f50a52d89b2f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+@@ -466,6 +466,10 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // "Metadata: Any" and plain Pulls walk storage twice, plain copies first, so a worn
+         // or data copy (each its own buffer type) is only taken when the plain ones run out.
+         val passes = if (op.metadataAny || !variantSensitive) 2 else 1
++        val item = net.minecraft.resources.Identifier.tryParse(op.itemId)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }
++        fun extract(storage: damien.nodeworks.platform.ItemStorageHandle, filter: (ItemStack) -> Boolean, count: Long): List<ItemStack> =
++            if (item != null) PlatformServices.storage.extractStacksOfItem(storage, item, filter, count)
++            else PlatformServices.storage.extractStacksByPredicate(storage, filter, count)
+         for (pass in 0 until passes) {
+             for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
+                 if (remaining <= 0L) break
+@@ -475,20 +479,20 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+                     // is so a craft that fails hands it back unchanged. The first pass takes plain
+                     // copies from every storage, they share one buffer type, and only the second
+                     // takes copies with data. A worn copy only when the consuming step can use wear.
+-                    PlatformServices.storage.extractStacksByPredicate(storage, { stack ->
++                    extract(storage, { stack ->
+                         BuiltInRegistries.ITEM.getKey(stack.item)?.toString() == op.itemId &&
+                             (op.metadataAnyWorn || !stack.isDamaged) &&
+                             (pass == 1 || stack.componentsPatch.size() == 0)
+                     }, remaining)
+                 } else if (variantSensitive) {
+-                    PlatformServices.storage.extractStacksByPredicate(storage, { stack ->
++                    extract(storage, { stack ->
+                         val sid = BuiltInRegistries.ITEM.getKey(stack.item)?.toString()
+                         sid == op.itemId && damien.nodeworks.script.BufferKey.componentsHash(stack) == op.componentsHash
+                     }, remaining)
+                 } else {
+                     // A plain Pull takes only plain or worn copies, the ones Execute can use.
+                     // An enchanted or renamed copy is the player's own and stays in storage.
+-                    PlatformServices.storage.extractStacksByPredicate(storage, { stack ->
++                    extract(storage, { stack ->
+                         damien.nodeworks.script.BufferKey.isPlainOrWorn(stack) &&
+                             (pass == 1 || stack.componentsPatch.size() == 0) &&
+                             BuiltInRegistries.ITEM.getKey(stack.item)?.toString()
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+index 422fee788e9a074be25a494a7224ed8375ae9016..1fb3ebe44d00f4fee6e9858237f8f62325ea0d95 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+@@ -409,6 +409,34 @@ object Ae2Storage {
+         return out
+     }
+ 
++    /** Copy the keys before moving anything since extraction can change the index. */
++    fun forEachStackOfItemFrom(
++        h: Ae2ItemStorageHandle, item: Item, filter: (ItemStack) -> Boolean,
++        from: Any?, skipFrom: Boolean, visit: (ItemStack, Long) -> Boolean,
++    ): Any? {
++        val keys = ArrayList<Pair<AEItemKey, Long>>(1)
++        forEachKeyOf(h, item) { key, count -> if (filter(key.readOnlyStack)) keys += key to count }
++        val previous = if (from == null) -1 else keys.indexOfFirst { it.first == from }
++        val start = if (previous < 0) 0 else if (skipFrom) previous + 1 else previous
++        for (i in keys.indices) {
++            val (key, count) = keys[(start + i) % keys.size]
++            if (!visit(key.toStack(1), count)) return key
++        }
++        return null
++    }
++
++    fun extractStacksOfItem(h: Ae2ItemStorageHandle, item: Item, filter: (ItemStack) -> Boolean, maxCount: Long): List<ItemStack> {
++        val keys = ArrayList<Pair<AEItemKey, Long>>(1)
++        forEachKeyOf(h, item) { key, count -> if (filter(key.readOnlyStack)) keys += key to count }
++        val out = ArrayList<ItemStack>()
++        var remaining = maxCount
++        for ((key, available) in keys) {
++            if (remaining <= 0L || out.size >= MAX_STACKS_PER_EXTRACT) break
++            remaining -= extractStacks(h.me, key, minOf(remaining, available), MAX_STACKS_PER_EXTRACT - out.size, out)
++        }
++        return out
++    }
++
+     fun countStacksByPredicate(h: Ae2ItemStorageHandle, filter: (ItemStack) -> Boolean): Long {
+         var total = 0L
+         forEachItemKey(h) { key, n -> if (filter(key.readOnlyStack)) total += n }
+@@ -425,11 +453,14 @@ object Ae2Storage {
+     }.orElse(null)
+ 
+     /** Each variant of [item] with its count, through the counter's per-item index. */
+-    fun forEachVariantOf(h: Ae2ItemStorageHandle, item: Item, visit: (net.minecraft.core.component.DataComponentPatch, Long) -> Unit) {
++    fun forEachVariantOf(h: Ae2ItemStorageHandle, item: Item, visit: (net.minecraft.core.component.DataComponentPatch, Long) -> Unit) =
++        forEachKeyOf(h, item) { key, count -> visit(key.readOnlyStack.componentsPatch, count) }
++
++    private inline fun forEachKeyOf(h: Ae2ItemStorageHandle, item: Item, visit: (AEItemKey, Long) -> Unit) {
+         val probe = probeOf(item)
+         if (probe == null) {
+             // No key from the default stack, see [countStacksOfItems].
+-            forEachItemKey(h) { key, n -> if (key.item === item) visit(key.readOnlyStack.componentsPatch, n) }
++            forEachItemKey(h) { key, n -> if (key.item === item) visit(key, n) }
+             return
+         }
+         for (entry in snapshot(h.me, h.grid).findFuzzy(probe, FuzzyMode.IGNORE_ALL)) {
+@@ -437,7 +468,7 @@ object Ae2Storage {
+             if (key.item !== item) continue
+             // For an item with one variant AE2 looks the count up again on every read.
+             val count = entry.longValue
+-            if (count > 0L) visit(key.readOnlyStack.componentsPatch, count)
++            if (count > 0L) visit(key, count)
+         }
+     }
+ 
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index addbd8211ffc5f7f031fcb76495faeb2b7fb5612..27435ab7df2817ce235375149f003bce9c629236 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -121,6 +121,11 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         else base.extractStacksByPredicate(storage, filter, maxCount, cursor)
+     }
+ 
++    override fun extractStacksOfItem(storage: ItemStorageHandle, item: Item, filter: (ItemStack) -> Boolean, maxCount: Long): List<ItemStack> {
++        val a = ae2(storage)
++        return if (a != null) Ae2Storage.extractStacksOfItem(a, item, filter, maxCount) else base.extractStacksOfItem(storage, item, filter, maxCount)
++    }
++
+     override fun peekStack(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean, cursor: ScanCursor?): ItemStack? {
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.peekStack(a, filter, cursor) else base.peekStack(storage, filter, cursor)
+@@ -254,6 +259,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         maxCount: Long,
+         cursor: ScanCursor? = null,
+         onMoved: ((ItemStack, Long) -> Unit)? = null,
++        item: Item? = null,
+     ): Long {
+         var remaining = maxCount
+         var moved = 0L
+@@ -268,6 +274,12 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+             }
+             remaining > 0L && !MoveDeadline.expired()
+         }
++        if (item != null) {
++            val stopped = Ae2Storage.forEachStackOfItemFrom(s, item, filter, cursor?.key, cursor?.keyDone ?: false, step)
++            cursor?.key = stopped
++            cursor?.keyDone = remaining > 0L
++            return moved
++        }
+         val accepted = base.acceptedTypes(dest)
+         if (accepted == null) {
+             // Resuming where the last call stopped means every type gets its turn, even when
+@@ -296,15 +308,16 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         maxCount: Long,
+         cursor: ScanCursor?,
+         accept: ((ItemStack) -> Boolean)?,
++        item: Item?,
+         onMoved: ((ItemStack, Long) -> Unit)?,
+     ): Long {
+-        if (!crossesBackend(source, dest)) return base.moveItems(source, dest, filter, maxCount, cursor, accept, onMoved)
++        if (!crossesBackend(source, dest)) return base.moveItems(source, dest, filter, maxCount, cursor, accept, item, onMoved)
+         if (maxCount <= 0L) return 0L
+-        val pred: (ItemStack) -> Boolean = { filter(idOf(it)) && (accept == null || accept(it)) }
++        val pred: (ItemStack) -> Boolean = { (item == null || it.item === item) && filter(idOf(it)) && (accept == null || accept(it)) }
+         val s = ae2(source)
+         val d = ae2(dest)
+         if (s != null && d != null) return Ae2Storage.moveKeys(s, d, pred, maxCount, onMoved)
+-        if (s != null) return moveFromMe(s, dest, pred, maxCount, cursor, onMoved)
++        if (s != null) return moveFromMe(s, dest, pred, maxCount, cursor, onMoved, item)
+         val handler = (source as? NeoForgeItemStorageHandle)?.handler
+         if (cursor != null && d != null && handler != null) return moveSlotsToMe(source, handler, d, pred, maxCount, cursor, onMoved)
+         return moveInRounds(source, dest, maxCount, onMoved) { extractStacksByPredicate(source, pred, it) }
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index ba4f1d0441ef437ac2f5fa7fa9731cd0c9fb9525..24d965feb8a9d9161cb6d3c2822252295c59e709 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -148,9 +148,11 @@ class NeoForgeStorageService : StorageService {
+         maxCount: Long,
+         cursor: ScanCursor?,
+         accept: ((ItemStack) -> Boolean)?,
++        item: net.minecraft.world.item.Item?,
+         onMoved: ((ItemStack, Long) -> Unit)?,
+     ): Long {
+         val src = (source as NeoForgeItemStorageHandle).handler
++        val contents = if (item != null) source.routed else null
+         val dst = (dest as NeoForgeItemStorageHandle).handler
+         var total = 0L
+         var remaining = maxCount
+@@ -168,8 +170,9 @@ class NeoForgeStorageService : StorageService {
+             }
+             // A source can shrink mid-scan, never read past its current end.
+             if (slot >= src.slots) continue
++            if (contents != null && contents.getResource(slot).item !== item) continue
+             val stack = src.getStackInSlot(slot)
+-            if (stack.isEmpty) continue
++            if (stack.isEmpty || (item != null && stack.item !== item)) continue
+             val itemId = BuiltInRegistries.ITEM.getKey(stack.item)?.toString() ?: continue
+             if (!filter(itemId)) continue
+             if (accept != null && !accept(stack)) continue

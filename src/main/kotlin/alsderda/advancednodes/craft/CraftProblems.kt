@@ -13,6 +13,7 @@ object CraftProblems {
     val NO_CPU = problem("no_cpu")
     val NO_RECIPE = problem("no_recipe")
     val CPU_REMOVED = problem("cpu_removed")
+    val CPUS_BUSY = problem("cpus_busy")
 
     /** The longest reason passed on as Nodeworks says it. */
     private const val MAX_REASON = 400
@@ -37,7 +38,7 @@ object CraftProblems {
         rule("""^Craft needs (\d+) unique item types, CPU only holds (\d+)""") { problem("too_many_types", details = listOf(it[1], it[2])) },
         rule("""^Craft needs up to (\d+) items.*CPU only holds (\d+)""") { problem("too_many_items", details = listOf(it[1], it[2])) },
         rule("""^Craft requires up to (\d+) items.*CPU only holds (\d+)""") { problem("too_many_of_one", details = listOf(it[1], it[2])) },
-        rule("""^All Crafting CPUs that can fit""") { problem("cpus_busy") },
+        rule("""^All Crafting CPUs that can fit""") { CPUS_BUSY },
         rule("""^The only Crafting CPUs that can fit""") { problem("cpu_not_loaded") },
         rule("""^No formed Crafting CPU""") { problem("cpu_incomplete") },
         rule("""^No Crafting CPU on the network\.$""") { NO_CPU },
