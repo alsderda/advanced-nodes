@@ -143,9 +143,6 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         change(settings.copy(types = if (type in settings.types) settings.types - type else settings.types + type))
     }
 
-    /** Whoever lists something wants it moved. */
-    private fun turnOn(text: String) = change(settings.copy(types = settings.types + TransferType.of(text)))
-
     /** Where the buttons beside the window are, for JEI to keep clear of. */
     fun sideArea() = Rect2i(sideX(), topPos + TITLE_H + 2, SideToggle.SIZE, TransferType.entries.size * (SideToggle.SIZE + SideToggle.GAP))
 
@@ -161,7 +158,6 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
                 s.row.amount = amount
                 s.amount.setValueBounds(1, maxAmount(fluid))
                 s.amount.setCurrentValue(amount)
-                if (fluid) turnOn(s.row.text)
             } else s.row.text = s.box.value
         }
         change(settings.copy(entries = rows.mapNotNull { row ->
@@ -257,7 +253,6 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     private fun drop(text: String, amount: Int) {
         commit()
-        turnOn(text)
         val there = rows.indexOfFirst { it.text == text }
         val blank = rows.indexOfFirst { it.text.isBlank() }
         when {
@@ -590,14 +585,12 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
                 commit()
                 val row = rows[index]
                 val other = counterpart(row.text)!!
-                turnOn(other)
                 fill(row, other, convert(row.amount, FluidRules.isFluid(other)))
                 relist()
             }
             held.isEmpty -> return false
             index != null && overIcon(y, mx, my) -> {
                 commit()
-                turnOn(FilterRule.format(held, registries))
                 fill(rows[index], FilterRule.format(held, registries), held.count)
                 relist()
             }
