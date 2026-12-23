@@ -24,6 +24,9 @@ class AnJeiPlugin : IModPlugin {
             override fun getGuiExtraAreas(screen: InventoryTerminalScreen): List<Rect2i> =
                 (screen as StockTerminalHost).advancedNodesStockPanel()?.sideAreas().orEmpty()
         })
+        registration.addGuiContainerHandler(AdvancedTransferCardScreen::class.java, object : IGuiContainerHandler<AdvancedTransferCardScreen> {
+            override fun getGuiExtraAreas(screen: AdvancedTransferCardScreen): List<Rect2i> = listOf(screen.sideArea())
+        })
         registration.addGhostIngredientHandler(InventoryTerminalScreen::class.java, ProcessingTabDrop)
         registration.addGhostIngredientHandler(AdvancedTransferCardScreen::class.java, TransferCardDrop)
     }

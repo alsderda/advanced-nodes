@@ -5,6 +5,7 @@ import alsderda.advancednodes.card.CraftMode
 import alsderda.advancednodes.card.FluidRules
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.card.TransferType
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.network.SetTransferCardPayload
 import alsderda.advancednodes.text
@@ -21,6 +22,7 @@ import damien.nodeworks.compat.mouseY
 import damien.nodeworks.compat.renderItem
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.ChannelPickerWidget
 import damien.nodeworks.screen.widget.FacePickerWidget
@@ -131,6 +133,22 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     private fun send() = PlatformServices.clientNetworking.sendToServer(SetTransferCardPayload(menu.containerId, settings, channel))
 
+    /** Whether the rule is for a type that is turned off. */
+    private fun isOff(text: String) = text.isNotBlank() && TransferType.of(text) !in settings.types
+
+    private fun toggle(type: TransferType) {
+        commit()
+        change(settings.copy(types = if (type in settings.types) settings.types - type else settings.types + type))
+    }
+
+    /** Whoever lists something wants it moved. */
+    private fun turnOn(text: String) = change(settings.copy(types = settings.types + TransferType.of(text)))
+
+    /** Where the buttons beside the window are, for JEI to keep clear of. */
+    fun sideArea() = Rect2i(sideX(), topPos + TITLE_H + 2, SideToggle.SIZE, TransferType.entries.size * (SideToggle.SIZE + SideToggle.GAP))
+
+    private fun sideX() = leftPos - SideToggle.SIZE - SideToggle.TO_WINDOW
+
     /** Takes over the list, with what is typed. */
     private fun commit() {
         for (s in shown) {
@@ -141,6 +159,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
                 s.row.amount = amount
                 s.amount.setValueBounds(1, maxAmount(fluid))
                 s.amount.setCurrentValue(amount)
+                if (fluid) turnOn(s.row.text)
             } else s.row.text = s.box.value
         }
         change(settings.copy(entries = rows.mapNotNull { row ->
@@ -236,6 +255,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     private fun drop(text: String, amount: Int) {
         commit()
+        turnOn(text)
         val there = rows.indexOfFirst { it.text == text }
         val blank = rows.indexOfFirst { it.text.isBlank() }
         when {
@@ -297,6 +317,16 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
                 change(settings.copy(craft = CraftMode.entries[(settings.craft.ordinal + 1) % CraftMode.entries.size]))
                 rebuildWidgets()
             }) { trLines("transfer_card.craft.${settings.craft.name.lowercase()}.tip") }
+        }
+
+        TransferType.entries.forEachIndexed { i, type ->
+            val icon = when (type) {
+                TransferType.ITEM -> Icons.ITEMS_ONLY
+                TransferType.FLUID -> Icons.FLUIDS_ONLY
+            }
+            add(SideToggle(sideX(), sideArea().y + i * (SideToggle.SIZE + SideToggle.GAP), icon, type.title, { type in settings.types }) { toggle(type) }) {
+                trLines(if (type in settings.types) "transfer_card.type.on.tip" else "transfer_card.type.off.tip", type.title)
+            }
         }
 
         val color = (ChannelFilter.fromNbtInt(channel) as? ChannelFilter.Color)?.color
@@ -379,7 +409,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
             s.box.setTextColor(when {
                 focused === s.box -> WHITE
                 matchesNothing(s.box.value) -> PROBLEM
-                notCrafted(s.box.value) -> FADED
+                isOff(s.box.value) || notCrafted(s.box.value) -> FADED
                 else -> WHITE
             })
         }
@@ -405,7 +435,12 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         list.forEachShown { i, y -> drawRow(graphics, i, y, mouseX, mouseY) }
         if (rows.isEmpty()) {
             graphics.fill(list.x, list.y, list.x + list.w + 1, list.y + list.h, DIMMED)
-            val text = tr("transfer_card.mode.${settings.mode.name.lowercase()}.no_rules")
+            val text = when {
+                settings.types.isEmpty() -> tr("transfer_card.no_types")
+                settings.mode != TransferMode.EXTRACT -> tr("transfer_card.mode.${settings.mode.name.lowercase()}.no_rules")
+                settings.types.size == TransferType.entries.size -> tr("transfer_card.mode.extract.no_rules")
+                else -> tr("transfer_card.mode.extract.no_rules_type", settings.types.first().title.string.lowercase())
+            }
             graphics.drawString(font, text, list.x + (list.w - font.width(text)) / 2, list.y + (list.h - font.lineHeight) / 2, WHITE)
         }
         list.drawBar(graphics, mouseX, mouseY)
@@ -425,7 +460,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         val text = row.box.value.trim()
         val slotX = list.x + 2
         NineSlice.SLOT.draw(graphics, slotX, y, ICON, ICON)
-        if (text.isNotEmpty() && drawIcon(graphics, text, slotX + 1, y + 1, 14) && notCrafted(text) && focused !== row.box) {
+        if (text.isNotEmpty() && drawIcon(graphics, text, slotX + 1, y + 1, 14) && (isOff(text) || notCrafted(text)) && focused !== row.box) {
             graphics.fill(slotX + 1, y + 1, slotX + ICON - 1, y + ICON - 1, FADE)
         }
         val other = counterpart(text)
@@ -446,6 +481,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
             mouseX !in list.x until list.x + list.w || mouseY !in y until y + ROW_H || text.isEmpty() -> Unit
             focused === row.box -> Unit
             matchesNothing(text) -> tooltip(trLines("transfer_card.matches_nothing.tip", text))
+            isOff(text) -> tooltip(trLines("transfer_card.rule_off.tip", text, TransferType.of(text).title))
             notCrafted(text) -> tooltip(trLines("transfer_card.not_crafted.tip", text))
             overIcon(y, mouseX, mouseY) -> tooltip(trLines("transfer_card.rule_icon.tip", itemOf(text)?.hoverName ?: FluidRules.fluidOf(text)?.let(FluidRules::nameOf) ?: text))
         }
@@ -549,12 +585,14 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
                 commit()
                 val row = rows[index]
                 val other = counterpart(row.text)!!
+                turnOn(other)
                 fill(row, other, convert(row.amount, FluidRules.isFluid(other)))
                 relist()
             }
             held.isEmpty -> return false
             index != null && overIcon(y, mx, my) -> {
                 commit()
+                turnOn(FilterRule.format(held, registries))
                 fill(rows[index], FilterRule.format(held, registries), held.count)
                 relist()
             }

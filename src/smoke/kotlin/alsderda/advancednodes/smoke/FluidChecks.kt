@@ -3,6 +3,7 @@ package alsderda.advancednodes.smoke
 import alsderda.advancednodes.card.FluidRules
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.card.TransferType
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.NodeBlockEntity
@@ -57,6 +58,8 @@ internal object FluidChecks {
     private val WATER: Fluid = Fluids.WATER
     private val LAVA: Fluid = Fluids.LAVA
 
+    val ALL = TransferType.entries.toSet()
+
     fun rule(rule: String, amount: Int = 1) = TransferSettings.Entry(rule, amount)
 
     fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
@@ -77,11 +80,15 @@ internal object FluidChecks {
             matches("\$fluid:/.*:la.*/") == listOf(false, true) && matches("\$fluid:*") == listOf(true, true))
         check("an unfinished one or one for items matches no fluid", matches("\$fluid:") + matches("*") + matches("minecraft:water") == List(6) { false })
         check("a fluid rule matches no item", !rule("\$fluid:*").matcher(level.registryAccess())(ItemStack(Items.WATER_BUCKET)))
-        val settings = TransferSettings(TransferMode.STOCK, entries = listOf(rule("\$fluid:minecraft:water", 64_000), rule("\$fluid:*", Int.MAX_VALUE), rule("#minecraft:logs", 64_000))).sane()
+        val settings = TransferSettings(TransferMode.STOCK, entries = listOf(rule("\$fluid:minecraft:water", 64_000), rule("\$fluid:*", Int.MAX_VALUE), rule("#minecraft:logs", 64_000)), types = setOf(TransferType.FLUID)).sane()
         check("only fluids may have large amounts", settings.entries.map { it.amount } == listOf(64_000, TransferSettings.MAX_FLUID_AMOUNT, TransferSettings.MAX_AMOUNT)) { settings }
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess())
         TransferSettings.STREAM_CODEC.encode(buf, settings)
+        check("a new card and one saved before moves items only", TransferSettings().types == setOf(TransferType.ITEM) &&
+            TransferSettings.CODEC.parse(ops, net.minecraft.nbt.CompoundTag()).getOrThrow().types == setOf(TransferType.ITEM))
+        val off = TransferSettings(types = emptySet())
+        check("all types can be off", TransferSettings.CODEC.parse(ops, TransferSettings.CODEC.encodeStart(ops, off).getOrThrow()).getOrThrow() == off)
         check("a fluid survives saving and sending", TransferSettings.STREAM_CODEC.decode(buf) == settings &&
             TransferSettings.CODEC.parse(ops, TransferSettings.CODEC.encodeStart(ops, settings).getOrThrow()).getOrThrow() == settings)
     }
@@ -90,8 +97,8 @@ internal object FluidChecks {
         val level = net.level
         val stored = place(level, net.storagePos)
         val tank = place(level, net.targetPos)
-        fun set(mode: TransferMode, vararg entries: TransferSettings.Entry, roundRobin: Boolean = false) =
-            net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(mode, interval = 1, roundRobin = roundRobin, entries = entries.toList())))
+        fun set(mode: TransferMode, vararg entries: TransferSettings.Entry, roundRobin: Boolean = false, types: Set<TransferType> = ALL) =
+            net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(mode, interval = 1, roundRobin = roundRobin, entries = entries.toList(), types = types)))
         fun state() = "water ${stored.count(WATER)} stored, ${tank.count(WATER)} in the block, lava ${stored.count(LAVA)} and ${tank.count(LAVA)}"
         net.run(25)
 
@@ -108,12 +115,17 @@ internal object FluidChecks {
         check("extract takes the listed fluid", net.runUntil(40) { stored.count(WATER) == 20_000 }, ::state)
         net.run(20)
         check("extract leaves the others", tank.count(LAVA) == 20_000, ::state)
-        set(TransferMode.EXTRACT)
-        net.run(30)
-        check("extract without rules leaves fluids alone", tank.count(LAVA) == 20_000, ::state)
         set(TransferMode.EXTRACT, TransferSettings.Entry(ItemStackTemplate(Items.LAVA_BUCKET), 1))
         net.run(30)
         check("a bucket rule leaves the fluid alone", tank.count(LAVA) == 20_000, ::state)
+        set(TransferMode.EXTRACT, types = setOf(TransferType.ITEM))
+        net.run(30)
+        check("extract without rules leaves fluids that are off", tank.count(LAVA) == 20_000, ::state)
+        set(TransferMode.EXTRACT, rule("\$fluid:*"), types = setOf(TransferType.ITEM))
+        net.run(30)
+        check("a fluid rule does nothing while fluids are off", tank.count(LAVA) == 20_000, ::state)
+        set(TransferMode.EXTRACT)
+        check("extract without rules takes fluids that are on", net.runUntil(40) { stored.count(LAVA) == 20_000 } && tank.count(LAVA) == 0, ::state)
         stored.put(1, WATER, 1000)
         tank.put(0, WATER, 3000)
         tank.put(1, LAVA, 5000)
@@ -168,6 +180,11 @@ internal object FluidChecks {
         net.run(25)
         set(TransferMode.INSERT, rule("\$fluid:minecraft:water"), TransferSettings.Entry(ItemStackTemplate(Items.COAL), 1))
         check("a fluid rule doesn't stop the items of a block without a tank", net.runUntil(40) { net.target.count(Items.COAL) == 9 })
+        set(TransferMode.EXTRACT, types = setOf(TransferType.FLUID))
+        net.run(30)
+        check("items stay while they are off", net.target.count(Items.COAL) == 9)
+        set(TransferMode.EXTRACT, types = setOf(TransferType.ITEM))
+        check("and move when they are on", net.runUntil(40) { net.target.isEmpty })
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
 
         // A cauldron only takes whole buckets.

@@ -19,8 +19,12 @@ use it in your hand, to set it up. Sneak and use it to clear its settings.
 - **Insert** works like an <ItemLink id="export_chest" />: it puts what the rules match into the
   block, as much as fits.
 - **Extract** works like an <ItemLink id="import_chest" />, but takes from the block itself. With
-  no rules it takes all items. **Round-robin** spreads each stack over the Storage Cards.
+  no rules it takes everything that is turned on. **Round-robin** spreads each stack over the
+  Storage Cards.
 - **Stock** keeps an amount of each rule in the block. It never takes items out.
+
+The buttons at the left of the window turn **items** and **fluids** on or off. A new card moves only
+items. Rules for something that is off stay on the list, greyed out, and do nothing.
 
 The list takes up to 32 rules, the same as the chests: an item id, an item tag such as
 `#minecraft:logs`, everything from a mod such as `minecraft:*`, or a regex. Click **+ Add rule**
@@ -32,10 +36,10 @@ For a bucket, the button next to it switches the rule to the fluid inside. The c
 fluid itself between the block's tank and tanks with a Storage Card, up to 9 buckets a run. The same
 button switches back to the bucket, if the fluid has one. You can also drag a fluid from JEI or type
 a rule for fluids: `$fluid:` and then an id, tag or pattern, such as `$fluid:minecraft:lava` or
-`$fluid:*`. Extract only takes fluids that are on the list.
+`$fluid:*`. Putting a fluid on the list turns fluids on.
 
-In Stock each rule has its amount, for fluids in mB. A bucket is 1000 mB. A tag counts all its items together, so 64 of
-`#minecraft:logs` can be any mix of logs.
+In Stock each rule has its amount, for fluids in mB. A bucket is 1000 mB. A tag counts all
+its items together, so 64 of `#minecraft:logs` can be any mix of logs.
 
 For Insert and Stock, the button right of the modes sets whether items are crafted:
 

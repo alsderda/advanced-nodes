@@ -103,7 +103,7 @@ internal object Ae2StorageChecks {
         fun has(fluid: Fluid) = me().extract(AEFluidKey.of(fluid), 100_000, Actionable.SIMULATE, source)
         fun state() = "water ${has(Fluids.WATER)} and ${tank.count(Fluids.WATER)}, lava ${has(Fluids.LAVA)} and ${tank.count(Fluids.LAVA)}"
         fun set(mode: TransferMode, amount: Int, rule: String) =
-            net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(mode, interval = 1, entries = listOf(FluidChecks.rule(rule, amount)))))
+            net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(mode, interval = 1, entries = listOf(FluidChecks.rule(rule, amount)), types = FluidChecks.ALL)))
         net.run(20)
         me().insert(AEFluidKey.of(Fluids.WATER), 20_000, Actionable.MODULATE, source)
         me().insert(AEFluidKey.of(Fluids.LAVA), 20_000, Actionable.MODULATE, source)
