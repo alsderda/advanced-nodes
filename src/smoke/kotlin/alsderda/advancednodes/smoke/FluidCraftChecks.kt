@@ -30,6 +30,7 @@ import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.CraftQueueManager
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.script.BlockCraftSubmitter
@@ -41,6 +42,7 @@ import net.minecraft.nbt.NbtOps
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -149,6 +151,10 @@ internal object FluidCraftChecks {
         machine.empty()
         machine.put(0, LAVA, 1000)
         check("a craft with fluids goes on after a reload", net.runUntil(4000) { tank.count(LAVA) == 8000 && cpu.bufferUsed == 0L }, ::state)
+        check("a finished fluid leaves the terminal's crafting row and the open screen is told",
+            CraftQueueManager.getQueue(player.uuid).none { it.itemId == "\$fluid:minecraft:lava" } && CraftQueueManager.hasSyncPending(player.uuid)) { CraftQueueManager.getQueue(player.uuid) }
+        CraftQueueManager.clearSyncPending(player.uuid)
+        buckets(menu, player)
         menu.removed(player)
 
         // No tank has room for what was made.
@@ -165,6 +171,32 @@ internal object FluidCraftChecks {
         tank.put(1, WATER, 0)
         check("and is stored once there is room", net.runUntil(4000) { tank.count(LAVA) == 1500 } && net.runUntil(400) { cpu.bufferUsed == 0L }, ::state)
         reset()
+    }
+
+    /** Right-clicks into the terminal's grid with a filled bucket. */
+    private fun buckets(menu: InventoryTerminalMenu, player: Player) = with(TestTanks) {
+        fun pour(stack: ItemStack) {
+            menu.setCarried(stack)
+            menu.handleGridClick(player, "", 8)
+        }
+        fun carries(item: Item) = menu.carried.`is`(item) && menu.carried.count == 1
+        player.inventory.clearContent()
+        tank.put(0, LAVA, 500)
+        tank.put(1, WATER, CAPACITY - 1000)
+        pour(ItemStack(Items.WATER_BUCKET))
+        check("a bucket is emptied into the network", carries(Items.BUCKET) && tank.count(WATER) == CAPACITY) { "${menu.carried} ${state()}" }
+        pour(ItemStack(Items.LAVA_BUCKET, 2))
+        check("one of a stack at a time, the empty one goes to the inventory", carries(Items.LAVA_BUCKET) && tank.count(LAVA) == 1500 && player.inventory.countItem(Items.BUCKET) == 1) { "${menu.carried} ${state()}" }
+        tank.put(0, LAVA, CAPACITY - 500)
+        pour(ItemStack(Items.LAVA_BUCKET))
+        check("a bucket that doesn't fit stays full", carries(Items.LAVA_BUCKET) && tank.count(LAVA) == CAPACITY - 500 && net.storage.count(Items.LAVA_BUCKET) == 0) { "${menu.carried} ${state()}" }
+        pour(ItemStack(Items.STONE, 2))
+        check("an item without a fluid isn't touched", menu.carried.count == 2)
+        tank.put(1, WATER, 0)
+        pour(ItemStack(Items.COD_BUCKET))
+        check("a bucket with a fish in it isn't emptied", carries(Items.COD_BUCKET) && tank.count(WATER) == 0) { "${menu.carried} ${state()}" }
+        menu.setCarried(ItemStack.EMPTY)
+        player.inventory.clearContent()
     }
 
     private fun reset() = with(TestTanks) {

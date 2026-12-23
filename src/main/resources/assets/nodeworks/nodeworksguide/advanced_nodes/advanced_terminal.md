@@ -19,6 +19,9 @@ recipes. The Advanced Wireless Terminal does the same for the
 <ItemLink id="portable_inventory_terminal" />. The extra buttons sit right of the
 crafting grid.
 
+Like in the other terminals, right-clicking the network's items with a filled bucket
+empties it into the network's tanks.
+
 ## Saving a crafting recipe
 
 1. Put the recipe in the crafting grid.

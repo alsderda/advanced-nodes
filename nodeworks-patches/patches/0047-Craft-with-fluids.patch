@@ -941,7 +941,7 @@ index 0000000000000000000000000000000000000000..4b1bb8a8dcde49152ae3479a80436a36
 +    }
 +}
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
-index 9872834020d3d17b84bea52baefd2e2bd45ef19c..b36197dda96d3f7da02aab143dd1a671fdc3f3b0 100644
+index 9872834020d3d17b84bea52baefd2e2bd45ef19c..49b7280669c1c7474df7ad76501c86bbbca4e1a6 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
 @@ -49,7 +49,10 @@ object CraftQueueManager {
@@ -956,6 +956,23 @@ index 9872834020d3d17b84bea52baefd2e2bd45ef19c..b36197dda96d3f7da02aab143dd1a671
              entry.completedOps = 1
          } else if (entry.deliveredCount > entry.takenCount) {
              entry.totalRequested = entry.deliveredCount
+@@ -58,6 +61,7 @@ object CraftQueueManager {
+             getQueue(playerUUID).remove(entry)
+         }
+         entry.dirty = true
++        markSyncPending(playerUUID)
+     }
+ 
+     private val queues = HashMap<UUID, MutableList<CraftQueueEntry>>()
+@@ -119,7 +123,7 @@ object CraftQueueManager {
+     }
+ 
+     /** Players whose pinned row must be resent although no entry of theirs is dirty,
+-     *  because [settle] removed one. A removed entry cannot carry the dirty flag. */
++     *  because [settle] or [finishEntry] removed one. A removed entry cannot carry the dirty flag. */
+     private val syncPending = HashSet<UUID>()
+ 
+     fun hasSyncPending(playerUUID: UUID): Boolean = playerUUID in syncPending
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreMenu.kt
 index 2798625811656a2344aac0a50d0c4b81bb3866a5..636e456c49b593fbcd399fefabc48e61b7a16317 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreMenu.kt
