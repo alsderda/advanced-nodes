@@ -10,7 +10,7 @@ craft that would work is checked against storage, and only where its ingredients
 Missing ingredients are looked for again every second instead of ever less often.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
-index 3bfd9ba5adebe69138352d309a1d5162bc6c796b..734af6d78d27753da4e306823aefd8aa9f1e8052 100644
+index 3bfd9ba5adebe69138352d309a1d5162bc6c796b..901a21af681fbebb7a009f2eb981fb176c69e257 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
 @@ -40,6 +40,7 @@ class CraftRequesterBlockEntity(
@@ -21,16 +21,35 @@ index 3bfd9ba5adebe69138352d309a1d5162bc6c796b..734af6d78d27753da4e306823aefd8aa
          // FIFO cap so a broken setup doesn't grow NBT unbounded.
          private const val MAX_ERROR_LINES = 8
          private const val PARTICLE_BURST_TICKS = 20
-@@ -158,6 +159,8 @@ class CraftRequesterBlockEntity(
-             && signalRiseTick >= 0L && tick - signalRiseTick >= DEBOUNCE_TICKS
+@@ -100,6 +101,10 @@ class CraftRequesterBlockEntity(
+     var signalActive: Boolean = false
+         private set
+ 
++    /** The signal was on long enough for a craft, which waits for this block's tick. */
++    @Transient
++    private var attemptDue: Boolean = false
++
+     fun serverTick(level: ServerLevel) {
+         val tick = level.gameTime
+ 
+@@ -159,7 +164,16 @@ class CraftRequesterBlockEntity(
              && pendingJob == null
              && tick - lastJobAttemptTick >= JOB_COOLDOWN_TICKS
-+            // Each on its own tick, so many on one signal don't all plan at once.
-+            && (tick + worldPosition.hashCode()) % ATTEMPT_SPREAD_TICKS == 0L
              && !target.isEmpty
++        ) attemptDue = true
++
++        if (attemptDue
++            && pendingJob == null
++            // Each on its own tick, so many on one signal don't all plan at once. A button's
++            // signal may be over by then.
++            && (tick + worldPosition.hashCode()) % ATTEMPT_SPREAD_TICKS == 0L
++            && !target.isEmpty
          ) {
++            attemptDue = false
              submitCraft(level)
-@@ -180,7 +183,7 @@ class CraftRequesterBlockEntity(
+             lastJobAttemptTick = tick
+         }
+@@ -180,7 +194,7 @@ class CraftRequesterBlockEntity(
                  particleTicksRemaining = PARTICLE_BURST_TICKS
              }
              // Silent, the Disconnected status conveys this.
@@ -40,18 +59,20 @@ index 3bfd9ba5adebe69138352d309a1d5162bc6c796b..734af6d78d27753da4e306823aefd8aa
                  appendError(result.reason)
                  particleTicksRemaining = PARTICLE_BURST_TICKS
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
-index 11d5a501491d540f827481d74f93779fa8da331b..1928e01e35165700ba1ef88779311dec88ebfb02 100644
+index 11d5a501491d540f827481d74f93779fa8da331b..cc4d57c9d3acb1c3523b3a8d9d3d1ca9a0b61a13 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
-@@ -309,6 +309,7 @@ class StorageMeterBlockEntity(
+@@ -309,6 +309,9 @@ class StorageMeterBlockEntity(
          val batch = want.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
          val result = BlockCraftSubmitter.submit(
              level, worldPosition, target, batch, channel,
-+            confirm = { stored -> (threshold - stored).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt() },
++            confirm = {
++                (threshold - BlockCraftSubmitter.stored(level, worldPosition, target, channel)).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
++            },
          )
          when (result) {
              is BlockCraftSubmitter.Result.Submitted -> {
-@@ -320,7 +321,7 @@ class StorageMeterBlockEntity(
+@@ -320,7 +323,7 @@ class StorageMeterBlockEntity(
              // NoCpu, NoNetwork are silent. The cross-network workflow expects
              // the meter to drive redstone for another network's Requester.
              BlockCraftSubmitter.Result.NoCpu -> {}
@@ -61,18 +82,10 @@ index 11d5a501491d540f827481d74f93779fa8da331b..1928e01e35165700ba1ef88779311dec
          }
      }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
-index c6631629c99e7b690d781d7e61d9a319639f2902..100cd40efd04dfedda2f35f9822b3706464bc834 100644
+index c6631629c99e7b690d781d7e61d9a319639f2902..5b1649c304cea472e24ba48605cfe5b558b417c7 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
-@@ -2,6 +2,7 @@ package damien.nodeworks.script
- 
- import damien.nodeworks.network.ChannelFilter
- import damien.nodeworks.network.NetworkDiscovery
-+import damien.nodeworks.network.NetworkSnapshot
- import net.minecraft.core.BlockPos
- import net.minecraft.core.registries.BuiltInRegistries
- import net.minecraft.server.level.ServerLevel
-@@ -37,8 +38,23 @@ object BlockCraftSubmitter {
+@@ -37,8 +37,25 @@ object BlockCraftSubmitter {
           *  this as a silent no-op, not an error. */
          object NoCpu : Result()
  
@@ -87,7 +100,9 @@ index c6631629c99e7b690d781d7e61d9a319639f2902..100cd40efd04dfedda2f35f9822b3706
 +        }
 +    }
 +
-+    private fun stored(level: ServerLevel, snapshot: NetworkSnapshot, target: ItemStack, channel: ChannelFilter): Long {
++    /** How many of exactly [target] storage really holds now. */
++    fun stored(level: ServerLevel, pos: BlockPos, target: ItemStack, channel: ChannelFilter): Long {
++        val snapshot = NetworkDiscovery.discoverNetwork(level, pos)
 +        val wanted = BufferKey.componentsHash(target.componentsPatch)
 +        return NetworkStorageHelper.countItems(
 +            level, snapshot,
@@ -97,23 +112,23 @@ index c6631629c99e7b690d781d7e61d9a319639f2902..100cd40efd04dfedda2f35f9822b3706
      }
  
      /** Submit a craft for [target] × [count] to [outputChannel]. */
-@@ -48,6 +64,9 @@ object BlockCraftSubmitter {
+@@ -48,6 +65,9 @@ object BlockCraftSubmitter {
          target: ItemStack,
          count: Int,
          outputChannel: ChannelFilter,
-+        /** Told how many [outputChannel] really holds once a craft could start, returns how many to
-+         *  craft after all. For callers that went by the network's counts, which can be a second old. */
-+        confirm: ((Long) -> Int)? = null,
++        /** Asked once a craft could start, how many to craft after all. For callers that went by the
++         *  network's counts, which can be a second old, see [stored]. */
++        confirm: (() -> Int)? = null,
      ): Result {
          if (target.isEmpty) return Result.Failed("No target item set")
          if (count <= 0) return Result.Failed("Batch size must be positive")
-@@ -64,9 +83,13 @@ object BlockCraftSubmitter {
+@@ -64,9 +84,13 @@ object BlockCraftSubmitter {
              componentsPatch = target.componentsPatch,
              outputChannel = outputChannel,
              requesterPos = pos,
 +            cache = NetworkInventoryCache.getOrCreate(level, pos),
 +            automatic = true,
-+            confirmCount = confirm?.let { { it(stored(level, snapshot, target, outputChannel)) } },
++            confirmCount = confirm,
          )
          if (result == null) {
 -            return Result.Failed(CraftingHelper.lastFailReason ?: "Craft submission failed")

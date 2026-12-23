@@ -739,7 +739,7 @@ index 57a5e3c8a52642522c0cc07b70f12623f29e9a5d..3ccccc52e6ed9d82be2a1a93aa45f194
          val neighbors = entity.getConnections().toList()
          for (neighborPos in neighbors) {
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-index 88123e4148219789739b61a41c2da3d404d25fca..19a5552797f0c4ec6951b14d92d59b64ca539a1f 100644
+index ed020c95723d516d5a32b67bcc1cd2e1c1ca77dd..01bc3af181d6e86ddb04efed2cba99d23bd8082d 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 @@ -548,6 +548,17 @@ class InventoryTerminalMenu(
@@ -760,7 +760,7 @@ index 88123e4148219789739b61a41c2da3d404d25fca..19a5552797f0c4ec6951b14d92d59b64
      /** The registry can replace a cache underneath us when its network's id moves to
       *  another anchor or a controller, or when an orphan is evicted. Runs once a second
       *  for every terminal, fixed or handheld, so the view never freezes on a cache
-@@ -1950,6 +1961,8 @@ class InventoryTerminalMenu(
+@@ -1948,6 +1959,8 @@ class InventoryTerminalMenu(
          componentsPatch: net.minecraft.core.component.DataComponentPatch = net.minecraft.core.component.DataComponentPatch.EMPTY,
      ) {
          val lvl = serverLevel ?: return
@@ -769,7 +769,7 @@ index 88123e4148219789739b61a41c2da3d404d25fca..19a5552797f0c4ec6951b14d92d59b64
          val snap = snapshot ?: return
          if (count <= 0 || count > 999) return
  
-@@ -2206,6 +2219,7 @@ class InventoryTerminalMenu(
+@@ -2204,6 +2217,7 @@ class InventoryTerminalMenu(
      override fun broadcastChanges() {
          cache?.markViewed()
          if (batchCrafting) return
@@ -794,7 +794,7 @@ index fa747ca601aac1fd48c425f119ca0214f946eddc..c5b8bf9dff27c5b598be4d614fdde9d1
  
      /** Glob-to-regex: `*` becomes `.*`, every other char is escaped literally
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
-index e13c4236867ed0701a509ce5e65f5d2d878376a2..5e28a78d8df4c9b41dfedb790ff52a6b6279d795 100644
+index 129a40983e40215898447392d5b4537ec9ac8eea..c17e928831422d758bb6dded3c58142cf0e875ac 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
 @@ -148,6 +148,7 @@ class ImporterBuilder(

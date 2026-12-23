@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 11:53:10 +0100
+Subject: [PATCH] Never duplicate or lose items in an Inventory Terminal
+
+Adding to a nearly full inventory can take a part of a stack and still say no.
+Moving a stack out of the crafting grid or filling the grid from a recipe then
+gave the player that part twice. Items taken from storage that fit nowhere were
+lost when storage refused them.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index 5e0cc5d0c25f573d6043f987576a7bc79b297add..fbf4ca19f3858546c39df9656f867f3a427a8ef6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -751,10 +751,12 @@ class InventoryTerminalMenu(
+             val slot = slots[slotIndex]
+             if (!slot.hasItem()) return ItemStack.EMPTY
+             val stack = slot.item.copy()
+-            if (!playerInventory.add(stack)) return ItemStack.EMPTY
+-            slot.set(ItemStack.EMPTY)
++            // Leaves in [stack] what didn't fit, so only that stays in the grid.
++            playerInventory.add(stack)
++            if (stack.count == slot.item.count) return ItemStack.EMPTY
++            slot.set(stack)
+             playerInventory.setChanged()
+-            return stack
++            return ItemStack.EMPTY
+         }
+         // Crystal slot: pull the installed crystal back into the player's inventory.
+         // The Slot's set-callback routes through slotsChanged → onCrystalSlotChanged,
+@@ -1073,7 +1075,7 @@ class InventoryTerminalMenu(
+                         // pickaxe end up in different slots, matching vanilla.
+                         for (stack in stacks) {
+                             if (!playerInventory.add(stack)) {
+-                                NetworkStorageHelper.insertItemStack(lvl, snap, stack, c, channel = channel)
++                                returnStack(lvl, snap, stack)
+                             }
+                         }
+                     } else {
+@@ -1091,13 +1093,13 @@ class InventoryTerminalMenu(
+                             carried.grow(take)
+                             first.shrink(take)
+                             if (!first.isEmpty) {
+-                                NetworkStorageHelper.insertItemStack(lvl, snap, first, c, channel = channel)
++                                returnStack(lvl, snap, first)
+                             }
+                         } else {
+-                            NetworkStorageHelper.insertItemStack(lvl, snap, first, c, channel = channel)
++                            returnStack(lvl, snap, first)
+                         }
+                         for (i in 1 until stacks.size) {
+-                            NetworkStorageHelper.insertItemStack(lvl, snap, stacks[i], c, channel = channel)
++                            returnStack(lvl, snap, stacks[i])
+                         }
+                     }
+                 }
+@@ -1404,6 +1406,14 @@ class InventoryTerminalMenu(
+         if (action == 2 || action == 3) needsImmediateSync = true
+     }
+ 
++    /** Puts back what was just taken out but fits nowhere. A Storage Card's filter may have
++     *  changed since it went in, so storage can refuse it. */
++    private fun returnStack(lvl: ServerLevel, snap: damien.nodeworks.network.NetworkSnapshot, stack: ItemStack) {
++        stack.shrink(NetworkStorageHelper.insertItemStack(lvl, snap, stack, cache, channel = channel))
++        if (!stack.isEmpty) playerInventory.add(stack)
++        if (!stack.isEmpty) playerInventory.player.drop(stack, false)
++    }
++
+     /** Fill the crafting grid from a JEI recipe transfer. The server
+      *  re-resolves the recipe by id to get the authoritative `Ingredient`
+      *  list (with full tag expansion), then for each grid slot picks an
+@@ -1429,9 +1439,9 @@ class InventoryTerminalMenu(
+                 if (inserted > 0) stack.shrink(inserted)
+             }
+             if (!stack.isEmpty) {
+-                if (!playerInventory.add(stack.copy())) {
+-                    player.drop(stack, false)
+-                }
++                // Leaves in [stack] what didn't fit.
++                playerInventory.add(stack)
++                if (!stack.isEmpty) player.drop(stack, false)
+             }
+             craftingContainer.setItem(i, ItemStack.EMPTY)
+         }
+@@ -2180,7 +2190,7 @@ class InventoryTerminalMenu(
+             if (action == 1) {
+                 for (stack in stacks) {
+                     if (!playerInventory.add(stack)) {
+-                        NetworkStorageHelper.insertItemStack(lvl, snap, stack, cache, channel = channel)
++                        returnStack(lvl, snap, stack)
+                     }
+                 }
+             } else {
+@@ -2191,10 +2201,10 @@ class InventoryTerminalMenu(
+                 } else if (ItemStack.isSameItemSameComponents(carried, first) && carried.count + first.count <= carried.maxStackSize) {
+                     carried.grow(first.count)
+                 } else {
+-                    NetworkStorageHelper.insertItemStack(lvl, snap, first, cache, channel = channel)
++                    returnStack(lvl, snap, first)
+                 }
+                 for (i in 1 until stacks.size) {
+-                    NetworkStorageHelper.insertItemStack(lvl, snap, stacks[i], cache, channel = channel)
++                    returnStack(lvl, snap, stacks[i])
+                 }
+             }
+         }

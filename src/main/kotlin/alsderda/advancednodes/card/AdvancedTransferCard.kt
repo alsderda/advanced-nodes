@@ -453,8 +453,9 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         return exact
     }
 
-    private fun stored(run: Run, template: ItemStackTemplate, matches: (ItemStack) -> Boolean): Long =
-        distinctInventories(run.level, sources(run, template).mapNotNull { source -> source.storage?.let { source.card to it } }).sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(template.item().value()), matches) }
+    /** Counted in [from], by default only where the item was last seen. */
+    private fun stored(run: Run, template: ItemStackTemplate, matches: (ItemStack) -> Boolean, from: List<Source> = sources(run, template)): Long =
+        distinctInventories(run.level, from.mapNotNull { source -> source.storage?.let { source.card to it } }).sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(template.item().value()), matches) }
 
     /** Takes note of an order that ended. */
     private fun settle(run: Run, order: Order) {
@@ -496,18 +497,24 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             return
         }
         // What was made may have been taken by someone else.
-        if (order.made > 0) order.made = minOf(order.made, stored(run, template, takes))
-        val inStorage = if (settings.craft == CraftMode.ALWAYS) order.made else stored(run, template, matches)
+        if (order.made > 0 && stored(run, template, takes) < order.made) order.made = minOf(order.made, stored(run, template, takes, run.cards))
+        val always = settings.craft == CraftMode.ALWAYS
+        val inStorage = if (always) order.made else stored(run, template, matches)
         val count = TransferRules.toCraft(amount, moved, inStorage, room)
         if (count <= 0) return
         order.wait.end()
-        when (val result = BlockCraftSubmitter.submit(run.level, node.blockPos, item, count, channel)) {
+        // Some may have come into a storage where none was seen yet.
+        val confirm = { TransferRules.toCraft(amount, moved, stored(run, template, matches, run.cards), room) }
+        when (val result = BlockCraftSubmitter.submit(run.level, node.blockPos, item, count, channel, confirm.takeIf { !always })) {
             is BlockCraftSubmitter.Result.Submitted -> {
                 order.job = CraftOrder(run.level, template, result)
-                order.counts = settings.craft == CraftMode.ALWAYS
+                order.counts = always
                 order.problem = null
             }
-            BlockCraftSubmitter.Result.NotNeeded -> {} // storage was counted just above
+            BlockCraftSubmitter.Result.NotNeeded -> {
+                order.problem = null
+                order.retryAt = now + TransferRules.MISSING_RETRY_TICKS
+            }
             BlockCraftSubmitter.Result.NoNetwork -> fail(order, now, CraftProblems.NO_CONTROLLER)
             BlockCraftSubmitter.Result.NoCpu -> fail(order, now, CraftProblems.NO_CPU)
             is BlockCraftSubmitter.Result.Failed -> {

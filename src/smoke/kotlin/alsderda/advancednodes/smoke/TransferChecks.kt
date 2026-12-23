@@ -275,6 +275,17 @@ internal object TransferChecks {
             net.storage.setItem(0, ItemStack(LOG, logs))
             net.storage.setItem(1, ItemStack(PLANKS, 20))
         }
+        // The network only counts once a second, so this is before it noticed the planks.
+        for (moment in 0..4) {
+            reset(16)
+            net.storage.setItem(1, ItemStack.EMPTY)
+            net.run(41 + 4 * moment)
+            net.storage.setItem(1, ItemStack(PLANKS, 20))
+            net.node.setStack(Direction.UP, 0, card(stock.copy(craft = CraftMode.MISSING)))
+            check("planks that just came in are brought", net.runUntil(60) { net.target.count(PLANKS) == 10 }, ::state)
+            net.run(40)
+            check("and none are crafted", net.storage.count(LOG) == 16, ::state)
+        }
         // Right after the last order, whose CPU isn't done yet.
         reset(16)
         net.node.setStack(Direction.UP, 0, card(stock.copy(craft = CraftMode.ALWAYS)))

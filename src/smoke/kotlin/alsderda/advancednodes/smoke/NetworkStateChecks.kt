@@ -228,6 +228,8 @@ internal object NetworkStateChecks {
         check("the middle unloads", eventually { !level.isLoaded(near.east(LENGTH / 2)) } && works(near) && works(farChest))
         net.run(5)
         check("the ends are apart", at(near).let { it.controller != null && !it.isCutOff } && at(farChest).let { it.isCutOff }) { "${at(near)}, ${at(farChest)}" }
+        fun counted(pos: BlockPos) = NetworkInventoryCache.getOrCreate(level, pos).count("minecraft:cobblestone")
+        check("each comes to count its own by itself", net.runUntil(40) { counted(near) == 10L && counted(farChest) == 20L }) { "${counted(near)}, ${counted(farChest)}" }
         check("each counts its own", stored(near) == 10L && stored(farChest) == 20L) { "${stored(near)}, ${stored(farChest)}" }
         check("the script goes by its own end", whole.inventoryCache === NetworkInventoryCache.getOrCreate(level, farChest))
         whole.stop()

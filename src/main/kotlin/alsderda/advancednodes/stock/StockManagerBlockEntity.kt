@@ -230,9 +230,9 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             return false
         }
         status.wait.end()
-        val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), group.batch, ChannelFilter.All) { stored ->
-            status.stored = stored
-            StockRules.order(stored, group.stock, group.batch)
+        val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), group.batch, ChannelFilter.All) {
+            status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.create(), ChannelFilter.All)
+            StockRules.order(status.stored, group.stock, group.batch)
         }
         when (result) {
             is BlockCraftSubmitter.Result.Submitted -> {

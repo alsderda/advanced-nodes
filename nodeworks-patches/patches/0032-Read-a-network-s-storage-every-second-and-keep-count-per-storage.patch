@@ -290,7 +290,7 @@ index f5dd032e7803ab9aa7ab3cb8dc3ef9ad7dfdd812..f470bb0bddfb77e7448d850a3f7836d2
       *  (an ME network) and can only be scanned whole via [findAllItemInfo]. */
      fun slotCount(storage: ItemStorageHandle): Int = -1
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d404d25fca 100644
+index 2096ce9ed529c91060a7771cb68bca17478d7332..ed020c95723d516d5a32b67bcc1cd2e1c1ca77dd 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 @@ -92,6 +92,9 @@ class InventoryTerminalMenu(
@@ -303,7 +303,34 @@ index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d4
      /** Set on connect so the next broadcast tells the client which network it's on,
       *  so its picker shows the channel and later changes save under that network. */
      private var networkNeedsSync = false
-@@ -1192,8 +1195,7 @@ class InventoryTerminalMenu(
+@@ -1043,12 +1046,12 @@ class InventoryTerminalMenu(
+                 val identifier = net.minecraft.resources.Identifier.tryParse(itemId) ?: return
+                 val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(identifier) ?: return
+ 
+-                val available = variantCount(c, lvl, snap, itemId, variantPatch)
+                 val maxStack = item.getDefaultMaxStackSize().toLong()
++                // Storage may hold more by now than the counts say.
+                 val toExtract = when (action) {
+-                    2 -> maxOf(1L, minOf(available, maxStack) / 2)
++                    2 -> maxOf(1L, minOf(variantCount(c, lvl, snap, itemId, variantPatch), maxStack) / 2)
+                     7 -> 1L
+-                    else -> minOf(available, maxStack)
++                    else -> maxStack
+                 }
+ 
+                 val stacks = extractRealStacks(lvl, snap, c, itemId, toExtract, variantPatch)
+@@ -1123,9 +1126,7 @@ class InventoryTerminalMenu(
+                 // the itemId.
+                 val identifier = net.minecraft.resources.Identifier.tryParse(itemId) ?: return
+                 val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(identifier) ?: return
+-                val available = variantCount(c, lvl, snap, itemId, variantPatch)
+-                val maxStack = item.getDefaultMaxStackSize().toLong()
+-                val toDrop = if (action == 5) 1L else minOf(available, maxStack)
++                val toDrop = if (action == 5) 1L else item.getDefaultMaxStackSize().toLong()
+ 
+                 for (stack in extractRealStacks(lvl, snap, c, itemId, toDrop, variantPatch)) {
+                     player.drop(stack, true)
+@@ -1192,8 +1193,7 @@ class InventoryTerminalMenu(
                  storage, { it == fluidId }, BUCKET_MB - drained
              )
              if (got > 0) {
@@ -313,7 +340,7 @@ index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d4
                  drained += got
              }
          }
-@@ -1216,8 +1218,7 @@ class InventoryTerminalMenu(
+@@ -1216,8 +1216,7 @@ class InventoryTerminalMenu(
                          storage, { it == emptyBucketId }, 1L - consumed
                      )
                      if (got > 0) {
@@ -323,7 +350,7 @@ index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d4
                          consumed += got
                      }
                  }
-@@ -1498,8 +1499,7 @@ class InventoryTerminalMenu(
+@@ -1498,8 +1497,7 @@ class InventoryTerminalMenu(
       *
       *  Replaces the count-only `extractItems` path because rebuilding a stack
       *  from `ItemStack(item, count)` after a count-only extract silently strips
@@ -333,7 +360,7 @@ index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d4
       *
       *  Multiple distinct stacks may come back for one call when a chest holds
       *  several component-distinct copies of the same item (e.g. three pickaxes
-@@ -1545,9 +1545,7 @@ class InventoryTerminalMenu(
+@@ -1545,9 +1543,7 @@ class InventoryTerminalMenu(
              }
              for (stack in stacks) {
                  if (stack.isEmpty) continue
@@ -344,7 +371,7 @@ index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d4
                  out.add(stack)
                  remaining -= stack.count
              }
-@@ -2206,6 +2204,7 @@ class InventoryTerminalMenu(
+@@ -2206,6 +2202,7 @@ class InventoryTerminalMenu(
      }
  
      override fun broadcastChanges() {
@@ -352,7 +379,7 @@ index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d4
          if (batchCrafting) return
          if (!inSlotsChanged) pendingCraft?.let { pending ->
              val slot = slots[CRAFT_OUTPUT_SLOT]
-@@ -2317,6 +2316,7 @@ class InventoryTerminalMenu(
+@@ -2317,6 +2314,7 @@ class InventoryTerminalMenu(
              fullSyncChunks = if (allEntries.isEmpty()) listOf(emptyList()) else allEntries.chunked(FULL_SYNC_CHUNK_SIZE)
              fullSyncChunkIndex = 0
              sendQueueSync(serverPlayer, queue)
@@ -360,7 +387,7 @@ index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d4
              needsFullSync = false
              // Don't return, fall through to send first chunk below
          }
-@@ -2355,7 +2355,7 @@ class InventoryTerminalMenu(
+@@ -2355,7 +2353,7 @@ class InventoryTerminalMenu(
  
          if (!immediate && tickCounter % 5 != 0) return
  
@@ -369,7 +396,7 @@ index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d4
          val color = (channel as? damien.nodeworks.network.ChannelFilter.Color)?.color
          if (color != null) {
              if (c.version == filteredVersion) return
-@@ -2363,12 +2363,15 @@ class InventoryTerminalMenu(
+@@ -2363,12 +2361,15 @@ class InventoryTerminalMenu(
              sendChannelDelta(serverPlayer, c, color, reserved)
              return
          }
@@ -391,7 +418,7 @@ index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d4
                  val deduct = reservedFor(reserved, entry.info)
                  InventorySyncPayload.SyncEntry(
                      serial = entry.serial,
-@@ -2382,7 +2385,7 @@ class InventoryTerminalMenu(
+@@ -2382,7 +2383,7 @@ class InventoryTerminalMenu(
                      craftWarning = entry.info.craftWarning,
                  )
              }
@@ -400,7 +427,7 @@ index 2096ce9ed529c91060a7771cb68bca17478d7332..88123e4148219789739b61a41c2da3d4
                  InventorySyncPayload.SyncEntry(
                      serial = entry.serial,
                      itemId = entry.info.fluidId,
-@@ -2394,7 +2397,7 @@ class InventoryTerminalMenu(
+@@ -2394,7 +2395,7 @@ class InventoryTerminalMenu(
                      kind = 1
                  )
              }
@@ -3168,7 +3195,7 @@ index 98f1b64cd3d90f0943dcc60891c6f50a52d89b2f..d8ae5239e1dc7b90a825f8ec2ab4f2db
                  }
              }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
-index 051298b63c3f9480b9e5ecc13c1f411fccf621af..e13c4236867ed0701a509ce5e65f5d2d878376a2 100644
+index 051298b63c3f9480b9e5ecc13c1f411fccf621af..129a40983e40215898447392d5b4537ec9ac8eea 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
 @@ -323,19 +323,24 @@ class ImporterBuilder(
@@ -3231,12 +3258,61 @@ index 051298b63c3f9480b9e5ecc13c1f411fccf621af..e13c4236867ed0701a509ce5e65f5d2d
              }
          }
          return totalMoved
-@@ -577,14 +578,12 @@ class ImporterBuilder(
+@@ -529,10 +530,20 @@ class ImporterBuilder(
+                 when (target) {
+                     is ResolvedRef.Card -> {
+                         val dst = CardStorage.fluidForCard(level, target.snapshot, target.faceOverride) ?: return 0L
+-                        PlatformServices.storage.moveFluid(src, dst, fluidPred, maxMb)
++                        val cache = engine.inventoryCache
++                        var remaining = maxMb
++                        for (info in PlatformServices.storage.findAllFluidInfo(src, fluidPred)) {
++                            if (remaining <= 0L) break
++                            val moved = PlatformServices.storage.moveFluid(src, dst, { it == info.fluidId }, remaining)
++                            if (moved <= 0L) continue
++                            cache?.onFluidMoved(source.snapshot, info.fluidId, -moved)
++                            cache?.onFluidMoved(target.snapshot, info.fluidId, moved)
++                            remaining -= moved
++                        }
++                        maxMb - remaining
+                     }
+-                    is ResolvedRef.Pool -> moveFluidIntoPool(snapshot, level, src, null, fluidPred, maxMb, damien.nodeworks.network.ChannelFilter.All)
+-                    is ResolvedRef.ChannelPool -> moveFluidIntoPool(snapshot, level, src, null, fluidPred, maxMb, damien.nodeworks.network.ChannelFilter.Color(target.color))
++                    is ResolvedRef.Pool -> moveFluidIntoPool(snapshot, level, src, source.snapshot, false, fluidPred, maxMb, damien.nodeworks.network.ChannelFilter.All)
++                    is ResolvedRef.ChannelPool -> moveFluidIntoPool(snapshot, level, src, source.snapshot, false, fluidPred, maxMb, damien.nodeworks.network.ChannelFilter.Color(target.color))
+                 }
+             }
+             is ResolvedRef.Pool -> when (target) {
+@@ -551,14 +562,15 @@ class ImporterBuilder(
+     }
+ 
+     /** Pours [src] into the pool's tanks on [channel], one fluid at a time so the
+-     *  terminal cache hears which fluid landed where. [skip] is the card the source
+-     *  belongs to when it is itself a pool card, so a pool to pool move never pours a
+-     *  tank into itself. */
++     *  terminal cache hears which fluid landed where. [from] is the card the source
++     *  belongs to, [fromPool] whether it is itself taken from the pool, so a pool to pool
++     *  move never pours a tank into itself. */
+     private fun moveFluidIntoPool(
+         snapshot: NetworkSnapshot,
+         level: net.minecraft.server.level.ServerLevel,
+         src: damien.nodeworks.platform.FluidStorageHandle,
+-        skip: CardSnapshot?,
++        from: CardSnapshot,
++        fromPool: Boolean,
+         fluidPred: (String) -> Boolean,
+         maxMb: Long,
+         channel: damien.nodeworks.network.ChannelFilter,
+@@ -573,18 +585,16 @@ class ImporterBuilder(
+             for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+                 if (!channel.matches(card.channel)) continue
+-                if (skip != null && sameBlock(card, skip)) continue
++                if (fromPool && sameBlock(card, from)) continue
                  val dst = NetworkStorageHelper.getFluidStorage(level, card) ?: continue
                  val moved = PlatformServices.storage.moveFluid(src, dst, { it == fluidId }, remaining)
                  if (moved <= 0L) continue
 -                cache?.onChannelFluidDelta(card.channel, fluidId, moved)
-+                if (skip != null) cache?.onFluidMoved(skip, fluidId, -moved)
++                cache?.onFluidMoved(from, fluidId, -moved)
 +                cache?.onFluidMoved(card, fluidId, moved)
                  movedThisFluid += moved
                  remaining -= moved
@@ -3249,7 +3325,7 @@ index 051298b63c3f9480b9e5ecc13c1f411fccf621af..e13c4236867ed0701a509ce5e65f5d2d
          }
          return total
      }
-@@ -611,8 +610,8 @@ class ImporterBuilder(
+@@ -611,8 +621,8 @@ class ImporterBuilder(
                  val fluidId = info.fluidId
                  val moved = PlatformServices.storage.moveFluid(src, dst, { it == fluidId }, remaining)
                  if (moved <= 0L) continue
@@ -3260,6 +3336,15 @@ index 051298b63c3f9480b9e5ecc13c1f411fccf621af..e13c4236867ed0701a509ce5e65f5d2d
                  total += moved
                  remaining -= moved
              }
+@@ -634,7 +644,7 @@ class ImporterBuilder(
+             if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+             if (!sourceChannel.matches(srcCard.channel)) continue
+             val src = NetworkStorageHelper.getFluidStorage(level, srcCard) ?: continue
+-            val moved = moveFluidIntoPool(snapshot, level, src, srcCard, fluidPred, remaining, targetChannel)
++            val moved = moveFluidIntoPool(snapshot, level, src, srcCard, true, fluidPred, remaining, targetChannel)
+             total += moved
+             remaining -= moved
+         }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
 index 37cf75c0c4fed475ff1396815c25067f03450d27..d4d52e4e2aa20599895d0bf82c3740f8e2cee8e5 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
