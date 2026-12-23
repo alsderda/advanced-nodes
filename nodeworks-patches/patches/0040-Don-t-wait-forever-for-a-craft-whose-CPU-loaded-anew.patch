@@ -22,10 +22,10 @@ index 4404629dff2db54b91a99cbd546e2011b9b414dd..20f6c2b6e3d592760c454b157eea2a72
                          ?: "Craft job failed"
                      appendError(reason)
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
-index 19a03548845d3a174680b5507aecec824ac4034f..50bc9eeae030a3113f714d99b0db9f821fa980e0 100644
+index 21e4ebc0ade85dca8cae5aaa9e7d2fde115b7107..46a813ad1b9cbc8f19250155cfb976794ce59a84 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
-@@ -176,6 +176,11 @@ object CraftingHelper {
+@@ -166,6 +166,11 @@ object CraftingHelper {
          @Volatile var success = false
              private set
          var onCompleteCallback: ((Boolean) -> Unit)? = null
@@ -37,7 +37,7 @@ index 19a03548845d3a174680b5507aecec824ac4034f..50bc9eeae030a3113f714d99b0db9f82
  
          fun complete(succeeded: Boolean) {
              success = succeeded
-@@ -292,6 +297,15 @@ object CraftingHelper {
+@@ -282,6 +287,15 @@ object CraftingHelper {
          cpu.submitCraft(planWithSubmitter, level.gameTime) { success ->
              pending.complete(success)
          }

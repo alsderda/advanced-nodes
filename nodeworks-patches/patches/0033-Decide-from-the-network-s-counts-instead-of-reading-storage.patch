@@ -42,7 +42,7 @@ index dd55908a327b9b14ed87bf646daa5b8eae35e2c6..11d5a501491d540f827481d74f93779f
          if (count != displayCount) {
              displayCount = count
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
-index 4c82a8d0559d2bd0185f4e8357ade4b6ec82cccf..5e37c808f153ef8df25cfce6f06ec51fc306d50e 100644
+index e2f2c44273b1b9bb7697148865544dcb30e15255..5b665d2910234f7179958b1857d8879bb53b7808 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
 @@ -2,6 +2,7 @@ package damien.nodeworks.script
@@ -52,8 +52,8 @@ index 4c82a8d0559d2bd0185f4e8357ade4b6ec82cccf..5e37c808f153ef8df25cfce6f06ec51f
 +import damien.nodeworks.network.ChannelFilter
  import damien.nodeworks.network.NetworkDiscovery
  import damien.nodeworks.network.NetworkSnapshot
- import damien.nodeworks.platform.CraftWarning
-@@ -17,9 +18,8 @@ import net.minecraft.core.registries.BuiltInRegistries
+ import damien.nodeworks.network.NodeConnectionHelper
+@@ -18,9 +19,8 @@ import net.minecraft.core.registries.BuiltInRegistries
  import net.minecraft.resources.Identifier
  import net.minecraft.server.level.ServerLevel
  import net.minecraft.world.item.DyeColor
@@ -64,7 +64,7 @@ index 4c82a8d0559d2bd0185f4e8357ade4b6ec82cccf..5e37c808f153ef8df25cfce6f06ec51f
  import java.util.concurrent.ConcurrentHashMap
  
  /**
-@@ -365,7 +365,8 @@ class NetworkInventoryCache(
+@@ -367,7 +367,8 @@ class NetworkInventoryCache(
          }
      }
  
@@ -74,7 +74,7 @@ index 4c82a8d0559d2bd0185f4e8357ade4b6ec82cccf..5e37c808f153ef8df25cfce6f06ec51f
          scan.readAll(level.gameTime, currentStorages(), ::weightOf, ::readStep)
          finishPass()
      }
-@@ -496,7 +497,7 @@ class NetworkInventoryCache(
+@@ -518,7 +519,7 @@ class NetworkInventoryCache(
  
          // One that is gone must not keep standing for what the others still show, such as the
          // other half of a double chest.
@@ -83,7 +83,7 @@ index 4c82a8d0559d2bd0185f4e8357ade4b6ec82cccf..5e37c808f153ef8df25cfce6f06ec51f
          if (inventory != storage.inventory) {
              storage.inventory = inventory
              assignCounting()
-@@ -573,22 +574,6 @@ class NetworkInventoryCache(
+@@ -596,22 +597,6 @@ class NetworkInventoryCache(
          }
      }
  
@@ -106,7 +106,7 @@ index 4c82a8d0559d2bd0185f4e8357ade4b6ec82cccf..5e37c808f153ef8df25cfce6f06ec51f
      private fun finishPass() {
          updateCraftables()
          completedCycles++
-@@ -842,6 +827,40 @@ class NetworkInventoryCache(
+@@ -865,6 +850,40 @@ class NetworkInventoryCache(
          return keysByItemId[itemId]?.sumOf { counts[it] ?: 0L } ?: 0L
      }
  

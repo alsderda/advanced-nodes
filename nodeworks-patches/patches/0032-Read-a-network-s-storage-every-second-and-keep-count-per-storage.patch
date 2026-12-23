@@ -14,9 +14,6 @@ fresh read or a move replaces just that storage's part. Every move says which st
 touched. A double chest or an ME network reached twice counts once. A cache nobody used for
 a minute is dropped, and one open terminal no longer takes changes away from another.
 
-diff --git a/common/logs/latest.log b/common/logs/latest.log
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 index 09a68fa6bede53417e0405a9b5ae080068339d11..c0324cde2825694759ecca694586a07f4d9a8a81 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
@@ -472,16 +469,17 @@ index 0000000000000000000000000000000000000000..155b5721d919f12b9484a097ed893908
 +    }
 +}
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
-index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6ec82cccf 100644
+index 6985400e5a85ac7069cec5a1f3754682e70b10c4..e2f2c44273b1b9bb7697148865544dcb30e15255 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
-@@ -1,26 +1,38 @@
+@@ -1,26 +1,39 @@
  package damien.nodeworks.script
  
 +import damien.nodeworks.card.StorageSideCapability
  import damien.nodeworks.network.CardSnapshot
  import damien.nodeworks.network.NetworkDiscovery
  import damien.nodeworks.network.NetworkSnapshot
++import damien.nodeworks.network.NodeConnectionHelper
 +import damien.nodeworks.platform.CraftWarning
  import damien.nodeworks.platform.EntrySnapshot
  import damien.nodeworks.platform.FluidInfo
@@ -520,7 +518,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
   */
  class NetworkInventoryCache(
      private val level: ServerLevel,
-@@ -29,7 +41,7 @@ class NetworkInventoryCache(
+@@ -29,7 +42,7 @@ class NetworkInventoryCache(
      /** Reseat the BFS entry point and re-poll synchronously. Used when a UI consumer
       *  opens against a cache built earlier by a now-destroyed consumer, the stale entry
       *  point resolves to a missing BE so the natural cycle would empty [entries].
@@ -529,7 +527,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
      fun rebindEntryPoint(pos: BlockPos) {
          if (networkEntryNode == pos) return
          // Only an entry that is gone has left this cache polling nothing, so only then is
-@@ -39,7 +51,7 @@ class NetworkInventoryCache(
+@@ -39,7 +52,7 @@ class NetworkInventoryCache(
          val oldGone = level.isLoaded(old) &&
              damien.nodeworks.network.NodeConnectionHelper.getConnectable(level, old) == null
          networkEntryNode = pos
@@ -538,7 +536,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
      }
  
      /** Moves polling to [pos] when the block it polls from sits in an unloaded chunk.
-@@ -57,29 +69,34 @@ class NetworkInventoryCache(
+@@ -57,29 +70,34 @@ class NetworkInventoryCache(
      /** Consecutive orphan checks that found the entry point gone, see [isOrphan]. */
      private var deadEntryChecks = 0
  
@@ -596,7 +594,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
      }
  
      data class SerialEntry(
-@@ -92,18 +109,64 @@ class NetworkInventoryCache(
+@@ -92,18 +110,65 @@ class NetworkInventoryCache(
          val info: FluidInfo
      )
  
@@ -632,6 +630,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
 +        val items = StorageContents<BufferKey.Key, ItemInfo>({ it.count }, { info, n -> info.copy(count = n) })
 +        val fluids = StorageContents<String, FluidInfo>({ it.amount }, { info, n -> info.copy(amount = n) })
 +
++        var wasRead = false
 +        /** Entries seen by the last read, plans the next one. */
 +        var size = 0
 +        /** Where the read under way continues. */
@@ -669,7 +668,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
      private val entries = LinkedHashMap<BufferKey.Key, SerialEntry>()
      private val fluidEntries = LinkedHashMap<String, FluidSerialEntry>()
      private var nextSerial = 1L
-@@ -154,101 +217,19 @@ class NetworkInventoryCache(
+@@ -154,101 +219,19 @@ class NetworkInventoryCache(
          }
      }
  
@@ -776,7 +775,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
      /** True when the network reachable from the entry point no longer carries [key],
       *  the id this cache is registered under. That happens when a controller-less
       *  network's anchoring Node is replaced, two networks merge, or a controller is
-@@ -267,21 +248,24 @@ class NetworkInventoryCache(
+@@ -267,21 +250,24 @@ class NetworkInventoryCache(
      }
  
      companion object {
@@ -811,7 +810,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
  
          /** Global registry of caches. Keyed by UUID string when controller exists, or dim:pos as fallback. */
          private val caches = ConcurrentHashMap<String, NetworkInventoryCache>()
-@@ -301,7 +285,7 @@ class NetworkInventoryCache(
+@@ -301,7 +287,7 @@ class NetworkInventoryCache(
              // self-heals without requiring multiple opens.
              if (uuidKey != null) {
                  val orphan = caches.remove(fallbackKey)
@@ -820,7 +819,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
              }
  
              val key = uuidKey ?: fallbackKey
-@@ -311,6 +295,7 @@ class NetworkInventoryCache(
+@@ -311,6 +297,7 @@ class NetworkInventoryCache(
                  // destroyed, adopt the live caller's pos so the next cycle's BFS starts
                  // from a still-loaded Connectable.
                  existing.rebindEntryPoint(networkEntryNode)
@@ -828,7 +827,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
                  return existing
              }
              val fresh = NetworkInventoryCache(level, networkEntryNode)
-@@ -319,7 +304,7 @@ class NetworkInventoryCache(
+@@ -319,7 +306,7 @@ class NetworkInventoryCache(
          }
  
          fun removeByUUID(uuid: java.util.UUID) {
@@ -837,7 +836,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
          }
  
          /** Carries a network's cache over to its new id. When both ids already have one,
-@@ -328,7 +313,7 @@ class NetworkInventoryCache(
+@@ -328,7 +315,7 @@ class NetworkInventoryCache(
          fun renameKey(previous: java.util.UUID, next: java.util.UUID) {
              if (previous == next) return
              val moved = caches.remove(previous.toString()) ?: return
@@ -846,7 +845,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
          }
  
          /** The cache a network already has, or null. Never creates one, so a device that
-@@ -345,10 +330,10 @@ class NetworkInventoryCache(
+@@ -345,10 +332,10 @@ class NetworkInventoryCache(
  
          private const val ORPHAN_CHECK_TICKS = 200L
  
@@ -861,7 +860,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
          fun evictOrphans(gameTime: Long) {
              // Each cache takes its turn on its own tick, so many networks never walk together.
              val phase = gameTime % ORPHAN_CHECK_TICKS
-@@ -356,353 +341,462 @@ class NetworkInventoryCache(
+@@ -356,353 +343,483 @@ class NetworkInventoryCache(
              while (it.hasNext()) {
                  val entry = it.next()
                  if ((entry.key.hashCode().toLong() and 0x7FFFFFFFL) % ORPHAN_CHECK_TICKS != phase) continue
@@ -974,8 +973,27 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
 +        if (done) finishPass()
 +        if (read != null && (done || read.isNotEmpty())) {
 +            PollDebugger.emit(level, networkEntryNode, now, interval, read, done)
++        }
++    }
++
++    // --- Reading ---
++
++    private fun weightOf(storage: Storage): Long = BASE_WEIGHT + storage.size
++
++    /** Whoever used this cache last may be unloaded, gone or cut off by now, and a walk from
++     *  there would find an empty network. Looks from another of its blocks then. */
++    private fun leaveLostEntry() {
++        fun idAt(pos: BlockPos) = if (level.isLoaded(pos)) NodeConnectionHelper.getConnectable(level, pos)?.networkId else null
++        val known = snapshot ?: return
++        val id = known.networkId ?: return
++        // The part that still has the controller is the network, wherever the last user is.
++        known.controller?.pos?.takeIf { idAt(it) == id }?.let {
++            networkEntryNode = it
++            return
          }
 -        return changed
++        if (idAt(networkEntryNode) != null) return
++        networkEntryNode = known.nodes.firstOrNull { idAt(it.pos) == id }?.pos ?: return
      }
  
 -    /** Start a new poll cycle: clear the front buffers, capture the network
@@ -998,12 +1016,11 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
 -        // storage card list is built from, so identity lookup is exact.
 -        val mounts = java.util.IdentityHashMap<CardSnapshot, Pair<BlockPos, net.minecraft.core.Direction>>()
 -        for (node in snapshot.nodes) {
-+    // --- Reading ---
-+
-+    private fun weightOf(storage: Storage): Long = BASE_WEIGHT + storage.size
-+
 +    /** The storages of the network as it is now. One still there keeps its contents. */
 +    private fun currentStorages(): List<Storage> {
++        leaveLostEntry()
++        // Nothing of it is loaded. What it held is still there.
++        if (!level.isLoaded(networkEntryNode)) return emptyList()
 +        val network = NetworkDiscovery.discoverNetwork(level, networkEntryNode)
 +        for (storage in storages.values) stopReading(storage)
 +        if (network === snapshot) return storages.values.toList()
@@ -1067,6 +1084,8 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
 +        val changes = ArrayList<Triple<Storage, Boolean, Set<DyeColor>>>()
 +        for (group in byInventory.values) {
 +            val counted = HashSet<DyeColor>()
++            // One not read yet would show nothing for what the others know.
++            group.sortBy { !it.wasRead }
 +            for ((i, storage) in group.withIndex()) {
 +                storage.siblings = if (group.size == 1) emptyList() else group.filter { it !== storage }
 +                val inChannels = storage.channels.filterTo(LinkedHashSet()) { counted.add(it) }
@@ -1133,7 +1152,10 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
 -            }
 -            // A later range with nothing left to read it from.
 -            else -> abandon(unit.pos)
--        }
++        for ((id, info) in storage.fluids.entries) {
++            if (total) addFluidToTotal(id, info.amount * sign, info)
++            for (channel in channels) addToChannel(channelFluids, channel, id, info.amount * sign)
+         }
 -        // Independent of the item branch: a hybrid block (casting table, ME network)
 -        // contributes to both buffers in the same poll. Once per card, on its first unit.
 -        val fluidStorage = if (unit.from == 0) NetworkStorageHelper.getFluidStorage(level, unit.card) else null
@@ -1148,10 +1170,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
 -                }
 -                channelFluidFront.getOrPut(unit.card.channel) { HashMap() }.merge(info.fluidId, info.amount, Long::plus)
 -            }
-+        for ((id, info) in storage.fluids.entries) {
-+            if (total) addFluidToTotal(id, info.amount * sign, info)
-+            for (channel in channels) addToChannel(channelFluids, channel, id, info.amount * sign)
-         }
+-        }
 -        return work
      }
  
@@ -1297,6 +1316,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
 +    private fun finishReading(storage: Storage) {
 +        storage.items.finish { key, before, after -> itemChanged(storage, key, before, after) }
 +        stopReading(storage)
++        storage.wasRead = true
      }
  
 -    private fun addToFrontBuffer(items: List<ItemInfo>) {
@@ -1518,8 +1538,14 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
 -        if (changed || channelsChanged) version++
 -        return changed
 +        noteChange(Change((existing ?: entries.getValue(key)).serial, key, null))
-+    }
-+
+     }
+ 
+-    /** Mark [outputId] as craftable, plain-components variant. Used by
+-     *  Instruction Set recipes whose output is always a plain itemId. */
+-    private fun addCraftablePhantom(outputId: String, warning: Byte) {
+-        val id = net.minecraft.resources.Identifier.tryParse(outputId) ?: return
+-        val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id) ?: return
+-        addCraftablePhantom(ItemStack(item), warning)
 +    private fun addFluidToTotal(id: String, delta: Long, sample: FluidInfo) {
 +        val existing = fluidEntries[id]
 +        val amount = ((existing?.info?.amount ?: 0L) + delta).coerceAtLeast(0L)
@@ -1535,14 +1561,8 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
 +        val next = (held[key] ?: 0L) + delta
 +        if (next > 0L) held[key] = next else held.remove(key)
 +        version++
-     }
- 
--    /** Mark [outputId] as craftable, plain-components variant. Used by
--     *  Instruction Set recipes whose output is always a plain itemId. */
--    private fun addCraftablePhantom(outputId: String, warning: Byte) {
--        val id = net.minecraft.resources.Identifier.tryParse(outputId) ?: return
--        val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id) ?: return
--        addCraftablePhantom(ItemStack(item), warning)
++    }
++
 +    // --- Craftable items ---
 +
 +    private class Craftable(val template: ItemInfo, val warning: Byte)
@@ -1618,7 +1638,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
      }
  
      /** Whether something on the network would run the Processing Set [apiName] if a
-@@ -726,169 +820,13 @@ class NetworkInventoryCache(
+@@ -726,169 +843,13 @@ class NetworkInventoryCache(
          return handler != null && handler.handles(apiName)
      }
  
@@ -1791,7 +1811,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
          channelFluids[channel] ?: emptyMap()
  
      /** How many of one exact variant the network holds, plain included. */
-@@ -899,7 +837,7 @@ class NetworkInventoryCache(
+@@ -899,7 +860,7 @@ class NetworkInventoryCache(
          keysByItemId[itemId]?.mapNotNull { key -> if (key.isPlain) null else entries[key]?.info } ?: emptyList()
  
      /** Every variant of [itemId] held by [channel]. */
@@ -1800,7 +1820,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
          val counts = channelItems[channel] ?: return 0L
          return keysByItemId[itemId]?.sumOf { counts[it] ?: 0L } ?: 0L
      }
-@@ -913,28 +851,10 @@ class NetworkInventoryCache(
+@@ -913,28 +874,10 @@ class NetworkInventoryCache(
          for ((key, entry) in fluidEntries) visit(key, entry)
      }
  
@@ -1833,7 +1853,7 @@ index 6985400e5a85ac7069cec5a1f3754682e70b10c4..4c82a8d0559d2bd0185f4e8357ade4b6
      }
  
      // --- Queries ---
-@@ -990,155 +910,48 @@ class NetworkInventoryCache(
+@@ -990,155 +933,48 @@ class NetworkInventoryCache(
  
      fun getAllItems(): Collection<ItemInfo> = entries.values.map { it.info }
  

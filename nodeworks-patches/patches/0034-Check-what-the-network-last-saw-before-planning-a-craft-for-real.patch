@@ -416,10 +416,10 @@ index de8244720f3432b047595d8b2ca668c9efa8149a..2a9fd863794dd6daddb38387331a8b73
      const val ALL_CPUS_BUSY = CpuSelection.ALL_BUSY
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
-index 5e37c808f153ef8df25cfce6f06ec51fc306d50e..b9080a032037354a81d0cdd569ac4cd074f0d9ab 100644
+index 5b665d2910234f7179958b1857d8879bb53b7808..7bfbc0c4558eee209fd70681d25600a0a61f3245 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
-@@ -821,6 +821,14 @@ class NetworkInventoryCache(
+@@ -844,6 +844,14 @@ class NetworkInventoryCache(
      fun variantsOf(itemId: String): List<ItemInfo> =
          keysByItemId[itemId]?.mapNotNull { key -> if (key.isPlain) null else entries[key]?.info } ?: emptyList()
  

@@ -237,8 +237,13 @@ internal object NetworkStateChecks {
         check("the middle comes back", works(near) && works(farChest) && net.runUntil(1200) { at(farChest) === at(near) })
         check("with one count again", stored(near) == 30L) { stored(near) }
 
+        // The far end is the last to use the count, and nobody else asks for it afterwards.
+        val shared = NetworkInventoryCache.getOrCreate(level, farChest)
+        var lowest = Long.MAX_VALUE
         load((chunks.first + 4)..chunks.last, false)
-        check("the far end unloads", eventually { !level.isLoaded(farChest) } && works(near))
+        check("the far end unloads", eventually { lowest = minOf(lowest, shared.count("minecraft:cobblestone")); !level.isLoaded(farChest) } && works(near))
+        net.runUntil(60) { lowest = minOf(lowest, shared.count("minecraft:cobblestone")); false }
+        check("the count goes on without whoever used it last", lowest == 10L && shared.count("minecraft:cobblestone") == 10L) { "$lowest, ${shared.count("minecraft:cobblestone")}" }
         net.run(5)
         check("the end with the controller goes on", at(near).let { it.controller != null && !it.isCutOff && it.storageCards.size == 1 }) { at(near) }
         check("without what it can't reach", stored(near) == 10L) { stored(near) }

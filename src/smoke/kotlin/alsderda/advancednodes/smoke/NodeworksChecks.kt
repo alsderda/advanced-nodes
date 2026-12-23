@@ -53,6 +53,7 @@ internal object NodeworksChecks {
         net.run(5)
         craftRequester(net)
         lostController(net)
+        lostCallback(net)
         net.clear()
     }
 
@@ -119,6 +120,20 @@ internal object NodeworksChecks {
         level.removeBlock(net.freePos, false)
         net.storage.clearContent()
         net.run(40)
+    }
+
+    /** A script's craft that is done, but whose callback a reload lost. */
+    private fun lostCallback(net: LiveNetwork) {
+        val at = net.origin.east(4)
+        fun cpu() = net.level.getBlockEntity(at) as CraftingCoreBlockEntity
+        net.runUntil(3000) { !cpu().isCrafting }
+        cpu().addToBuffer(ItemStack(PLANKS), 4)
+        cpu().setCrafting(true, "planks")
+        net.run(50)
+        check("a finished craft waits for its script", cpu().isCrafting && net.storage.count(PLANKS) == 0)
+        net.reloadCpu()
+        check("one whose script is gone puts its items away", net.runUntil(50) { !cpu().isCrafting && net.storage.count(PLANKS) == 4 }) { "${cpu().isCrafting}, ${net.storage.count(PLANKS)}" }
+        net.storage.clearContent()
     }
 
     private fun lostController(net: LiveNetwork) {
