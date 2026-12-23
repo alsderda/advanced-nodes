@@ -1,7 +1,9 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
+import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.network.StockViewPayload
 import alsderda.advancednodes.network.TerminalTagsPayload
@@ -14,6 +16,7 @@ import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlers
 object AnClientNetwork {
     fun register(event: RegisterClientPayloadHandlersEvent) {
         event.register(AdvancedHandlerStateSyncPayload.TYPE) { payload, _ -> syncHandler(payload) }
+        event.register(OldSetsPayload.TYPE) { payload, _ -> OldSets.inWorld = payload.older }
         event.register(RecipeTagsPayload.TYPE) { payload, _ -> showTags(payload) }
         event.register(AdvancedTerminalStatePayload.TYPE) { payload, _ -> AdvancedTerminalClient.applyState(payload) }
         event.register(TerminalTagsPayload.TYPE) { payload, _ -> AdvancedTerminalClient.showTags(payload) }

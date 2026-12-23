@@ -1,5 +1,6 @@
 package alsderda.advancednodes.craft
 
+import alsderda.advancednodes.bridge.OrderedItem
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.script.BlockCraftSubmitter
@@ -12,10 +13,11 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.ItemStackTemplate
 
-/** A craft that a block or card ordered and waits for. */
-class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submitted) {
-    val plan: CraftPlan? = CraftingHelper.currentPlan
+/** A craft of [item] that a block or card just ordered and waits for. */
+class CraftOrder(level: ServerLevel, private val item: ItemStackTemplate, submitted: BlockCraftSubmitter.Result.Submitted) {
+    val plan: CraftPlan? = CraftingHelper.currentPlan?.also { (it as Any as OrderedItem).advancedNodesOrdered = item }
     private val pending = submitted.pending
     private val cpu = submitted.cpuPos?.let { level.getBlockEntity(it) as? CraftingCoreBlockEntity }
 
@@ -50,7 +52,7 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
     fun goesOn(level: ServerLevel): Boolean {
         val scheduler = (level.getBlockEntity(cpu?.blockPos ?: return false) as? CraftingCoreBlockEntity)?.scheduler ?: return false
         val same = (listOfNotNull(scheduler.currentPlan) + scheduler.queuedPlans).filter {
-            it.requester == plan?.requester && it.rootItemId == plan?.rootItemId && it.rootCount == plan.rootCount
+            it.requester == plan?.requester && isFor(it, item) && it.rootCount == plan?.rootCount
         }
         if (same.any { it === resumed?.plan }) return true
         // One that something else waits for already is another order for the same.
@@ -68,6 +70,13 @@ class CraftOrder(level: ServerLevel, submitted: BlockCraftSubmitter.Result.Submi
     val finishedLater get() = resumed?.succeeded == true
 
     companion object {
+        /** Whether [plan] was ordered for [item], and not for a variant of it. One from an old version only knows the item. */
+        fun isFor(plan: CraftPlan, item: ItemStackTemplate): Boolean {
+            val ordered = (plan as Any as OrderedItem).advancedNodesOrdered
+                ?: return plan.rootItemId == BuiltInRegistries.ITEM.getKey(item.item().value()).toString()
+            return ordered.item() == item.item() && ordered.components() == item.components()
+        }
+
         /** The orders of the block at [requester] on the network's CPUs, from before a reload too. */
         fun plansOf(level: ServerLevel, network: NetworkSnapshot, requester: BlockPos): List<CraftPlan> = plansByCpu(level, network, requester).map { it.second }
 

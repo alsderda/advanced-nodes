@@ -114,6 +114,18 @@ data class RecipeTagsPayload(val containerId: Int, val recipeTag: String, val su
     override fun type() = TYPE
 }
 
+/** S2C on login: what the world's undecided Processing Sets are, for their tooltips. See [alsderda.advancednodes.item.OldSets]. */
+data class OldSetsPayload(val older: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<OldSetsPayload> = type("old_sets")
+        val CODEC: StreamCodec<FriendlyByteBuf, OldSetsPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeBoolean(p.older) },
+            { buf -> OldSetsPayload(buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 // ---- Advanced Terminal -------------------------------------------------------
 
 /** S2C: the Inventory Terminal menu [containerId] belongs to an Advanced Terminal (or not). */
@@ -278,14 +290,13 @@ data class StockViewPayload(val containerId: Int, val view: StockView) : CustomP
 }
 
 /** C2S: a change made in the Stock Manager screen [containerId], see [StockAction].
- *  [number] is the stock amount, or the number of CPUs. */
+ *  [number] is the stock amount, the batch size, or the number of CPUs. */
 data class StockActionPayload(
     val containerId: Int,
     val action: StockAction,
     val group: Int = 0,
     val name: String = "",
     val number: Int = 0,
-    val batch: Int = 0,
     val items: List<ItemStack> = emptyList(),
 ) : CustomPacketPayload {
     companion object {
@@ -301,13 +312,12 @@ data class StockActionPayload(
                 buf.writeVarInt(p.group)
                 buf.writeUtf(p.name.take(MAX_NAME), MAX_NAME)
                 buf.writeVarInt(p.number)
-                buf.writeVarInt(p.batch)
                 ITEMS.encode(buf, p.items)
             },
             { buf ->
                 StockActionPayload(
                     buf.readVarInt(), buf.readEnum(StockAction::class.java), buf.readVarInt(), buf.readUtf(MAX_NAME),
-                    buf.readVarInt(), buf.readVarInt(), ITEMS.decode(buf),
+                    buf.readVarInt(), ITEMS.decode(buf),
                 )
             },
         )

@@ -9,6 +9,8 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.Container
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.storage.ValueInput
+import net.minecraft.world.level.storage.ValueOutput
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -42,6 +44,12 @@ interface CardRuntime {
 
     /** Whether [plan] is an order this card waits for. */
     fun ordered(plan: CraftPlan): Boolean = false
+
+    /** What the card has to remember while its node is unloaded, besides its settings. */
+    fun save(output: ValueOutput) = Unit
+
+    /** What [save] wrote, after [configure]. The node may not be in a level yet. */
+    fun load(input: ValueInput) = Unit
 }
 
 /** Which Nodes take which cards. */

@@ -6,7 +6,7 @@ Subject: [PATCH] Keep other data on a Processing Set when it is saved again
 Saving a set in the editor threw away everything another mod or a datapack had stored on it.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
-index 3870b529ca47793aa7f23c059667cc96257a4a43..2b695cdb3e1760e3e25b992eee6bbe171340aaff 100644
+index 4d979a6e454ec16ec41b00ec30299716c01a2ce8..b34e002df593861132e43689390b85f9ab7b9b81 100644
 --- a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 @@ -153,6 +153,14 @@ class ProcessingSet(properties: Properties) : Item(properties) {
@@ -24,7 +24,7 @@ index 3870b529ca47793aa7f23c059667cc96257a4a43..2b695cdb3e1760e3e25b992eee6bbe17
          /** A set holds up to 27 inputs on a 3 wide by 9 tall grid and up to 9 outputs. Cards
           *  saved before the grid grew use positions 0 to 8 and 0 to 2 and load unchanged. */
          const val INPUT_COLS = 3
-@@ -286,7 +294,9 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+@@ -285,7 +293,9 @@ class ProcessingSet(properties: Properties) : Item(properties) {
              metadataAny: Boolean = false,
          ) {
              val ops = RegistryOps.create(NbtOps.INSTANCE, registryAccess)

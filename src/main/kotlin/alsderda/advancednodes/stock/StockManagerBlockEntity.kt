@@ -26,7 +26,6 @@ import damien.nodeworks.screen.InventoryTerminalMenu
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.HolderLookup
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.game.ClientGamePacketListener
@@ -178,8 +177,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
                 else -> fail(status, now, job.problem)
             }
         }
-        val id = BuiltInRegistries.ITEM.getKey(item.item().value()).toString()
-        if (plans.any { it.rootItemId == id }) {
+        if (plans.any { CraftOrder.isFor(it, item) }) {
             status.state = StockState.CRAFTING
             return
         }
@@ -197,13 +195,13 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             return
         }
         // [plans] can be from a slightly older look at the network than the order will use.
-        if (plans(level, NetworkDiscovery.discoverNetwork(level, worldPosition)).any { it.rootItemId == id }) {
+        if (plans(level, NetworkDiscovery.discoverNetwork(level, worldPosition)).any { CraftOrder.isFor(it, item) }) {
             status.state = StockState.CRAFTING
             return
         }
         when (val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), amount, ChannelFilter.All)) {
             is BlockCraftSubmitter.Result.Submitted -> {
-                status.job = CraftOrder(level, result)
+                status.job = CraftOrder(level, item, result)
                 status.state = StockState.CRAFTING
                 running++
             }

@@ -162,8 +162,8 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         limit()
     }
 
-    internal fun send(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, batch: Int = 0, items: List<ItemStack> = emptyList()) =
-        PlatformServices.clientNetworking.sendToServer(StockActionPayload(screen.menu.containerId, action, group, name, number, batch, items))
+    internal fun send(action: StockAction, group: Int = 0, name: String = "", number: Int = 0, items: List<ItemStack> = emptyList()) =
+        PlatformServices.clientNetworking.sendToServer(StockActionPayload(screen.menu.containerId, action, group, name, number, items))
 
     internal fun group(id: Int): StockView.Group? = view.groups.firstOrNull { it.group.id == id }
 

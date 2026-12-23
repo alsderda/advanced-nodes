@@ -13,6 +13,8 @@ import alsderda.advancednodes.node.sameInventory
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.stock.StockRules
 import alsderda.advancednodes.text
+import com.mojang.serialization.Codec
+import com.mojang.serialization.codecs.RecordCodecBuilder
 import damien.nodeworks.block.entity.ImportChestBlockEntity
 import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.StorageSideCapability
@@ -51,6 +53,8 @@ import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.TooltipDisplay
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.storage.ValueInput
+import net.minecraft.world.level.storage.ValueOutput
 import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.transfer.item.ItemResource
 import net.neoforged.neoforge.transfer.transaction.Transaction
@@ -105,13 +109,31 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
     }
 }
 
+/** How many of [item] an Always craft card has waiting in storage, as saved. */
+private data class Made(val item: ItemStackTemplate, val count: Long) {
+    companion object {
+        val CODEC: Codec<Made> = RecordCodecBuilder.create { i ->
+            i.group(
+                ItemStackTemplate.CODEC.fieldOf("item").forGetter(Made::item),
+                Codec.LONG.fieldOf("count").forGetter(Made::count),
+            ).apply(i, ::Made)
+        }
+    }
+}
+
 /** One Advanced Transfer Card at work. Craft orders under way are only remembered while
- *  loaded, after a reload they are found on the CPUs. */
+ *  loaded, after a reload they are found on the CPUs. What was made and still waits in
+ *  storage is saved with the node. */
 private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private val side: Direction) : CardRuntime {
 
-    private class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: Problem? = null) {
+    private inner class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: Problem? = null) {
         /** Always craft: made for this card and not brought over yet. */
         var made = 0L
+            set(value) {
+                if (value == field) return
+                field = value
+                node.level?.blockEntityChanged(node.blockPos)
+            }
         /** The data of what is made, once such an item was in storage. */
         var data: DataComponentPatch? = null
         /** Whether [job] counts for [made]. One from another mode may have been brought over already. */
@@ -157,6 +179,18 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     override fun suspend() {
         countdown = 0
         idle = 0
+    }
+
+    override fun save(output: ValueOutput) {
+        if (orders.values.none { it.made > 0L }) return
+        val list = output.list("made", Made.CODEC)
+        orders.forEach { (item, order) -> if (order.made > 0L) list.add(Made(item, order.made)) }
+    }
+
+    override fun load(input: ValueInput) {
+        if (settings.craft != CraftMode.ALWAYS || settings.mode == TransferMode.EXTRACT) return
+        val items = settings.entries.mapNotNullTo(HashSet()) { it.item }
+        for ((item, count) in input.listOrEmpty("made", Made.CODEC)) if (item in items) orders.getOrPut(item) { Order() }.made = count
     }
 
     override fun ordered(plan: CraftPlan): Boolean {
@@ -325,10 +359,9 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     /** Craft what is still missing, one order per item at a time. */
     private fun order(run: Run, order: Order, template: ItemStackTemplate, matches: (ItemStack) -> Boolean, takes: (ItemStack) -> Boolean, amount: Long, moved: Long) {
         val now = run.level.gameTime
-        if (order.job != null || amount <= moved || !node.settled) return
+        if (order.job != null || amount <= moved) return
         val item = template.create()
         // After a reload only the CPU knows of an order.
-        val id = BuiltInRegistries.ITEM.getKey(item.item).toString()
         val plans = CraftOrder.plansByCpu(run.level, NetworkDiscovery.discoverNetwork(run.level, node.blockPos, TransferCard.SNAPSHOT_MAX_AGE_TICKS), node.blockPos)
         order.earlier?.let { (cpu, watch) ->
             if (!run.level.isLoaded(cpu) || plans.any { it.second === watch.plan }) return
@@ -336,11 +369,11 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             if (watch.succeeded && settings.craft == CraftMode.ALWAYS) order.made += watch.makes
         }
         // Each is waited for by one card only, or two would take what one craft made.
-        plans.firstOrNull { (_, plan) -> plan.rootItemId == id && !node.ordered(plan) }?.let { (cpu, plan) ->
+        plans.firstOrNull { (_, plan) -> CraftOrder.isFor(plan, template) && !node.ordered(plan) }?.let { (cpu, plan) ->
             order.earlier = cpu to PlanWatch.on(plan)
             return
         }
-        if (now < order.retryAt) return
+        if (!node.settled || now < order.retryAt) return
         val room = room(run, item, (amount - moved).toInt())
         if (room < amount - moved) return
         // What was made may have been taken by someone else.
@@ -350,7 +383,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (count <= 0) return
         when (val result = BlockCraftSubmitter.submit(run.level, node.blockPos, item, count, channel)) {
             is BlockCraftSubmitter.Result.Submitted -> {
-                order.job = CraftOrder(run.level, result)
+                order.job = CraftOrder(run.level, template, result)
                 order.counts = settings.craft == CraftMode.ALWAYS
                 order.problem = null
             }

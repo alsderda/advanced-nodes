@@ -208,7 +208,7 @@ index 0a1b7c2639af1a132ad98d5632809fb75f862956..0f7b8816d393ea8130d7abac98a4194b
  
      private fun suggestResourceFilter(partial: String): List<Suggestion> {
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index 83e0c12320502035e57f5eef96a300074a95a012..16c43c3429b042462b2e755242095a39da399a83 100644
+index 84da1abbf2c551f242d2e80fcdcf6749e2d65024..20686384e808d9cc35faa33949c76827455e4dda 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -25,11 +25,8 @@ object CraftTreeBuilder {
@@ -598,7 +598,7 @@ index cb2bc575d9a1601a402052b794524210c85ee349..4739439e3318edab5df9aba3f0dc0468
                  ops = ordered,
                  terminalOpIds = setOf(terminalOpId),
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
-index 8c2f6c98db928a755f56f7564ecc933bcb52e796..c85a6c55783b0a9ef8505adae6cf98c334d03789 100644
+index d3f5e1b94b201a5157c3aa22ddf57f84c58d6a38..b627f318aebbd30f75499ee1b860184d60574e46 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
 @@ -118,6 +118,9 @@ sealed class Operation {

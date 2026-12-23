@@ -3,8 +3,9 @@ From: alsderda <52890033+alsderda@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 22:20:21 +0100
 Subject: [PATCH] Add Metadata: Exact/Any to recipe sets
 
-Recipe sets choose whether ingredients have to match their data. Exact is the default, and how
-older sets read: a plain ingredient takes plain or worn copies, never enchanted or renamed ones.
+Recipe sets choose whether ingredients have to match their data. Exact is the default: a plain
+ingredient takes plain or worn copies, never enchanted or renamed ones. A Processing Set always
+saves which of the two it uses, so one from before the setting existed can be told apart.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
 index a9e17499f2a7622b65ca3e5aa94d247a2362a55d..7993b584b3051fc8c04ef8be45c93baa6d7887c3 100644
@@ -144,7 +145,7 @@ index 715c1f6fa9668f65f3fdab2e6d61e01d6c1a3253..00a51e10ab5c10a2d261d190bd348cf4
              // The previous recipe's result no longer applies.
              stack.remove(damien.nodeworks.registry.ModDataComponents.INSTRUCTION_SET_OUTPUT)
 diff --git a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
-index 9845d8d253b0ee660d62622620d3dc7d9138721f..259f515bde8604ecb4656c8e157f1e29bb9be4a7 100644
+index 9845d8d253b0ee660d62622620d3dc7d9138721f..827b77b637799293b183818db47ce000ce3760d8 100644
 --- a/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/card/ProcessingSet.kt
 @@ -59,6 +59,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
@@ -185,15 +186,14 @@ index 9845d8d253b0ee660d62622620d3dc7d9138721f..259f515bde8604ecb4656c8e157f1e29
           *  the editor, kept under the fuzzy key so existing recipe ids don't change.
           *  Default false = exact matching. */
          fun isFuzzy(stack: ItemStack): Boolean {
-@@ -232,6 +237,16 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+@@ -232,6 +237,15 @@ class ProcessingSet(properties: Properties) : Item(properties) {
              return customData.copyTag().getBooleanOr(FUZZY_KEY, false)
          }
  
 +        /** "Metadata: Any": every input matches by item alone, whatever data a copy
-+         *  carries (seed stats, enchantments, names), and the CPU stores pulled copies
-+         *  without it. Off ("Metadata: Exact") each input matches its data exactly.
-+         *  Defaults to false, so sets saved before the setting existed stay exact. Not
-+         *  part of the recipe id, the recipe is the same either way. */
++         *  carries (seed stats, enchantments, names). Off ("Metadata: Exact") each input
++         *  matches its data exactly. Defaults to false. Not part of the recipe id, the
++         *  recipe is the same either way. */
 +        fun isMetadataAny(stack: ItemStack): Boolean {
 +            val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return false
 +            return customData.copyTag().getBooleanOr(METADATA_ANY_KEY, false)
@@ -202,7 +202,7 @@ index 9845d8d253b0ee660d62622620d3dc7d9138721f..259f515bde8604ecb4656c8e157f1e29
          /**
           * Convert an item id into a camelCase Lua identifier:
           * `minecraft:copper_ingot` → `copperIngot`. Delegates to
-@@ -274,6 +289,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+@@ -274,6 +288,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
              inputPositions: IntArray? = null,
              outputPositions: IntArray? = null,
              registryAccess: net.minecraft.core.HolderLookup.Provider,
@@ -210,11 +210,11 @@ index 9845d8d253b0ee660d62622620d3dc7d9138721f..259f515bde8604ecb4656c8e157f1e29
          ) {
              val ops = RegistryOps.create(NbtOps.INSTANCE, registryAccess)
              val tag = CompoundTag()
-@@ -285,6 +301,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
+@@ -285,6 +300,7 @@ class ProcessingSet(properties: Properties) : Item(properties) {
              tag.putInt(TIMEOUT_KEY, timeout)
              tag.putBoolean(SERIAL_KEY, serial)
              tag.putBoolean(FUZZY_KEY, fuzzy)
-+            if (metadataAny) tag.putBoolean(METADATA_ANY_KEY, true)
++            tag.putBoolean(METADATA_ANY_KEY, metadataAny)
              stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag))
          }
  
@@ -627,7 +627,7 @@ index ea5f9f995569b67c84fc42c6d692098412a71822..d3ba734da2bc540b211089e94b0263e5
                      }
                  }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index 89519c0e1f917fcb83618ac46adbac1f0401718c..83e0c12320502035e57f5eef96a300074a95a012 100644
+index 89519c0e1f917fcb83618ac46adbac1f0401718c..84da1abbf2c551f242d2e80fcdcf6749e2d65024 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -43,6 +43,14 @@ object CraftTreeBuilder {
@@ -635,8 +635,8 @@ index 89519c0e1f917fcb83618ac46adbac1f0401718c..83e0c12320502035e57f5eef96a30007
           *  varied copy its step can't use. Instruction Set inputs take any variant. */
          val exactVariant: Boolean = false,
 +        /** For storage nodes of a set with "Metadata: Any": pull any copy of the item,
-+         *  whatever data it carries, and store it plain. [metadataAnyWorn] keeps a worn
-+         *  copy's wear, for a crafting step that can use worn copies. */
++         *  whatever data it carries, and keep that data. [metadataAnyWorn] takes worn
++         *  copies too, for a crafting step that can use them. */
 +        val metadataAny: Boolean = false,
 +        val metadataAnyWorn: Boolean = false,
 +        /** For "Metadata: Any" storage nodes: at most how many buffer types the pull may
@@ -1748,15 +1748,15 @@ index c205353efc8be943b9f0cafeb78f4248f1b2658d..cb2bc575d9a1601a402052b794524210
                  omitDeliver = omitDeliver,
              ),
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
-index b2458835dfdf1c67dec2889c5d7518ed62e4bffb..8c2f6c98db928a755f56f7564ecc933bcb52e796 100644
+index b2458835dfdf1c67dec2889c5d7518ed62e4bffb..d3f5e1b94b201a5157c3aa22ddf57f84c58d6a38 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
 @@ -64,6 +64,10 @@ sealed class Operation {
          /** Take only stacks whose components equal [componentsPatch], a plain one included.
           *  Without it a plain pull takes any variant of the item. */
          val exactVariant: Boolean = false,
-+        /** "Metadata: Any": take any copy of [itemId] whatever data it carries and store
-+         *  it plain. A worn copy is taken, keeping its wear, only with [metadataAnyWorn]. */
++        /** "Metadata: Any": take any copy of [itemId] and keep whatever data it carries.
++         *  A worn copy is taken only with [metadataAnyWorn]. */
 +        val metadataAny: Boolean = false,
 +        val metadataAnyWorn: Boolean = false,
      ) : Operation() {

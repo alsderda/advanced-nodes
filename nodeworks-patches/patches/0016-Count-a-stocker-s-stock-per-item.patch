@@ -70,7 +70,7 @@ index afecc44a7046a2fe0e2c35a6a97f626602092968..1eb696d2c2ad0c96b056f644e690830a
           *  `[components]` portion so the surviving shape (id / tag / regex /
           *  namespace / sigil) still works for legacy id-only callers. */
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index ac20f44c1116dd1c00fac06d92a93c6aa97d05b7..9bd28f73b48294da2b0f3f1f86ff6c3929705d46 100644
+index 1826abb4815bc589041e4d0872176c83bef2b069..7bbf2fc95a47a9c88f9cb11b40431b7786a96029 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -734,7 +734,7 @@ object CraftTreeBuilder {
