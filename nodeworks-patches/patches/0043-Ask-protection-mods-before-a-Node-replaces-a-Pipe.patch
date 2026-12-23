@@ -95,10 +95,10 @@ index e29eb7510c9a525cf58e29469a97b70c085ff994..aa6f460ecbac598549a06ea14b8855f7
       *  (e.g. Nodeworks' soul-sand infusion dispatcher, plus any third-party listener
       *  that reacts to right-click) see a User-driven use as a real interaction.
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt
-index edab2e4417be72d28b4e42814256916ad90f0b37..83da3cb6dc0c66124dc3d53b61521996e81a99d1 100644
+index edab2e4417be72d28b4e42814256916ad90f0b37..cecb41644bcffdf87bfe909eb49c412ba431534b 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt
-@@ -85,6 +85,39 @@ class NeoForgeFakePlayerService : FakePlayerService {
+@@ -85,6 +85,40 @@ class NeoForgeFakePlayerService : FakePlayerService {
          return true
      }
  
@@ -123,11 +123,12 @@ index edab2e4417be72d28b4e42814256916ad90f0b37..83da3cb6dc0c66124dc3d53b61521996
 +    ): Boolean {
 +        val against = level.getBlockState(pos.relative(clickedFace.opposite))
 +        val event = BeforePlaceEvent(BlockSnapshot.create(level.dimension(), level, pos), against, player, placing)
-+        if (NeoForge.EVENT_BUS.post(event).isCanceled) return false
-+        // While an item is used NeoForge records its changes and asks about them afterwards.
++        // While an item is used NeoForge records its changes and asks about them afterwards. Also
++        // off for the event: a no to something a listener changed would give the held item back.
 +        val capturing = level.captureBlockSnapshots
 +        level.captureBlockSnapshots = false
 +        try {
++            if (NeoForge.EVENT_BUS.post(event).isCanceled) return false
 +            replace()
 +        } finally {
 +            level.captureBlockSnapshots = capturing

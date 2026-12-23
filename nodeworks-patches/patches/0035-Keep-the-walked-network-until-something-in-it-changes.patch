@@ -972,3 +972,19 @@ index 0168f1efa16eb16549f266a570c436e9f8315abd..4dad379886eb0de02bb84783c8fa8720
          // added, removed or resized) ends the wait for the busy ones: a stocker whose
          // fitting CPUs are gone, or that could use a new one, plans again right away.
          if (waitingOnCpus != null) {
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+index 4391fa935cff5572a556bd15fea4fbf2e1b4611d..8a006ee123a1562f6342269fdc282d782ea8d21f 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+@@ -99,6 +99,11 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+         NeoForge.EVENT_BUS.addListener(::onServerTick)
+         NeoForge.EVENT_BUS.addListener(::onServerStarting)
+         NeoForge.EVENT_BUS.addListener(::onServerStopping)
++        // Chunks unload after the stopping event and report their blocks as changed once more,
++        // which would keep the old server's levels in memory.
++        NeoForge.EVENT_BUS.addListener { _: net.neoforged.neoforge.event.server.ServerStoppedEvent ->
++            damien.nodeworks.network.NetworkDiscovery.clear()
++        }
+         NeoForge.EVENT_BUS.addListener(::onPlayerDisconnect)
+         NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
+         NeoForge.EVENT_BUS.addListener(::onRegisterCommands)

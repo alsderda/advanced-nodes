@@ -42,6 +42,7 @@ internal object NetworkStateChecks {
             changes(net)
             others(net)
             linked(net)
+            sideBySide(net)
             antenna(net)
             halfAChest(net)
         } finally {
@@ -132,6 +133,7 @@ internal object NetworkStateChecks {
         fun now() = NetworkDiscovery.discoverNetwork(level, net.origin)
         fun other() = NetworkDiscovery.discoverNetwork(level, variable.blockPos)
         val before = now()
+        val controller = variable.blockPos.west()
         other()
         // Unreported, so only a new walk would find it.
         val card = (level.getBlockEntity(net.origin.east()) as NodeBlockEntity).getItem(Direction.UP.ordinal * NodeBlockEntity.SLOTS_PER_SIDE)
@@ -141,12 +143,12 @@ internal object NetworkStateChecks {
         check("a change is noticed in its own network", other().variables.single().name == "elsewhere") { other() }
         check("and makes no other network walk again", now() === before)
         level.removeBlock(variable.blockPos, false)
-        check("nor does a block taken away there", other().variables.isEmpty() && now() === before)
+        check("nor does a block taken away there", NetworkDiscovery.discoverNetwork(level, controller).let { it.controller != null && it.variables.isEmpty() } && now() === before)
         NetworkDiscovery.changed(level, net.origin.east())
         check("until something changes there too", now().storageCards.single().alias == "unseen") { now() }
         if (name == null) card.remove(DataComponents.CUSTOM_NAME) else card.set(DataComponents.CUSTOM_NAME, name)
         NetworkDiscovery.changed(level, net.origin.east())
-        level.removeBlock(variable.blockPos.west(), false)
+        level.removeBlock(controller, false)
         net.run(5)
     }
 
@@ -173,6 +175,31 @@ internal object NetworkStateChecks {
         net.run(5)
     }
 
+    /** Something in the way of one laser link leaves the one next to it alone. */
+    private fun sideBySide(net: LiveNetwork) {
+        val level = net.level
+        val near = listOf(net.freePos, net.freePos.west(2))
+        val far = near.map { it.above(6) }
+        val names = far.map { it.above() }
+        for (pos in near + far) SmokeScenarios.place(level, pos, ModBlocks.FOCUS_NODE.defaultBlockState())
+        for (pos in names) {
+            SmokeScenarios.place(level, pos, ModBlocks.VARIABLE.defaultBlockState())
+            (level.getBlockEntity(pos) as VariableBlockEntity).variableName = "far"
+        }
+        for (i in 0..1) NodeConnectionHelper.connect(level, near[i], far[i])
+        net.run(5)
+        fun open() = near.map { NetworkDiscovery.discoverNetwork(level, it).variables.size == 1 }
+        check("two links side by side", open() == listOf(true, true), ::open)
+        SmokeScenarios.place(level, near[0].above(3), Blocks.STONE.defaultBlockState())
+        check("a wall cuts only the link it stands in", open() == listOf(false, true), ::open)
+        net.run(5)
+        check("also later", open() == listOf(false, true), ::open)
+        level.removeBlock(near[0].above(3), false)
+        check("and nothing once it is gone", open() == listOf(true, true), ::open)
+        for (pos in names + far + near) level.removeBlock(pos, false)
+        net.run(5)
+    }
+
     /** Recipes that come in over an antenna change in the network that sends them. */
     private fun antenna(net: LiveNetwork) {
         val level = net.level
@@ -195,6 +222,17 @@ internal object NetworkStateChecks {
         check("a recipe put in behind the antenna is noticed right away", recipes() == 1) { recipes() }
         second.setItem(0, SmokeScenarios.recipe(level, ModItems.PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT))
         check("also in the next storage", recipes() == 2) { recipes() }
+        // The terminals of the sending network come along, from a walk of its own.
+        val controller = storagePos.above()
+        val terminal = storagePos.west(2)
+        SmokeScenarios.place(level, controller, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, controller)
+        net.run(5)
+        fun terminals() = NetworkDiscovery.discoverNetwork(level, net.origin).processingApis.single().remoteTerminalPositions.orEmpty()
+        check("the sending network has no terminal", terminals().isEmpty(), ::terminals)
+        SmokeScenarios.place(level, terminal, ModBlocks.TERMINAL.defaultBlockState())
+        check("a terminal put there is noticed right away", terminals() == listOf(terminal), ::terminals)
+        for (pos in listOf(terminal, controller)) level.removeBlock(pos, false)
         near.setItem(0, ItemStack.EMPTY)
         second.setItem(0, ItemStack.EMPTY)
         check("and when they are gone", recipes() == 0) { recipes() }

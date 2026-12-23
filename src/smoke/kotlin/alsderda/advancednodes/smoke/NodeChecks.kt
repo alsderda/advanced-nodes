@@ -174,6 +174,21 @@ internal object NodeChecks {
         check("a refused node leaves the pipe and gives none", level.getBlockState(pos).block === ModBlocks.PIPE && pipes() == 0 && nodes.count == 2) { "${level.getBlockState(pos)}, ${pipes()} pipes, ${nodes.count} nodes" }
         use()
         check("an allowed one gives the pipe back", level.getBlockState(pos).block === AnBlocks.ADVANCED_NODE && pipes() == 1 && nodes.count == 1) { "${level.getBlockState(pos)}, ${pipes()} pipes, ${nodes.count} nodes" }
+        // Another mod changes a block when it is asked, then says no to that change.
+        place(level, pos, ModBlocks.PIPE.defaultBlockState())
+        player.inventory.clearContent()
+        nodes.count = 2
+        player.setItemInHand(InteractionHand.MAIN_HAND, nodes)
+        val aside = pos.above(2)
+        var times = 0
+        val meddler = Consumer<BlockEvent.EntityPlaceEvent> {
+            if (times++ == 0) level.setBlockAndUpdate(aside, Blocks.STONE.defaultBlockState()) else it.isCanceled = true
+        }
+        NeoForge.EVENT_BUS.addListener(BlockEvent.EntityPlaceEvent::class.java, meddler)
+        use()
+        NeoForge.EVENT_BUS.unregister(meddler)
+        check("a mod that changes blocks when asked doubles nothing", level.getBlockState(pos).block === AnBlocks.ADVANCED_NODE && pipes() == 1 && nodes.count == 1 && times == 1) { "${level.getBlockState(pos)}, ${pipes()} pipes, ${nodes.count} nodes, asked $times times" }
+        level.removeBlock(aside, false)
         level.removeBlock(pos, false)
         player.inventory.clearContent()
     }
