@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 08:17:11 +0100
+Subject: [PATCH] Look an item up in AE2 storage without hashing its components
+
+Counting one item searches AE2's index with a key made from the item's default stack. Making
+that key hashes every component of the stack, on every count, and cost more than the search.
+The key is now made once per item.
+
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+index ac4a812eca2bd6bf4877abbbfe2eb92833c280e6..8094bf171ccd10f1dd7958d3954c89817992a59b 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+@@ -414,10 +414,25 @@ object Ae2Storage {
+         return total
+     }
+ 
++    private class Probe(val components: net.minecraft.core.component.DataComponentMap, val key: AEItemKey?)
++
++    private val probes = IdentityHashMap<Item, Probe>()
++
++    /** The key that finds [item]'s variants in AE2's index, null when its default stack is another
++     *  item. Kept, since AE2 hashes every component of the stack to make one, until a data pack
++     *  reload gives the item other components. */
++    private fun probeOf(item: Item): AEItemKey? {
++        val components = item.components()
++        probes[item]?.let { if (it.components === components) return it.key }
++        val key = AEItemKey.of(item)?.takeIf { it.item === item }
++        probes[item] = Probe(components, key)
++        return key
++    }
++
+     /** Each variant of [item] with its count, through the counter's per-item index. */
+     fun forEachVariantOf(h: Ae2ItemStorageHandle, item: Item, visit: (net.minecraft.core.component.DataComponentPatch, Long) -> Unit) {
+-        val probe = AEItemKey.of(item)
+-        if (probe == null || probe.item !== item) {
++        val probe = probeOf(item)
++        if (probe == null) {
+             // No key from the default stack, see [countStacksOfItems].
+             forEachItemKey(h) { key, n -> if (key.item === item) visit(key.readOnlyStack.componentsPatch, n) }
+             return
+@@ -442,8 +457,8 @@ object Ae2Storage {
+         // empty or different stack there) are counted by a full walk instead.
+         var unindexed: MutableSet<Item>? = null
+         for (item in items) {
+-            val probe = AEItemKey.of(item)
+-            if (probe == null || probe.item !== item) {
++            val probe = probeOf(item)
++            if (probe == null) {
+                 (unindexed ?: HashSet<Item>().also { unindexed = it }).add(item)
+                 continue
+             }

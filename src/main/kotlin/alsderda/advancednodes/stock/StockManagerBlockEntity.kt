@@ -9,15 +9,12 @@ import alsderda.advancednodes.registry.AnBlockEntities
 import damien.nodeworks.compat.getBlockPosList
 import damien.nodeworks.compat.getStringOrNull
 import damien.nodeworks.compat.putBlockPosList
-import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSettingsRegistry
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.network.NodeConnectionHelper
-import damien.nodeworks.platform.ItemStorageHandle
-import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.render.NodeConnectionRenderer
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftingHelper
@@ -59,7 +56,7 @@ enum class StockState {
  * The Stock Manager: keeps the items of its groups in the network's storage by ordering
  * crafts, a batch at a time, with no more than [StockSettings.maxCpus] running at once.
  *
- * It goes round its items a few per tick, so many items cost no more per tick than a few.
+ * It counts storage for all its items at once, once a round, and again right before it orders.
  * Running orders are read from the plans on the network's CPUs, which are saved with them
  * and name the block that ordered them. So nothing is ordered twice after a reload.
  */
@@ -72,7 +69,12 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         internal var job: CraftOrder? = null
         internal var failures = 0
         internal var retryAt = 0L
+        /** The CPUs big enough for the order when all of them were busy, and until when to wait for them. */
+        internal var busyCpus: List<BlockPos> = emptyList()
+        internal var busyUntil = 0L
     }
+
+    private class Entry(val group: StockGroup, val item: ItemStackTemplate, val status: Status, val count: StockCounts.Count)
 
     var settings = StockSettings()
         private set
@@ -84,9 +86,16 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         private set
 
     private val statuses = HashMap<ItemStackTemplate, Status>()
-    private var round: List<Pair<StockGroup, ItemStackTemplate>> = emptyList()
-    private var craftable: Set<ItemStackTemplate> = emptySet()
+    /** The items of the groups that are on, null after a change of [settings]. */
+    private var round: List<Entry>? = null
+    private var counts = StockCounts()
+    private var countedAt = -1L
+    /** How many items this round has looked at, starting from [first]. */
     private var next = 0
+    private var first = 0
+    /** Where the last order was. The next round starts after it, or the items at the front would
+     *  take every CPU that comes free. */
+    private var lastOrder = -1
     private var nextRoundAt = 0L
     /** When each group whose numbers were just changed may order again, by its id. */
     private val editedUntil = HashMap<Int, Long>()
@@ -108,11 +117,26 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         val items = to.groups.flatMapTo(HashSet()) { it.items }
         statuses.keys.retainAll(items)
         // New numbers deserve a new try.
-        statuses.values.forEach { it.retryAt = 0L }
-        round = emptyList()
-        next = 0
-        nextRoundAt = 0L
+        statuses.values.forEach {
+            it.retryAt = 0L
+            it.busyCpus = emptyList()
+        }
+        startOver()
         setChanged()
+    }
+
+    private fun startOver() {
+        round = null
+        next = 0
+        lastOrder = -1
+        nextRoundAt = 0L
+    }
+
+    private fun entries(): List<Entry> = round ?: run {
+        counts = StockCounts()
+        settings.groups.filter { it.enabled }
+            .flatMap { group -> group.items.map { Entry(group, it, statuses.getOrPut(it) { Status() }, counts.of(it)) } }
+            .also { round = it }
     }
 
     private val viewers = ArrayList<StockViewer>()
@@ -131,22 +155,33 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         // Chunks load one by one. An order from before may be on a CPU that isn't there yet.
         if (settledAt < 0) settledAt = now + StockRules.SETTLE_TICKS
         if (now < settledAt) return
+        val entries = entries()
+        val starts = next == 0 || next >= entries.size
+        if (starts && now < nextRoundAt) return
         val snapshot = NetworkDiscovery.discoverNetwork(level, worldPosition, StockRules.ROUND_TICKS)
-        if (next >= round.size) {
-            if (now < nextRoundAt) return
-            nextRoundAt = now + StockRules.ROUND_TICKS
-            next = 0
-            round = settings.groups.filter { it.enabled }.flatMap { g -> g.items.map { g to it } }
-            craftable = if (round.isEmpty()) emptySet() else Craftables.on(level, snapshot)
-        }
         val plans = plans(level, snapshot)
         running = count(level, plans)
-        if (next >= round.size) return
-        val storages = distinctStorages(level, snapshot)
-        repeat(minOf(StockRules.ITEMS_PER_TICK, round.size - next)) {
-            val (group, item) = round[next++]
-            look(level, snapshot, storages, group, item, plans, now)
+        if (starts) {
+            nextRoundAt = now + StockRules.ROUND_TICKS
+            next = 0
+            if (entries.isEmpty()) return
+            first = lastOrder + 1
+            countStorage(level, snapshot, now)
         }
+        var orders = 0
+        val end = minOf(entries.size, next + StockRules.ITEMS_PER_TICK)
+        while (next < end && orders < StockRules.ORDERS_PER_TICK) {
+            val at = (first + next++) % entries.size
+            if (look(level, snapshot, entries[at], plans, now)) {
+                lastOrder = at
+                orders++
+            }
+        }
+    }
+
+    private fun countStorage(level: ServerLevel, snapshot: NetworkSnapshot, now: Long) {
+        counts.refresh(distinctStorages(level, snapshot).map { it.second })
+        countedAt = now
     }
 
     private fun plans(level: ServerLevel, snapshot: NetworkSnapshot) = CraftOrder.plansOf(level, snapshot, worldPosition)
@@ -156,17 +191,16 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
     private fun count(level: ServerLevel, plans: List<CraftPlan>): Int =
         plans.size + statuses.values.count { s -> s.job?.let { job -> !job.isComplete && !job.isLost(level) && plans.none { it === job.plan } } == true }
 
-    private fun look(level: ServerLevel, snapshot: NetworkSnapshot, storages: List<Pair<CardSnapshot, ItemStorageHandle>>, group: StockGroup, item: ItemStackTemplate, plans: List<CraftPlan>, now: Long) {
-        val status = statuses.getOrPut(item) { Status() }
-        val components = item.components()
-        val only = setOf(item.item().value())
-        status.stored = storages.sumOf { (_, storage) ->
-            PlatformServices.storage.countStacksOfItems(storage, only) { it.`is`(item.item()) && it.componentsPatch == components }
-        }
+    /** Looks after one item. True when it tried to order it. */
+    private fun look(level: ServerLevel, snapshot: NetworkSnapshot, entry: Entry, plans: List<CraftPlan>, now: Long): Boolean {
+        val group = entry.group
+        val item = entry.item
+        val status = entry.status
+        status.stored = entry.count.stored
         status.job?.let { job ->
             if (!job.isComplete && !job.isLost(level)) {
                 status.state = StockState.CRAFTING
-                return
+                return false
             }
             status.job = null
             when {
@@ -179,27 +213,31 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         }
         if (plans.any { CraftOrder.isFor(it, item) }) {
             status.state = StockState.CRAFTING
-            return
+            return false
         }
-        val amount = StockRules.order(status.stored, group.stock, group.batch)
-        if (amount == 0) {
-            status.state = StockState.STOCKED
-            status.failures = 0
-            status.retryAt = 0L
-            return
-        }
-        if (now < status.retryAt || now < (editedUntil[group.id] ?: 0L)) return
-        if (item !in craftable) return fail(status, now, CraftProblems.NO_RECIPE)
-        if (!StockRules.mayOrder(running, settings.maxCpus)) {
+        if (isStocked(status, group)) return false
+        if (now < status.retryAt || now < (editedUntil[group.id] ?: 0L)) return false
+        // One that waits had a recipe when it began to, which is checked again once it can start.
+        val waited = status.state == StockState.WAITING
+        if (!waited && !Craftables.has(level, snapshot, item)) return fail(status, now, CraftProblems.NO_RECIPE)
+        if (!StockRules.mayOrder(running, settings.maxCpus) || cpusAreBusy(level, snapshot, status, now)) {
             status.state = StockState.WAITING
-            return
+            return false
+        }
+        if (waited && !Craftables.has(level, snapshot, item)) return fail(status, now, CraftProblems.NO_RECIPE)
+        // What a craft delivered since the round began must not be ordered again.
+        if (countedAt != now) {
+            countStorage(level, snapshot, now)
+            status.stored = entry.count.stored
+            if (isStocked(status, group)) return false
         }
         // [plans] can be from a slightly older look at the network than the order will use.
         if (plans(level, NetworkDiscovery.discoverNetwork(level, worldPosition)).any { CraftOrder.isFor(it, item) }) {
             status.state = StockState.CRAFTING
-            return
+            return false
         }
-        when (val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), amount, ChannelFilter.All)) {
+        status.busyCpus = emptyList()
+        when (val result = BlockCraftSubmitter.submit(level, worldPosition, item.create(), group.batch, ChannelFilter.All)) {
             is BlockCraftSubmitter.Result.Submitted -> {
                 status.job = CraftOrder(level, item, result)
                 status.state = StockState.CRAFTING
@@ -211,16 +249,33 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
                 if (result.reason == CraftingHelper.ALL_CPUS_BUSY) {
                     // Nothing is wrong, others are first.
                     status.state = StockState.WAITING
-                    status.retryAt = now + StockRules.BUSY_TICKS
+                    status.busyCpus = CraftingHelper.lastBusyFittingCpus
+                    status.busyUntil = now + StockRules.BUSY_TICKS
                 } else fail(status, now, CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf))
         }
+        return true
     }
 
-    private fun fail(status: Status, now: Long, reason: Problem) {
+    private fun isStocked(status: Status, group: StockGroup): Boolean {
+        if (StockRules.order(status.stored, group.stock, group.batch) > 0) return false
+        status.state = StockState.STOCKED
+        status.failures = 0
+        status.retryAt = 0L
+        return true
+    }
+
+    /** Whether an order can't start for want of a free CPU, which is much cheaper to see than by planning it. */
+    private fun cpusAreBusy(level: ServerLevel, snapshot: NetworkSnapshot, status: Status, now: Long): Boolean {
+        if (status.busyCpus.isNotEmpty() && now < status.busyUntil && !CraftingHelper.anyIdle(level, snapshot, status.busyCpus)) return true
+        return CraftingHelper.cpuAvailability(level, snapshot) == CraftingHelper.CpuAvailability.ALL_BUSY
+    }
+
+    private fun fail(status: Status, now: Long, reason: Problem): Boolean {
         status.failures++
         status.state = StockState.PROBLEM
         status.problem = reason
         status.retryAt = now + TransferRules.retryDelay(status.failures)
+        return false
     }
 
     fun stillValid(player: Player): Boolean =
@@ -283,6 +338,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         blockedPipes = input.getIntOr("forcedPipeBlocked", 0) and 0x3F
         if (level != null) NetworkSettingsRegistry.notifyBlockSynced(worldPosition)
         settings = input.read("stock", StockSettings.CODEC).orElse(StockSettings())
+        startOver()
         revision++
     }
 
