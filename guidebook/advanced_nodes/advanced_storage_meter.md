@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:advanced_storage_meter
   title: Advanced Storage Meter
+categories:
+  - advanced_nodes_devices
 description: a Storage Meter that also watches fluids
 item_ids:
 - advanced_nodes:advanced_storage_meter

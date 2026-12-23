@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:advanced_broadcast_antenna
   title: Advanced Broadcast Antenna
+categories:
+  - advanced_nodes_devices
 description: links other mods' AE2 items to a Nodeworks network
 item_ids:
 - advanced_nodes:advanced_broadcast_antenna

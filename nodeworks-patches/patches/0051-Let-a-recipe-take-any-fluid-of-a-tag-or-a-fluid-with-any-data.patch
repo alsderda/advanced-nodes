@@ -937,35 +937,6 @@ index ce043860383a82039f24d53f58f418fbf19c9c44..c4ebdb21c33c3788fdf407fa1a04cc22
                      ).also { it.collected = tag.getBooleanOr("collected", false) }
                  }
                  "process" -> Process(
-diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index 76b897e696f26f5f07898a4b664b76e0d0af5be6..8610bba5342b76eb8c448ec4a7c961273721af31 100644
---- a/guidebook/items-blocks/recipe_sets.md
-+++ b/guidebook/items-blocks/recipe_sets.md
-@@ -82,11 +82,11 @@ Right-click to open. The GUI has:
- - **Timeout field**: 0–999 ticks (0 = no timeout). `+` and `-` buttons step by 20, shift-click steps by 100.
- - **Serial toggle**: when on, the CPU won't run this recipe in parallel with
-   itself.
--- **Substitutions** lets a cycling slot use any item in its tag. Turn it off
--  to require the item shown.
-+- **Substitutions** lets a cycling slot use any item or fluid in its tag. Turn it
-+  off to require the one shown.
- - **Metadata: Exact** matches the input's data too. **Any** lets the machine
--  use any variant, including named or enchanted items. Neither setting uses
--  worn items.
-+  use any variant, including named or enchanted items and fluids with data, like
-+  potions. Neither setting uses worn items.
- - **Clear All**: resets everything.
- 
- Per-slot counts are adjusted by scrolling over a filled slot (scroll up +1,
-@@ -109,7 +109,7 @@ chance per output. Mods that don't record one need the mark set by hand.
- 
- > **Tip:** JEI's **(+)** works here too, and it's *universal*. Any recipe category JEI
- > knows about (smelting / blasting / modded) is fair game. An input JEI shows several
--> items for, like the sand types in `#minecraft:smelts_to_glass`, is recorded as that
-+> items or fluids for, like the sand types in `#minecraft:smelts_to_glass`, is recorded as that
- > tag, so with Substitutions on the recipe uses whichever member you have or can craft.
- 
- ### Deploying it
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 index 053ceaa66a8325e7aef8351e26a59fc75cde7bc3..e8ee359b8f2f906edcd9f90286cd1a0d102343ef 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt

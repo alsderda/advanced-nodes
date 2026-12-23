@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:advanced_processing_storage
   title: Advanced Processing Storage
+categories:
+  - advanced_nodes_autocrafting
 description: Processing Storage that reads recipe tags
 item_ids:
 - advanced_nodes:advanced_processing_storage

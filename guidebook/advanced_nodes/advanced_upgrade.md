@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:advanced_upgrade
   title: Advanced Upgrade Kit
+categories:
+  - advanced_nodes_upgrade
 description: turns placed blocks into their Advanced versions
 item_ids:
 - advanced_nodes:advanced_upgrade

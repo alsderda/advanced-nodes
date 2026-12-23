@@ -4,8 +4,7 @@ navigation:
   icon: advanced_nodes:advanced_multi_processing_handler
   title: Advanced Multi-Processing Handler
 categories:
-  - autocrafting
-  - requires_controller
+  - advanced_nodes_autocrafting
 description: a Multi-Processing Handler that can route by recipe tag
 item_ids:
 - advanced_nodes:advanced_multi_processing_handler

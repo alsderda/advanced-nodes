@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:advanced_transfer_card
   title: Advanced Transfer Card
+categories:
+  - advanced_nodes_cards
 description: an Import Chest, an Export Chest and a stock keeper in one card
 item_ids:
 - advanced_nodes:advanced_transfer_card

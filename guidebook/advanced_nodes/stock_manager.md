@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:stock_manager
   title: Stock Manager
+categories:
+  - advanced_nodes_autocrafting
 description: keep crafted items and fluids in stock, in groups
 item_ids:
 - advanced_nodes:stock_manager

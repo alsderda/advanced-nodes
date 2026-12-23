@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:crafting_card
   title: Crafting Card
+categories:
+  - advanced_nodes_cards
 description: a Processing Handler and its machine's cards in one card
 item_ids:
 - advanced_nodes:crafting_card

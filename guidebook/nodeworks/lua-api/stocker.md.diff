@@ -1,0 +1,31 @@
+diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
+index b16ce70c6918dd6521fdebe89be95b00d0ce026a..2eba589ca605f826c66714be159c40413da5f546 100644
+--- a/guidebook/lua-api/stocker.md
++++ b/guidebook/lua-api/stocker.md
+@@ -81,6 +81,9 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
+ ```
+ </LuaCode>
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** For `:ensure` and `:craft`, pick a variant from autocomplete to
++> stock just that variant. A plain item ID counts all variants toward the target.
++
+ ## Required methods
+ 
+ ### to
+@@ -168,6 +171,16 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
+ The target can temporarily exceed `:keep(n)` by the batch leftover, subsequent
+ ticks do nothing until the stock drops below the watermark again.
+ 
++## Why is my stocker waiting?
++
++Use `:verbose()` to see missing ingredients and busy CPUs in the terminal.
++
++> **[Advanced Nodes](../advanced_nodes/index.md):** If all suitable CPUs are busy, the stocker waits for one to
++> free up. After other failures it retries less often, up to 30 seconds apart. It still checks its
++> sources every interval.
++>
++> Even without `:verbose()`, it logs a one-time notice after waiting a minute for a CPU.
++
+ ## Example: arrow dispenser with fallback crafting
+ 
+ <LuaCode>

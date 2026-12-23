@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:advanced_terminal
   title: Advanced Terminals
+categories:
+  - advanced_nodes_terminals
 description: Inventory Terminals that save recipes to the network
 item_ids:
 - advanced_nodes:advanced_terminal

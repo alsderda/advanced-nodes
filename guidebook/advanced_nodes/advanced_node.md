@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:advanced_node
   title: Advanced Node
+categories:
+  - advanced_nodes_cards
 description: a Node whose cards you can configure in place
 item_ids:
 - advanced_nodes:advanced_node

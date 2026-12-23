@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:advanced_instruction_storage
   title: Advanced Instruction Storage
+categories:
+  - advanced_nodes_autocrafting
 description: where the Advanced Terminal saves crafting recipes
 item_ids:
 - advanced_nodes:advanced_instruction_storage

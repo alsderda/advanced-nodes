@@ -121,18 +121,6 @@ index 19bf20a58b1870d2c280ff11d99277e33490582d..8e7cb42f5e13cbd2c48a6995c509b8a2
              if (entry != null && entry.info.isCraftable && (hasAltDownCompat() || entry.info.count == 0L)) {
                  pendingCraftRequests.clear()
                  craftDialogueItemId = if (entry.isFluid) FluidResourceType.prefix + entry.info.itemId else entry.info.itemId
-diff --git a/guidebook/items-blocks/inventory_terminal.md b/guidebook/items-blocks/inventory_terminal.md
-index 4b5c67960c40c333dc36cc8d4da734eb700484fc..124991ecedd9fb5be8605dda2c760f70794a345f 100644
---- a/guidebook/items-blocks/inventory_terminal.md
-+++ b/guidebook/items-blocks/inventory_terminal.md
-@@ -25,6 +25,7 @@ The Inventory Terminal is a viewport into a [network's storage](../nodeworks-mec
- - Double-click collects all matching items onto cursor
- - Dropping a carried stack onto the grid inserts into [Network Storage](../nodeworks-mechanics/network-storage.md)
- - Right-clicking a carried stack into the grid inserts one item
-+- Right-clicking a filled bucket into the grid empties it into the network's tanks, left-clicking stores the bucket itself
- - Hold `Alt` to show auto-craftable items in the network
- 
- The left side has buttons for:
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
 index 164c9ab2ba7097fa78ced13c4178099dfb37cbe5..439df0aff063b9c4f8b4f36f82564f9b4274178c 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt

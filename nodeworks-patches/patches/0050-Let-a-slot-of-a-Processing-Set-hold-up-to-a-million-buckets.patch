@@ -273,16 +273,3 @@ index e2debe9ec099daec5fee9c9ed82b0ee9f7768593..1b8dfa0087c31de989d74d83ccae2b88
              needs
          }
      }
-diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index f27a022335573237ca32bdefa2f709c83854f609..76b897e696f26f5f07898a4b664b76e0d0af5be6 100644
---- a/guidebook/items-blocks/recipe_sets.md
-+++ b/guidebook/items-blocks/recipe_sets.md
-@@ -93,7 +93,7 @@ Per-slot counts are adjusted by scrolling over a filled slot (scroll up +1,
- scroll down -1, scroll down at 1 clears).
- 
- **Fluids:** right-click a slot with a filled bucket to enter 1000 mB of its fluid,
--again to add more. Scrolling changes it by 100 mB (Shift 10, Ctrl 1). JEI's (+) enters
-+again to add more. Scrolling changes it by 100 mB (Shift 10, Ctrl 1, both 10,000). JEI's (+) enters
- fluids too. The CPU takes the fluid out of the network's tanks, fills the machine and
- stores fluid results in the tanks again.
- 

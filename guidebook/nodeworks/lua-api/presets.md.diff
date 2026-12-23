@@ -1,0 +1,14 @@
+diff --git a/guidebook/lua-api/presets.md b/guidebook/lua-api/presets.md
+index b33b7d19556f82d3507974cbc84869186a917bca..9331b03c5772be1a7e935d27c56827751f5c5fe2 100644
+--- a/guidebook/lua-api/presets.md
++++ b/guidebook/lua-api/presets.md
+@@ -92,6 +92,9 @@ is already running, so calling it repeatedly is safe. `:stop()` stops ticking
+ but keeps all configuration, so a later `:start()` resumes the same chain
+ including any round robin cursor position.
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** You can call `:start()` on all your presets at once. Their first
++> runs are spread across the interval you set with `:every()`.
++
+ <LuaCode>
+ ```lua
+ local imp = importer:from("src"):to("dst")

@@ -3,6 +3,8 @@ navigation:
   parent: advanced_nodes/index.md
   icon: advanced_nodes:advanced_processing_set
   title: Advanced Processing Set
+categories:
+  - advanced_nodes_autocrafting
 description: a Processing Set with a recipe tag
 item_ids:
 - advanced_nodes:advanced_processing_set

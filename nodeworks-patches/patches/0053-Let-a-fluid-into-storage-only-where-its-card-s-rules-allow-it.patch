@@ -166,18 +166,3 @@ index c17e928831422d758bb6dded3c58142cf0e875ac..14138003294cb2b43f48e0c9e51d4663
                  val moved = PlatformServices.storage.moveFluid(src, dst, { it == fluidId }, remaining)
                  if (moved <= 0L) continue
                  cache?.onFluidMoved(poolCard, fluidId, -moved)
-diff --git a/guidebook/items-blocks/storage_card.md b/guidebook/items-blocks/storage_card.md
-index a1270a59a3f8219ba75e1297c3df91c940a32ce9..3fc862f41803f78f5dacad30094f54e858ca5c82 100644
---- a/guidebook/items-blocks/storage_card.md
-+++ b/guidebook/items-blocks/storage_card.md
-@@ -76,6 +76,10 @@ enter the card:
- | `/^.*_ore$/`            | items whose id matches this regular expression |
- | `*`                     | every item/fluid                               |
- 
-+For a rule about fluids only, start it with `$fluid:`, like `$fluid:minecraft:water`. A card whose
-+rules only name items lets no fluid in when the Mode is Allow. Stackability and NBT don't
-+apply to fluids.
-+
- You can add rules three different ways:
- 
- 1. Click **[+ Add Rule]** at the bottom of the list and type into the new row.

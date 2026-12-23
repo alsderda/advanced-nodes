@@ -1,0 +1,36 @@
+diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
+index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..2d47a705563d4ec5e1d888398184a52a566b5d9f 100644
+--- a/guidebook/items-blocks/crafting_cpu.md
++++ b/guidebook/items-blocks/crafting_cpu.md
+@@ -111,6 +111,31 @@ other), and arrange heat sources so each Coolant has only one or two
+ heat faces to deal with. Then add Substrate on the remaining Buffer/
+ Co-Processor faces to crank the speed.
+ 
++## Breaking a CPU
++
++Breaking the <ItemLink id="crafting_core" /> stops its craft. The items it held drop on the
++ground.
++
++## Multiple CPUs
++
++Nodeworks tries to craft with the largest idle CPU. If the craft doesn't fit in it, the
++craft fails.
++
++> **[Advanced Nodes](../advanced_nodes/index.md):** A craft goes to the smallest idle CPU it fits in, so the
++> larger ones stay free for big crafts. To use the largest first again, set `smallestCpuFirst`
++> to `false` in `advanced_nodes-server.toml`.
++>
++> A CPU is also skipped while leftover items in its buffer take up the room the craft needs,
++> or while its chunk isn't ticking.
++
++## Fluids
++
++> **[Advanced Nodes](../advanced_nodes/index.md):** CPUs can craft with
++> [fluids](../advanced_nodes/advanced_processing_set.md#fluids). Every started 1000 mB takes one
++> space in the buffer, as much as one item. When you break the CPU, its fluids go into
++> [Network Storage](../nodeworks-mechanics/network-storage.md), and what doesn't fit there is
++> deleted.
++
+ ## Recipes
+ 
+ <Row>
