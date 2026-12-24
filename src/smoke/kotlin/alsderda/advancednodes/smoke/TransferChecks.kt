@@ -186,6 +186,37 @@ internal object TransferChecks {
         check("another channel's storage is left alone", net.target.isEmpty)
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.storage.clearContent()
+        wholeChests(net)
+    }
+
+    /** A barrel full of items moves in one run, with both cards and in both directions. */
+    private fun wholeChests(net: LiveNetwork) {
+        fun plain(mode: TransferCard.Companion.Mode) = ItemStack(ModItems.TRANSFER_CARD).also {
+            TransferCard.setMode(it, mode)
+            TransferCard.setFilterRules(it, listOf("minecraft:cobblestone"))
+            TransferCard.setTickInterval(it, 1)
+        }
+        fun advanced(mode: TransferMode, roundRobin: Boolean = false) =
+            card(TransferSettings(mode, interval = 1, roundRobin = roundRobin, entries = listOf(entry(Items.COBBLESTONE, 1))))
+        for ((name, card, out) in listOf(
+            Triple("insert", advanced(TransferMode.INSERT), true),
+            Triple("extract", advanced(TransferMode.EXTRACT), false),
+            Triple("round-robin", advanced(TransferMode.EXTRACT, roundRobin = true), false),
+            Triple("a plain card's export", plain(TransferCard.Companion.Mode.EXPORT), true),
+            Triple("a plain card's import", plain(TransferCard.Companion.Mode.IMPORT), false),
+        )) {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            val (from, to) = if (out) net.storage to net.target else net.target to net.storage
+            to.clearContent()
+            val all = from.containerSize * 64
+            for (i in 0 until from.containerSize) from.setItem(i, ItemStack(Items.COBBLESTONE, 64))
+            net.node.setStack(Direction.UP, 0, card)
+            net.runUntil(40) { to.count(Items.COBBLESTONE) > 0 }
+            check("$name moves a whole barrel in one run", to.count(Items.COBBLESTONE) == all && from.isEmpty) { to.count(Items.COBBLESTONE) }
+        }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.storage.clearContent()
+        net.target.clearContent()
     }
 
     /** Tags and patterns in place of an item. */

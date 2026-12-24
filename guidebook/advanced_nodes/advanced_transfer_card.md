@@ -28,7 +28,7 @@ work in a normal Node. Then right-click the card to set it up.
   an <ItemLink id="export_chest" />.
 - **Extract** takes items out of the block and stores them in your network, like an
   <ItemLink id="import_chest" />. Without any rules it takes everything. Turn on **Round-robin** to
-  spread the items across your Storage Cards.
+  spread the items and fluids evenly across your Storage Cards.
 - **Stock** keeps the amount you set in the block. It only adds what's missing and never takes
   anything out.
 
@@ -95,7 +95,7 @@ Above the list, from left to right:
 - **Ticks**: how often the card runs. When there is nothing to do, it checks less often, up to four
   times slower.
 
-Fluids move at up to 9 buckets per run.
+A run moves up to 8,192 items, or 128 stacks. Fluids have no limit.
 
 The card ignores Storage Cards on the block it is connected to.
 

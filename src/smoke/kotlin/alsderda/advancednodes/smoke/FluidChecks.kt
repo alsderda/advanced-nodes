@@ -164,9 +164,8 @@ internal object FluidChecks {
         net.run(40)
         check("stock fills up to the set amount", tank.count(WATER) == 2500 && stored.count(WATER) == 17_500 && tank.count(LAVA) == 0, ::state)
         set(TransferMode.INSERT, rule("\$fluid:minecraft:lava"))
-        net.run(1)
-        check("one run moves nine buckets at most", tank.count(LAVA) in 1..9000, ::state)
-        check("insert brings all of the listed fluid and no other", net.runUntil(40) { tank.count(LAVA) == 20_000 } && tank.count(WATER) == 2500, ::state)
+        net.runUntil(40) { tank.count(LAVA) > 0 }
+        check("insert brings all of the listed fluid and no other in one run", tank.count(LAVA) == 20_000 && tank.count(WATER) == 2500, ::state)
         set(TransferMode.EXTRACT, rule("\$fluid:minecraft:water"))
         check("extract takes the listed fluid", net.runUntil(40) { stored.count(WATER) == 20_000 }, ::state)
         net.run(20)
@@ -207,10 +206,22 @@ internal object FluidChecks {
         firstNode.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.run(25)
-        tank.put(0, WATER, 8000)
-        set(TransferMode.EXTRACT, rule("\$fluid:minecraft:water"), roundRobin = true)
-        net.runUntil(40) { tank.count(WATER) == 0 }
-        check("round-robin spreads a fluid over the Storage Cards", stored.count(WATER) == 4000 && other.count(WATER) == 4000) { "${stored.count(WATER)} and ${other.count(WATER)}" }
+        fun spread() = "${stored.count(WATER)} and ${other.count(WATER)}, ${tank.count(WATER)} left"
+        val plain = ItemStack(ModItems.TRANSFER_CARD).also {
+            TransferCard.setRoundRobin(it, true)
+            TransferCard.setTickInterval(it, 1)
+        }
+        for ((name, card) in listOf(
+            "round-robin" to TransferChecks.card(TransferSettings(TransferMode.EXTRACT, interval = 1, roundRobin = true, entries = listOf(rule("\$fluid:minecraft:water")), types = ALL)),
+            "a plain Transfer Card's round-robin" to plain,
+        )) {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            listOf(stored, other, tank).forEach { it.empty() }
+            tank.put(0, WATER, 40_000)
+            net.node.setStack(Direction.UP, 0, card)
+            net.runUntil(40) { tank.count(WATER) < 40_000 }
+            check("$name spreads a whole tank over the Storage Cards in one run", stored.count(WATER) == 20_000 && other.count(WATER) == 20_000, ::spread)
+        }
         cardRules(net, stored, other, tank, firstNode) { mode, entries, roundRobin, types -> set(mode, *entries, roundRobin = roundRobin, types = types) }
         firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         level.removeBlock(second, false)
