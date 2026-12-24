@@ -93,7 +93,7 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
         super.containerTick()
         if (++unchanged >= SETTLE) send()
         val meter = meter
-        status.setConnected(meter?.networkId != null)
+        status.setConnected(meter?.hasController == true)
         status.setActive(meter?.hasActiveJob == true)
         status.setErrors(meter?.errorLines ?: emptyList())
         status.setEmittingSignal(meter?.isBelowThreshold == true)

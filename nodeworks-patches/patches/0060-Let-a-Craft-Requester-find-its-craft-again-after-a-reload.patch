@@ -110,10 +110,10 @@ index 20f6c2b6e3d592760c454b157eea2a72b90fddbb..62be7cf907961489eb4b449291196741
          errorLines.clear()
          val loaded = input.read(
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
-index b83cd0de17315b15f7837be6597a4ba33839fc72..9d6c927ab45434a64cfc03cf15c6886268f8c931 100644
+index cc4d57c9d3acb1c3523b3a8d9d3d1ca9a0b61a13..884579141710cda680acb10bd33cd8b19d1e9c8a 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
-@@ -257,7 +257,7 @@ class StorageMeterBlockEntity(
+@@ -255,7 +255,7 @@ class StorageMeterBlockEntity(
       *  CPU and carry the submitting block, so this holds across reloads. A CPU that can't
       *  be seen right now counts as still working, waiting is the safe side. */
      private fun jobStillRunning(level: ServerLevel, snapshot: damien.nodeworks.network.NetworkSnapshot): Boolean {
@@ -122,7 +122,7 @@ index b83cd0de17315b15f7837be6597a4ba33839fc72..9d6c927ab45434a64cfc03cf15c68862
          if (mine != null) {
              jobCpu = mine
              return true
-@@ -272,25 +272,11 @@ class StorageMeterBlockEntity(
+@@ -270,25 +270,11 @@ class StorageMeterBlockEntity(
          // attributed, so wait until no CPU on the network is making the item at all.
          if (hasActiveJob) {
              val itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(target.item).toString()

@@ -15,7 +15,9 @@ item_ids:
 <BlockImage id="advanced_nodes:advanced_storage_meter" scale="4" />
 
 A <ItemLink id="storage_meter" /> that can also watch fluids. It gives off a redstone signal
-when your network has less of something than the amount you set.
+when your network has less of something than the amount you set. While your
+<ItemLink id="network_controller" /> is missing or in an unloaded chunk, it shows nothing and gives no
+signal.
 
 ## Choosing what to watch
 

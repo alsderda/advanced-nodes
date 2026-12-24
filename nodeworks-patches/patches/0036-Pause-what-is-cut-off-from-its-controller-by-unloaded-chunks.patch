@@ -201,35 +201,6 @@ index 6716a46a070efd4e3e2f5acc52cdf3c724a6f40e..c48f61b68d1ffcd7fc3fdab2af10b1ab
      private val connections = LinkedHashSet<BlockPos>()
      override var blockDestroyed: Boolean = false
  
-diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
-index cc4d57c9d3acb1c3523b3a8d9d3d1ca9a0b61a13..b83cd0de17315b15f7837be6597a4ba33839fc72 100644
---- a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
-+++ b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
-@@ -193,10 +193,13 @@ class StorageMeterBlockEntity(
-                 pendingJob = null
-                 // The CPU scan in updateCount notices the job is gone and refreshes the
-                 // count, so a duplicate submit doesn't fire off stale data.
--                updateCount(level, tick)
-+                if (!NetworkDiscovery.isCutOff(level, worldPosition)) updateCount(level, tick)
-             }
-         }
- 
-+        // Keeps what it last showed, also as redstone, until it can see the whole network again.
-+        if (NetworkDiscovery.isCutOff(level, worldPosition)) return
-+
-         // Each meter on its own tick, so many don't all look at once.
-         if ((tick + worldPosition.hashCode()) % COUNT_INTERVAL_TICKS == 0L) updateCount(level, tick)
- 
-@@ -213,8 +216,7 @@ class StorageMeterBlockEntity(
-     private fun updateCount(level: ServerLevel, tick: Long) {
-         val snapshot = NetworkDiscovery.discoverNetwork(level, worldPosition)
-         refreshJobState(level, snapshot, tick)
--        val controller = snapshot.controller
--        val count = if (controller == null) 0L else {
-+        val count = if (!snapshot.hasController) 0L else {
-             val itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(target.item).toString()
-             damien.nodeworks.script.NetworkInventoryCache.getOrCreate(level, worldPosition)
-                 .variantCount(channel, itemId, target.componentsPatch)
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
 index fddee8b7fe4b4eca107a7ada96afe80627c81509..85f25f8e91cbe9443d79492155f792b915a32206 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt

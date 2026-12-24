@@ -7,6 +7,7 @@ import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.ReceiverAntennaBlockEntity
+import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.block.entity.VariableBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.network.BlockedPairsData
@@ -351,6 +352,16 @@ internal object NetworkStateChecks {
         val set = ItemStack(ModItems.INSTRUCTION_SET)
         InstructionSet.setRecipe(set, listOf("minecraft:oak_log") + List(8) { "" }, "minecraft:oak_planks", outputCount = 4)
         (level.getBlockEntity(farNode.east()) as InstructionStorageBlockEntity).setItem(0, set)
+        val meterPos = farNode.below()
+        SmokeScenarios.place(level, meterPos, ModBlocks.STORAGE_METER.defaultBlockState())
+        fun meter() = level.getBlockEntity(meterPos) as StorageMeterBlockEntity
+        fun signal() = level.getSignal(meterPos, Direction.UP)
+        fun meterState() = "${meter().displayCount} of ${meter().threshold}, signal ${signal()}, controller ${meter().hasController}"
+        fun meterIsLow() = net.runUntil(100) { meter().hasController && meter().displayCount == 30L && signal() == 15 }
+        fun meterIsOff() = !meter().hasController && meter().displayCount == 0L && signal() == 0
+        meter().target = ItemStack(Items.COBBLESTONE)
+        meter().threshold = 64
+        meter().autocraftEnabled = false
         NodeConnectionHelper.propagateNetworkId(level, near)
         fun barrel(node: BlockPos) = level.getBlockEntity(node.above()) as Container
         fun chest() = level.getBlockEntity(farChest) as Container
@@ -361,6 +372,7 @@ internal object NetworkStateChecks {
         net.run(5)
         check("both ends are one network", at(near) === at(farChest) && at(near).storageCards.size == 2) { at(farChest) }
         check("with one count", stored(farChest) == 30L && stored(near) == 30L)
+        check("a Storage Meter at the far end counts it all and gives a signal", meterIsLow(), ::meterState)
 
         fun cpu() = level.getBlockEntity(farCpu) as CraftingCoreBlockEntity
         barrel(farNode).setItem(5, ItemStack(LiveNetwork.LOG))
@@ -374,6 +386,7 @@ internal object NetworkStateChecks {
         net.run(5)
         check("the far end knows that it is cut off", at(farChest).let { it.isCutOff && !it.hasController && it.storageCards.size == 1 }) { at(farChest) }
         check("and counts only its own storage", stored(farChest) == 20L) { stored(farChest) }
+        check("the Storage Meter there is off", meterIsOff(), ::meterState)
         chest().setItem(0, ItemStack(Items.DIRT, 8))
         net.run(100)
         check("nothing works on its own there", chest().count(Items.DIRT) == 8)
@@ -388,6 +401,7 @@ internal object NetworkStateChecks {
         load(chunks, true)
         check("the connection comes back", works(near) && works(farChest) && net.runUntil(1200) { at(farChest).controller != null })
         check("and it goes on by itself", net.runUntil(100) { chest().isEmpty })
+        check("the Storage Meter too", meterIsLow(), ::meterState)
         check("both ends count as one again", net.runUntil(20) { stored(farChest) == 30L } && at(near) === at(farChest)) { stored(farChest) }
 
         check("and the craft", net.runUntil(3000) { !cpu().isCrafting } && barrel(farNode).count(LiveNetwork.PLANKS) == 4) { barrel(farNode).count(LiveNetwork.PLANKS) }
@@ -399,7 +413,9 @@ internal object NetworkStateChecks {
         val ends = listOf(near.x shr 4, farCpu.x shr 4)
         load(chunks, false)
         for (x in ends) load(x..x, true)
+        NetworkDiscovery.recheckTicks = NetworkDiscovery.RECHECK_TICKS
         check("the middle unloads", eventually { !level.isLoaded(near.east(LENGTH / 2)) } && works(near) && works(farChest))
+        NetworkDiscovery.recheckTicks = 1
         net.run(5)
         check("the ends are apart", at(near).let { it.controller != null && !it.isCutOff } && at(farChest).let { it.isCutOff }) { "${at(near)}, ${at(farChest)}" }
         fun counted(pos: BlockPos) = NetworkInventoryCache.getOrCreate(level, pos).count("minecraft:cobblestone")
@@ -425,6 +441,10 @@ internal object NetworkStateChecks {
 
         load(chunks, true)
         works(near) && works(farChest)
+        check("the Storage Meter works again", net.runUntil(1200) { meter().hasController } && meterIsLow(), ::meterState)
+        level.removeBlock(near, false)
+        check("and is off in a network without a controller", net.runUntil(20, ::meterIsOff) && meter().networkId != null, ::meterState)
+        level.removeBlock(meterPos, false)
         for (i in 0..LENGTH + 3) for (y in 1 downTo 0) level.removeBlock(near.offset(i, y, 0), false)
         level.removeBlock(farChest, false)
         load(chunks, false)
