@@ -20,7 +20,7 @@ one machine without a <ItemLink id="processing_handler" />. You don't need a sep
 Storage Cards for the machine.
 
 1. Put the card in an [Advanced Node](./advanced_node.md), on the side that faces the machine.
-2. Right-click the card and tick the recipes the machine should make.
+2. Right-click the card there and tick the recipes the machine should make.
 
 When a craft needs one of those recipes, the card puts the ingredients into the machine and takes
 the result out again. If there are several recipes, they take turns.
@@ -34,8 +34,13 @@ The list shows the Processing Sets on the node's network. Recipes can also use
 The card puts items in and takes them out through the same side of the machine. That doesn't work
 for every machine. A furnace, for example, needs the Advanced Crafting Card.
 
-> **Tip:** If a card isn't working, open its settings to see why. To clear the settings, sneak and
-> use the card in your hand.
+> **Tip:** If a card isn't working, open its settings in the node to see why.
+
+You can also set the card up in your hand: right-click with it. The list then comes from the network
+your <ItemLink id="portable_inventory_terminal" /> is linked to, or else from the closest one.
+
+To clear the settings, put the card in a crafting grid, or sneak and right-click with it. The
+<ItemLink id="card_programmer" /> copies them to other cards of the same kind.
 
 <Recipe id="advanced_nodes:crafting_card" />
 

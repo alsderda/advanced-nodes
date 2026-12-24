@@ -97,6 +97,7 @@ object SmokeScenarios {
             scenario("advanced terminal") { TerminalChecks.run(level, base.offset(0, 0, 28)) }
             scenario("ordering a new recipe") { TerminalChecks.orderNewRecipe(server, level, base.offset(0, 0, 96)) }
             scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }
+            scenario("cards as items") { CardItemChecks.run(level) }
             scenario("transfer card") { TransferChecks.run(server, level, base.offset(0, 0, 48)) }
             scenario("transfer card fluids") { FluidChecks.run(server, level, base.offset(0, 0, 120)) }
             scenario("crafting with fluids") { FluidCraftChecks.run(server, level, base.offset(0, 0, 136)) }

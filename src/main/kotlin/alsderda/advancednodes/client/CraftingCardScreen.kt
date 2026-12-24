@@ -29,7 +29,7 @@ import net.minecraft.world.entity.player.Inventory
  * card can switch the list to recipe tags, and has a side of the block to pick for each direction and the Parallel toggle.
  */
 class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Component) :
-    AnScreen<CraftingCardMenu>(menu, inventory, title, WIDTH, if (menu.data.advanced) LIST_Y + ADVANCED_H + LIST_H + STATUS_H else LIST_Y + LIST_H + STATUS_H) {
+    CardScreen<CraftingCardMenu>(menu, inventory, title, WIDTH, if (menu.data.advanced) LIST_Y + ADVANCED_H + LIST_H + STATUS_H else LIST_Y + LIST_H + STATUS_H, menu.data.name) {
 
     companion object {
         private const val WIDTH = 196
@@ -130,12 +130,15 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
             if (settings.tagMode) drawTag(graphics, i, y, i == hovered) else drawRecipe(graphics, i, y, i == hovered, mouseX)
         }
         if (list.rows == 0) {
-            val text = when {
-                search.isNotBlank() -> tr("no_matches")
-                settings.tagMode -> tr("crafting_card.no_tags")
-                else -> tr("crafting_card.no_sets")
+            val lines = when {
+                !menu.data.network -> trLines("crafting_card.no_network_near")
+                search.isNotBlank() -> trLines("no_matches")
+                settings.tagMode -> trLines("crafting_card.no_tags")
+                else -> trLines("crafting_card.no_sets")
             }
-            graphics.drawString(font, text, list.x + (list.w - font.width(text)) / 2, list.y + list.h / 2 - 4, LABEL_GRAY)
+            lines.forEachIndexed { i, line ->
+                graphics.drawString(font, line, list.x + (list.w - font.width(line)) / 2, list.y + (list.h - lines.size * 11) / 2 + 1 + i * 11, LABEL_GRAY)
+            }
         }
         list.drawBar(graphics, mouseX, mouseY)
         val problem = menu.data.problem
@@ -169,8 +172,8 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         check(graphics, y, row.name in settings.recipes)
         val x = list.x + 3 + CHECK + 3
         if (row.recipe == null) {
-            graphics.drawString(font, tr("crafting_card.missing"), x, y + 6, PROBLEM)
-            if (hovered) tooltip(trLines("crafting_card.missing.tip"))
+            graphics.drawString(font, tr(if (menu.data.inHand) "crafting_card.elsewhere" else "crafting_card.missing"), x, y + 6, if (menu.data.inHand) LABEL_GRAY else PROBLEM)
+            if (hovered) tooltip(trLines(if (menu.data.inHand) "crafting_card.elsewhere.tip" else "crafting_card.missing.tip"))
             shade(graphics, y, false, hovered)
             return
         }

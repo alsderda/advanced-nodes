@@ -11,6 +11,8 @@
 		"BroadcastAntennaBlockEntityMixin",
 		"BroadcastAntennaBlockMixin",
 		"CardMenuHandMixin",
+		"CardProgrammerMenuMixin",
+		"CardProgrammerSlotMixin",
 		"CpuOpExecutorMixin",
 		"CpuSelectionMixin",
 		"CraftPlanCompanionMixin",
@@ -41,10 +43,11 @@
 		"SchedulerImplAccessor",
 		"StepSlotAccessor",
 		"StorageMeterBlockEntityMixin",
-		"StorageMeterBlockMixin"
+		"StorageMeterBlockMixin",
+		"WipeConfigRecipeMixin"
 	],
 	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "StockManagerScreenMixin", "InventoryRepoMixin",
-    "ItemAtlasMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
+    "ItemAtlasMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "CardPreviewAccessor", "DiagnosticScreenAccessor", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	},

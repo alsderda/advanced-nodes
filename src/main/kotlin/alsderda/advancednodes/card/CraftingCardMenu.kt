@@ -2,7 +2,9 @@ package alsderda.advancednodes.card
 
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import alsderda.advancednodes.screen.PlayerNetwork
 import alsderda.advancednodes.tag.RecipeTags
+import damien.nodeworks.network.SetCardNamePayload
 import damien.nodeworks.screen.MultiProcessingHandlerOpenData
 import damien.nodeworks.screen.ProcessingHandlerOpenData
 import net.minecraft.network.FriendlyByteBuf
@@ -22,6 +24,11 @@ data class CraftingCardOpenData(
     val recipes: List<Recipe>,
     val tags: List<AdvancedHandlerOpenData.TagEntry>,
     val problem: Problem?,
+    val name: String = "",
+    /** The card is in the hand, so [recipes] are only what [PlayerNetwork] found. */
+    val inHand: Boolean = false,
+    /** Whether there is a network to list recipes of. Always for a card in a node. */
+    val network: Boolean = true,
 ) {
     /** A Processing Set on the network, who else handles it, and its tag. */
     data class Recipe(val set: ProcessingHandlerOpenData.AvailableSet, val claimedBy: String, val tag: String)
@@ -42,6 +49,9 @@ data class CraftingCardOpenData(
                 }
                 AdvancedHandlerOpenData.encodeTags(buf, d.tags)
                 Problem.writeOptional(buf as RegistryFriendlyByteBuf, d.problem)
+                buf.writeUtf(d.name.take(SetCardNamePayload.MAX_NAME_LENGTH), SetCardNamePayload.MAX_NAME_LENGTH)
+                buf.writeBoolean(d.inHand)
+                buf.writeBoolean(d.network)
             },
             { buf ->
                 CraftingCardOpenData(
@@ -50,6 +60,7 @@ data class CraftingCardOpenData(
                         Recipe(ProcessingHandlerOpenData.decodeSet(buf), buf.readUtf(MAX_CLAIM), buf.readUtf(RecipeTags.MAX_LENGTH))
                     },
                     AdvancedHandlerOpenData.decodeTags(buf), Problem.readOptional(buf as RegistryFriendlyByteBuf),
+                    buf.readUtf(SetCardNamePayload.MAX_NAME_LENGTH), buf.readBoolean(), buf.readBoolean(),
                 )
             },
         )

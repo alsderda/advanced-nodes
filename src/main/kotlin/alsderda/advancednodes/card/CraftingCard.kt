@@ -1,28 +1,33 @@
 package alsderda.advancednodes.card
 
+import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.NetworkTags
+import alsderda.advancednodes.handler.TagHandler
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.registry.AnMenus
+import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import alsderda.advancednodes.screen.PlayerNetwork
 import alsderda.advancednodes.text
+import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
+import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.screen.ProcessingHandlerOpenData
 import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import net.minecraft.ChatFormatting
+import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.InteractionResult
-import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.TooltipDisplay
-import net.minecraft.world.level.Level
 import java.util.function.Consumer
 
 /**
@@ -36,20 +41,48 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
 
     override fun createRuntime(node: AdvancedNodeBlockEntity, side: Direction, slot: Int): CardRuntime = CraftingCardRuntime(node, side, slot, advanced)
 
+    override val settings get() = CraftingCardSettings.COMPONENT
+
     override fun openInNode(player: ServerPlayer, session: NodeCardEdit.Session) {
         val runtime = session.node()?.runtime(session.side, session.slot) as? CraftingCardRuntime ?: return
-        val data = openData(session.level, runtime, session.working)
-        PlatformServices.menu.openExtendedMenu(
-            player, session.working.item.getName(session.working), data, CraftingCardOpenData.STREAM_CODEC,
-            { id, inv, _ -> CraftingCardMenu(AnMenus.CRAFTING_CARD, id, inv, InteractionHand.MAIN_HAND, data) },
-        )
+        open(player, InteractionHand.MAIN_HAND, session.working, openData(session.level, runtime, session.working))
     }
 
+    override fun openInHand(player: ServerPlayer, hand: InteractionHand) {
+        val stack = player.getItemInHand(hand)
+        open(player, hand, stack, openData(player, stack))
+    }
+
+    private fun open(player: ServerPlayer, hand: InteractionHand, stack: ItemStack, data: CraftingCardOpenData) = PlatformServices.menu.openExtendedMenu(
+        player, stack.item.getName(stack), data, CraftingCardOpenData.STREAM_CODEC,
+        { id, inv, _ -> CraftingCardMenu(AnMenus.CRAFTING_CARD, id, inv, hand, data) },
+    )
+
+    /** For a card in a node, with the recipes of the node's network. */
     internal fun openData(level: ServerLevel, runtime: CraftingCardRuntime, stack: ItemStack): CraftingCardOpenData {
-        val settings = CraftingCardSettings.of(stack)
         val handler = runtime.handler
         val snapshot = handler.network()
-            ?: return CraftingCardOpenData(settings, advanced, emptyList(), emptyList(), runtime.problem())
+            ?: return CraftingCardOpenData(CraftingCardSettings.of(stack), advanced, emptyList(), emptyList(), runtime.problem(), cardName(stack))
+        return listing(level, snapshot, handler, handler, stack, runtime.problem(), inHand = false)
+    }
+
+    /** For a card in the hand, which is on no network itself, see [PlayerNetwork]. */
+    internal fun openData(player: ServerPlayer, stack: ItemStack): CraftingCardOpenData {
+        val settings = CraftingCardSettings.of(stack)
+        val (level, snapshot) = PlayerNetwork.find(player) ?: return CraftingCardOpenData(
+            settings, advanced, emptyList(), if (settings.tag.isEmpty()) emptyList() else listOf(AdvancedHandlerOpenData.TagEntry(settings.tag, 0, emptyList(), "")),
+            null, cardName(stack), inHand = true, network = false,
+        )
+        // Nodeworks only asks a Handler for its position, to leave out what it has itself.
+        val nobody = ProcessingHandlerBlockEntity(BlockPos.ZERO.atY(Int.MIN_VALUE), ModBlocks.PROCESSING_HANDLER.defaultBlockState())
+        return listing(level, snapshot, nobody, null, stack, null, inHand = true)
+    }
+
+    private fun listing(
+        level: ServerLevel, snapshot: NetworkSnapshot, handler: ProcessingHandlerBlockEntity, tags: TagHandler?,
+        stack: ItemStack, problem: Problem?, inHand: Boolean,
+    ): CraftingCardOpenData {
+        val settings = CraftingCardSettings.of(stack)
         val tagByName = NetworkTags.tagByName(level, snapshot)
         // The packet holds a limited number, the chosen ones must be among them.
         val recipes = snapshot.processingApis.filter(NetworkTags::isLocal).flatMap { it.apis }.distinctBy { it.name }
@@ -60,21 +93,8 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
                     ProcessingHandlerServerLogic.claimedBy(level, handler, api.name, snapshot).orEmpty(), tagByName[api.name].orEmpty(),
                 )
             }
-        val tags = if (advanced) AdvancedHandlerServerLogic.tagEntries(handler, settings.tag, tagByName, snapshot) else emptyList()
-        return CraftingCardOpenData(settings, advanced, recipes, tags, runtime.problem())
-    }
-
-    override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
-        if (level.isClientSide) return InteractionResult.SUCCESS
-        val stack = player.getItemInHand(hand)
-        if (player.isShiftKeyDown && stack.get(CraftingCardSettings.COMPONENT) != null) {
-            stack.remove(CraftingCardSettings.COMPONENT)
-            (player as ServerPlayer).sendSystemMessage(Component.translatable("message.nodeworks.card_reset"), true)
-        } else {
-            // Its settings are recipes of a network, which it has only once it is in a node.
-            (player as ServerPlayer).sendSystemMessage(Component.translatable("message.advanced_nodes.crafting_card_in_node"), true)
-        }
-        return InteractionResult.CONSUME
+        val entries = if (advanced) AdvancedHandlerServerLogic.tagEntries(tags, settings.tag, tagByName, snapshot) else emptyList()
+        return CraftingCardOpenData(settings, advanced, recipes, entries, problem, cardName(stack), inHand)
     }
 
     override fun appendHoverText(stack: ItemStack, context: TooltipContext, display: TooltipDisplay, tooltip: Consumer<Component>, flag: TooltipFlag) {

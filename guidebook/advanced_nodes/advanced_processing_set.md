@@ -37,7 +37,8 @@ reached right now. You can still type a tag yourself.
 ### Removing a tag
 
 - **Only the tag**: right-click the **Tag** field.
-- **The tag and the recipe**: sneak and use the Set. This clears the whole stack in your hand.
+- **The tag and the recipe**: put the Set in a crafting grid. Or sneak and right-click with it, which
+  clears the whole stack in your hand.
 - **Turn it back into a normal Set**: craft it with paper. The recipe stays.
 
 ## Recipe
