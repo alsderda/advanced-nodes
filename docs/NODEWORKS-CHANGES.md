@@ -42,6 +42,8 @@ The number after each line is the patch that makes the change.
 - You can order up to a million items at once from a terminal. ([0086](../nodeworks-patches/patches/0086-Order-up-to-a-million-at-once-from-a-terminal.patch))
 - The window for ordering a craft has buttons that set the amount to 1, 16, 64 or 1000, or multiply it by 2, 5,
   10 or 100. ([0092](../nodeworks-patches/patches/0092-Set-or-multiply-the-count-of-an-order-with-a-button.patch))
+- When a craft you ordered can't start, the window for ordering shows why under the item it was for, also when the
+  next one from JEI is already open. ([0102](../nodeworks-patches/patches/0102-Show-why-a-craft-failed-under-the-item-it-was-for.patch))
 - While you hold Shift, items in a terminal stay in their place. ([0088](../nodeworks-patches/patches/0088-Keep-items-in-their-place-in-a-terminal-while-Shift-is-held.patch))
 
 ## Autocrafting

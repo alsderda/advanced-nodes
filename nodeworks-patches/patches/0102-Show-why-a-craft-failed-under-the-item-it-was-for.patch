@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 21:41:52 +0100
+Subject: [PATCH] Show why a craft failed under the item it was for
+
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index 751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6..3958730aab4025c6483ed7dbb59ec324beb9225c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -287,17 +287,23 @@ class InventoryTerminalScreen(
+     }
+ 
+     /** Called by the client packet handler when the server rejects a craft request.
+-     *  Re-opens the dialog if it has already been auto-closed. */
++     *  Re-opens the dialog of that request if it has already closed, one that opened since then
++     *  comes back after it. */
+     fun setCraftError(message: String) {
+-        craftError = message
+         craftCloseAfterMs = 0  // cancel any pending auto-close
+-        if (craftDialogueItemId == null && lastAttemptItemId != null) {
+-            craftDialogueItemId = lastAttemptItemId
++        val attempt = lastAttemptItemId
++        if (attempt != null && (craftDialogueItemId != attempt || craftDialogueComponentsPatch != lastAttemptComponentsPatch)) {
++            craftDialogueItemId?.let {
++                pendingCraftRequests.addFirst(CraftRequest(it, craftDialogueItemName, craftDialogueComponentsPatch, craftDialogueField?.number ?: 1))
++            }
++            craftDialogueItemId = attempt
+             craftDialogueItemName = lastAttemptItemName
+             craftDialogueComponentsPatch = lastAttemptComponentsPatch
+             craftDialogueField?.value = lastAttemptCount.toString()
+             craftDialogueField?.visible = true
++            craftDialogueField?.isFocused = true
+         }
++        craftError = message
+     }
+ 
+     // Slot drag state (works across crafting grid and player inventory).
