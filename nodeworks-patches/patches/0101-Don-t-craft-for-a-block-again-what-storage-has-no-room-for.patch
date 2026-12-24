@@ -1,0 +1,168 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 21:26:37 +0100
+Subject: [PATCH] Don't craft for a block again what storage has no room for
+
+A Storage Meter or Craft Requester whose craft didn't fit into network storage ordered the next one a
+second later, and all of it ended up on the floor until the ingredients ran out. The same happened
+when no Storage Card let the item in. After a craft without room, the next one waits until there is.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
+index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..ce63fa577b1a37577df5b32bd760147085112223 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
+@@ -49,6 +49,9 @@ object BlockCraftSubmitter {
+         data class Failed(val reason: String) : Result() {
+             /** Only ingredients are missing. Finding that out cost no look at storage, so it can be tried again soon. */
+             val isMissingIngredients: Boolean get() = CraftingHelper.isMissingIngredients(reason)
++
++            /** Storage has no room for the result. That can be over any moment too. */
++            val isWaitingForRoom: Boolean get() = reason.startsWith(WAITING_FOR_ROOM)
+         }
+     }
+ 
+@@ -120,9 +123,13 @@ object BlockCraftSubmitter {
+         if (!snapshot.hasController) return Result.NoNetwork
+         if (snapshot.cpus.isEmpty()) return Result.NoCpu
+ 
++        val order = Order(net.minecraft.core.GlobalPos.of(level.dimension(), pos), identifier, componentsPatch, outputChannel)
++        val room = room(level, snapshot, order, count)
++        if (room.fits <= 0) return Result.Failed(room.problem)
++
+         val result = CraftingHelper.craft(
+             identifier = identifier,
+-            count = count,
++            count = minOf(count, room.fits),
+             level = level,
+             snapshot = snapshot,
+             componentsPatch = componentsPatch,
+@@ -130,7 +137,7 @@ object BlockCraftSubmitter {
+             requesterPos = pos,
+             cache = NetworkInventoryCache.getOrCreate(level, pos),
+             automatic = true,
+-            confirmCount = confirm,
++            confirmCount = confirm?.let { { minOf(it(), room.fits) } },
+         )
+         if (result == null) {
+             val reason = CraftingHelper.lastFailReason ?: return if (confirm != null) Result.NotNeeded else Result.Failed("Craft submission failed")
+@@ -139,6 +146,77 @@ object BlockCraftSubmitter {
+         // Defensive, every craft() success returns a pending job today, the
+         // nullable type is API-level slack.
+         val pending = result.pendingJob ?: return Result.Failed("Submission returned no job handle")
++        lastCrafts[order] = LastCraft(pending, room.forAll, overflowed = lastCrafts[order]?.overflowed == true)
+         return Result.Submitted(pending, result.cpu?.blockPos)
+     }
++
++    // --- Room for the result ---
++
++    private data class Order(val from: net.minecraft.core.GlobalPos, val identifier: String, val data: DataComponentPatch, val channel: ChannelFilter)
++
++    /** The last craft of an order. [hadRoom] when storage had room for all of it as it began. */
++    private class LastCraft(val pending: CraftingHelper.PendingHandlerJob, val hadRoom: Boolean, var overflowed: Boolean)
++
++    private val lastCrafts = HashMap<Order, LastCraft>()
++
++    fun clearAll() = lastCrafts.clear()
++
++    /** Whether some of what [order] made last ended up on the floor, and storage wasn't seen to
++     *  have room for all of it since. */
++    private fun overflowed(order: Order): Boolean {
++        val last = lastCrafts[order] ?: return false
++        if (last.pending.isComplete) {
++            if (last.pending.failReason?.contains(CraftingHelper.STORAGE_FULL) == true) last.overflowed = true
++            else if (!last.overflowed || (last.pending.success && last.hadRoom)) {
++                lastCrafts.remove(order)
++                return false
++            }
++        }
++        return last.overflowed
++    }
++
++    /** How many of what is ordered are worth making. [problem] says why there are none, [forAll] that
++     *  storage has room for everything ordered. */
++    private class Room(val fits: Int, val problem: String = "", val forAll: Boolean = false)
++
++    private fun room(level: ServerLevel, snapshot: NetworkSnapshot, order: Order, count: Int): Room {
++        damien.nodeworks.resource.ResourceTypes.of(order.identifier)?.let { return room(level, snapshot, it, order, count) }
++        val item = net.minecraft.resources.Identifier.tryParse(order.identifier)?.let { BuiltInRegistries.ITEM.getValue(it) } ?: return Room(count)
++        val cache = NetworkInventoryCache.getOrCreate(level, order.from.pos())
++        val batch = CraftTreeBuilder.batchOf(order.identifier, order.data, level, snapshot, cache)
++        // Rules can't be asked about an item whose data nobody knows yet.
++        if (batch?.anyData == true) return Room(count)
++        val made = batch?.made ?: ItemStack(item).also { it.applyComponents(order.data) }
++        val overflowed = overflowed(order)
++        // Whole batches are made, whatever was ordered.
++        val perBatch = made.count.coerceAtLeast(1)
++        val all = (count.toLong() + perBatch - 1) / perBatch * perBatch
++        val wanted = made.copyWithCount(if (overflowed) all.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else 1)
++        val room = NetworkStorageHelper.roomFor(level, snapshot, wanted, order.channel)
++            ?: return Room(0, noStorageFor(made.hoverName.string, order.channel))
++        // A craft can free the slots it needs by using up ingredients, so only after one didn't.
++        if (!overflowed) return Room(count)
++        if (room >= all) return Room(count, forAll = true)
++        return Room((room / perBatch * perBatch).toInt(), "$WAITING_FOR_ROOM for $perBatch × ${made.hoverName.string}.")
++    }
++
++    /** What finds no room stays in the CPU, where it takes up the space of the next crafts. */
++    private fun room(level: ServerLevel, snapshot: NetworkSnapshot, resource: Resource, order: Order, amount: Int): Room {
++        val channel = order.channel
++        val takers = NetworkStorageHelper.getStorageCards(snapshot).any { card ->
++            channel.matches(card.channel) && (card.capability as? damien.nodeworks.card.StorageSideCapability)?.accepts(resource) != false &&
++                NetworkStorageHelper.open(level, card, resource.type) != null
++        }
++        if (!takers) return Room(0, noStorageFor(resource.name.string, channel))
++        if (!overflowed(order)) return Room(amount)
++        val held = cpusOf(level, snapshot).filter { !it.isCrafting && it.scheduler.isIdle }.sumOf { it.getBufferCount(resource.key) }
++        val room = NetworkStorageHelper.roomFor(level, snapshot, resource, amount + held, channel) - held
++        return Room(room.coerceIn(0L, amount.toLong()).toInt(), "$WAITING_FOR_ROOM for ${resource.name.string}.", room >= amount)
++    }
++
++    private fun noStorageFor(name: String, channel: ChannelFilter): String =
++        if (channel is ChannelFilter.Color) "No Storage Card on channel ${channel.color.serializedName} takes $name."
++        else "No Storage Card takes $name."
++
++    private const val WAITING_FOR_ROOM = "Network storage has no room"
+ }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index b0a429e982111b44dca5ad3f09b282558c612c9e..b60af9098e54998b6d61b5fbd3bfe0dd18db4cc1 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -407,6 +407,26 @@ object NetworkStorageHelper {
+         return room
+     }
+ 
++    /** How many of [stack], up to its count, the Storage Cards on [channel] would take now. Null when
++     *  none of them has an inventory it may go into. */
++    fun roomFor(
++        level: ServerLevel,
++        snapshot: NetworkSnapshot,
++        stack: net.minecraft.world.item.ItemStack,
++        channel: ChannelFilter = ChannelFilter.All,
++    ): Long? {
++        val room = HashMap<Any, Long>()
++        for (card in getStorageCards(snapshot)) {
++            if (!channel.matches(card.channel)) continue
++            if ((card.capability as? StorageSideCapability)?.acceptsItem(stack, level.registryAccess()) == false) continue
++            val storage = getStorage(level, card) ?: continue
++            // Several cards can be on one inventory, each on a side of its own.
++            room.merge(inventoryOf(level, card, storage), PlatformServices.storage.simulateInsertStack(storage, stack.copy()), ::maxOf)
++            if (room.values.sum() >= stack.count) break
++        }
++        return if (room.isEmpty()) null else room.values.sum()
++    }
++
+     /** Takes up to [amount] of [resource] out of the network. Returns how much came out. */
+     fun extractResource(level: ServerLevel, snapshot: NetworkSnapshot, resource: Resource, amount: Long): Long {
+         var remaining = amount
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+index 7d8b6c6c4450be68d96d725d54088149efe19d7c..488864331103f35340e79924ac51871669bdcd7c 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+@@ -1301,6 +1301,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+         damien.nodeworks.script.cpu.HandlerReservations.reset()
+         damien.nodeworks.script.CraftingHelper.clearActiveSerialJobs()
+         damien.nodeworks.script.NetworkInventoryCache.clearAll()
++        damien.nodeworks.script.BlockCraftSubmitter.clearAll()
+         // Drop cached SavedData handles, a restart in the same JVM (integrated server quit+rejoin)
+         // must re-resolve them against the freshly loaded level.dataStorage.
+         damien.nodeworks.network.NodeConnectionHelper.clearServerCaches()

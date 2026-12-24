@@ -106,6 +106,7 @@ object SmokeScenarios {
             scenario("crafting with fluids") { FluidCraftChecks.run(server, level, base.offset(0, 0, 136)) }
             scenario("storage meter") { MeterChecks.run(server, level, base.offset(0, 0, 128)) }
             scenario("crafting card") { CraftingCardChecks.run(server, level, base.offset(0, 0, 56)) }
+            scenario("full storage") { FullStorageChecks.run(server, level, base.offset(0, 0, 168)) }
             scenario("stock manager") { StockChecks.run(server, level, base.offset(0, 0, 64)) }
             scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }
             if (AntennaLinks.available) scenario("ME network as storage") { Ae2StorageChecks.run(server, level, base.offset(0, 0, 112)) }
