@@ -5,7 +5,7 @@ navigation:
   title: Advanced Processing Set
 categories:
   - advanced_nodes_autocrafting
-description: a Processing Set with a recipe tag
+description: a Processing Set with a recipe label
 item_ids:
 - advanced_nodes:advanced_processing_set
 ---
@@ -14,30 +14,30 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_processing_set" scale="2" />
 
-A <ItemLink id="processing_set" /> you can put a tag on. An
+A <ItemLink id="processing_set" /> you can put a label on. An
 [Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md) can then take every
-recipe with that tag.
+recipe with that label.
 
 You edit the recipe the same way as on a normal [Processing Set](../items-blocks/recipe_sets.md#processing-set).
 
-## Recipe tags
+## Recipe labels
 
 1. Right-click the Set to open it.
-2. Type a name such as `smelting` in the **Tag** field, or pick a suggestion.
+2. Type a name such as `smelting` in the **Label** field, or pick a suggestion.
 3. Press **+**.
 4. Put the Set in [Advanced Processing Storage](./advanced_processing_storage.md). Normal
-   Processing Storage ignores tags.
+   Processing Storage ignores labels.
 
-Tags can contain letters, numbers, `_` and `-`, and are always saved in lowercase.
+Labels can contain letters, numbers, `_` and `-`, and are always saved in lowercase.
 
 The suggestions come from the Sets you carry and from the network your
 <ItemLink id="portable_inventory_terminal" /> is linked to. If you see a **?**, that network can't be
-reached right now. You can still type a tag yourself.
+reached right now. You can still type a label yourself.
 
-### Removing a tag
+### Removing a label
 
-- **Only the tag**: right-click the **Tag** field.
-- **The tag and the recipe**: put the Set in a crafting grid. Or sneak and right-click with it, which
+- **Only the label**: right-click the **Label** field.
+- **The label and the recipe**: put the Set in a crafting grid. Or sneak and right-click with it, which
   clears the whole stack in your hand.
 - **Turn it back into a normal Set**: craft it with paper. The recipe stays.
 

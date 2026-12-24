@@ -34,13 +34,13 @@ starts with **Advanced Nodes**.
 
 ## Example: one set of furnaces for all smelting
 
-1. Give each smelting recipe the tag `smelting`, using
+1. Give each smelting recipe the label `smelting`, using
    [Advanced Processing Sets](./advanced_processing_set.md).
 2. Put the Sets in [Advanced Processing Storage](./advanced_processing_storage.md).
 3. Open your [Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md), switch to
-   **Tags** and pick `smelting`.
+   **Labels** and pick `smelting`.
 
-When you add another recipe with that tag, the furnaces can use it right away. With an
+When you add another recipe with that label, the furnaces can use it right away. With an
 [Advanced Terminal](./advanced_terminal.md) you can do steps 1 and 2 on one screen.
 
 ## Calculations

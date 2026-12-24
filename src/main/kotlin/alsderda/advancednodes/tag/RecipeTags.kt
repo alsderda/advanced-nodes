@@ -1,9 +1,9 @@
 package alsderda.advancednodes.tag
 
 /**
- * Rules for a Processing Set's recipe tag: the one player-chosen word on an Advanced Processing Set, such as
- * `smelting`, that an Advanced Multi-Processing Handler in Tags mode handles every set by. Free
- * of Minecraft so it can be tested.
+ * Rules for a Processing Set's recipe tag, which players know as its label: the one word they
+ * choose on an Advanced Processing Set, such as `smelting`, that an Advanced Multi-Processing
+ * Handler in Labels mode handles every set by. Free of Minecraft so it can be tested.
  *
  * A tag is stored the way [normalize] leaves it, so "Smelting " and "smelting" are
  * the same tag and a handler never misses a set over spelling.

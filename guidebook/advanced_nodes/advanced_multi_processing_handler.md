@@ -5,7 +5,7 @@ navigation:
   title: Advanced Multi-Processing Handler
 categories:
   - advanced_nodes_autocrafting
-description: selects recipes by tag and lets you choose how to distribute batches between machines
+description: selects recipes by label and lets you choose how to distribute batches between machines
 item_ids:
 - advanced_nodes:advanced_multi_processing_handler
 ---
@@ -14,7 +14,7 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_multi_processing_handler" scale="4" p:facing="south" />
 
-A <ItemLink id="multi_processing_handler" /> that can also select recipes by tag. It has extra
+A <ItemLink id="multi_processing_handler" /> that can also select recipes by label. It has extra
 settings for how batches are distributed and how many recipes run in parallel.
 
 ## Choosing recipes
@@ -22,20 +22,20 @@ settings for how batches are distributed and how many recipes run in parallel.
 The button beside the search box switches between two modes:
 
 - **Recipes**: tick each recipe yourself, like on the normal Handler.
-- **Tags**: pick a [recipe tag](./advanced_processing_set.md#recipe-tags), and the Handler takes
+- **Labels**: pick a [recipe label](./advanced_processing_set.md#recipe-labels), and the Handler takes
   every recipe that has it.
 
 The Handler remembers your choice in both modes, but only the mode you're in is used.
 
-## Tags mode
+## Labels mode
 
-The Handler takes every recipe with the selected tag, including ones you add later. With the tag
+The Handler takes every recipe with the selected label, including ones you add later. With the label
 `smelting` on all your smelting recipes, one Handler can run all of them.
 
 The recipes have to be in [Advanced Processing Storage](./advanced_processing_storage.md). Each
-Handler can use one tag. To change it, click the selected tag.
+Handler can use one label. To change it, click the selected label.
 
-> **Why is a tag or recipe missing?** Something else on the network already handles it, such as
+> **Why is a label or recipe missing?** Something else on the network already handles it, such as
 > another Handler, a Crafting Card or a script. Untick it there first.
 
 ## Distributed

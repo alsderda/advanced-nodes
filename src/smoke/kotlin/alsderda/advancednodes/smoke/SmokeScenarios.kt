@@ -387,7 +387,7 @@ object SmokeScenarios {
         check("Nodeworks asks the handler and it runs the tagged sets", handler.entity.handles(ironId) && !handler.entity.handles(copperId) && handler.entity.boundSetNames().isEmpty())
         check("handlersOnNetwork lists tag claims", BlockHandlerRegistry.handlersOnNetwork(net)[ironId] == handlerPos)
         val claim = ProcessingHandlerServerLogic.claimedBy(level, named, ironId, NetworkDiscovery.discoverNetwork(level, namedPos.relative(named.backFace)))
-        check("claim label names the tag", claim == "a handler at ${handlerPos.x}, ${handlerPos.y}, ${handlerPos.z} (tag smelting)") { claim }
+        check("claim label names the tag", claim == "a handler at ${handlerPos.x}, ${handlerPos.y}, ${handlerPos.z} (label smelting)") { claim }
 
         fun tagCopper(tag: String) {
             storage.setItem(2, copper.copy().also { AdvancedProcessingSet.setRecipeTag(it, tag) })
@@ -397,13 +397,13 @@ object SmokeScenarios {
         tagCopper(longTag)
         handler.setBoundTag(longTag)
         val longClaim = ProcessingHandlerServerLogic.claimedBy(level, named, copperId, NetworkDiscovery.discoverNetwork(level, namedPos.relative(named.backFace)))
-        check("a long tag's claim label fits Nodeworks' packets", longClaim != null && "(tag aaa" in longClaim && longClaim.length <= MultiProcessingHandlerOpenData.MAX_CLAIM) { longClaim }
+        check("a long tag's claim label fits Nodeworks' packets", longClaim != null && "(label aaa" in longClaim && longClaim.length <= MultiProcessingHandlerOpenData.MAX_CLAIM) { longClaim }
         tagCopper("blasting")
         handler.setBoundTag("smelting")
 
         val diagnosticNames = alsderda.advancednodes.AnHooks.diagnosticNames(handler.entity, handler.entity.boundSetNames())
         val diagnosticLine = alsderda.advancednodes.AnHooks.diagnosticDetail("Not bound")
-        check("Diagnostic Tool lists the tag's sets and names the tag", diagnosticNames.toSet() == setOf(ironId, goldId) && diagnosticLine == "Tag: smelting (2 sets)") { "$diagnosticNames $diagnosticLine" }
+        check("Diagnostic Tool lists the tag's sets and names the tag", diagnosticNames.toSet() == setOf(ironId, goldId) && diagnosticLine == "Label: smelting (2 sets)") { "$diagnosticNames $diagnosticLine" }
         check("Diagnostic Tool leaves other lines alone", alsderda.advancednodes.AnHooks.diagnosticDetail("Recipes: 3") == "Recipes: 3")
 
         // Duplicate claims: a second Advanced Handler can't own the same tag.
