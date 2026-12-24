@@ -2,6 +2,12 @@ name: PR
 
 on:
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'guidebook/README.md'
 
 permissions:
   contents: read

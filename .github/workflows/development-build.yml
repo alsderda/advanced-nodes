@@ -3,6 +3,12 @@ name: Development build
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'guidebook/README.md'
 
 permissions:
   contents: write

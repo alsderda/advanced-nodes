@@ -24,7 +24,8 @@ finds missing ones. Another checks that Nodeworks still has the texts the add-on
 
 ## PR checks and development builds
 
-Every PR runs all of the checks above on GitHub ([pr.yml](../.github/workflows/pr.yml)). The jar of its
+[PR checks](../.github/workflows/pr.yml) skip changes confined to docs, README files and agent instructions.
+Changes to the in-game guide still run all checks. The jar of the PR’s
 newest commit is under **Artifacts** on the run's page, named `advanced-nodes-PR#<PR>-#<number of commits>.jar`.
 GitHub only lets you download it when you're signed in.
 

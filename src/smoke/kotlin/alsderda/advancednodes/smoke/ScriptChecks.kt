@@ -20,6 +20,7 @@ import damien.nodeworks.script.BufferSource
 import damien.nodeworks.script.CardHandle
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.ItemsHandle
+import damien.nodeworks.script.NetworkRateLimits
 import damien.nodeworks.script.ProcessingJob
 import damien.nodeworks.script.ResumeScheduler
 import damien.nodeworks.script.ScriptEngine
@@ -70,6 +71,8 @@ internal object ScriptChecks {
 
     /** What the script prints. */
     private fun script(net: LiveNetwork, text: String): List<String> {
+        // Independent cases run in one server tick and would share its item-moving time limit.
+        NetworkRateLimits.clearAll()
         val out = ArrayList<String>()
         val engine = ScriptEngine(net.level, net.nodePos, net.nodePos) { message, _ -> out += message }
         engine.start(mapOf("main" to text))
