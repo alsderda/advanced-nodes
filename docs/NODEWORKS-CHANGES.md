@@ -136,6 +136,8 @@ The number after each line is the patch that makes the change.
   some. ([0094](../nodeworks-patches/patches/0094-Move-what-a-script-found-from-everywhere-it-is-stored.patch))
 - Stockers can keep fluids in stock. ([0093](../nodeworks-patches/patches/0093-Keep-a-fluid-in-stock-with-a-stocker.patch))
 - A stocker doesn't craft a fluid its target has no room for. ([0096](../nodeworks-patches/patches/0096-Don-t-craft-a-fluid-the-target-has-no-room-for.patch))
+- A stocker first uses up the items it crafted that didn't fit into its target. After a craft
+  that network storage had no room for, it waits until there is. ([0098](../nodeworks-patches/patches/0098-Don-t-craft-again-what-a-stocker-s-target-takes-no-more-of.patch))
 - `network:shapeless` takes tags as ingredients. ([0095](../nodeworks-patches/patches/0095-Let-network-shapeless-take-any-item-of-a-tag.patch))
 - Presets take turns instead of all running on the same tick. ([0014](../nodeworks-patches/patches/0014-Stagger-presets-and-keep-the-scheduler-fair.patch))
 - A stocker that has waited a minute for a free CPU says so, once. ([0018](../nodeworks-patches/patches/0018-Say-once-when-a-stocker-has-waited-a-minute-for-a-CPU.patch))
