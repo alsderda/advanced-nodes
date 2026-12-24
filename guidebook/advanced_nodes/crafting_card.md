@@ -56,9 +56,9 @@ Works like the Crafting Card, with more options.
 **Different sides.** Choose where ingredients go in with **Insert** and where results come out
 with **Extract**. For a furnace on top of the node, set Insert to **Up** and leave Extract as it is.
 
-**Recipes by tag.** Switch to **By tag** and pick a
-[recipe tag](./advanced_processing_set.md#recipe-tags). The card then handles every recipe with that
-tag, including ones you add later. Tags another card or Handler uses aren't listed. It skips recipes that were picked by name somewhere else.
+**Recipes by label.** Switch to **By label** and pick a
+[recipe label](./advanced_processing_set.md#recipe-labels). The card then handles every recipe with that
+label, including ones you add later. Labels another card or Handler uses aren't listed. It skips recipes that were picked by name somewhere else.
 
 The Card Programmer can also copy its settings to a plain Crafting Card. That only takes the recipes
 picked by name, and a red message tells you what was left out.

@@ -173,7 +173,7 @@ internal object TransferChecks {
         check("an advanced one takes those of a plain one", CraftingCardSettings.of(put(crafting(AnItems.CRAFTING_CARD, plain), crafting(AnItems.ADVANCED_CRAFTING_CARD, advanced))) == plain)
         fun dropped(from: CraftingCardSettings, to: Item) = AddonCard.copySettings(crafting(AnItems.ADVANCED_CRAFTING_CARD, from), ItemStack(to), false)?.string
         val told = listOf(dropped(advanced, AnItems.CRAFTING_CARD), dropped(CraftingCardSettings(extractFace = RelDir.UP), AnItems.CRAFTING_CARD), dropped(plain, AnItems.CRAFTING_CARD), dropped(advanced, AnItems.ADVANCED_CRAFTING_CARD))
-        check("the player is told what was left out", told == listOf("Not copied to the Crafting Card: sides, recipe tag, Parallel", "Not copied to the Crafting Card: sides", null, null)) { told }
+        check("the player is told what was left out", told == listOf("Not copied to the Crafting Card: sides, recipe label, Parallel", "Not copied to the Crafting Card: sides", null, null)) { told }
         player.inventory.clearContent()
     }
 

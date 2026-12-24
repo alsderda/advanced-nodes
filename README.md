@@ -15,7 +15,7 @@ fluid from a terminal just like an item.
 ### Run a machine from a single card
 
 A **Crafting Card** runs recipes on the machine next to it, without a Processing Handler or a separate
-network. The advanced version can use different sides of the machine and pick recipes by tag.
+network. The advanced version can use different sides of the machine and pick recipes by label.
 
 ### Move, stock and order with one card
 
@@ -28,9 +28,9 @@ The **Stock Manager** crafts items and fluids whenever you run low. You sort the
 with its own amounts. The **Advanced Storage Meter** gives a redstone signal when an item or a fluid
 runs low, and can order more.
 
-### Tag your recipes
+### Label your recipes
 
-Give your recipes a tag such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of
+Give your recipes a label such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of
 them, including the ones you add later. You also choose how it shares the work between your machines.
 
 ### Link items from other mods

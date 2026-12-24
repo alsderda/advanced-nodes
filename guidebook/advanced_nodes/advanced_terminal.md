@@ -41,7 +41,7 @@ You need a blank [Advanced Processing Set](./advanced_processing_set.md), and an
 
 1. Click the **Processing** tab. The grid now has slots for inputs and outputs.
 2. Press **+** on a recipe in JEI to fill the slots, or fill them yourself.
-3. If you want a [recipe tag](./advanced_processing_set.md#recipe-tags), set it with the name tag
+3. If you want a [recipe label](./advanced_processing_set.md#recipe-labels), set it with the name tag
    button.
 4. Click the checkmark.
 

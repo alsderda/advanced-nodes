@@ -83,7 +83,7 @@ object AdvancedTerminalClient {
     /** Not one of the screen's widgets: it lies over the last row of the grid, which Nodeworks
      *  draws and clicks before its widgets' turn, so it is drawn last and clicked first here. */
     private var tagBox: EditBox? = null
-    private val tagList by lazy { TagDropdown(Minecraft.getInstance().font, { tr("tag_list.tags") }, { tagBox }) }
+    private val tagList by lazy { TagDropdown(Minecraft.getInstance().font, { tr("tag_list.labels") }, { tagBox }) }
     private var buildFor: Boolean? = null
     /** An item from JEI is at the mouse, nothing is drawn over it. */
     var jeiDrag = false
