@@ -1,8 +1,8 @@
 diff --git a/guidebook/items-blocks/network_controller.md b/guidebook/items-blocks/network_controller.md
-index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..ff446af189a2031b792ec4c6a9ca1d8eb9a5d9f8 100644
+index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..14d1f1967ffcd68d3ba510d6ba65798f6840cdca 100644
 --- a/guidebook/items-blocks/network_controller.md
 +++ b/guidebook/items-blocks/network_controller.md
-@@ -38,6 +38,21 @@ Toggling chunk loading in the GUI keeps every chunk that the network
+@@ -38,6 +38,18 @@ Toggling chunk loading in the GUI keeps every chunk that the network
  touches forced-loaded. Useful for autocrafting setups that need to keep
  running while you're far away.
  
@@ -17,9 +17,6 @@ index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..ff446af189a2031b792ec4c6a9ca1d8e
 +>
 +> - **Smallest First:** the smallest idle CPU the craft fits in, so larger CPUs stay free for larger crafts.
 +> - **Largest First:** the largest idle CPU, as in Nodeworks without Advanced Nodes.
-+>
-+> New Controllers start with Smallest First. Controllers placed before this setting was added stay on
-+> Largest First until you change it.
 +
  ## One per network
  

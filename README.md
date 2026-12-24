@@ -51,8 +51,8 @@ AE2 blocks or power.
 - **Upgrade placed blocks:** right-click a Node, Inventory Terminal or any other block that has an Advanced
   version with an **Advanced Upgrade Kit**. The block keeps its contents, connections and settings.
 - **Empty buckets into your network:** right-click the items in a terminal with a filled bucket.
-- **Keep big CPUs free:** a craft goes to the smallest free Crafting CPU it fits in. You can change this in the
-  Network Controller.
+- **Choose the CPU order:** a setting in the Network Controller decides whether crafts go to the smallest
+  Crafting CPU they fit in first, or to the largest.
 - **Fixes and better performance:** Advanced Nodes also improves Nodeworks itself, and this works with the
   normal Nodeworks blocks too. **[See the full list](docs/NODEWORKS-CHANGES.md)**
 
