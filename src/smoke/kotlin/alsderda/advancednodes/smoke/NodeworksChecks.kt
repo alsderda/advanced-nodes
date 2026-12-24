@@ -11,6 +11,7 @@ import damien.nodeworks.block.entity.ExportChestBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.MonitorBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.NetworkDiscovery
@@ -57,6 +58,7 @@ internal object NodeworksChecks {
         NodeConnectionHelper.propagateNetworkId(level, origin)
         net.run(5)
         craftRequester(net)
+        ownFailure(net)
         reloadedRequester(net)
         circularRecipes(net)
         monitor(server, net)
@@ -126,6 +128,42 @@ internal object NodeworksChecks {
         press()
         check("so the next can be ordered", net.runUntil(3000) { net.storage.count(PLANKS) == 24 }) { net.storage.count(PLANKS) }
         level.removeBlock(net.freePos, false)
+        net.storage.clearContent()
+        net.run(40)
+    }
+
+    /** Another craft can't be planned while the one of the block under test is stopped. */
+    private fun ownFailure(net: LiveNetwork) {
+        val level = net.level
+        val cpu = level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
+        fun fails(what: String, active: () -> Boolean, errors: () -> List<String>) {
+            check("$what orders", net.runUntil(200, active), errors)
+            CraftingHelper.craft("minecraft:bedrock", 1, level, NetworkDiscovery.discoverNetwork(level, net.nodePos))
+            cpu.cancelJob()
+            check("$what says why its own craft failed", net.runUntil(5) { errors().isNotEmpty() } && errors().single().let { "Cancelled" in it && "bedrock" !in it }, errors)
+            level.removeBlock(net.freePos.above(), false)
+            level.removeBlock(net.freePos, false)
+            net.run(5)
+        }
+        // The CPU is busy for a while after it delivered.
+        net.runUntil(3000) { cpu.scheduler.currentPlan == null }
+        net.storage.setItem(0, ItemStack(LOG, 32))
+        net.run(30)
+
+        SmokeScenarios.place(level, net.freePos, ModBlocks.CRAFT_REQUESTER.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val requester = level.getBlockEntity(net.freePos) as CraftRequesterBlockEntity
+        requester.target = ItemStack(PLANKS)
+        requester.batchSize = 64
+        level.setBlockAndUpdate(net.freePos.above(), Blocks.REDSTONE_BLOCK.defaultBlockState())
+        fails("a Craft Requester", { requester.hasActiveJob }) { requester.errorLines }
+
+        SmokeScenarios.place(level, net.freePos, ModBlocks.STORAGE_METER.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val meter = level.getBlockEntity(net.freePos) as StorageMeterBlockEntity
+        meter.target = ItemStack(PLANKS)
+        meter.threshold = 64
+        fails("a Storage Meter", { meter.hasActiveJob }) { meter.errorLines }
         net.storage.clearContent()
         net.run(40)
     }
