@@ -1,5 +1,5 @@
 diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..8128aa6bcf0b551525a71e40e440082a6d0dff3e 100644
+index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..bb142b2efe2e2f36329ab066a19a46951f1f5f3a 100644
 --- a/guidebook/items-blocks/crafting_cpu.md
 +++ b/guidebook/items-blocks/crafting_cpu.md
 @@ -111,6 +111,28 @@ other), and arrange heat sources so each Coolant has only one or two
@@ -17,8 +17,8 @@ index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..8128aa6bcf0b551525a71e40e440082a
 +craft doesn't fit in that one, it fails.
 +
 +> **[Advanced Nodes](../advanced_nodes/index.md):** The **CPU Order** setting in the
-+> [Network Controller](./network_controller.md#cpu-order) decides whether a craft goes to the smallest idle CPU
-+> it fits in or to the largest.
++> [Network Controller](./network_controller.md#cpu-order) decides whether crafts go to the smallest
++> Crafting CPU they fit in, or to the largest first.
 +
 +## Fluids
 +
