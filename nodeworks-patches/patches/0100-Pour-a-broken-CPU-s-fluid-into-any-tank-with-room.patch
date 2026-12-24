@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 21:16:57 +0100
+Subject: [PATCH] Pour a broken CPU's fluid into any tank with room
+
+A Crafting CPU that was broken gave its fluid back only to tanks whose Storage Card let it in. A tank
+that machines fill has a card that keeps everything else out, so fluid taken from there was lost.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
+index 910b3f8aa7c2f8edfd9fd6cce783d1cc00f2d0a9..6827ef0b27421b7c8b9b461c4a61aec811bfe27d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
+@@ -1169,9 +1169,10 @@ class CraftingCoreBlockEntity(
+      *  explosion or a command, and never on chunk or world unload, which does not go
+      *  through a block change. The buffer is dropped here so no removal path can eat
+      *  a running job's ingredients, and never on unload, which used to drop them when
+-     *  a player walked away. What isn't an item goes into network storage, and is lost
+-     *  with the block if there is no room. The component-aware flush keeps potions, dyed armor and
+-     *  named items as the exact variants the buffer held. */
++     *  a player walked away. What isn't an item goes into network storage, against the
++     *  cards' rules when there is no other room, and is lost with the block if it doesn't fit.
++     *  The component-aware flush keeps potions, dyed armor and named items as the exact
++     *  variants the buffer held. */
+     override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
+         super.preRemoveSideEffects(pos, state)
+         val lvl = level ?: return
+@@ -1181,7 +1182,8 @@ class CraftingCoreBlockEntity(
+             val network = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(lvl, worldPosition)
+             for ((key, bucket) in bufferState.contents()) {
+                 val resource = key.resource ?: continue
+-                damien.nodeworks.script.NetworkStorageHelper.insertResource(lvl, network, resource, bucket.count)
++                val left = bucket.count - damien.nodeworks.script.NetworkStorageHelper.insertResource(lvl, network, resource, bucket.count)
++                damien.nodeworks.script.NetworkStorageHelper.insertResource(lvl, network, resource, left, anywhere = true)
+             }
+         }
+         blockDestroyed = true
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 190e29a2bf28a0bbd6924e3b5c68a3589bd5ca2b..b0a429e982111b44dca5ad3f09b282558c612c9e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -372,13 +372,15 @@ object NetworkStorageHelper {
+         resource: Resource,
+         amount: Long,
+         channel: ChannelFilter = ChannelFilter.All,
++        /** Leaves the cards' rules aside, for what would be lost otherwise. */
++        anywhere: Boolean = false,
+     ): Long {
+         var remaining = amount
+         val cache = NetworkInventoryCache.existing(snapshot)
+         for (card in getStorageCards(snapshot)) {
+             if (remaining <= 0L) break
+             if (!channel.matches(card.channel)) continue
+-            if ((card.capability as? StorageSideCapability)?.accepts(resource) == false) continue
++            if (!anywhere && (card.capability as? StorageSideCapability)?.accepts(resource) == false) continue
+             val inserted = open(level, card, resource.type)?.insert(resource.id, remaining) ?: continue
+             if (inserted > 0L && cache != null) resource.type.onMoved(cache, card, resource.id, inserted)
+             remaining -= inserted

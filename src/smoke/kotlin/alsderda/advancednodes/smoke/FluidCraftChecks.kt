@@ -131,8 +131,27 @@ internal object FluidCraftChecks {
         early()
         stockers()
         handler()
+        brokenCpu()
         level.removeBlock(setsPos, false)
         net.clear()
+    }
+
+    /** What a broken CPU holds goes back into the tank it came from, which may take nothing new. */
+    private fun brokenCpu() = with(TestTanks) {
+        val stores = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        tank.empty()
+        for ((what, card) in listOf("takes it" to ItemStack(ModItems.STORAGE_CARD), "keeps it out" to FluidChecks.storageCard("minecraft:cobblestone"))) {
+            stores.setStack(Direction.DOWN, 0, card)
+            net.run(25)
+            tank.put(0, LAVA, 300)
+            cpu.holdUntilRoom(FluidRules.resource(LAVA), 500)
+            net.level.removeBlock(net.origin.east(4), false)
+            check("fluid in a CPU that is broken goes into a tank whose card $what", tank.count(LAVA) == 800) { tank.count(LAVA) }
+            net.placeCpu()
+            net.run(5)
+        }
+        stores.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        tank.empty()
     }
 
     private fun handle(vararg names: String) {
