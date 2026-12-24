@@ -31,9 +31,10 @@ jobs:
           fetch-depth: 0
       - name: Commit the version before building
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # GitHub signs commits made through its API, so they show as verified. A pushed one wouldn't.
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for attempt in 1 2 3; do
             version=$(scripts/development-build.sh version)
             if [[ -z "$version" ]] || grep -Fxq "mod_version=$version" gradle.properties; then
@@ -41,8 +42,22 @@ jobs:
             fi
             base=$(git rev-parse HEAD)
             perl -pi -e "s/^mod_version=.*/mod_version=$version/" gradle.properties
-            git commit --quiet -m "chore: version $version" -- gradle.properties
-            if git push origin HEAD:main; then
+            contents=$(base64 -w0 gradle.properties)
+            git restore gradle.properties
+            # Fails if main has moved on from $base.
+            if commit=$(gh api graphql --jq .data.createCommitOnBranch.commit.oid \
+              -f repo="$GITHUB_REPOSITORY" -f base="$base" -f message="chore: version $version" \
+              -f contents="$contents" -f query='
+                mutation($repo: String!, $base: GitObjectID!, $message: String!, $contents: Base64String!) {
+                  createCommitOnBranch(input: {
+                    branch: {repositoryNameWithOwner: $repo, branchName: "main"}
+                    expectedHeadOid: $base
+                    message: {headline: $message}
+                    fileChanges: {additions: [{path: "gradle.properties", contents: $contents}]}
+                  }) { commit { oid } }
+                }'); then
+              git fetch --quiet origin "$commit"
+              git switch --detach "$commit"
               break
             fi
             # A docs-only merge won't start another run. Recompute here on the new main.

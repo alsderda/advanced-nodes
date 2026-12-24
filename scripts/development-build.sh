@@ -50,7 +50,7 @@ notes)
   name=$(basename "$jar")
   cat <<END
 
-This build should work fine, but please only use it if you want to test the add-on and [report any issues you find](https://github.com/alsderda/advanced-nodes/issues).
+This is a development build, provided on a best-effort basis. Use it only if you want to test the add-on and [report issues](https://github.com/alsderda/advanced-nodes/issues).
 
 SHA-256 for \`$name\`
 
