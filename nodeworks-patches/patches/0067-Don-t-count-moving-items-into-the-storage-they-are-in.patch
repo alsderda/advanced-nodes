@@ -1,0 +1,185 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:25:15 +0100
+Subject: [PATCH] Don't count moving items into the storage they are in
+
+A stocker or importer that takes from the network into one of its own Storage Cards or
+channels also took from that storage, and what it put right back counted as moved. A
+stocker then stopped short of its number, an importer used up its run on it.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 43cd3e7b87dc5b0db1665812405d2747f4e0bf6b..d659e06ecaf13b51d82bbc609221a6e4e02c9dba 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -85,6 +85,27 @@ object NetworkStorageHelper {
+         return pos
+     }
+ 
++    /** The same for any card, by its block when that holds no items. */
++    fun inventoryOf(level: ServerLevel, card: CardSnapshot, handle: ItemStorageHandle? = getStorage(level, card)): Any =
++        if (handle == null) card.capability.adjacentPos else inventoryOf(level, card.capability.adjacentPos, handle)
++
++    /** A move from one part of network storage into another: the cards it takes from, and the
++     *  blocks it must not put anything into. */
++    class PoolMove(val sources: List<CardSnapshot>, val exclude: Set<BlockPos>)
++
++    /** An inventory that belongs to both parts takes no part in the move. Moving it into itself
++     *  would change nothing, yet count as moved. */
++    fun poolMove(level: ServerLevel, snapshot: NetworkSnapshot, from: ChannelFilter, to: ChannelFilter): PoolMove {
++        val cards = getStorageCards(snapshot)
++        val inventories = cards.associateWith { inventoryOf(level, it) }
++        // The narrower part keeps what it shares with the other.
++        val kept = if (to is ChannelFilter.Color) to else from
++        val shared = cards.filter { kept.matches(it.channel) }.mapTo(HashSet()) { inventories[it] }
++        val sources = cards.filter { from.matches(it.channel) }
++        if (kept === to) return PoolMove(sources.filter { inventories[it] !in shared }, emptySet())
++        return PoolMove(sources, cards.filter { inventories[it] in shared }.mapTo(HashSet()) { it.capability.adjacentPos })
++    }
++
+     private class SameObject(private val it: Any) {
+         override fun equals(other: Any?): Boolean = other is SameObject && other.it === it
+         override fun hashCode(): Int = System.identityHashCode(it)
+@@ -801,6 +822,8 @@ object NetworkStorageHelper {
+         sourceCard: CardSnapshot? = null,
+         /** Gets what went where, for a caller that may have to undo it. */
+         placed: MutableList<Placed>? = null,
++        /** Storage Cards facing any of these blocks get nothing. */
++        exclude: Set<BlockPos> = emptySet(),
+     ): Long {
+         val cache = cache ?: NetworkInventoryCache.existing(snapshot)
+         val registries = level.registryAccess()
+@@ -809,7 +832,7 @@ object NetworkStorageHelper {
+             else { stack -> CardHandle.matchesFilter(stack, filter, registries) && (stackPred == null || stackPred(stack)) }
+         if (routeTable == null && onInsertCallback == null) {
+             // No routing, fast path, use all storages
+-            return insertItemsDefault(level, snapshot, source, filter, maxCount, cache, channel, stackPred, sourceCard, placed)
++            return insertItemsDefault(level, snapshot, source, filter, maxCount, cache, channel, stackPred, sourceCard, placed, exclude)
+         }
+         return insertItemsRouted(level, snapshot, source, filter, maxCount, routeTable, onInsertCallback, cache, channel, stackPred, sourceCard)
+     }
+@@ -948,13 +971,14 @@ object NetworkStorageHelper {
+         stackPred: ((net.minecraft.world.item.ItemStack) -> Boolean)? = null,
+         sourceCard: CardSnapshot? = null,
+         placed: MutableList<Placed>? = null,
++        exclude: Set<BlockPos> = emptySet(),
+     ): Long {
+         var totalMoved = 0L
+         var remaining = maxCount
+         val registries = level.registryAccess()
+         for (card in getStorageCards(snapshot)) {
+             if (remaining <= 0L || MoveDeadline.expired()) break
+-            if (!channel.matches(card.channel)) continue
++            if (!channel.matches(card.channel) || card.capability.adjacentPos in exclude) continue
+             val destStorage = getStorage(level, card) ?: continue
+             val cap = card.capability as? damien.nodeworks.card.StorageSideCapability
+             val accepts: (net.minecraft.world.item.ItemStack) -> Boolean = { stack ->
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
+index 14138003294cb2b43f48e0c9e51d46633b977ed7..158739e7df16495face8382a233b4d59e614548a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
+@@ -390,9 +390,9 @@ class ImporterBuilder(
+     ): Long {
+         var remaining = maxCount
+         var totalMoved = 0L
+-        for (srcCard in NetworkStorageHelper.getStorageCards(snapshot)) {
++        val move = NetworkStorageHelper.poolMove(level, snapshot, sourceChannel, targetChannel)
++        for (srcCard in move.sources) {
+             if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+-            if (!sourceChannel.matches(srcCard.channel)) continue
+             val srcStorage = NetworkStorageHelper.getStorage(level, srcCard) ?: continue
+             val moved = NetworkStorageHelper.insertItems(
+                 level, snapshot, srcStorage, "*",
+@@ -400,6 +400,7 @@ class ImporterBuilder(
+                 targetChannel,
+                 stackPred = stackPred,
+                 sourceCard = srcCard,
++                exclude = move.exclude,
+             )
+             totalMoved += moved
+             remaining -= moved
+@@ -422,12 +423,14 @@ class ImporterBuilder(
+         val destStorage = CardStorage.forCard(level, target.snapshot, target.faceOverride) ?: return 0L
+         val accept = CardStorage.acceptFilter(level, target.snapshot)
+         val cache = engine.inventoryCache
++        val into = NetworkStorageHelper.inventoryOf(level, target.snapshot, destStorage)
+         var remaining = maxCount
+         var totalMoved = 0L
+         for (poolCard in NetworkStorageHelper.getStorageCards(snapshot)) {
+             if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+             if (!sourceChannel.matches(poolCard.channel)) continue
+             val poolStorage = NetworkStorageHelper.getStorage(level, poolCard) ?: continue
++            if (NetworkStorageHelper.inventoryOf(level, poolCard, poolStorage) == into) continue
+             val infos = PlatformServices.storage.findAllItemInfo(poolStorage) { filterPred(it) }
+             for (info in infos) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+@@ -576,6 +579,7 @@ class ImporterBuilder(
+         fluidPred: (String) -> Boolean,
+         maxMb: Long,
+         channel: damien.nodeworks.network.ChannelFilter,
++        exclude: Set<net.minecraft.core.BlockPos> = emptySet(),
+     ): Long {
+         val cache = engine.inventoryCache
+         var remaining = maxMb
+@@ -587,7 +591,7 @@ class ImporterBuilder(
+             for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+                 if (!channel.matches(card.channel)) continue
+-                if (fromPool && sameBlock(card, from)) continue
++                if (card.capability.adjacentPos in exclude || (fromPool && sameBlock(card, from))) continue
+                 if (!NetworkStorageHelper.acceptsFluid(card, fluidId)) continue
+                 val dst = NetworkStorageHelper.getFluidStorage(level, card) ?: continue
+                 val moved = PlatformServices.storage.moveFluid(src, dst, { it == fluidId }, remaining)
+@@ -644,11 +648,11 @@ class ImporterBuilder(
+     ): Long {
+         var remaining = maxMb
+         var total = 0L
+-        for (srcCard in NetworkStorageHelper.getStorageCards(snapshot)) {
++        val move = NetworkStorageHelper.poolMove(level, snapshot, sourceChannel, targetChannel)
++        for (srcCard in move.sources) {
+             if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+-            if (!sourceChannel.matches(srcCard.channel)) continue
+             val src = NetworkStorageHelper.getFluidStorage(level, srcCard) ?: continue
+-            val moved = moveFluidIntoPool(snapshot, level, src, srcCard, true, fluidPred, remaining, targetChannel)
++            val moved = moveFluidIntoPool(snapshot, level, src, srcCard, true, fluidPred, remaining, targetChannel, move.exclude)
+             total += moved
+             remaining -= moved
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index e963b32012af895d34ae6ff33f2511d167f6a998..3ce16915b19c1dd5f34785ac16696f9fc273368e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -437,9 +437,9 @@ class StockerBuilder(
+             else damien.nodeworks.network.ChannelFilter.All
+             var remaining = maxCount
+             var totalMoved = 0L
+-            for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
++            val move = NetworkStorageHelper.poolMove(level, snapshot, sourceChannel, targetChannel)
++            for (card in move.sources) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+-                if (!sourceChannel.matches(card.channel)) continue
+                 val srcStorage = NetworkStorageHelper.getStorage(level, card) ?: continue
+                 val moved = NetworkStorageHelper.insertItems(
+                     level, snapshot, srcStorage, "*",
+@@ -447,6 +447,7 @@ class StockerBuilder(
+                     targetChannel,
+                     stackPred = stackPred,
+                     sourceCard = card,
++                    exclude = move.exclude,
+                 )
+                 totalMoved += moved
+                 remaining -= moved
+@@ -459,12 +460,14 @@ class StockerBuilder(
+         val destStorage = CardStorage.forCard(level, card.snapshot, card.faceOverride) ?: return 0L
+         val accept = CardStorage.acceptFilter(level, card.snapshot)
+         val cache = engine.inventoryCache
++        val into = NetworkStorageHelper.inventoryOf(level, card.snapshot, destStorage)
+         var remaining = maxCount
+         var totalMoved = 0L
+         for (poolCard in NetworkStorageHelper.getStorageCards(snapshot)) {
+             if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+             if (!sourceChannel.matches(poolCard.channel)) continue
+             val storage = NetworkStorageHelper.getStorage(level, poolCard) ?: continue
++            if (NetworkStorageHelper.inventoryOf(level, poolCard, storage) == into) continue
+             // Per-variant move so two variants of one itemId aren't conflated.
+             val infos = PlatformServices.storage.findAllItemInfo(storage) { filterPred(it) }
+             for (info in infos) {

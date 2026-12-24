@@ -318,6 +318,11 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
     }
 
+    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
+        super.preRemoveSideEffects(pos, state)
+        blockDestroyed = true
+    }
+
     override fun setRemoved() {
         NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
         (level as? ServerLevel)?.let {
