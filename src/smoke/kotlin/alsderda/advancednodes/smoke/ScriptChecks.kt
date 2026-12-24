@@ -29,6 +29,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.alchemy.PotionContents
 import net.minecraft.world.item.alchemy.Potions
+import net.minecraft.world.item.component.Fireworks
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluids
 
@@ -43,6 +44,7 @@ internal object ScriptChecks {
         net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
         variants(net)
         refusedInsert(net)
+        roomForInsert(net)
         craftedIntoCard(net)
         longTimeout(net)
         net.clear()
@@ -101,6 +103,45 @@ internal object ScriptChecks {
         }
         net.storage.clearContent()
         net.target.clearContent()
+    }
+
+    /** What counts as room for an insert that moves all or nothing. */
+    private fun roomForInsert(net: LiveNetwork) {
+        fun rockets(count: Int) = ItemStack(Items.FIREWORK_ROCKET, count).also { it.set(DataComponents.FIREWORKS, Fireworks(2, emptyList())) }
+        val rest = net.storage.containerSize - 1
+        net.storage.setItem(0, rockets(10))
+        for (i in 1..rest) net.storage.setItem(i, ItemStack(Items.STONE, 64))
+        net.target.setItem(0, rockets(5))
+        var out = script(net, "print(network:insert(network:get('box'):find('minecraft:firework_rocket')))")
+        check("items with data go onto their own stack in a full storage", "true" in out && net.storage.getItem(0).count == 15 && net.target.isEmpty) { "${net.storage.getItem(0)}, printed $out" }
+
+        net.storage.clearContent()
+        net.target.clearContent()
+        store(net, FluidChecks.storageCard("minecraft:cobblestone"))
+        net.target.setItem(0, ItemStack(Items.DIRT, 8))
+        out = script(net, "print(network:insert(network:get('box'):find('minecraft:dirt')))")
+        check("a card that keeps an item out has no room for it", "false" in out && out.any { "only 0 of 8 fit" in it } && net.target.count(Items.DIRT) == 8) { out }
+        net.target.clearContent()
+
+        val stored = TestTanks.place(net.level, net.storagePos)
+        val source = TestTanks.place(net.level, net.targetPos)
+        val node = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        store(net, ItemStack(ModItems.STORAGE_CARD))
+        node.setStack(Direction.UP, 1, ItemStack(ModItems.STORAGE_CARD))
+        with(TestTanks) {
+            stored.put(0, Fluids.LAVA, TestTanks.CAPACITY)
+            for ((room, fits) in listOf(500 to false, 1000 to true)) {
+                stored.put(1, Fluids.WATER, TestTanks.CAPACITY - room)
+                source.put(0, Fluids.WATER, 1000)
+                out = script(net, "print(network:insert(network:get('box'):find('\$fluid:minecraft:water')))")
+                check("1000 mB into a tank behind two cards with room for $room", "$fits" in out && source.count(Fluids.WATER) == (if (fits) 0 else 1000) &&
+                    stored.count(Fluids.WATER) == TestTanks.CAPACITY - (if (fits) 0 else room)) { "${stored.count(Fluids.WATER)} stored, ${source.count(Fluids.WATER)} left, printed $out" }
+            }
+        }
+        node.setStack(Direction.UP, 1, ItemStack.EMPTY)
+        SmokeScenarios.place(net.level, net.storagePos, Blocks.BARREL.defaultBlockState())
+        SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        net.run(2)
     }
 
     /** What a script does with the items of a craft it handles. */
