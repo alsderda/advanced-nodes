@@ -85,7 +85,7 @@ index 6ec6acca7427b61781e6fb60038dc4ca3643937e..53bae2bdaba91d267fe1e2f254e107a8
          batchField.value = next.toString()
          if (batchField.isFocused) setFocused(null)
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
-index 5036c5566f4d8f60ba0a6a3509c0506fad4fcbe8..dd157275daa8f93519b594207cec4478e08a05a2 100644
+index 5036c5566f4d8f60ba0a6a3509c0506fad4fcbe8..2860a4128ab25b85f4870fc955c19a73a135cb3f 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
 @@ -1,5 +1,6 @@
@@ -130,11 +130,29 @@ index 5036c5566f4d8f60ba0a6a3509c0506fad4fcbe8..dd157275daa8f93519b594207cec4478
 +            damien.nodeworks.block.entity.ExportChestBlockEntity.MIN_TICK_INTERVAL,
 +            damien.nodeworks.block.entity.ExportChestBlockEntity.MAX_TICK_INTERVAL,
 +        ) { ticks ->
-+            if (ticks != menu.tickInterval) sendIntUpdate("tickInterval", ticks)
++            sendIntUpdate("tickInterval", ticks)
 +        }.also { addRenderableWidget(it) }
          lastSyncedTick = menu.tickInterval
  
          rebuildRuleFields()
+@@ -427,7 +421,7 @@ class ExportChestScreen(
+         }
+         val serverTick = menu.tickInterval
+         if (serverTick != lastSyncedTick && tickBox?.isFocused != true) {
+-            tickBox?.value = serverTick.toString()
++            tickBox?.show(serverTick)
+             lastSyncedTick = serverTick
+         }
+         val serverPushOrdinal = menu.pushFace?.ordinal ?: -1
+@@ -849,7 +843,7 @@ class ExportChestScreen(
+         val tb = tickBox
+         if (tb != null && tb.isFocused) {
+             val inBox = mx in tb.x until tb.x + tb.width && my in tb.y until tb.y + tb.height
+-            if (!inBox) tb.isFocused = false
++            if (!inBox) { if (focused === tb) setFocused(null) else tb.isFocused = false }
+         }
+ 
+         return super.mouseClicked(event, doubleClick)
 @@ -884,7 +878,10 @@ class ExportChestScreen(
      }
  
@@ -152,12 +170,12 @@ index 5036c5566f4d8f60ba0a6a3509c0506fad4fcbe8..dd157275daa8f93519b594207cec4478
  
      private fun applyTickStep(delta: Int) {
 -        val current = tickBox?.value?.toIntOrNull() ?: menu.tickInterval
-+        val current = tickBox?.settle() ?: menu.tickInterval
++        val current = tickBox?.number ?: menu.tickInterval
          val next = (current + delta).coerceIn(
              damien.nodeworks.block.entity.ExportChestBlockEntity.MIN_TICK_INTERVAL,
              damien.nodeworks.block.entity.ExportChestBlockEntity.MAX_TICK_INTERVAL,
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ImportChestScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ImportChestScreen.kt
-index 54411d354c6642b389b6087134d8ba607d440019..6b5ccc58a1b9785a25ec4cf1a44dcdde1b52403a 100644
+index 54411d354c6642b389b6087134d8ba607d440019..b811fd203a237494fae54e9d219ae6d00df6fb43 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/ImportChestScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/ImportChestScreen.kt
 @@ -1,5 +1,6 @@
@@ -202,11 +220,29 @@ index 54411d354c6642b389b6087134d8ba607d440019..6b5ccc58a1b9785a25ec4cf1a44dcdde
 +            damien.nodeworks.block.entity.ImportChestBlockEntity.MIN_TICK_INTERVAL,
 +            damien.nodeworks.block.entity.ImportChestBlockEntity.MAX_TICK_INTERVAL,
 +        ) { ticks ->
-+            if (ticks != menu.tickInterval) sendUpdate("tickInterval", ticks, "")
++            sendUpdate("tickInterval", ticks, "")
 +        }.also { addRenderableWidget(it) }
          lastSyncedTick = menu.tickInterval
      }
  
+@@ -196,7 +190,7 @@ class ImportChestScreen(
+         // Same for tick interval, refresh entry when not focused.
+         val serverTick = menu.tickInterval
+         if (serverTick != lastSyncedTick && tickBox?.isFocused != true) {
+-            tickBox?.value = serverTick.toString()
++            tickBox?.show(serverTick)
+             lastSyncedTick = serverTick
+         }
+ 
+@@ -360,7 +354,7 @@ class ImportChestScreen(
+         val box = tickBox
+         if (box != null && box.isFocused) {
+             val inBox = mx in box.x until box.x + box.width && my in box.y until box.y + box.height
+-            if (!inBox) box.isFocused = false
++            if (!inBox) { if (focused === box) setFocused(null) else box.isFocused = false }
+         }
+         return super.mouseClicked(event, doubleClick)
+     }
 @@ -368,7 +362,10 @@ class ImportChestScreen(
      override fun keyPressed(event: KeyEvent): Boolean {
          // Let the EditBox eat keystrokes when focused. Without this, slot
@@ -224,7 +260,7 @@ index 54411d354c6642b389b6087134d8ba607d440019..6b5ccc58a1b9785a25ec4cf1a44dcdde
  
      private fun applyTickStep(delta: Int) {
 -        val current = tickBox?.value?.toIntOrNull() ?: menu.tickInterval
-+        val current = tickBox?.settle() ?: menu.tickInterval
++        val current = tickBox?.number ?: menu.tickInterval
          val next = (current + delta).coerceIn(
              damien.nodeworks.block.entity.ImportChestBlockEntity.MIN_TICK_INTERVAL,
              damien.nodeworks.block.entity.ImportChestBlockEntity.MAX_TICK_INTERVAL,
@@ -356,7 +392,7 @@ index a8767733d99cf905433dd0750d2967a62fe0d472..d5f6e405ae1006307bf873f7872b3bee
          if (searchBox.isFocused) {
              return searchBox.charTyped(event)
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
-index eded99bc4bc6209b29fb0952411c66f44171374c..1b6b7732e42f9d7da5b7ffff1770587f3cda4963 100644
+index eded99bc4bc6209b29fb0952411c66f44171374c..631cc1db13652c711da4cc10701a9d06db951c94 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
 @@ -1,5 +1,6 @@
@@ -413,8 +449,17 @@ index eded99bc4bc6209b29fb0952411c66f44171374c..1b6b7732e42f9d7da5b7ffff1770587f
      }
  
      private var glowTooltip: String? = null
+@@ -531,7 +522,7 @@ class NetworkControllerScreen(
+                     val btnH = 16
+                     val fieldW = 36
+                     val step = if (hasShiftDownCompat()) 50 else 10
+-                    val current = menu.handlerRetryLimit
++                    val current = retryField.takeIf { it.isFocused }?.number ?: menu.handlerRetryLimit
+                     val minusX = controlX + RETRY_OFFSET_X
+                     val fieldX = minusX + btnW + RETRY_STEPPER_GAP
+                     val plusX = fieldX + fieldW + RETRY_STEPPER_GAP
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
-index 45c9600961b3074542a9dee6083fc91502a4217f..2f3a8fae17da1aefa202a8e9653e42fa82f1b367 100644
+index 45c9600961b3074542a9dee6083fc91502a4217f..d6f569c90a33c0462063b738f9a213f01e3c0071 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
 @@ -1,5 +1,6 @@
@@ -471,12 +516,21 @@ index 45c9600961b3074542a9dee6083fc91502a4217f..2f3a8fae17da1aefa202a8e9653e42fa
      }
  
      /** A shift-click from the inventory lands in the first empty backing cell, which may
+@@ -509,7 +504,7 @@ class ProcessingSetScreen(
+         // Defocus the timeout field on any click outside it so inventory shortcuts work again.
+         timeoutBox?.let { box ->
+             val inBox = mx >= box.x && mx < box.x + box.width && my >= box.y && my < box.y + box.height
+-            if (!inBox && box.isFocused) box.isFocused = false
++            if (!inBox && box.isFocused) { if (focused === box) setFocused(null) else box.isFocused = false }
+         }
+ 
+         // Window cells, before vanilla can turn the click into a slot click.
 @@ -569,7 +564,7 @@ class ProcessingSetScreen(
          val minusY = topPos + PANEL_CONTROL_Y
          if (mx in minusX until minusX + STEPPER_BTN_SIZE && my in minusY until minusY + STEPPER_BTN_SIZE) {
              val step = if (hasShiftDownCompat()) TIMEOUT_STEP * 5 else TIMEOUT_STEP
 -            val next = ((timeoutBox?.value?.toIntOrNull() ?: menu.timeout) - step).coerceAtLeast(0)
-+            val next = ((timeoutBox?.settle() ?: menu.timeout) - step).coerceAtLeast(0)
++            val next = ((timeoutBox?.number ?: menu.timeout) - step).coerceAtLeast(0)
              timeoutBox?.value = next.toString()
              return true
          }
@@ -485,7 +539,7 @@ index 45c9600961b3074542a9dee6083fc91502a4217f..2f3a8fae17da1aefa202a8e9653e42fa
          if (mx in plusX until plusX + STEPPER_BTN_SIZE && my in plusY until plusY + STEPPER_BTN_SIZE) {
              val step = if (hasShiftDownCompat()) TIMEOUT_STEP * 5 else TIMEOUT_STEP
 -            val next = ((timeoutBox?.value?.toIntOrNull() ?: menu.timeout) + step).coerceAtMost(TIMEOUT_MAX)
-+            val next = ((timeoutBox?.settle() ?: menu.timeout) + step).coerceAtMost(TIMEOUT_MAX)
++            val next = ((timeoutBox?.number ?: menu.timeout) + step).coerceAtMost(TIMEOUT_MAX)
              timeoutBox?.value = next.toString()
              return true
          }
@@ -502,7 +556,7 @@ index 45c9600961b3074542a9dee6083fc91502a4217f..2f3a8fae17da1aefa202a8e9653e42fa
              return true
          }
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
-index 010f4999894c401ef2f5af8ed513b702556695e5..595cccf79f2f547efcc0bf9e117b9e355967777e 100644
+index 010f4999894c401ef2f5af8ed513b702556695e5..5c5582f001f391f74543b5764d1958ec8f1f0ba0 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
 @@ -1,5 +1,6 @@
@@ -548,25 +602,74 @@ index 010f4999894c401ef2f5af8ed513b702556695e5..595cccf79f2f547efcc0bf9e117b9e35
          for ((idx, field) in ruleFields.withIndex()) {
              if (field.isFocused) {
                  // Typing in a previously-dismissed field re-opens autocomplete
-@@ -468,8 +466,7 @@ class StorageCardScreen(
+@@ -468,10 +466,8 @@ class StorageCardScreen(
          if (renameRow.keyPressed(event)) return true
          val keyCode = event.keyCode
          if (priorityField?.isFocused == true) {
 -            if (keyCode == 256) { priorityField!!.isFocused = false; return true }
 -            if (keyCode == 257 || keyCode == 335) {
+-                commitPriorityField()
+-                priorityField!!.isFocused = false
 +            if (keyCode == 256 || keyCode == 257 || keyCode == 335) {
-                 commitPriorityField()
-                 priorityField!!.isFocused = false
++                leavePriorityField()
                  return true
-@@ -525,8 +522,7 @@ class StorageCardScreen(
+             }
+             return priorityField!!.keyPressed(event)
+@@ -524,9 +520,26 @@ class StorageCardScreen(
+         return super.keyPressed(event)
      }
  
++    private fun stepPriority(up: Boolean) {
++        val step = if (hasShiftDownCompat()) 10 else 1
++        val typed = priorityField?.takeIf { it.isFocused }?.number
++        if (typed != null) {
++            // The server doesn't have this number yet.
++            priorityField?.value = "${(if (up) typed + step else typed - step).coerceIn(0, 999)}"
++            commitPriorityField()
++        } else {
++            repeat(step) { Minecraft.getInstance().gameMode?.handleInventoryButtonClick(menu.containerId, if (up) 1 else 0) }
++        }
++    }
++
++    private fun leavePriorityField() {
++        commitPriorityField()
++        // Through the screen, or it takes the field for still focused and the next click on it does nothing.
++        if (focused === priorityField) setFocused(null) else priorityField?.isFocused = false
++    }
++
      private fun commitPriorityField() {
 -        val value = priorityField?.value?.toIntOrNull()?.coerceIn(0, 999) ?: 0
 -        priorityField?.value = "$value"
 +        val value = priorityField?.settle() ?: return
          Minecraft.getInstance().gameMode?.handleInventoryButtonClick(menu.containerId, 100 + value)
      }
+ 
+@@ -1028,14 +1041,12 @@ class StorageCardScreen(
+             val btn = STEPPER_BTN_SIZE
+             if (mx in mX until mX + btn && my in stepY until stepY + btn) {
+                 playClickSound()
+-                val step = if (hasShiftDownCompat()) 10 else 1
+-                repeat(step) { Minecraft.getInstance().gameMode?.handleInventoryButtonClick(menu.containerId, 0) }
++                stepPriority(up = false)
+                 return true
+             }
+             if (mx in pX until pX + btn && my in stepY until stepY + btn) {
+                 playClickSound()
+-                val step = if (hasShiftDownCompat()) 10 else 1
+-                repeat(step) { Minecraft.getInstance().gameMode?.handleInventoryButtonClick(menu.containerId, 1) }
++                stepPriority(up = true)
+                 return true
+             }
+ 
+@@ -1170,8 +1181,7 @@ class StorageCardScreen(
+             if (priorityField?.isFocused == true) {
+                 val pf = priorityField!!
+                 if (mx !in pf.x until pf.x + pf.width || my !in pf.y until pf.y + pf.height) {
+-                    commitPriorityField()
+-                    pf.isFocused = false
++                    leavePriorityField()
+                 }
+             }
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt
 index 9bd3b1e03978305228a6dfc84f41f577840e8e1c..91df6c6f09f6539ad1fc37978abb62417a964737 100644
@@ -636,7 +739,7 @@ index 9bd3b1e03978305228a6dfc84f41f577840e8e1c..91df6c6f09f6539ad1fc37978abb6241
          amountField.value = next.toString()
          if (amountField.isFocused) setFocused(null)
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
-index 5100f85fa736c1451f6d3f5c7c93d41cd7bd55fb..fa36a8e27e8078db0a686e397092decd2df3a9e1 100644
+index 5100f85fa736c1451f6d3f5c7c93d41cd7bd55fb..ba712f3b3a2a0de5ce5834473c1472c19c81c194 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
 @@ -1,5 +1,6 @@
@@ -682,17 +785,20 @@ index 5100f85fa736c1451f6d3f5c7c93d41cd7bd55fb..fa36a8e27e8078db0a686e397092decd
          for ((idx, field) in ruleFields.withIndex()) {
              if (field.isFocused) {
                  autocompleteDismissed.remove(idx)
-@@ -347,8 +345,7 @@ class TransferCardScreen(
+@@ -347,10 +345,8 @@ class TransferCardScreen(
          if (renameRow.keyPressed(event)) return true
          val keyCode = event.keyCode
          if (intervalField?.isFocused == true) {
 -            if (keyCode == 256) { intervalField!!.isFocused = false; return true }
 -            if (keyCode == 257 || keyCode == 335) {
+-                commitIntervalField()
+-                intervalField!!.isFocused = false
 +            if (keyCode == 256 || keyCode == 257 || keyCode == 335) {
-                 commitIntervalField()
-                 intervalField!!.isFocused = false
++                leaveIntervalField()
                  return true
-@@ -419,9 +416,7 @@ class TransferCardScreen(
+             }
+             return intervalField!!.keyPressed(event)
+@@ -419,12 +415,16 @@ class TransferCardScreen(
      }
  
      private fun commitIntervalField() {
@@ -703,17 +809,47 @@ index 5100f85fa736c1451f6d3f5c7c93d41cd7bd55fb..fa36a8e27e8078db0a686e397092decd
          if (value != shownInterval()) sendInterval(value)
      }
  
++    private fun leaveIntervalField() {
++        commitIntervalField()
++        // Through the screen, or it takes the field for still focused and the next click on it does nothing.
++        if (focused === intervalField) setFocused(null) else intervalField?.isFocused = false
++    }
++
+     private fun sendInterval(value: Int) {
+         pendingInterval = value
+         pendingIntervalSince = net.minecraft.util.Util.getMillis()
+@@ -435,8 +435,10 @@ class TransferCardScreen(
+ 
+     private fun stepInterval(delta: Int) {
+         val step = if (hasShiftDownCompat()) 5 else 1
+-        val next = (shownInterval() + delta * step)
++        val current = intervalField?.takeIf { it.isFocused }?.number ?: shownInterval()
++        val next = (current + delta * step)
+             .coerceIn(TransferCard.MIN_TICK_INTERVAL, TransferCard.MAX_TICK_INTERVAL)
++        intervalField?.value = "$next"
+         if (next != shownInterval()) sendInterval(next)
+     }
+ 
+@@ -923,8 +925,7 @@ class TransferCardScreen(
+             if (intervalField?.isFocused == true) {
+                 val f = intervalField!!
+                 if (mx !in f.x until f.x + f.width || my !in f.y until f.y + f.height) {
+-                    commitIntervalField()
+-                    f.isFocused = false
++                    leaveIntervalField()
+                 }
+             }
+ 
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/Calculation.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/Calculation.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..847d5ebc91cdaff7c285a7362646de429012d5ff
+index 0000000000000000000000000000000000000000..4bc56f807840d3467e4342c7fcb5344280419f7d
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/Calculation.kt
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,101 @@
 +package damien.nodeworks.screen.widget
 +
 +import java.math.BigDecimal
-+import java.math.MathContext
-+import java.math.RoundingMode
++import java.math.BigInteger
 +
 +/**
 + * Works out what a player typed into a number field: `+ - * /`, brackets, decimals and the
@@ -723,40 +859,54 @@ index 0000000000000000000000000000000000000000..847d5ebc91cdaff7c285a7362646de42
 +object Calculation {
 +    private const val SYMBOLS = "+-*/x×÷:()., kmbt"
 +    private val NUMBER = Regex("""(\d{1,3}(,\d{3})+|\d+)(\.\d*)?|\.\d+""")
-+    private val PRECISION = MathContext.DECIMAL64
 +
 +    /** Whether [char] can be part of a calculation. */
 +    fun allows(char: Char): Boolean = char in '0'..'9' || char.lowercaseChar() in SYMBOLS
 +
 +    /** The result rounded down to a whole number, or null when [text] isn't a finished calculation. */
-+    fun wholeNumber(text: String): BigDecimal? {
-+        val result = Reader(text.lowercase()).read() ?: return null
-+        // A third can't be written out: without this, 10/3*3 would be 9.
-+        return result.setScale(6, RoundingMode.HALF_UP).setScale(0, RoundingMode.FLOOR)
++    fun wholeNumber(text: String): BigInteger? = Reader(text.lowercase()).read()?.floor()
++
++    /** Exact, or `10/3*3` would come out below 10. [below] is always positive. */
++    private class Fraction(val above: BigInteger, val below: BigInteger) {
++        operator fun plus(other: Fraction) = Fraction(above * other.below + other.above * below, below * other.below)
++        operator fun times(other: Fraction) = Fraction(above * other.above, below * other.below)
++        operator fun unaryMinus() = Fraction(-above, below)
++
++        /** One divided by this, or null for zero. */
++        fun inverse(): Fraction? = when (above.signum()) {
++            0 -> null
++            1 -> Fraction(below, above)
++            else -> Fraction(-below, -above)
++        }
++
++        fun floor(): BigInteger {
++            val (whole, rest) = above.divideAndRemainder(below)
++            return if (rest.signum() < 0) whole - BigInteger.ONE else whole
++        }
 +    }
 +
 +    private class Reader(private val text: String) {
 +        private var at = 0
 +
-+        fun read(): BigDecimal? = sum()?.takeIf { next() == null }
++        fun read(): Fraction? = sum()?.takeIf { next() == null }
 +
 +        private fun next(): Char? {
 +            while (at < text.length && text[at] == ' ') at++
 +            return text.getOrNull(at)
 +        }
 +
-+        private fun sum(): BigDecimal? {
++        private fun sum(): Fraction? {
 +            var total = product() ?: return null
 +            while (true) {
 +                val sign = next()
 +                if (sign != '+' && sign != '-') return total
 +                at++
 +                val by = product() ?: return null
-+                total = if (sign == '+') total.add(by, PRECISION) else total.subtract(by, PRECISION)
++                total += if (sign == '+') by else -by
 +            }
 +        }
 +
-+        private fun product(): BigDecimal? {
++        private fun product(): Fraction? {
 +            var total = factor() ?: return null
 +            while (true) {
 +                val divide = when (next()) {
@@ -766,14 +916,13 @@ index 0000000000000000000000000000000000000000..847d5ebc91cdaff7c285a7362646de42
 +                }
 +                at++
 +                val by = factor() ?: return null
-+                if (divide && by.signum() == 0) return null
-+                total = if (divide) total.divide(by, PRECISION) else total.multiply(by, PRECISION)
++                total *= if (divide) by.inverse() ?: return null else by
 +            }
 +        }
 +
-+        private fun factor(): BigDecimal? {
++        private fun factor(): Fraction? {
 +            when (next()) {
-+                '-' -> { at++; return factor()?.negate() }
++                '-' -> { at++; return factor()?.let { -it } }
 +                '+' -> { at++; return factor() }
 +            }
 +            val value = if (next() == '(') {
@@ -782,7 +931,8 @@ index 0000000000000000000000000000000000000000..847d5ebc91cdaff7c285a7362646de42
 +            } else {
 +                NUMBER.matchAt(text, at)?.let {
 +                    at = it.range.last + 1
-+                    BigDecimal(it.value.replace(",", ""))
++                    val decimal = BigDecimal(it.value.replace(",", ""))
++                    Fraction(decimal.unscaledValue(), BigInteger.TEN.pow(decimal.scale()))
 +                }
 +            } ?: return null
 +            val zeros = when (next()) {
@@ -793,16 +943,16 @@ index 0000000000000000000000000000000000000000..847d5ebc91cdaff7c285a7362646de42
 +                else -> return value
 +            }
 +            at++
-+            return value.scaleByPowerOfTen(zeros)
++            return value * Fraction(BigInteger.TEN.pow(zeros), BigInteger.ONE)
 +        }
 +    }
 +}
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/NumberField.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/NumberField.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..106bb40a4dcd7cf82f4643ba3c9f5c77db49e3ad
+index 0000000000000000000000000000000000000000..51fd159f6ad461008059587aa0a666931ae26c25
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/NumberField.kt
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,118 @@
 +package damien.nodeworks.screen.widget
 +
 +import com.mojang.blaze3d.platform.InputConstants
@@ -816,14 +966,13 @@ index 0000000000000000000000000000000000000000..106bb40a4dcd7cf82f4643ba3c9f5c77
 +import net.minecraft.client.input.KeyEvent
 +import net.minecraft.network.chat.Component
 +import org.joml.Vector2i
-+import java.math.BigDecimal
 +import java.util.Locale
 +
 +/**
 + * A text field for a whole number that also takes a [Calculation], such as `13*7` or `5k`. The
 + * result shows while typing, and replaces the calculation when the field loses focus.
 + *
-+ * [onNumber] gets a number as it is typed. The result of a calculation it only gets at the end,
++ * [onNumber] gets each new number as it is typed. The result of a calculation it only gets at the end,
 + * since `1m` on the way to `1m/64` may be far more than the player wants.
 + */
 +open class NumberField(
@@ -849,7 +998,7 @@ index 0000000000000000000000000000000000000000..106bb40a4dcd7cf82f4643ba3c9f5c77
 +        setResponder { text ->
 +            val number = this.number
 +            setTextColor(if (number == null && text.isNotBlank()) INVALID_COLOR else DEFAULT_TEXT_COLOR)
-+            if (number != null && text.all { it in '0'..'9' }) {
++            if (number != null && number != last && text.all { it in '0'..'9' }) {
 +                last = number
 +                onNumber(number)
 +            }
@@ -859,7 +1008,13 @@ index 0000000000000000000000000000000000000000..106bb40a4dcd7cf82f4643ba3c9f5c77
 +    /** What the text comes to, within the limits. Null when it can't be worked out. */
 +    val number: Int?
 +        get() = Calculation.wholeNumber(value)
-+            ?.coerceIn(BigDecimal(minValue), BigDecimal(maxValue))?.toInt()
++            ?.coerceIn(minValue.toBigInteger(), maxValue.toBigInteger())?.toInt()
++
++    /** Shows [number] without telling [onNumber], for one that came from the server. */
++    fun show(number: Int) {
++        last = number
++        value = number.toString()
++    }
 +
 +    /** Replaces a calculation with its result and returns it. */
 +    fun settle(): Int {
@@ -872,6 +1027,11 @@ index 0000000000000000000000000000000000000000..106bb40a4dcd7cf82f4643ba3c9f5c77
 +        val left = isFocused && !focused
 +        super.setFocused(focused)
 +        if (left) settle()
++    }
++
++    /** Takes all of [input] or nothing: the start of a longer calculation is a different calculation. */
++    override fun insertText(input: String) {
++        if (value.length - highlighted.length + input.length <= MAX_LENGTH) super.insertText(input)
 +    }
 +
 +    override fun charTyped(event: CharacterEvent): Boolean {
@@ -976,10 +1136,10 @@ index 9dcdc8bd68dc366ca69eb7d56792e065695c7c37..4320f5c97069da90305895346722dc47
      fun setCurrentValue(v: Int) {
 diff --git a/common/src/test/kotlin/damien/nodeworks/screen/widget/CalculationTest.kt b/common/src/test/kotlin/damien/nodeworks/screen/widget/CalculationTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..e9029f1f5674ae3b62a16326a42b7c13a782428b
+index 0000000000000000000000000000000000000000..53f9b579b129adbf40ba14f141ddc326321e7b0c
 --- /dev/null
 +++ b/common/src/test/kotlin/damien/nodeworks/screen/widget/CalculationTest.kt
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,67 @@
 +package damien.nodeworks.screen.widget
 +
 +import org.junit.jupiter.api.Assertions.assertEquals
@@ -1030,11 +1190,14 @@ index 0000000000000000000000000000000000000000..e9029f1f5674ae3b62a16326a42b7c13
 +        assertEquals(10, result("10/3*3"))
 +        assertEquals(64, result("0.1*640"))
 +        assertEquals(500, result(".5k"))
++        assertEquals(1, result("2-1/10m"))
++        assertEquals(64, result("1t*1t+64-1t*1t"))
++        assertEquals(-4, result("7/-2"))
 +    }
 +
 +    @Test
 +    fun `anything unfinished has no result`() {
-+        for (text in listOf("", " ", "13*", "*7", "(2+3", "2+3)", "5/0", "5/(2-2)", "k", "5kk", "1 2", "1,5", "1.2.3", "()", "."))
++        for (text in listOf("", " ", "13*", "*7", "(2+3", "2+3)", "5/0", "5/(2-2)", "64/(1t-1t/3*3)", "k", "5kk", "1 2", "1,5", "1.2.3", "()", "."))
 +            assertNull(Calculation.wholeNumber(text), text)
 +    }
 +

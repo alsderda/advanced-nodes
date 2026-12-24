@@ -407,7 +407,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
             s.amount.setX(deleteX() - 3 - amountW)
             s.box.setX(toggleX() + if (counterpart(s.box.value) != null) TOGGLE + 3 else 0)
             s.box.setWidth((if (s.amount.visible) s.amount.x else deleteX()) - 3 - s.box.x)
-            s.amount.setTextColor(if (isOff(s.box.value) && focused !== s.amount) FADED else WHITE)
+            // A calculation that is not finished stays red.
+            if (s.amount.number != null) s.amount.setTextColor(if (isOff(s.box.value) && focused !== s.amount) FADED else WHITE)
             s.box.setTextColor(when {
                 focused === s.box -> WHITE
                 matchesNothing(s.box.value) -> PROBLEM
