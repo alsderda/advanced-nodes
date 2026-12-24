@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:52:23 +0100
+Subject: [PATCH] Save a script when the server closes the Terminal
+
+The screen only sent the typed text when the player closed it, ran it or switched tabs. When the player died or was
+pushed out of reach, everything typed since then was lost.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+index 0b1e1ef8b0c1a9efab9e5cb40acb8e0795bef33a..eb69bfbe055cbd5683d6dc71c4e2d88e0a5abc96 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+@@ -193,6 +193,8 @@ class TerminalScreen(
+ 
+     // Multi-script state, scripts map keyed by name, activeTab tracks which is shown in editor
+     private val scripts: MutableMap<String, String> = menu.getScripts().toMutableMap()
++    /** What the server has of [scripts]. */
++    private val savedScripts: MutableMap<String, String> = scripts.toMutableMap()
+     private var activeTab: String = "main"
+ 
+     // Layout constants
+@@ -1025,13 +1027,7 @@ class TerminalScreen(
+                 0xFF55CC55.toInt(), 0xFF88FF88.toInt()
+             ) { _ ->
+                 scripts[activeTab] = editor.value
+-                PlatformServices.clientNetworking.sendToServer(
+-                    SaveScriptPayload(
+-                        menu.getTerminalPos(),
+-                        activeTab,
+-                        editor.value
+-                    )
+-                )
++                saveScript()
+                 PlatformServices.clientNetworking.sendToServer(RunScriptPayload(menu.getTerminalPos()))
+             })
+ 
+@@ -2307,13 +2303,7 @@ class TerminalScreen(
+             if (mx >= tabX && mx < tabX + tabWidth) {
+                 if (name != "main" && mx >= tabX + tabWidth - 10) {
+                     scripts[activeTab] = editor.value
+-                    PlatformServices.clientNetworking.sendToServer(
+-                        SaveScriptPayload(
+-                            menu.getTerminalPos(),
+-                            activeTab,
+-                            editor.value
+-                        )
+-                    )
++                    saveScript()
+                     scripts.remove(name)
+                     PlatformServices.clientNetworking.sendToServer(DeleteScriptTabPayload(menu.getTerminalPos(), name))
+                     if (activeTab == name) {
+@@ -2393,13 +2383,7 @@ class TerminalScreen(
+         if (name == activeTab) return
+         // Save current tab
+         scripts[activeTab] = editor.value
+-        PlatformServices.clientNetworking.sendToServer(
+-            SaveScriptPayload(
+-                menu.getTerminalPos(),
+-                activeTab,
+-                editor.value
+-            )
+-        )
++        saveScript()
+         // Switch
+         activeTab = name
+         undoStack.clear()
+@@ -2462,13 +2446,7 @@ class TerminalScreen(
+ 
+     override fun onClose() {
+         scripts[activeTab] = editor.value
+-        PlatformServices.clientNetworking.sendToServer(
+-            SaveScriptPayload(
+-                menu.getTerminalPos(),
+-                activeTab,
+-                editor.value
+-            )
+-        )
++        saveScript()
+         super.onClose()
+     }
+ 
+@@ -2483,10 +2461,18 @@ class TerminalScreen(
+         if (::editor.isInitialized) {
+             rebuildWithText = editor.value
+             scripts[activeTab] = editor.value
++            // The server closes the screen without [onClose] when the player dies or is moved away.
++            val connected = net.minecraft.client.Minecraft.getInstance().connection != null
++            if (connected && savedScripts[activeTab].orEmpty() != editor.value) saveScript()
+         }
+         super.removed()
+     }
+ 
++    private fun saveScript() {
++        savedScripts[activeTab] = editor.value
++        PlatformServices.clientNetworking.sendToServer(SaveScriptPayload(menu.getTerminalPos(), activeTab, editor.value))
++    }
++
+     private fun autoRunLabel(): Component {
+         val state = if (autoRun) "\u00A7aON" else "\u00A77OFF"
+         return Component.literal("Auto: $state")
