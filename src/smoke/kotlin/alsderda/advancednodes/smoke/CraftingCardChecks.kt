@@ -179,6 +179,8 @@ internal object CraftingCardChecks {
         check("a card in hand lists the recipes and tags nearby", near.inHand && near.network && near.recipes.map { it.set.name }.toSet() == names.toSet() &&
             near.tags.map { it.tag } == listOf("smelting")) { near }
         check("it says which recipe is taken", near.recipes.associate { it.set.name to it.claimedBy.isNotEmpty() } == mapOf(names[0] to true, names[1] to false)) { near.recipes }
+        check("it doesn't offer the taken one", near.offered(emptyList()).map { it.set.name } == listOf(names[1]))
+        check("unless it is ticked here, to untick it", near.offered(listOf(names[0])).size == 2)
         player.setPos(net.nodePos.x + 5000.5, net.nodePos.y + 2.5, net.nodePos.z + 0.5)
         val far = card.openData(player, held)
         check("without a network around it still has its settings", !far.network && far.recipes.isEmpty() && far.settings == near.settings && far.tags.map { it.tag } == listOf("smelting")) { far }

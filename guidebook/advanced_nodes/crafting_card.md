@@ -28,8 +28,8 @@ the result out again. If there are several recipes, they take turns.
 The list shows the Processing Sets on the node's network. Recipes can also use
 [fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids) if the machine accepts them from that side.
 
-> **Why is a recipe greyed out?** Something else on the network already handles it, such as a
-> script, a Processing Handler or another card.
+> **Why is a recipe missing?** Something else on the network already handles it, such as a
+> script, a Processing Handler or another card. Untick it there first.
 
 The card puts items in and takes them out through the same side of the machine. That doesn't work
 for every machine. A furnace, for example, needs the Advanced Crafting Card.
@@ -55,6 +55,6 @@ with **Extract**. For a furnace on top of the node, set Insert to **Up** and lea
 
 **Recipes by tag.** Switch to **By tag** and pick a
 [recipe tag](./advanced_processing_set.md#recipe-tags). The card then handles every recipe with that
-tag, including ones you add later. It skips recipes that were picked by name somewhere else.
+tag, including ones you add later. Tags another card or Handler uses aren't listed. It skips recipes that were picked by name somewhere else.
 
 <Recipe id="advanced_nodes:advanced_crafting_card" />

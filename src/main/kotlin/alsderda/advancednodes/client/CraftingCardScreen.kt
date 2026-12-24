@@ -112,8 +112,10 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
 
     private fun filter() {
         val words = search.lowercase().trim()
-        shown = recipes.filter { words.isEmpty() || words in it.search }
-        tags = menu.data.tags.filter { words in it.tag }
+        val offered = menu.data.offered(settings.recipes).mapTo(HashSet()) { it.set.name }
+        // One no longer on the network goes too once it is unticked.
+        shown = recipes.filter { (it.name in offered || (it.recipe == null && it.name in settings.recipes)) && (words.isEmpty() || words in it.search) }
+        tags = menu.data.tags.filter { (it.claimedBy.isEmpty() || it.tag == settings.tag) && words in it.tag }
         list.rows = if (settings.tagMode) tags.size else shown.size
     }
 
@@ -133,8 +135,8 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
             val lines = when {
                 !menu.data.network -> trLines("crafting_card.no_network_near")
                 search.isNotBlank() -> trLines("no_matches")
-                settings.tagMode -> trLines("crafting_card.no_tags")
-                else -> trLines("crafting_card.no_sets")
+                if (settings.tagMode) menu.data.tags.isNotEmpty() else recipes.isNotEmpty() -> trLines("crafting_card.all_handled")
+                else -> trLines(if (settings.tagMode) "crafting_card.no_tags" else "crafting_card.no_sets")
             }
             lines.forEachIndexed { i, line ->
                 graphics.drawString(font, line, list.x + (list.w - font.width(line)) / 2, list.y + (list.h - lines.size * 11) / 2 + 1 + i * 11, LABEL_GRAY)
@@ -164,9 +166,6 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         else if (hovered) graphics.fill(list.x, y, list.x + list.w, y + ROW_H, 0x22FFFFFF)
     }
 
-    /** Taken by something else, and not ticked here. A ticked one can always be unticked. */
-    private fun blocked(row: Row) = row.recipe != null && row.recipe.claimedBy.isNotEmpty() && row.name !in settings.recipes
-
     private fun drawRecipe(graphics: GuiGraphicsExtractor, i: Int, y: Int, hovered: Boolean, mouseX: Int) {
         val row = shown[i]
         check(graphics, y, row.name in settings.recipes)
@@ -181,7 +180,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         icons(graphics, set.inputs, x, y, INPUTS)
         Icons.ARROW_RIGHT.draw(graphics, x + INPUTS * 18 + 1, y + 2)
         icons(graphics, set.outputs, x + INPUTS * 18 + 18, y, OUTPUTS)
-        shade(graphics, y, blocked(row), hovered)
+        shade(graphics, y, row.recipe.claimedBy.isNotEmpty(), hovered)
         if (!hovered) return
         fun line(it: RecipeIngredient) = IngredientIcons.line(it).string
         tooltip(set.outputs.map(::line) + tr("crafting_card.made_from") + set.inputs.map(::line) + listOfNotNull(
@@ -206,7 +205,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         icons.forEachIndexed { n, icon -> IngredientIcons.draw(graphics, icon, iconsX + n * 17, y + 2) }
         val x = list.x + 3 + CHECK + 4
         graphics.drawString(font, fit(tag.tag, iconsX - 4 - x), x, y + 6, WHITE)
-        shade(graphics, y, tag.claimedBy.isNotEmpty() && tag.tag != settings.tag, hovered)
+        shade(graphics, y, tag.claimedBy.isNotEmpty(), hovered)
         if (hovered) tooltip(listOfNotNull(tag.tag, tr("crafting_card.tag_recipes", tag.setCount), tag.claimedBy.takeIf { it.isNotEmpty() }?.let { tr("crafting_card.handled_by", it) }))
     }
 
@@ -214,15 +213,14 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         val i = list.rowAt(event.mouseX.toInt(), event.mouseY.toInt()) ?: return false
         if (settings.tagMode) {
             val tag = tags[i]
-            if (tag.tag == settings.tag) change(settings.copy(tag = ""))
-            else if (tag.claimedBy.isEmpty()) change(settings.copy(tag = tag.tag))
-            else return true
+            change(settings.copy(tag = if (tag.tag == settings.tag) "" else tag.tag))
         } else {
             val row = shown[i]
             if (row.name in settings.recipes) change(settings.copy(recipes = settings.recipes - row.name))
-            else if (!blocked(row) && settings.recipes.size < CraftingCardSettings.MAX_RECIPES) change(settings.copy(recipes = settings.recipes + row.name))
+            else if (settings.recipes.size < CraftingCardSettings.MAX_RECIPES) change(settings.copy(recipes = settings.recipes + row.name))
             else return true
         }
+        filter()
         click()
         return true
     }

@@ -33,6 +33,9 @@ data class CraftingCardOpenData(
     /** A Processing Set on the network, who else handles it, and its tag. */
     data class Recipe(val set: ProcessingHandlerOpenData.AvailableSet, val claimedBy: String, val tag: String)
 
+    /** What the list shows: as on Nodeworks' Handlers, not what something else handles, unless it is [chosen] here. */
+    fun offered(chosen: Collection<String>): List<Recipe> = recipes.filter { it.claimedBy.isEmpty() || it.set.name in chosen }
+
     companion object {
         const val MAX_RECIPES = MultiProcessingHandlerOpenData.MAX_SETS_ON_WIRE
         private const val MAX_CLAIM = MultiProcessingHandlerOpenData.MAX_CLAIM
