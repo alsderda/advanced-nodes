@@ -1,6 +1,1 @@
-{
-  "parent": "advanced_nodes:block/advanced_processing_storage",
-  "display": {
-    "gui": { "rotation": [30, 135, 0], "translation": [0, 0, 0], "scale": [0.625, 0.625, 0.625] }
-  }
-}
+{"parent": "advanced_nodes:block/advanced_processing_storage"}

@@ -7,6 +7,7 @@ import damien.nodeworks.render.InstructionStorageRenderer
 import damien.nodeworks.render.InventoryTerminalRenderer
 import damien.nodeworks.render.NodeRenderer
 import damien.nodeworks.render.ProcessingHandlerRenderer
+import damien.nodeworks.render.ProcessingStorageRenderer
 import net.neoforged.bus.api.IEventBus
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent
 import net.neoforged.neoforge.client.event.EntityRenderersEvent
@@ -32,7 +33,7 @@ object AnClient {
 
     private fun onRenderers(event: EntityRenderersEvent.RegisterRenderers) {
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_MULTI_PROCESSING_HANDLER) { ctx -> ProcessingHandlerRenderer(ctx) }
-        event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_PROCESSING_STORAGE) { ctx -> AdvancedStorageRenderer(ctx) }
+        event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_PROCESSING_STORAGE) { ctx -> ProcessingStorageRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_INSTRUCTION_STORAGE) { ctx -> InstructionStorageRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_TERMINAL) { ctx -> InventoryTerminalRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_NODE) { ctx -> NodeRenderer(ctx) }
