@@ -28,11 +28,14 @@ how the Nodeworks patches work: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Pull requests
 
-- **Version:** plain numbers only, never alpha or beta. A PR that changes the mod raises the patch number in
-  `mod_version` (`gradle.properties`) by 1; never the minor or major unless the owner says so.
-- **Checks:** run the unit tests, and for changes to the mod the smoke server twice (fresh world, then reload) and the
-  client check. There is no CI yet.
+- **Version:** leave `mod_version` (`gradle.properties`) alone. After a merge that changes the jar, a workflow raises
+  the patch number and publishes a development build. Change the minor or major only when the owner says so; that
+  version is then released as it is. Plain numbers only, never alpha or beta.
+- **Checks:** PRs run the unit tests, the smoke server (fresh world, reload, with AE2) and the client check. Wait
+  for them and fix what fails. Changes only to docs, README files or agent instructions skip CI.
 - **Titles:** conventional commit titles in plain language, e.g. `fix(terminal): saved recipes show up right away`.
-- **Body:** the problem in a sentence or two, then how you fixed it. End with the model and harness that did the work.
+- **Body:** a `## Release notes` section first: what changes for players, in one or a few short bullet points. It is
+  copied into the release. Leave it out if the jar doesn't change. Then `## Details`: the problem in a sentence or two
+  and how you fixed it. End with the model and harness that did the work.
 - **Evidence:** UI changes need before/after screenshots, uploaded to the PR and never committed.
 - **Scope:** one request is one PR. Split it only when the owner asks.

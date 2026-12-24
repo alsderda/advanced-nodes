@@ -1,0 +1,77 @@
+name: PR
+
+on:
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'guidebook/README.md'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    # Create the check on the PR even while an older job is being cancelled.
+    concurrency:
+      group: pr-test-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # The PR's own commit instead of GitHub's merge with main, so the jar is what its name says.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+
+      - name: Build and unit tests
+        run: ./gradlew build
+      - name: Name the jar after the PR
+        id: jar
+        env:
+          NAME: advanced-nodes-PR#${{ github.event.pull_request.number }}-#${{ github.event.pull_request.commits }}.jar
+        run: |
+          mkdir dist
+          cp build/libs/advanced-nodes-*.jar "dist/$NAME"
+          echo "path=dist/$NAME" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.jar.outputs.path }}
+          archive: false
+          if-no-files-found: error
+
+      - name: In-game checks, fresh world
+        run: |
+          # All scenarios run in a single tick, which can exceed the default 60s watchdog.
+          mkdir -p run/smoke
+          echo 'max-tick-time=300000' > run/smoke/server.properties
+          scripts/ci-smoke.sh
+      - name: In-game checks, after a reload
+        run: scripts/ci-smoke.sh
+      - name: In-game checks with AE2, fresh world
+        run: |
+          rm -rf run/smoke/world
+          scripts/ci-smoke.sh -Pae2
+      - name: Client check
+        run: xvfb-run --auto-servernum ./gradlew runClientCheck
+
+      - name: Keep the logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs
+          path: |
+            run/*/logs
+            run/*/crash-reports
+            build/reports/tests
+            nodeworks-patches/build/nodeworks/*/build/reports/tests
+          if-no-files-found: ignore
