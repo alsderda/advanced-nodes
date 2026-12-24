@@ -24,8 +24,10 @@ import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.CardProgrammerMenu
 import damien.nodeworks.screen.CraftQueueManager
+import damien.nodeworks.screen.InstructionSetScreenHandler
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
+import damien.nodeworks.screen.ProcessingSetScreenHandler
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.CraftingRecipeCache
 import damien.nodeworks.script.NetworkInventoryCache
@@ -154,6 +156,24 @@ internal object NodeworksChecks {
         terminal.carried = ItemStack.EMPTY
         terminal.removed(player)
         inventory.clearContent()
+
+        for (set in listOf(ModItems.INSTRUCTION_SET, ModItems.PROCESSING_SET)) {
+            val (opened, other) = List(2) { ItemStack(set) }
+            inventory.setItem(0, opened)
+            inventory.setItem(9, other)
+            val menu = if (set == ModItems.INSTRUCTION_SET) {
+                InstructionSetScreenHandler.createHandheld(97, inventory, InteractionHand.MAIN_HAND, opened)
+                    .also { it.setRecipeFromStacks(listOf(ItemStack(LOG))) }
+            } else {
+                ProcessingSetScreenHandler.createHandheld(97, inventory, InteractionHand.MAIN_HAND, opened)
+                    .also { it.carried = ItemStack(LOG) }.also { it.applyGhostClick(0, false, false) }.also { it.carried = ItemStack.EMPTY }
+            }
+            menu.clicked(menu.slots.indexOfFirst { it.container === inventory && it.containerSlot == 9 }, 0, ContainerInput.SWAP, player)
+            menu.removed(player)
+            val changed = listOf(0, 9).map { !inventory.getItem(it).componentsPatch.isEmpty }
+            check("a recipe is saved into the $set it was opened from", changed == listOf(false, true)) { changed }
+            inventory.clearContent()
+        }
     }
 
     private fun whiteChannel() {

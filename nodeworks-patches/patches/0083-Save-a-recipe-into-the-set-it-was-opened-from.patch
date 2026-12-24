@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:56:20 +0100
+Subject: [PATCH] Save a recipe into the set it was opened from
+
+With an Instruction Set or Processing Set open, a hotbar key could put another one into the hand. Closing the screen
+then wrote the recipe into that one and overwrote its own.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InstructionSetScreenHandler.kt b/common/src/main/kotlin/damien/nodeworks/screen/InstructionSetScreenHandler.kt
+index 3235fb11a05422e740361232d042c3fe4aa5ab55..32e64b77523735c058abda66ceb57e912796b02c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InstructionSetScreenHandler.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InstructionSetScreenHandler.kt
+@@ -63,7 +63,12 @@ class InstructionSetScreenHandler(
+     }
+ 
+     sealed class SaveMode {
+-        data class Handheld(val hand: InteractionHand) : SaveMode()
++        data class Handheld(val hand: InteractionHand, private val set: ItemStack) : SaveMode() {
++            /** The set this menu was opened with. A hotbar key can put another one into the hand,
++             *  whose recipe must not be overwritten. */
++            fun setOf(player: Player): ItemStack =
++                if (player.inventory.contains(java.util.function.Predicate { it === set })) set else ItemStack.EMPTY
++        }
+         data class InNode(val nodePos: BlockPos, val sideOrdinal: Int, val slotIndex: Int) : SaveMode()
+         object ClientDummy : SaveMode()
+     }
+@@ -86,7 +91,7 @@ class InstructionSetScreenHandler(
+         fun createHandheld(syncId: Int, playerInventory: Inventory, hand: InteractionHand, stack: ItemStack): InstructionSetScreenHandler {
+             val recipe = InstructionSet.getRecipeStacks(stack)
+             val subs = InstructionSet.getSubstitutions(stack)
+-            return InstructionSetScreenHandler(syncId, playerInventory, recipeToGrid(recipe), SaveMode.Handheld(hand), subs, InstructionSet.getMetadataAny(stack))
++            return InstructionSetScreenHandler(syncId, playerInventory, recipeToGrid(recipe), SaveMode.Handheld(hand, stack), subs, InstructionSet.getMetadataAny(stack))
+         }
+ 
+         fun createServer(syncId: Int, playerInventory: Inventory, nodePos: BlockPos, side: Direction, slotIndex: Int, stack: ItemStack): InstructionSetScreenHandler {
+@@ -319,7 +324,7 @@ class InstructionSetScreenHandler(
+         val result = resultContainer.getItem(0)
+         if (result.isEmpty) return
+         val card = when (val mode = saveMode) {
+-            is SaveMode.Handheld -> player.getItemInHand(mode.hand)
++            is SaveMode.Handheld -> mode.setOf(player)
+             is SaveMode.InNode -> {
+                 val node = player.level().getBlockEntity(mode.nodePos) as? damien.nodeworks.block.entity.NodeBlockEntity ?: return
+                 val side = Direction.entries[mode.sideOrdinal]
+@@ -355,7 +360,7 @@ class InstructionSetScreenHandler(
+ 
+         when (val mode = saveMode) {
+             is SaveMode.Handheld -> {
+-                val stack = player.getItemInHand(mode.hand)
++                val stack = mode.setOf(player)
+                 if (stack.item is InstructionSet) {
+                     // InstructionSets stack to 64 with shared NBT, so writing the
+                     // recipe directly into the held stack would programme every
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt
+index 3fed82c9e877b969008932a61b2f6afc2d01ddf0..f1d6a613c07279ce7cef502540b9cdb6a025024f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreenHandler.kt
+@@ -45,7 +45,12 @@ class ProcessingSetScreenHandler(
+ ) : AbstractContainerMenu(ModScreenHandlers.PROCESSING_SET, syncId) {
+ 
+     sealed class SaveMode {
+-        data class Handheld(val hand: InteractionHand) : SaveMode()
++        data class Handheld(val hand: InteractionHand, private val set: ItemStack) : SaveMode() {
++            /** The set this menu was opened with. A hotbar key can put another one into the hand,
++             *  whose recipe must not be overwritten. */
++            fun setOf(player: Player): ItemStack =
++                if (player.inventory.contains(java.util.function.Predicate { it === set })) set else ItemStack.EMPTY
++        }
+         object ClientDummy : SaveMode()
+     }
+ 
+@@ -171,7 +176,7 @@ class ProcessingSetScreenHandler(
+                 override fun getCount(): Int = DATA_COUNT
+             }
+ 
+-            return ProcessingSetScreenHandler(syncId, playerInventory, inputGrid, outputGrid, data, SaveMode.Handheld(hand)).also {
++            return ProcessingSetScreenHandler(syncId, playerInventory, inputGrid, outputGrid, data, SaveMode.Handheld(hand, stack)).also {
+                 it.cardName = ProcessingSet.getCardName(stack)
+                 it.serial = ProcessingSet.isSerial(stack)
+                 it.fuzzy = ProcessingSet.isFuzzy(stack)
+@@ -559,7 +564,7 @@ class ProcessingSetScreenHandler(
+ 
+         when (val mode = saveMode) {
+             is SaveMode.Handheld -> {
+-                val stack = player.getItemInHand(mode.hand)
++                val stack = mode.setOf(player)
+                 if (stack.item is ProcessingSet) {
+                     // Recipe identity is now a hash of the full ingredient structure
+                     // (including components and the fuzzy flag) so identical recipes
