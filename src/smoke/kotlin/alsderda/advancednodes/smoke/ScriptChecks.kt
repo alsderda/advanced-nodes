@@ -33,6 +33,7 @@ import damien.nodeworks.script.ScriptEngine
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.Holder
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.network.chat.Component
@@ -43,6 +44,7 @@ import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.alchemy.Potion
 import net.minecraft.world.item.alchemy.PotionContents
 import net.minecraft.world.item.alchemy.Potions
 import net.minecraft.world.item.component.Fireworks
@@ -67,6 +69,7 @@ internal object ScriptChecks {
         withinStorage(net)
         roomBehindTwoCards(net)
         shapeless(net)
+        spread(net)
         longTimeout(net)
         busyMachine(net)
         net.clear()
@@ -173,6 +176,7 @@ internal object ScriptChecks {
         val level = net.level
         val cpu = level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
         fun insert(items: ItemsHandle, how: String): String {
+            NetworkRateLimits.clearAll()
             val card = NetworkDiscovery.discoverNetwork(level, net.origin).storageCards.single()
             return CardHandle.create(card, level).method(how, ItemsHandle.toLuaTable(items)).tojstring()
         }
@@ -212,6 +216,7 @@ internal object ScriptChecks {
         cpu.addToBuffer(rockets(1), 5)
         val card = NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.single()
         val items = ItemsHandle("minecraft:firework_rocket", "Rocket", 5, 64, true, "minecraft:firework_rocket", { null }, net.level, BufferSource(cpu, BufferKey.of(rockets(1)), 5))
+        NetworkRateLimits.clearAll()
         val out = CardHandle.create(card, net.level).method("insert", ItemsHandle.toLuaTable(items)).tojstring()
         check("a craft's items with data go onto their own stack in a full storage", net.storage.getItem(0).count == 15 && cpu.bufferUsed == 0L) { "$out, ${net.storage.getItem(0)}, ${cpu.bufferUsed} left" }
         cpu.clearBuffer()
@@ -292,6 +297,19 @@ internal object ScriptChecks {
         run("keeps the bottles", listOf(ItemStack(Items.HONEY_BOTTLE, 4)), "'minecraft:honey_bottle', 4") {
             net.storage.count(Items.HONEY_BLOCK) == 1 && net.storage.count(Items.GLASS_BOTTLE) == 4
         }
+        val planks = "'#minecraft:planks', 4"
+        run("takes the items of a tag there are enough of", listOf(ItemStack(Items.OAK_PLANKS, 3), ItemStack(Items.BIRCH_PLANKS, 6)), planks) {
+            net.storage.count(Items.CRAFTING_TABLE) == 1 && net.storage.count(Items.OAK_PLANKS) == 3 && net.storage.count(Items.BIRCH_PLANKS) == 2
+        }
+        run("mixes the items of a tag if it has to", listOf(ItemStack(Items.OAK_PLANKS, 3), ItemStack(Items.BIRCH_PLANKS, 2)), planks) {
+            net.storage.count(Items.CRAFTING_TABLE) == 1 && net.storage.count(Items.OAK_PLANKS) + net.storage.count(Items.BIRCH_PLANKS) == 1
+        }
+        run("puts a tag where it was asked for", listOf(ItemStack(Items.COAL), ItemStack(Items.STICK)), "'#minecraft:coals', 1, 'minecraft:stick', 1") {
+            net.storage.count(Items.TORCH) == 4
+        }
+        run("does nothing with too few of a tag", listOf(ItemStack(Items.OAK_PLANKS, 3)), planks) {
+            net.storage.count(Items.CRAFTING_TABLE) == 0 && net.storage.count(Items.OAK_PLANKS) == 3
+        }
         // The empty red box is found first.
         net.target.clearContent()
         net.storage.clearContent()
@@ -304,11 +322,178 @@ internal object ScriptChecks {
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.target.clearContent()
 
+        // The chest is all the network storage there is, so the table is made right in it.
+        val stores = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val card = stores.getStack(Direction.UP, 0).copy()
+        stores.setStack(Direction.UP, 0, card.copy().also { it.set(DataComponents.CUSTOM_NAME, Component.literal("store")) })
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.OAK_PLANKS, 4))
+        net.run(25)
+        val there = script(net, "print(network:get('store'):insert(network:shapeless('minecraft:oak_planks', 4)))")
+        check("a craft's result that is already where it should go counts as inserted", there.any { it == "true" } && net.storage.count(Items.CRAFTING_TABLE) == 1) { "$there" }
+        stores.setStack(Direction.UP, 0, card)
+        net.storage.clearContent()
+        net.run(25)
+
         val bedrock = List(net.storage.containerSize - 1) { ItemStack(Items.BEDROCK, 64) }
         run("puts the ingredients back when there is no room", listOf(ItemStack(Items.OAK_LOG, 2)) + bedrock, "'minecraft:oak_log', 1") {
             net.storage.count(Items.OAK_LOG) == 2 && net.storage.count(Items.OAK_PLANKS) == 0
         }
         net.storage.clearContent()
+    }
+
+    /** Found in two storages at once. */
+    private fun spread(net: LiveNetwork) {
+        val level = net.level
+        val otherPos = net.origin.east().below()
+        SmokeScenarios.place(level, otherPos, Blocks.BARREL.defaultBlockState())
+        val stores = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        stores.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        val box = net.node.getStack(Direction.UP, 0).copy()
+        net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
+        net.run(2)
+        fun run(call: String, room: Int, stored: Int, other: Int, target: Int, printed: String) {
+            val second = level.getBlockEntity(otherPos) as Container
+            for (at in listOf(net.storage, second, net.target)) at.clearContent()
+            net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 40))
+            second.setItem(0, ItemStack(Items.COBBLESTONE, 40))
+            for (slot in room until net.target.containerSize) net.target.setItem(slot, ItemStack(Items.BEDROCK, 64))
+            val out = script(net, "local h = network:find('minecraft:cobblestone')\nprint($call)")
+            val left = listOf(net.storage.count(Items.COBBLESTONE), second.count(Items.COBBLESTONE), net.target.count(Items.COBBLESTONE))
+            check("with 40 in each of two storages and $room free slots, $call", left == listOf(stored, other, target) && printed in out.map { it.trim('"') }) { "$left, printed $out" }
+        }
+        run("network:get('box'):insert(h)", 2, 0, 0, 80, "true")
+        run("network:get('box'):insert(h, 50)", 2, 30, 0, 50, "true")
+        run("network:get('box'):insert(h)", 1, 40, 40, 0, "false")
+        run("network:get('box'):tryInsert(h)", 1, 16, 0, 64, "64")
+        run("network:get('store'):tryInsert(h)", 2, 80, 0, 0, "40")
+        run("network:findEach('minecraft:cobblestone')[1].count", 2, 40, 40, 0, "80")
+
+        val second = level.getBlockEntity(otherPos) as Container
+        for (at in listOf(net.storage, second, net.target)) at.clearContent()
+        fun potion(kind: Holder<Potion>) = PotionContents.createItemStack(Items.POTION, kind)
+        // The second storage is listed first.
+        second.setItem(0, potion(Potions.HEALING))
+        second.setItem(1, ItemStack(Items.IRON_SWORD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("named")) })
+        net.storage.setItem(0, potion(Potions.STRENGTH))
+        net.storage.setItem(1, ItemStack(Items.IRON_SWORD))
+        val each = script(net, """
+            for _, name in ipairs({'potion', 'iron_sword'}) do
+                print(network:get('box'):insert(network:findEach('minecraft:' .. name)[2]))
+            end
+        """.trimIndent())
+        val got = (0 until net.target.containerSize).map { net.target.getItem(it) }.filterNot { it.isEmpty }
+        check("what findEach lists is moved as listed, not another kind of the same item", got.size == 2 &&
+            ItemStack.isSameItemSameComponents(got[0], potion(Potions.STRENGTH)) && ItemStack.isSameItemSameComponents(got[1], ItemStack(Items.IRON_SWORD))) { "${got.map { it.componentsPatch }}, printed $each" }
+
+        for (at in listOf(net.storage, second, net.target)) at.clearContent()
+        // No room for a plain one where a renamed one is found first.
+        fun table() = ItemStack(Items.CRAFTING_TABLE)
+        for (slot in 1 until second.containerSize) second.setItem(slot, ItemStack(Items.BEDROCK, 64))
+        second.setItem(0, table().also { it.set(DataComponents.CUSTOM_NAME, Component.literal("named")) })
+        net.storage.setItem(0, ItemStack(Items.OAK_PLANKS, 4))
+        val made = script(net, "print(network:get('box'):insert(network:shapeless('minecraft:oak_planks', 4)))")
+        check("a craft's plain result is moved, not a renamed one", ItemStack.isSameItemSameComponents(net.target.getItem(0), table()) && second.count(Items.CRAFTING_TABLE) == 1) {
+            "${net.target.getItem(0).componentsPatch}, printed $made"
+        }
+
+        for (at in listOf(net.storage, second, net.target)) at.clearContent()
+        stores.setStack(Direction.UP, 1, ItemStack(ModItems.STORAGE_CARD).also { CardChannel.set(it, DyeColor.BLUE) })
+        net.run(2)
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 40))
+        second.setItem(0, ItemStack(Items.COBBLESTONE, 10))
+        val shared = script(net, "print(network:channel('blue'):tryInsert(network:channel('white'):find('minecraft:cobblestone')))")
+        check("a chest on two channels isn't moved into itself", net.storage.count(Items.COBBLESTONE) == 50 && shared.any { it.trim('"') == "10" }) { "${net.storage.count(Items.COBBLESTONE)}, printed $shared" }
+        stores.setStack(Direction.UP, 1, ItemStack.EMPTY)
+
+        val tanks = listOf(net.storagePos, otherPos, net.targetPos).map { TestTanks.place(level, it) }
+        net.run(2)
+        with(TestTanks) {
+            fun run(lava: Int, call: String, amounts: List<Int>, printed: String) {
+                tanks.forEach { it.empty() }
+                tanks[0].put(0, Fluids.WATER, 600)
+                tanks[1].put(0, Fluids.WATER, 600)
+                tanks[1].put(1, Fluids.LAVA, lava)
+                val out = script(net, "local h = network:find('\$fluid:#advanced_nodes_smoke:hot_or_cold')\nprint($call)")
+                check("with 600 mB of water in each of two tanks and $lava of lava, $call", tanks.map { it.count(Fluids.WATER) } == amounts && printed in out.map { it.trim('"') }) { "${tanks.map { it.count(Fluids.WATER) }}, printed $out" }
+            }
+            run(0, "network:get('box'):insert(h)", listOf(0, 0, 1200), "true")
+            run(500, "h.count", listOf(600, 600, 0), "1200")
+            run(500, "network:get('box'):insert(h)", listOf(0, 0, 1200), "true")
+            run(0, "network:get('box'):tryInsert(h, 700)", listOf(500, 0, 700), "700")
+            tanks.take(2).forEach { it.takes = false }
+            tanks[1].gives = false
+            run(0, "network:get('box'):insert(h)", listOf(600, 600, 0), "false")
+            run(0, "network:get('box'):tryInsert(h)", listOf(0, 600, 600), "600")
+
+            fun freshTanks() = listOf(net.storagePos, otherPos, net.targetPos).map {
+                level.removeBlock(it, false)
+                place(level, it)
+            }
+
+            // A destination that takes less than it said and keeps it, and sources that take nothing back.
+            for ((what, into, from) in listOf(
+                Triple("a card", "network:get('box')", "network:get('store')"),
+                Triple("the network", "network:get('box')", "network"),
+                Triple("a channel", "network:channel('blue')", "network:channel('white')"),
+            )) {
+                val fresh = freshTanks()
+                fresh.forEach { it.takesLater = 400 }
+                fresh[2].gives = false
+                for (i in 0..1) if (i == 0 || what == "the network") fresh[i].put(0, Fluids.WATER, 600).also { fresh[i].takes = false }
+                stores.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD).also { if (what == "a channel") CardChannel.set(it, DyeColor.BLUE) })
+                net.run(2)
+                val before = fresh.sumOf { it.count(Fluids.WATER) }
+                val out = script(net, "print($into:insert($from:find('\$fluid:minecraft:water')))")
+                val now = fresh.map { it.count(Fluids.WATER) }
+                check("a move from $what to a tank that takes less than it said neither adds nor loses fluid", now.sum() == before) { "$now of $before, printed $out" }
+            }
+            stores.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+
+            // Two sides of one block with a tank each.
+            val sided = net.origin.east().south()
+            val beside = net.origin.south()
+            place(level, sided)
+            SmokeScenarios.place(level, beside, ModBlocks.NODE.defaultBlockState())
+            NodeConnectionHelper.propagateNetworkId(level, net.origin)
+            stores.setStack(Direction.SOUTH, 0, ItemStack(ModItems.STORAGE_CARD))
+            (level.getBlockEntity(beside) as NodeBlockEntity).setStack(Direction.EAST, 0, ItemStack(ModItems.STORAGE_CARD))
+            for (side in listOf(Direction.NORTH, Direction.WEST)) {
+                freshTanks()
+                sides[sided to Direction.NORTH] = TestTanks.Tank()
+                sides[sided to Direction.WEST] = TestTanks.Tank()
+                sides.getValue(sided to side).put(0, Fluids.LAVA, 700)
+                net.run(2)
+                val out = script(net, "print(network:find('\$fluid:minecraft:lava').count)\nprint(network:get('box'):insert(network:findEach('\$fluid:minecraft:lava')[1]))")
+                check("a fluid only the $side side of a block shows is counted, found and moved", at(net.targetPos).count(Fluids.LAVA) == 700 && "700" in out.map { it.trim('"') }) { "printed $out" }
+            }
+            sides.clear()
+
+            // A furnace shows its fuel from below and doesn't give it out.
+            for ((pos, block) in listOf(otherPos to Blocks.BARREL, net.storagePos to Blocks.FURNACE, sided to Blocks.BARREL, net.targetPos to Blocks.BARREL)) {
+                SmokeScenarios.place(level, pos, block.defaultBlockState())
+            }
+            stores.setStack(Direction.DOWN, 0, FluidChecks.storageCard("minecraft:iron_ingot"))
+            net.run(2)
+            fun coal(pos: BlockPos) = (level.getBlockEntity(pos) as Container).count(Items.COAL)
+            (level.getBlockEntity(net.storagePos) as Container).setItem(1, ItemStack(Items.COAL, 24))
+            (level.getBlockEntity(sided) as Container).setItem(0, ItemStack(Items.COAL, 40))
+            val undone = script(net, "print(network:get('box'):insert(network:find('minecraft:coal')))")
+            check("what a move takes and can't deliver goes back where it was", coal(sided) == 40 && coal(otherPos) == 0 && coal(net.targetPos) == 0) {
+                "${coal(sided)} there, ${coal(otherPos)} in the other, ${coal(net.targetPos)} delivered, printed $undone"
+            }
+            (level.getBlockEntity(net.storagePos) as Container).setItem(2, ItemStack(Items.CHARCOAL, 8))
+            script(net, "network:get('store'):face('top'):insert(network:find('minecraft:charcoal'))")
+            val input = (level.getBlockEntity(net.storagePos) as Container).getItem(0)
+            check("a furnace's output can go back in at its top", input.count == 8 && input.item === Items.CHARCOAL) { input }
+            stores.setStack(Direction.SOUTH, 0, ItemStack.EMPTY)
+            for (it in listOf(sided, beside)) level.removeBlock(it, false)
+        }
+        stores.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        level.removeBlock(otherPos, false)
+        SmokeScenarios.place(level, net.storagePos, Blocks.BARREL.defaultBlockState())
+        net.node.setStack(Direction.UP, 0, box)
+        net.run(2)
     }
 
     private fun longTimeout(net: LiveNetwork) {

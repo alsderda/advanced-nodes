@@ -32,24 +32,45 @@ import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler
+import net.neoforged.neoforge.transfer.transaction.TransactionContext
 
 /** Vanilla has no tank with more than a bucket, so for these checks a sponge is one with two compartments. */
 internal object TestTanks {
     const val CAPACITY = 50_000
     /** Holds items as well. */
     val MACHINE: Block = Blocks.DROPPER
-    private val tanks = HashMap<BlockPos, FluidStacksResourceHandler>()
+    private val tanks = HashMap<BlockPos, Tank>()
 
-    fun at(pos: BlockPos) = tanks.getOrPut(pos.immutable()) { FluidStacksResourceHandler(2, CAPACITY) }
+    /** One that can be closed, as the sides of a machine are. */
+    class Tank(capacity: Int = CAPACITY) : FluidStacksResourceHandler(2, capacity) {
+        var takes = true
+        var gives = true
+        /** After the first time, it only takes this much more, whatever it said then. */
+        var takesLater: Int? = null
+        private var left: Int? = null
 
-    fun place(level: ServerLevel, pos: BlockPos, block: Block = Blocks.SPONGE, capacity: Int = CAPACITY): FluidStacksResourceHandler {
-        tanks[pos.immutable()] = FluidStacksResourceHandler(2, capacity)
+        override fun insert(index: Int, resource: FluidResource, amount: Int, transaction: TransactionContext): Int =
+            if (!takes) 0 else super.insert(index, resource, minOf(amount, left ?: amount), transaction).also {
+                left = left?.minus(it) ?: takesLater.takeIf { _ -> it > 0 }
+            }
+
+        override fun extract(index: Int, resource: FluidResource, amount: Int, transaction: TransactionContext): Int =
+            if (gives) super.extract(index, resource, amount, transaction) else 0
+    }
+
+    /** What a block shows on one side, instead of [at]. */
+    val sides = HashMap<Pair<BlockPos, Direction>, Tank>()
+
+    fun at(pos: BlockPos) = tanks.getOrPut(pos.immutable()) { Tank() }
+
+    fun place(level: ServerLevel, pos: BlockPos, block: Block = Blocks.SPONGE, capacity: Int = CAPACITY): Tank {
+        tanks[pos.immutable()] = Tank(capacity)
         SmokeScenarios.place(level, pos, block.defaultBlockState())
         return at(pos)
     }
 
     fun register(event: RegisterCapabilitiesEvent) =
-        event.registerBlock(Capabilities.Fluid.BLOCK, { _, pos, _, _, _ -> at(pos) }, Blocks.SPONGE, MACHINE)
+        event.registerBlock(Capabilities.Fluid.BLOCK, { _, pos, _, _, side -> sides[pos to side] ?: at(pos) }, Blocks.SPONGE, MACHINE)
 
     fun FluidStacksResourceHandler.count(fluid: Fluid): Int =
         (0 until size()).sumOf { if (getResource(it).`is`(fluid)) getAmountAsInt(it) else 0 }

@@ -1,18 +1,49 @@
 diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
-index b16ce70c6918dd6521fdebe89be95b00d0ce026a..503f05670c0827cda2a4f018e9ceca9afc8aa44e 100644
+index b16ce70c6918dd6521fdebe89be95b00d0ce026a..5eaeaf1bfdef0015343ef70b389cad597320c64d 100644
 --- a/guidebook/lua-api/stocker.md
 +++ b/guidebook/lua-api/stocker.md
-@@ -81,6 +81,9 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
+@@ -71,9 +71,9 @@ Stocker:craft(itemId: string): StockerBuilder
+ ```
+ </LuaCode>
+ 
+-Always craft to maintain the level. Never pulls from existing storage. Useful
+-when you want to guarantee fresh output or when an ingredient is scarce and
+-you'd rather top up by crafting than by pulling from a shared chest.
++Only craft to maintain the level. Crafted items land in network storage first,
++so with a card or channel as the target, the stocker also moves over what is
++already stored there.
+ 
+ <LuaCode>
+ ```lua
+@@ -81,6 +81,27 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
  ```
  </LuaCode>
  
 +> **[Advanced Nodes](../advanced_nodes/index.md):** `:ensure` and `:craft` can stock one specific version of an item, such as
 +> one kind of potion. Pick it from the autocomplete list. With a plain item ID, all versions count.
 +
++## Fluids
++
++> **[Advanced Nodes](../advanced_nodes/index.md):** A stocker can keep a fluid in stock too. Put `$fluid:` in front of the ID.
++> `:keep` and `:batch` are then in millibuckets, a bucket is `1000`.
++>
++> With `:from`, every `:filter` rule has to start with `$fluid:`, otherwise the stocker counts items. It
++> moves up to nine buckets each time it runs.
++>
++> Crafted fluid goes into network storage first. So even for a card, you need a tank with a
++> [Storage Card](../items-blocks/storage_card.md) that has room for it.
++
++<LuaCode>
++```lua
++stocker:ensure("$fluid:minecraft:lava"):to(network):keep(16000):start()
++stocker:from(network):filter("$fluid:minecraft:water"):to("boiler"):keep(8000):start()
++```
++</LuaCode>
++
  ## Required methods
  
  ### to
-@@ -168,6 +171,16 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
+@@ -168,6 +189,16 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
  The target can temporarily exceed `:keep(n)` by the batch leftover, subsequent
  ticks do nothing until the stock drops below the watermark again.
  
