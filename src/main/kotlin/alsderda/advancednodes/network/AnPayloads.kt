@@ -13,6 +13,7 @@ import alsderda.advancednodes.stock.StockRules
 import alsderda.advancednodes.stock.StockView
 import alsderda.advancednodes.tag.RecipeTags
 import alsderda.advancednodes.terminal.EncodeRules
+import damien.nodeworks.network.SetCardNamePayload
 import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.BlockPos
 import net.minecraft.network.FriendlyByteBuf
@@ -261,6 +262,18 @@ data class SetCraftingCardPayload(val containerId: Int, val settings: CraftingCa
     override fun type() = TYPE
 }
 
+/** Name the add-on card whose screen [containerId] is open. Nodeworks' own payload only takes its own cards. */
+data class NameCardPayload(val containerId: Int, val name: String) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<NameCardPayload> = type("name_card")
+        val CODEC: StreamCodec<FriendlyByteBuf, NameCardPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.name, SetCardNamePayload.MAX_NAME_LENGTH) },
+            { buf -> NameCardPayload(buf.readVarInt(), buf.readUtf(SetCardNamePayload.MAX_NAME_LENGTH)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 /** C2S: all settings of the Advanced Transfer Card whose screen [containerId] is open. */
 data class SetTransferCardPayload(val containerId: Int, val settings: TransferSettings, val channel: Int) : CustomPacketPayload {
     companion object {
@@ -339,6 +352,20 @@ data class StockActionPayload(
                     buf.readVarInt(), ITEMS.decode(buf),
                 )
             },
+        )
+    }
+    override fun type() = TYPE
+}
+
+// ---- Network Controller -------------------------------------------------------
+
+/** C2S: whether the network of the Controller whose screen [containerId] is open sends crafts to the smallest CPU first. */
+data class SetCpuOrderPayload(val containerId: Int, val smallestFirst: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetCpuOrderPayload> = type("controller_cpu_order")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetCpuOrderPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeBoolean(p.smallestFirst) },
+            { buf -> SetCpuOrderPayload(buf.readVarInt(), buf.readBoolean()) },
         )
     }
     override fun type() = TYPE

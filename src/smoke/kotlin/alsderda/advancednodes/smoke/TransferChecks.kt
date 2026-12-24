@@ -20,7 +20,7 @@ import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.CardChannel
 import damien.nodeworks.screen.widget.RelDir
-import alsderda.advancednodes.card.CraftingCard
+import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.card.CraftingCardSettings
 import damien.nodeworks.screen.CardProgrammerMenu
 import damien.nodeworks.item.CardProgrammerItem
@@ -30,6 +30,7 @@ import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.NodeSideScreenHandler
+import damien.nodeworks.script.ServerPolicy
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -170,7 +171,7 @@ internal object TransferChecks {
         check("and an Advanced Crafting Card's", CraftingCardSettings.of(put(crafting(AnItems.ADVANCED_CRAFTING_CARD, advanced), ItemStack(AnItems.ADVANCED_CRAFTING_CARD))) == advanced)
         check("a plain one takes just the recipes of an advanced one", CraftingCardSettings.of(put(crafting(AnItems.ADVANCED_CRAFTING_CARD, advanced), crafting(AnItems.CRAFTING_CARD, plain))) == CraftingCardSettings(listOf("c")))
         check("an advanced one takes those of a plain one", CraftingCardSettings.of(put(crafting(AnItems.CRAFTING_CARD, plain), crafting(AnItems.ADVANCED_CRAFTING_CARD, advanced))) == plain)
-        fun dropped(from: CraftingCardSettings, to: Item) = (to as CraftingCard).copySettings(crafting(AnItems.ADVANCED_CRAFTING_CARD, from), ItemStack(to))?.string
+        fun dropped(from: CraftingCardSettings, to: Item) = AddonCard.copySettings(crafting(AnItems.ADVANCED_CRAFTING_CARD, from), ItemStack(to), false)?.string
         val told = listOf(dropped(advanced, AnItems.CRAFTING_CARD), dropped(CraftingCardSettings(extractFace = RelDir.UP), AnItems.CRAFTING_CARD), dropped(plain, AnItems.CRAFTING_CARD), dropped(advanced, AnItems.ADVANCED_CRAFTING_CARD))
         check("the player is told what was left out", told == listOf("Not copied to the Crafting Card: sides, recipe tag, Parallel", "Not copied to the Crafting Card: sides", null, null)) { told }
         player.inventory.clearContent()
@@ -213,6 +214,48 @@ internal object TransferChecks {
         check("another channel's storage is left alone", net.target.isEmpty)
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.storage.clearContent()
+        wholeChests(net)
+    }
+
+    /** Runs [attempt] with the most move time the config allows, or a slow machine stops a run
+     *  before it reaches the amount a run may move. */
+    fun inOneRun(attempt: () -> Boolean): Boolean {
+        val before = ServerPolicy.current
+        ServerPolicy.update(before.copy(maxItemMoveMsPerTickPerNetwork = 50))
+        return try { attempt() } finally { ServerPolicy.update(before) }
+    }
+
+    /** A barrel full of items moves in one run, with both cards and in both directions. */
+    private fun wholeChests(net: LiveNetwork) {
+        fun plain(mode: TransferCard.Companion.Mode) = ItemStack(ModItems.TRANSFER_CARD).also {
+            TransferCard.setMode(it, mode)
+            TransferCard.setFilterRules(it, listOf("minecraft:cobblestone"))
+            TransferCard.setTickInterval(it, 1)
+        }
+        fun advanced(mode: TransferMode, roundRobin: Boolean = false) =
+            card(TransferSettings(mode, interval = 1, roundRobin = roundRobin, entries = listOf(entry(Items.COBBLESTONE, 1))))
+        for ((name, card, out) in listOf(
+            Triple("insert", advanced(TransferMode.INSERT), true),
+            Triple("extract", advanced(TransferMode.EXTRACT), false),
+            Triple("round-robin", advanced(TransferMode.EXTRACT, roundRobin = true), false),
+            Triple("a plain card's export", plain(TransferCard.Companion.Mode.EXPORT), true),
+            Triple("a plain card's import", plain(TransferCard.Companion.Mode.IMPORT), false),
+        )) {
+            val (from, to) = if (out) net.storage to net.target else net.target to net.storage
+            val all = from.containerSize * 64
+            val whole = inOneRun {
+                net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+                to.clearContent()
+                for (i in 0 until from.containerSize) from.setItem(i, ItemStack(Items.COBBLESTONE, 64))
+                net.node.setStack(Direction.UP, 0, card)
+                net.runUntil(40) { to.count(Items.COBBLESTONE) > 0 }
+                to.count(Items.COBBLESTONE) == all && from.isEmpty
+            }
+            check("$name moves a whole barrel in one run", whole) { to.count(Items.COBBLESTONE) }
+        }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.storage.clearContent()
+        net.target.clearContent()
     }
 
     /** Tags and patterns in place of an item. */

@@ -35,8 +35,8 @@ The Handler takes every recipe with the selected tag, including ones you add lat
 The recipes have to be in [Advanced Processing Storage](./advanced_processing_storage.md). Each
 Handler can use one tag. To change it, click the selected tag.
 
-> **Why is a tag greyed out?** Either another Handler already uses it, or one of its recipes is
-> already handled by another Handler or a script.
+> **Why is a tag or recipe missing?** Something else on the network already handles it, such as
+> another Handler, a Crafting Card or a script. Untick it there first.
 
 ## Distributed
 

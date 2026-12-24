@@ -33,6 +33,7 @@ import net.minecraft.nbt.NbtOps
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.inventory.ContainerLevelAccess
 import net.minecraft.world.item.Item
@@ -149,20 +150,42 @@ internal object CraftingCardChecks {
         val buf = RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), level.registryAccess(), ConnectionType.NEOFORGE)
         CraftingCardOpenData.STREAM_CODEC.encode(buf, data)
         val sent = CraftingCardOpenData.STREAM_CODEC.decode(buf)
-        check("its screen data survives the network", !buf.isReadable && sent.settings == data.settings && sent.recipes.size == 2 && sent.tags.size == 1)
+        check("its screen data survives the network", !buf.isReadable && sent.settings == data.settings && sent.recipes.size == 2 && sent.tags.size == 1 && sent.network && !sent.inHand)
 
         val menu = CraftingCardMenu(AnMenus.CRAFTING_CARD, 96, player.inventory, InteractionHand.MAIN_HAND, data)
         menu.apply(player, CraftingCardSettings(List(80) { "made_up_$it" } + "", true, "  SMELTING ", RelDir.UP, null, true))
+        menu.rename(player, "smelter")
         menu.removed(player)
         player.containerMenu = player.inventoryMenu
         val saved = net.node.getStack(Direction.UP, 0)
         val got = CraftingCardSettings.of(saved)
         check("its settings are saved in range", got == CraftingCardSettings(List(64) { "made_up_$it" }, true, "smelting", RelDir.UP, null, true)) { got }
+        check("so is its name", saved.hoverName.string == "smelter") { saved.hoverName.string }
         check("the plain card keeps only recipes", got.sane(advanced = false) == CraftingCardSettings(got.recipes))
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val reread = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, saved).getOrThrow()).getOrThrow()
         check("its settings survive saving", ItemStack.matches(saved, reread)) { reread.components }
         NodeCardEdit.reset()
+        inHand(net, names, player)
+    }
+
+    /** It lists the recipes of the closest network, and which of them are taken. */
+    private fun inHand(net: LiveNetwork, names: List<String>, player: ServerPlayer) {
+        put(net, AnItems.CRAFTING_CARD, CraftingCardSettings(listOf(names[0])))
+        val held = ItemStack(AnItems.ADVANCED_CRAFTING_CARD).also { CraftingCardSettings.set(it, CraftingCardSettings(listOf(names[1]), tag = "smelting")) }
+        val card = AnItems.ADVANCED_CRAFTING_CARD as CraftingCard
+        player.inventory.clearContent()
+        val near = card.openData(player, held)
+        check("a card in hand lists the recipes and tags nearby", near.inHand && near.network && near.recipes.map { it.set.name }.toSet() == names.toSet() &&
+            near.tags.map { it.tag } == listOf("smelting")) { near }
+        check("it says which recipe is taken", near.recipes.associate { it.set.name to it.claimedBy.isNotEmpty() } == mapOf(names[0] to true, names[1] to false)) { near.recipes }
+        check("it doesn't offer the taken one", near.offered(emptyList()).map { it.set.name } == listOf(names[1]))
+        check("unless it is ticked here, to untick it", near.offered(listOf(names[0])).size == 2)
+        player.setPos(net.nodePos.x + 5000.5, net.nodePos.y + 2.5, net.nodePos.z + 0.5)
+        val far = card.openData(player, held)
+        check("without a network around it still has its settings", !far.network && far.recipes.isEmpty() && far.settings == near.settings && far.tags.map { it.tag } == listOf("smelting")) { far }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.run(2)
     }
 
     /** Two crafts on two CPUs, through one card into a barrel. */

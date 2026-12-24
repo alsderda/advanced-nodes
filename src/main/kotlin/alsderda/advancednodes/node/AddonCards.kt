@@ -3,13 +3,22 @@ package alsderda.advancednodes.node
 import alsderda.advancednodes.craft.Problem
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.NodeCard
+import damien.nodeworks.card.TransferCard
 import damien.nodeworks.script.cpu.CraftPlan
 import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponentType
+import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
 import net.minecraft.world.Container
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
 import java.util.Collections
@@ -27,9 +36,55 @@ abstract class AddonCard(properties: Properties) : NodeCard(properties) {
     /** Opens the card's settings for the card in a node, see [NodeCardEdit]. */
     abstract fun openInNode(player: ServerPlayer, session: NodeCardEdit.Session)
 
-    /** Gives [to], which is this card, the settings of [from], one of the same class, as a Card Programmer does.
-     *  Name and channel are left alone. Returns what to tell the player when this card can't take all of them. */
-    abstract fun copySettings(from: ItemStack, to: ItemStack): Component?
+    /** Opens the card's settings for the card in [hand]. */
+    protected abstract fun openInHand(player: ServerPlayer, hand: InteractionHand)
+
+    /** Where the card keeps its settings. Its channel is custom data, as on every card. */
+    protected abstract val settings: DataComponentType<*>
+
+    /** Takes settings off [stack] that this card can't have, copied from another card of its class. Returns what to tell the player. */
+    protected open fun dropForeign(stack: ItemStack): Component? = null
+
+    /** As Nodeworks' own cards: sneaking clears a card that has settings, any other click opens them. */
+    final override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
+        val stack = player.getItemInHand(hand)
+        if (level.isClientSide) return InteractionResult.SUCCESS
+        if (player.isShiftKeyDown && isConfigured(stack)) {
+            stack.remove(settings)
+            stack.remove(DataComponents.CUSTOM_DATA)
+            level.playSound(null, player.x, player.y, player.z, SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.PLAYERS, 0.6f, 1.2f)
+            (player as ServerPlayer).sendSystemMessage(Component.translatable("message.nodeworks.card_reset"), true)
+        } else openInHand(player as ServerPlayer, hand)
+        return InteractionResult.CONSUME
+    }
+
+    companion object {
+        /** The colour of each kind of card, on a Node and wherever Nodeworks shows one. */
+        @JvmField
+        val COLORS: Map<String, Int> = mapOf("advanced_transfer" to 0x5B6CFF, "crafting" to 0x5BD96B, "advanced_crafting" to 0x3FC8D8)
+
+        /** Whether [stack] is an add-on card with settings of its own, for Nodeworks' reset recipe. */
+        @JvmStatic
+        fun isConfigured(stack: ItemStack): Boolean {
+            val card = stack.item as? AddonCard ?: return false
+            return stack.has(card.settings) || stack.has(DataComponents.CUSTOM_DATA)
+        }
+
+        /** The Card Programmer writes [template]'s settings on [stack], a card of the same class.
+         *  Returns what to tell the player when the card can't take all of them. */
+        @JvmStatic
+        fun copySettings(template: ItemStack, stack: ItemStack, channel: Boolean): Component? {
+            val card = stack.item as? AddonCard ?: return null
+            stack.copyFrom(card.settings, template)
+            // Nodeworks can't tell no channel from white on a card it doesn't know.
+            if (channel) TransferCard.setChannelFilter(stack, TransferCard.getChannelFilter(template))
+            return card.dropForeign(stack)
+        }
+
+        private fun <T : Any> ItemStack.copyFrom(type: DataComponentType<T>, other: ItemStack) {
+            set(type, other.get(type))
+        }
+    }
 }
 
 /** What one add-on card does while it sits in a loaded Advanced Node. */

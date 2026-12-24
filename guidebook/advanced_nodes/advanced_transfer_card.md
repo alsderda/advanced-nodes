@@ -18,9 +18,10 @@ Can push items and fluids from the network into an inventory or tank, pull them 
 or keep a set amount in stock.
 
 Put the card in an [Advanced Node](./advanced_node.md), on the side that faces the block. It doesn't
-work in a normal Node. Then right-click the card to set it up.
+work in a normal Node. Right-click the card to set it up, in the node or in your hand.
 
-> **Tip:** Sneak and use the card in your hand to clear its settings.
+To clear the settings, put the card in a crafting grid, or sneak and right-click with it. The
+<ItemLink id="card_programmer" /> copies them to other Advanced Transfer Cards.
 
 ## Modes
 
@@ -28,7 +29,7 @@ work in a normal Node. Then right-click the card to set it up.
   an <ItemLink id="export_chest" />.
 - **Extract** takes items out of the block and stores them in your network, like an
   <ItemLink id="import_chest" />. Without any rules it takes everything. Turn on **Round-robin** to
-  spread the items across your Storage Cards.
+  spread the items and fluids evenly across your Storage Cards.
 - **Stock** keeps the amount you set in the block. It only adds what's missing and never takes
   anything out.
 
@@ -95,9 +96,7 @@ Above the list, from left to right:
 - **Ticks**: how often the card runs. When there is nothing to do, it checks less often, up to four
   times slower.
 
-Fluids move at up to 9 buckets per run.
-
-To give several cards the same settings, use a <ItemLink id="card_programmer" />.
+A run moves up to 8,192 items (128 stacks) and 8,192 buckets of fluid.
 
 The card ignores Storage Cards on the block it is connected to.
 

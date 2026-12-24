@@ -1,6 +1,8 @@
 package alsderda.advancednodes.mixin;
 
+import alsderda.advancednodes.node.AddonCard;
 import alsderda.advancednodes.node.NodeCardRules;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import damien.nodeworks.block.NodeBlock;
 import damien.nodeworks.block.entity.NodeBlockEntity;
 import net.minecraft.network.chat.Component;
@@ -14,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Clicking an add-on card onto an ordinary Node says where it does fit. */
+/** Clicking an add-on card onto a Node: an ordinary one says where it does fit. */
 @Mixin(value = NodeBlock.Companion.class, remap = false)
 public abstract class NodeQuickPlaceMixin {
 
@@ -26,5 +28,11 @@ public abstract class NodeQuickPlaceMixin {
             server.sendSystemMessage(Component.translatable("tooltip.advanced_nodes.advanced_node_only"), true);
         }
         cir.setReturnValue(InteractionResult.FAIL);
+    }
+
+    /** The puff has the card's colour, white is for kinds Nodeworks doesn't know. */
+    @ModifyReturnValue(method = "cardTypeColor", at = @At("RETURN"))
+    private int advancedNodes$color(int original, String type) {
+        return AddonCard.COLORS.getOrDefault(type, original);
     }
 }

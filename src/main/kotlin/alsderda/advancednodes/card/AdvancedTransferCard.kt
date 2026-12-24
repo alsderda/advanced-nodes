@@ -17,7 +17,6 @@ import alsderda.advancednodes.text
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import damien.nodeworks.block.entity.ImportChestBlockEntity
-import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.CardSnapshot
@@ -42,20 +41,16 @@ import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponentPatch
-import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.ComponentUtils
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.InteractionResult
-import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.TooltipDisplay
-import net.minecraft.world.level.Level
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
 import net.neoforged.neoforge.capabilities.Capabilities
@@ -75,27 +70,12 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
     override fun openInNode(player: ServerPlayer, session: NodeCardEdit.Session) =
         open(player, InteractionHand.MAIN_HAND, session.working, session.node()?.runtime(session.side, session.slot)?.problem())
 
-    override fun copySettings(from: ItemStack, to: ItemStack): Component? {
-        TransferSettings.set(to, TransferSettings.of(from))
-        return null
-    }
+    override fun openInHand(player: ServerPlayer, hand: InteractionHand) = open(player, hand, player.getItemInHand(hand), null)
 
-    override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
-        if (level.isClientSide) return InteractionResult.SUCCESS
-        val stack = player.getItemInHand(hand)
-        if (player.isShiftKeyDown) {
-            if (stack.get(TransferSettings.COMPONENT) == null && !CardChannel.isSet(stack)) return InteractionResult.PASS
-            stack.remove(TransferSettings.COMPONENT)
-            stack.remove(DataComponents.CUSTOM_DATA)
-            (player as ServerPlayer).sendSystemMessage(Component.translatable("message.nodeworks.card_reset"), true)
-            return InteractionResult.CONSUME
-        }
-        open(player as ServerPlayer, hand, stack, null)
-        return InteractionResult.CONSUME
-    }
+    override val settings get() = TransferSettings.COMPONENT
 
     private fun open(player: ServerPlayer, hand: InteractionHand, stack: ItemStack, problem: Problem?) {
-        val data = TransferCardOpenData(TransferSettings.of(stack), TransferCard.getChannelFilter(stack).toNbtInt(), problem)
+        val data = TransferCardOpenData(TransferSettings.of(stack), TransferCard.getChannelFilter(stack).toNbtInt(), problem, cardName(stack))
         PlatformServices.menu.openExtendedMenu(
             player, Component.translatable("container.advanced_nodes.advanced_transfer_card"), data, TransferCardOpenData.STREAM_CODEC,
             { id, inv, _ -> AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, id, inv, hand, data) },
@@ -114,6 +94,10 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
                 text("transfer_card.item.types", ComponentUtils.formatList(s.types.sorted(), Component.literal(", ")) { it.title })
             tooltip.accept(types.withStyle(ChatFormatting.GRAY))
         }
+        fun line(text: Component) = tooltip.accept(text.copy().withStyle(ChatFormatting.GRAY))
+        if (s.interval != TransferSettings.DEFAULT_INTERVAL) line(text("transfer_card.item.interval", s.interval))
+        (TransferCard.getChannelFilter(stack) as? ChannelFilter.Color)?.let { line(text("transfer_card.item.channel", Component.translatable("color.minecraft.${it.color.serializedName}"))) }
+        s.face?.let { line(text("transfer_card.item.side", it.displayName)) }
         for (e in s.entries.take(4)) {
             val amount = if (s.mode != TransferMode.STOCK) "" else if (e.isFluid) "${e.amount} mB " else "${e.amount} × "
             tooltip.accept(Component.literal("    $amount").append(e.name()).withStyle(ChatFormatting.DARK_GRAY))
@@ -298,15 +282,13 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (target == null && tank == null) return false
         val snapshot = NetworkDiscovery.discoverNetwork(level, node.blockPos)
         val tick = PlatformServices.modState.tickCount
-        val itemCap = NetworkRateLimits.forNetwork(node.networkId)
-        val cap = minOf(itemCap.availableItems(tick), TransferCard.MAX_ITEMS_PER_RUN)
-        if (cap <= 0L && tank == null) return true
+        val cap = TransferCard.maxItemsPerRun()
 
         // A Storage Card on the same block is no source or target, the card would only
         // move the block's items in circles.
         val excluded = sameInventory(level, pos)
         val run = Run(
-            level, snapshot, target.takeIf { cap > 0L }, tank, pos, face,
+            level, snapshot, target, tank, pos, face,
             cards(snapshot, excluded).map { Source(level, it) },
             if (settings.mode == TransferMode.EXTRACT) NetworkInventoryCache.existing(snapshot)
             else NetworkInventoryCache.getOrCreate(level, node.blockPos),
@@ -335,9 +317,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 }
             }
         }
-        val moved = cap - run.left
-        if (moved > 0L) itemCap.noteItemsMoved(tick, moved)
-        return moved > 0L || cap <= 0L || run.fluidLeft < TransferCard.MAX_FLUID_PER_RUN
+        return run.left < cap || run.fluidLeft < TransferCard.MAX_FLUID_PER_RUN
     }
 
     private fun cursor(entry: Int, pos: BlockPos) = cursors.getOrPut(entry to pos) { ScanCursor() }
@@ -425,15 +405,14 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 }
                 continue
             }
-            // A bucket for each in turn, until a whole round moves nothing.
-            var refused = 0
-            while (refused < run.cards.size) {
-                if (run.fluidLeft <= 0L || MoveDeadline.expired()) return
-                val to = run.cards[nextTank.mod(run.cards.size)]
-                nextTank = (nextTank + 1).mod(run.cards.size)
-                val moved = to.tank?.takeIf { NetworkStorageHelper.acceptsFluid(to.card, fluid.fluidId) }?.let { moveFluid(run, tank, it, fluid.fluidId, minOf(run.fluidLeft, FluidRules.BUCKET.toLong()), to.card, intoNetwork = true) } ?: 0L
-                refused = if (moved > 0L) 0 else refused + 1
-            }
+            if (run.fluidLeft <= 0L || MoveDeadline.expired()) return
+            val result = storage.moveFluidRoundRobin(
+                tank, fluid.fluidId, run.cards.size,
+                { i -> run.cards[i].let { to -> if (NetworkStorageHelper.acceptsFluid(to.card, fluid.fluidId)) to.tank else null } },
+                run.fluidLeft, nextTank, TransferCard.ROUND_ROBIN_WINDOW,
+            ) { i, amount -> noteFluid(run, fluid.fluidId, amount, run.cards[i].card, intoNetwork = true) }
+            nextTank = result.nextIndex
+            run.fluidLeft -= result.moved
         }
     }
 

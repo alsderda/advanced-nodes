@@ -3,7 +3,6 @@ package alsderda.advancednodes
 import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.client.AnClient
 import alsderda.advancednodes.config.AnClientConfig
-import alsderda.advancednodes.config.AnConfig
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.item.OldSets
@@ -11,7 +10,6 @@ import alsderda.advancednodes.network.AnNetwork
 import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.policy.CardClaims
-import alsderda.advancednodes.policy.CpuOrder
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnCreativeTab
@@ -28,14 +26,12 @@ import net.neoforged.bus.api.IEventBus
 import net.neoforged.fml.ModContainer
 import net.neoforged.fml.common.Mod
 import net.neoforged.fml.config.ModConfig
-import net.neoforged.fml.event.config.ModConfigEvent
 import net.neoforged.fml.loading.FMLEnvironment
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent
 import net.neoforged.neoforge.event.entity.player.PlayerEvent
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent
-import net.neoforged.neoforge.event.server.ServerStartedEvent
 import net.neoforged.neoforge.event.server.ServerStoppingEvent
 import net.neoforged.neoforge.event.tick.ServerTickEvent
 import net.neoforged.neoforge.registries.RegisterEvent
@@ -51,16 +47,13 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
     }
 
     init {
-        container.registerConfig(ModConfig.Type.SERVER, AnConfig.SPEC)
         container.registerConfig(ModConfig.Type.CLIENT, AnClientConfig.SPEC)
-        modBus.addListener(::onConfig)
         modBus.addListener(::onRegister)
         modBus.addListener(AnNetwork::register)
         modBus.addListener(OldSets::onWorldOpened)
 
         NeoForge.EVENT_BUS.addListener(::onServerTick)
         NeoForge.EVENT_BUS.addListener(::onServerAboutToStart)
-        NeoForge.EVENT_BUS.addListener(::onServerStarted)
         NeoForge.EVENT_BUS.addListener(::onServerStopping)
         NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
         NeoForge.EVENT_BUS.addListener(::onContainerOpen)
@@ -83,15 +76,6 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         event.register(Registries.MENU) { AnMenus.register() }
     }
 
-    private fun onConfig(event: ModConfigEvent) {
-        if (event.config.spec !== AnConfig.SPEC) return
-        if (event is ModConfigEvent.Unloading) {
-            CpuOrder.apply(false)
-            return
-        }
-        CpuOrder.apply(AnConfig.SMALLEST_CPU_FIRST.get())
-    }
-
     /** Before any chunk with sets in it loads. */
     private fun onServerAboutToStart(event: ServerAboutToStartEvent) = OldSets.onServerStarting(event.server)
 
@@ -99,15 +83,10 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         (event.entity as? ServerPlayer)?.connection?.send(OldSetsPayload(OldSets.inWorld))
     }
 
-    private fun onServerStarted(event: ServerStartedEvent) {
-        CpuOrder.apply(AnConfig.SMALLEST_CPU_FIRST.get())
-    }
-
     private fun onServerStopping(event: ServerStoppingEvent) {
         AdvancedHandlerTracker.reset()
         CardClaims.reset()
         NodeCardEdit.reset()
-        CpuOrder.apply(false)
     }
 
     private fun onContainerOpen(event: PlayerContainerEvent.Open) {

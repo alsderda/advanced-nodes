@@ -1,8 +1,6 @@
 package alsderda.advancednodes.mixin;
 
-import alsderda.advancednodes.card.AdvancedTransferCard;
 import alsderda.advancednodes.node.AddonCard;
-import damien.nodeworks.card.TransferCard;
 import damien.nodeworks.screen.CardProgrammerMenu;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -19,23 +17,27 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Copies the settings of Advanced Nodes' own cards. */
+/** The Card Programmer copies the settings of add-on cards too. */
 @Mixin(value = CardProgrammerMenu.class, remap = false)
 public abstract class CardProgrammerMenuMixin {
-    @Shadow @Final private Inventory playerInventory;
-    @Shadow public abstract boolean getCopyChannel();
-    @Shadow public abstract ItemStack getTemplate();
+
+    @Shadow
+    public abstract ItemStack getTemplate();
+
+    @Shadow
+    public abstract boolean getCopyChannel();
+
+    @Shadow @Final
+    private Inventory playerInventory;
 
     /** What the last card couldn't take. */
-    @Unique @Nullable private Component advancedNodes$dropped;
+    @Unique @Nullable
+    private Component advancedNodes$dropped;
 
     @Inject(method = "applyTemplate", at = @At("TAIL"))
-    private void advancedNodes$settings(ItemStack stack, CallbackInfo ci) {
-        if (!(stack.getItem() instanceof AddonCard card)) return;
-        advancedNodes$dropped = card.copySettings(getTemplate(), stack);
+    private void advancedNodes$copy(ItemStack stack, CallbackInfo ci) {
+        advancedNodes$dropped = AddonCard.copySettings(getTemplate(), stack, getCopyChannel());
         advancedNodes$tell(playerInventory.player);
-        // As that of a Transfer Card, where all channels and the white one differ.
-        if (getCopyChannel() && card instanceof AdvancedTransferCard) TransferCard.Companion.setChannelFilter(stack, TransferCard.Companion.getChannelFilter(getTemplate()));
     }
 
     /** Again once the screen is closed, which on a small window covers the text above the hotbar. */

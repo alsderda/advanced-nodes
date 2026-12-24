@@ -12,11 +12,13 @@
 		"BroadcastAntennaBlockMixin",
 		"CardMenuHandMixin",
 		"CardProgrammerMenuMixin",
+		"CardProgrammerSlotMixin",
 		"CpuOpExecutorMixin",
 		"CpuSelectionMixin",
 		"CraftPlanCompanionMixin",
 		"CraftPlanMixin",
 		"CraftingCoreBlockEntityMixin",
+		"CraftingHelperMixin",
 		"InstructionStorageBlockEntityMixin",
 		"InventoryTerminalBlockEntityMixin",
 		"InventoryTerminalMenuAccessor",
@@ -28,6 +30,7 @@
 		"MultiProcessingHandlerAccessor",
 		"MultiProcessingHandlerBlockEntityMixin",
 		"MultiProcessingHandlerBlockMixin",
+		"NetworkControllerBlockEntityMixin",
 		"NetworkDiscoveryMixin",
 		"NodeCardRulesMixin",
 		"NodeCardSlotMixin",
@@ -43,10 +46,11 @@
 		"SchedulerImplAccessor",
 		"StepSlotAccessor",
 		"StorageMeterBlockEntityMixin",
-		"StorageMeterBlockMixin"
+		"StorageMeterBlockMixin",
+		"WipeConfigRecipeMixin"
 	],
 	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "StockManagerScreenMixin", "InventoryRepoMixin",
-    "ItemAtlasMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
+    "ItemAtlasMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "CardPreviewAccessor", "DiagnosticScreenAccessor", "NetworkControllerScreenMixin", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	},
