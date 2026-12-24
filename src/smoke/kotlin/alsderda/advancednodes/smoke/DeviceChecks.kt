@@ -25,8 +25,12 @@ import damien.nodeworks.network.NetworkIds
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.BreakerHandle
+import damien.nodeworks.script.LuaExecGate
 import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.script.ScriptEngine
+import damien.nodeworks.shadow.luaj.vm2.LuaValue
+import damien.nodeworks.shadow.luaj.vm2.lib.OneArgFunction
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
@@ -34,6 +38,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
@@ -41,11 +46,16 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.item.alchemy.PotionContents
 import net.minecraft.world.item.alchemy.Potions
 import net.minecraft.world.item.component.ItemContainerContents
+import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
+import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.FakePlayerFactory
+import net.neoforged.neoforge.event.level.BlockEvent
 import java.util.UUID
+import java.util.function.Consumer
 
 /** Placers and Users, which take one item out of storage and act on the world with it. */
 internal object DeviceChecks {
@@ -57,6 +67,9 @@ internal object DeviceChecks {
         breakerDrops(net)
         reloadedHandler(net)
         blownUp(net)
+        undonePlacement(net)
+        cutOffAtTheEdge(net)
+        focusUnload(net)
         settings()
         grapple(net)
         net.clear()
@@ -169,14 +182,44 @@ internal object DeviceChecks {
         val out = ArrayList<String>()
         val engine = ScriptEngine(level, net.nodePos, net.nodePos) { message, _ -> out += message }
         engine.start(mapOf("main" to "network:handle('slow', function() for i = 1, 1000000000 do end end)"))
-        val stopped = try {
-            engine.handlerFor("slow", null)!!.function.call()
+        fun stopped(name: String) = try {
+            engine.handlerFor(name, null)!!.function.call()
             false
-        } catch (_: RuntimeException) {
+        } catch (_: LuaExecGate.TimeoutLuaError) {
             true
         }
-        check("a processing handler that takes too long is stopped and let go", stopped && engine.handlerFor("slow", null) == null) { out }
+        check("a processing handler that takes too long is stopped and let go", stopped("slow") && engine.handlerFor("slow", null) == null) { out }
+
+        // Each ends by itself after some seconds, so a missing limit fails the check instead of hanging the server.
+        engine.start(mapOf("main" to """
+            local env = { count = 0, rawget = rawget }
+            local chunk = load('for i = 1, 300000000 do end; count = count + 1', 'own', 't', env)
+            network:handle('own table', chunk)
+            network:handle('catches it', function() for i = 1, 5 do pcall(function() for j = 1, 300000000 do end end) end end)
+            network:handle('replaced', function()
+                network:handle('replaced', function() end)
+                for i = 1, 300000000 do end
+            end)
+            load('count = count + 1; other = rawget(_ENV, "count")', 'short', 't', env)()
+            print(env.count, env.other)
+        """))
+        check("a loaded chunk works on the table it is given", out.last().filter(Char::isDigit) == "11") { out }
+        for ((name, what) in mapOf("own table" to "in a loaded chunk", "catches it" to "that catches the error")) {
+            val from = System.nanoTime()
+            check("a handler $what is stopped", stopped(name) && System.nanoTime() - from < 3_000_000_000L) { "${(System.nanoTime() - from) / 1_000_000} ms, $out" }
+        }
+        check("a handler that takes too long doesn't take its replacement along", stopped("replaced") && engine.handlerFor("replaced", null) != null) { out }
         engine.stop()
+
+        net.storage.clearContent()
+        var calls = 0
+        BreakerHandle.dispatchDropsToHandler(level, breaker, List(5) { ItemStack(LiveNetwork.LOG) }, object : OneArgFunction() {
+            override fun call(items: LuaValue): LuaValue {
+                calls++
+                throw LuaExecGate.TimeoutLuaError("too long")
+            }
+        })
+        check("a felled tree calls a function that takes too long once", calls == 1 && net.storage.count(LiveNetwork.LOG) == 5) { "$calls calls, ${net.storage.count(LiveNetwork.LOG)} in storage" }
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         level.removeBlock(net.freePos, false)
         net.storage.clearContent()
@@ -267,6 +310,61 @@ internal object DeviceChecks {
         BlockUpgrade.upgrade(level, pos)
         check("nor does upgrading it", level.getBlockEntity(pos) is AdvancedNodeBlockEntity && !node.blockDestroyed)
         level.removeBlock(pos, false)
+    }
+
+    /** A claim that forbids placing: the game takes the block away again and gives the item back. */
+    private fun undonePlacement(net: LiveNetwork) {
+        val level = net.level
+        val player = FakePlayerFactory.get(level, GameProfile(UUID(4, 5), "placing"))
+        val ground = net.origin.above(8)
+        level.setBlock(ground, Blocks.STONE.defaultBlockState(), 3)
+        val stack = ItemStack(ModBlocks.TERMINAL)
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack)
+        val forbid = Consumer<BlockEvent.EntityPlaceEvent> { if (it.pos == ground.above()) it.isCanceled = true }
+        NeoForge.EVENT_BUS.addListener(BlockEvent.EntityPlaceEvent::class.java, forbid)
+        stack.useOn(UseOnContext(player, InteractionHand.MAIN_HAND, BlockHitResult(Vec3.atCenterOf(ground), Direction.UP, ground, false)))
+        NeoForge.EVENT_BUS.unregister(forbid)
+        val dropped = level.getEntitiesOfClass(ItemEntity::class.java, AABB(ground).inflate(3.0))
+        val left = player.mainHandItem.count
+        check("a Terminal that may not be placed isn't doubled", level.getBlockState(ground.above()).isAir && left == 1 && dropped.isEmpty()) { "$left in the hand, ${dropped.map { it.item }} dropped" }
+        dropped.forEach(ItemEntity::discard)
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
+        level.removeBlock(ground, false)
+    }
+
+    /** Pipes next to each other blown up at once, with the block behind them at the edge of what is loaded. */
+    private fun cutOffAtTheEdge(net: LiveNetwork) {
+        val level = net.level
+        val edge = generateSequence(net.origin.above(8)) { it.east() }.first { !level.isLoaded(it.east()) }
+        val controller = edge.west(3)
+        val pipes = listOf(controller.below(), edge.west(2), edge.west())
+        SmokeScenarios.place(level, edge, ModBlocks.VARIABLE.defaultBlockState())
+        for (at in pipes) SmokeScenarios.place(level, at, ModBlocks.PIPE.defaultBlockState())
+        SmokeScenarios.place(level, controller, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+        net.run(5)
+        val variable = level.getBlockEntity(edge) as VariableBlockEntity
+        check("a Variable at the edge is on the network", variable.networkId != null && !level.isLoaded(edge.east()))
+        for (at in pipes) level.removeBlock(at, false)
+        net.run(3)
+        check("it is cut off once the Pipes in between are gone", variable.networkId == null) { variable.networkId }
+        for (at in listOf(edge, controller)) level.removeBlock(at, false)
+        net.run(3)
+    }
+
+    private fun focusUnload(net: LiveNetwork) {
+        val level = net.level
+        val near = net.origin.above(8)
+        val far = near.east(6)
+        for (at in listOf(near, far)) SmokeScenarios.place(level, at, ModBlocks.FOCUS_NODE.defaultBlockState())
+        NodeConnectionHelper.toggleConnection(level, near, far)
+        fun linked() = listOf(near to far, far to near).map { (a, b) -> (level.getBlockEntity(a) as Connectable).hasConnection(b) }
+        check("two Focus Nodes are linked", linked() == listOf(true, true)) { linked() }
+        net.reload(far)
+        check("both still are after the chunk of one was unloaded", linked() == listOf(true, true)) { linked() }
+        level.removeBlock(far, false)
+        check("breaking one takes the link along", !(level.getBlockEntity(near) as Connectable).hasConnection(far))
+        level.removeBlock(near, false)
+        net.run(3)
     }
 
     private fun settings() {

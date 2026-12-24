@@ -8,10 +8,49 @@ took two blocks at once, the walk after the first still found the way through th
 what lay behind stayed on a network it could no longer reach.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
-index 9d7c8233a7457fdc6f3dec5dc6d250636e6a56a5..73ae072b60ab1406fc7c99ff0a544a872c321811 100644
+index 9d7c8233a7457fdc6f3dec5dc6d250636e6a56a5..ce9b8770d4b636ed4fd62f1b7bbf484c910861e5 100644
 --- a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
-@@ -207,6 +207,8 @@ object NodeConnectionHelper {
+@@ -143,6 +143,7 @@ object NodeConnectionHelper {
+     fun clearServerCaches() {
+         propagatedThisTickByDim.clear()
+         pendingRevalidateByDim.clear()
++        cutsByDim.clear()
+         losThisTickByDim.clear()
+         blockedDataCache.clear()
+         nodesByDimension.clear()
+@@ -192,6 +193,30 @@ object NodeConnectionHelper {
+             .merge(pos.asLong(), required, ::unionOf)
+     }
+ 
++    /** What the blocks removed since the last drain joined, by each position still standing.
++     *  Neighbours removed one after the other share one set, the last of them no longer sees
++     *  what the first was attached to. Server thread only. */
++    private val cutsByDim = HashMap<ResourceKey<Level>, HashMap<BlockPos, MutableSet<BlockPos>>>()
++
++    private fun noteCut(level: ServerLevel, removed: BlockPos, joined: Collection<BlockPos>) {
++        val cuts = cutsByDim.getOrPut(level.dimension()) { HashMap() }
++        var all = cuts.remove(removed) ?: HashSet()
++        all.remove(removed)
++        for (pos in joined) {
++            val other = cuts[pos]
++            if (other === all) continue
++            if (other == null) {
++                all.add(pos)
++                cuts[pos] = all
++                continue
++            }
++            val (small, large) = if (other.size < all.size) other to all else all to other
++            large.addAll(small)
++            for (moved in small) cuts[moved] = large
++            all = large
++        }
++    }
++
+     private fun unionOf(a: Set<Long>, b: Set<Long>): Set<Long> = when {
+         b.isEmpty() -> a
+         a.isEmpty() -> b
+@@ -207,14 +232,18 @@ object NodeConnectionHelper {
          for (level in server.allLevels) {
              val pending = pendingRevalidateByDim[level.dimension()] ?: continue
              if (pending.isEmpty()) continue
@@ -20,7 +59,47 @@ index 9d7c8233a7457fdc6f3dec5dc6d250636e6a56a5..73ae072b60ab1406fc7c99ff0a544a87
              // Snapshot so we can clear and let setLevel calls that happen DURING processing
              // accumulate into the next-tick batch rather than mutate the set we're iterating.
              val snapshot = pending.entries.map { it.key to it.value }
-@@ -860,6 +862,9 @@ object NodeConnectionHelper {
+             pending.clear()
+             var processed = 0
++            var postponed = false
+             for ((index, entry) in snapshot.withIndex()) {
+                 if (processed >= MAX_REVALIDATIONS_PER_TICK) {
+                     for (i in index until snapshot.size) pending.merge(snapshot[i].first, snapshot[i].second, ::unionOf)
++                    postponed = true
+                     break
+                 }
+                 val pos = BlockPos.of(entry.first)
+@@ -223,6 +252,7 @@ object NodeConnectionHelper {
+                 revalidateOnLoad(level, entity, entry.second.map { BlockPos.of(it) })
+                 processed++
+             }
++            if (!postponed) cutsByDim.remove(level.dimension())
+         }
+     }
+ 
+@@ -464,9 +494,10 @@ object NodeConnectionHelper {
+         // A position the event joined that still stands, loaded, outside this walk means the
+         // event split the loaded graph. One the event removed is not held against it, one in
+         // an unloaded chunk cannot be checked and counts as split.
+-        val splitProven = mustReach.any { p ->
+-            !visited.containsKey(p) && (!level.isLoaded(p) || getConnectable(level, p) != null)
+-        }
++        fun missed(p: BlockPos) = !visited.containsKey(p) && (!level.isLoaded(p) || getConnectable(level, p) != null)
++        val cuts = cutsByDim[level.dimension()]
++        val splitProven = touchedUnloaded && (mustReach.any(::missed) || !cuts.isNullOrEmpty() &&
++            visited.keys.mapNotNullTo(java.util.Collections.newSetFromMap(java.util.IdentityHashMap())) { cuts[it] }.any { it.any(::missed) })
+         val mayKeepCarried = touchedUnloaded && !splitProven
+ 
+         // Conflict detection. Three cases produce a null id (network goes grey):
+@@ -849,6 +880,7 @@ object NodeConnectionHelper {
+             // of it to keep an id from before, otherwise the block held two parts together.
+             val joined = ArrayList<BlockPos>(neighbors)
+             joined.addAll(adjacentConnectableNeighbors(level, pos, entity, null))
++            noteCut(level, pos, joined)
+             for (neighborPos in neighbors) {
+                 propagateNetworkId(level, neighborPos, joined)
+             }
+@@ -860,6 +892,9 @@ object NodeConnectionHelper {
                  if (level.getBlockEntity(adjPos) !is Connectable) continue
                  propagateNetworkId(level, adjPos, joined)
              }

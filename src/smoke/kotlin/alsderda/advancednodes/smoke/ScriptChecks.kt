@@ -281,6 +281,18 @@ internal object ScriptChecks {
         run("keeps the bottles", listOf(ItemStack(Items.HONEY_BOTTLE, 4)), "'minecraft:honey_bottle', 4") {
             net.storage.count(Items.HONEY_BLOCK) == 1 && net.storage.count(Items.GLASS_BOTTLE) == 4
         }
+        // The empty red box is found first.
+        net.target.clearContent()
+        net.storage.clearContent()
+        listOf(ItemStack(Items.RED_SHULKER_BOX), full, ItemStack(Items.RED_DYE)).forEachIndexed { slot, stack -> net.storage.setItem(slot, stack.copy()) }
+        net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("chest")) })
+        net.recount()
+        val out = script(net, "network:get('chest'):insert(network:shapeless($dye))")
+        val boxes = (0 until net.target.containerSize).map(net.target::getItem).filter { !it.isEmpty }
+        check("network:shapeless hands out the very item it made", boxes.singleOrNull()?.get(DataComponents.CONTAINER) == full.get(DataComponents.CONTAINER)) { "$boxes brought, printed $out" }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.target.clearContent()
+
         val bedrock = List(net.storage.containerSize - 1) { ItemStack(Items.BEDROCK, 64) }
         run("puts the ingredients back when there is no room", listOf(ItemStack(Items.OAK_LOG, 2)) + bedrock, "'minecraft:oak_log', 1") {
             net.storage.count(Items.OAK_LOG) == 2 && net.storage.count(Items.OAK_PLANKS) == 0

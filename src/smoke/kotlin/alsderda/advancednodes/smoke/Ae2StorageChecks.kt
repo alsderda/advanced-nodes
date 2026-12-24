@@ -11,6 +11,9 @@ import alsderda.advancednodes.smoke.SmokeScenarios.place
 import appeng.api.AECapabilities
 import appeng.api.config.Actionable
 import appeng.api.networking.security.IActionSource
+import appeng.api.parts.IPart
+import appeng.api.parts.IPartItem
+import appeng.api.parts.PartHelper
 import appeng.api.stacks.AEFluidKey
 import appeng.api.stacks.AEItemKey
 import appeng.blockentity.storage.DriveBlockEntity
@@ -21,6 +24,7 @@ import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.platform.ScanCursor
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.ScriptEngine
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
@@ -29,10 +33,12 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.Container
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluid
 import net.minecraft.world.level.material.Fluids
 
@@ -90,8 +96,42 @@ internal object Ae2StorageChecks {
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.target.clearContent()
         with(TestTanks) { fluids(net, node.above(2)) }
+        shapelessThroughBus(net, node.above(2))
         for (i in parts.indices) level.removeBlock(node.above(i), false)
         net.clear()
+    }
+
+    /** An ME network whose only storage is a barrel behind a Storage Bus, and the only storage of the network. */
+    private fun shapelessThroughBus(net: LiveNetwork, drive: BlockPos) {
+        val level = net.level
+        fun <T : IPart> part(id: String, side: Direction?) {
+            @Suppress("UNCHECKED_CAST")
+            PartHelper.setPart(level, drive.above(2), side, null, BuiltInRegistries.ITEM.getValue(Identifier.parse("ae2:$id")) as IPartItem<T>)
+        }
+        val inventory = (level.getBlockEntity(drive) as DriveBlockEntity).internalInventory
+        for (slot in 0..1) inventory.setItemDirect(slot, ItemStack.EMPTY)
+        val first = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val card = first.getStack(Direction.UP, 0).copy()
+        first.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        part<IPart>("fluix_glass_cable", null)
+        part<IPart>("storage_bus", Direction.EAST)
+        val barrelPos = drive.above(2).east()
+        place(level, barrelPos, Blocks.BARREL.defaultBlockState())
+        val barrel = level.getBlockEntity(barrelPos) as Container
+        val source = IActionSource.empty()
+        fun reaches() = level.getCapability(AECapabilities.ME_STORAGE, drive.below(), Direction.DOWN)?.insert(AEItemKey.of(LOG), 1, Actionable.SIMULATE, source) == 1L
+        check("ae2 storage: a Storage Bus is up", net.runUntil(200, ::reaches))
+        barrel.setItem(0, ItemStack(LOG, 2))
+        net.run(60)
+        val out = ArrayList<String>()
+        val engine = ScriptEngine(level, net.nodePos, net.nodePos) { message, _ -> out += message }
+        engine.start(mapOf("main" to "print(network:shapeless('minecraft:oak_log', 1))"))
+        engine.stop()
+        check("ae2 storage: network:shapeless works through a Storage Bus", barrel.count(LOG) == 1 && barrel.count(PLANKS) == 4) { "${barrel.count(LOG)} logs, ${barrel.count(PLANKS)} planks, printed $out" }
+        barrel.clearContent()
+        level.removeBlock(barrelPos, false)
+        level.removeBlock(drive.above(2), false)
+        first.setStack(Direction.UP, 0, card)
     }
 
     private fun TestTanks.fluids(net: LiveNetwork, drive: BlockPos) {

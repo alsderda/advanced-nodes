@@ -282,7 +282,7 @@ index 239e4a62deb11ba115371f442dd21c1cc991176f..1d8159153c6220031e412841eeacae09
          NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
          val lvl = level
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
-index fcae8b3adf2a19f94852e60cc4354eee965f1c39..15fcf0b373aa6bcbe97ac9503595b7d4de405117 100644
+index fcae8b3adf2a19f94852e60cc4354eee965f1c39..64ba2e3578b440261301456fd1225c5c51734dfd 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
 @@ -200,6 +200,11 @@ class TerminalBlockEntity(
@@ -297,6 +297,20 @@ index fcae8b3adf2a19f94852e60cc4354eee965f1c39..15fcf0b373aa6bcbe97ac9503595b7d4
      override fun setRemoved() {
          damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
          val currentLevel = level
+@@ -228,10 +233,9 @@ class TerminalBlockEntity(
+                 net.minecraft.world.item.component.TypedEntityData.of(type, tag)
+             )
+         }
+-        net.minecraft.world.Containers.dropItemStack(
+-            level,
+-            worldPosition.x + 0.5, worldPosition.y + 0.5, worldPosition.z + 0.5, stack
+-        )
++        // Drops nothing when a placement is undone, by a claim for example, which gives the
++        // player the item back.
++        net.minecraft.world.level.block.Block.popResource(level, worldPosition, stack)
+     }
+ 
+     // --- Serialization ---
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
 index 5196af313018a3c3570fe8d75cbad45a43cdde32..1da5bb8733d55485c01fed75f5bac3716f145e6f 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt

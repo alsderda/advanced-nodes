@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:12:46 +0100
+Subject: [PATCH] Keep a Focus Node's links when a chunk unloads
+
+When the chunk of one of two linked Focus Nodes unloaded, the other one forgot the link for good. Once the chunk was
+back, only one of them still knew it, so the network could look different from each side.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index 13e5a91b139ae2f64f0c0e370ce87636ca9801be..c1cbd6e07b5ec2c95b34ceec0ab44ae71ad19040 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -1006,11 +1006,22 @@ open class NodeBlockEntity(
+         blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
+     }
+ 
++    /** Set when this entity goes away because its chunk unloads, see [onChunkUnloaded]. */
++    private var chunkUnloading = false
++
++    /** NeoForge's `IBlockEntityExtension.onChunkUnloaded`, called just before [setRemoved]. This
++     *  module compiles against vanilla, so it is not marked `override`. The Nodes this one is
++     *  linked to keep their end of the link then, this end was saved with the chunk. */
++    fun onChunkUnloaded() {
++        chunkUnloading = true
++    }
++
+     override fun setRemoved() {
+         nodeTracker?.onNodeChanged(worldPosition, false)
+         val currentLevel = level
+         if (currentLevel is net.minecraft.server.level.ServerLevel) {
+-            NodeConnectionHelper.removeAllConnections(currentLevel, this)
++            if (chunkUnloading) damien.nodeworks.network.NetworkDiscovery.changed(currentLevel, worldPosition)
++            else NodeConnectionHelper.removeAllConnections(currentLevel, this)
+             // The ticker entry stays. Looking up the world here would ask for a chunk that
+             // may be mid-unload and stall the save, and an instance swapped out for a new
+             // one at this position must not take the new one's entry with it. A broken or
