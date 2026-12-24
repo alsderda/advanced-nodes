@@ -14,15 +14,14 @@ last=$(git describe --tags --abbrev=0 --match '[0-9]*')
 # The "Release notes" section of a PR, up to the next heading or line, or else its title without the
 # "fix(terminal):" part.
 pr_notes() {
-  local pr=$1 section title
+  local pr=$1 section
   section=$(jq -r '.body // ""' <<<"$pr" | tr -d '\r' | perl -0777 -ne '
     s/<!--.*?-->//gs;
     print $1 if /^\#\#[ ]+Release[ ]notes[ ]*\n(.*?)(?=^\#{1,2}[ ]|^---|^🤖|\z)/msi' | perl -0777 -pe 's/\A\s+|\s+\z//g')
   if [ -n "$section" ]; then
     printf '%s\n' "$section"
   else
-    title=$(jq -r .title <<<"$pr" | sed -E 's/^[a-z]+(\([^)]*\))?!?: *//')
-    printf -- '- %s\n' "$(perl -CSD -pe '$_ = ucfirst' <<<"$title")"
+    jq -r .title <<<"$pr" | sed -E 's/^[a-z]+(\([^)]*\))?!?: */- /; /^- /!s/^/- /'
   fi
 }
 
