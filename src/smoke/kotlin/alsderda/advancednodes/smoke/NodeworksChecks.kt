@@ -70,6 +70,7 @@ internal object NodeworksChecks {
         net.placeCpu()
         NodeConnectionHelper.propagateNetworkId(level, origin)
         net.run(5)
+        bigOrder(net)
         craftRequester(net)
         ownFailure(net)
         reloadedRequester(net)
@@ -123,6 +124,14 @@ internal object NodeworksChecks {
         menu.removed(player)
         player.inventory.clearContent()
         level.removeBlock(net.freePos, false)
+    }
+
+    private fun bigOrder(net: LiveNetwork) {
+        val player = FakePlayerFactory.getMinecraft(net.level)
+        val menu = InventoryTerminalMenu.createServer(93, player.inventory, net.level, NodeBackedSource(net.level.dimension(), net.nodePos), net.nodePos)
+        menu.handleCraftRequest(player, "minecraft:oak_planks", 5000)
+        check("an order for thousands says what is missing", "1250" in CraftingHelper.lastFailReason.orEmpty()) { CraftingHelper.lastFailReason }
+        menu.removed(player)
     }
 
     /** A hotbar key puts another one of the same item into the hand while its screen is open. */

@@ -38,6 +38,9 @@ The number after each line is the patch that makes the change.
 - Moving items out of the crafting grid, or filling it from a recipe, works with a nearly full inventory. ([0039](../nodeworks-patches/patches/0039-Never-duplicate-or-lose-items-in-an-Inventory-Terminal.patch))
 - When you take a finished craft from the terminal, you get the plain item first, and a renamed or enchanted
   one only if there is no other. ([0073](../nodeworks-patches/patches/0073-Hand-out-the-item-that-was-crafted.patch))
+- Terminals search and sort by item names in your own language. ([0085](../nodeworks-patches/patches/0085-Search-and-sort-a-terminal-by-the-names-the-player-sees.patch))
+- You can order up to a million items at once from a terminal. ([0086](../nodeworks-patches/patches/0086-Order-up-to-a-million-at-once-from-a-terminal.patch))
+- While you hold Shift, items in a terminal stay in their place. ([0088](../nodeworks-patches/patches/0088-Keep-items-in-their-place-in-a-terminal-while-Shift-is-held.patch))
 
 ## Autocrafting
 
@@ -62,6 +65,7 @@ The number after each line is the patch that makes the change.
 
 - Ingredients only go into a machine when there is room for all of them. ([0004](../nodeworks-patches/patches/0004-Send-processing-inputs-in-whole-batches.patch))
 - A craft waits for a busy machine. ([0007](../nodeworks-patches/patches/0007-Wait-for-a-busy-machine-instead-of-cancelling-the-craft.patch))
+- Handlers in a script wait for a busy machine too. ([0089](../nodeworks-patches/patches/0089-Let-a-script-s-handler-wait-for-a-busy-machine-too.patch))
 - Crafts that share a machine each get their own results. ([0008](../nodeworks-patches/patches/0008-Share-one-output-collector-per-machine-between-crafts.patch))
 - Batches are spread evenly over a handler's machines. ([0012](../nodeworks-patches/patches/0012-Spread-a-handler-s-batches-across-its-machines.patch))
 - After a reload, a craft goes on with the same machines. ([0006](../nodeworks-patches/patches/0006-Resume-a-craft-on-the-machines-it-was-using.patch))
@@ -109,6 +113,7 @@ The number after each line is the patch that makes the change.
 - The same goes for the card in a Card Programmer and the Link Crystal in a Portable Inventory Terminal. ([0077](../nodeworks-patches/patches/0077-Don-t-copy-a-card-or-crystal-into-another-programmer-or-terminal.patch))
 - A filter you typed in a Breaker, Placer or User is kept when you click another button right after. ([0079](../nodeworks-patches/patches/0079-Keep-every-setting-a-click-in-a-device-s-screen-sends.patch))
 - Scrolling an amount up from 1 with Shift or Ctrl goes to 10 or 64. ([0044](../nodeworks-patches/patches/0044-Scroll-a-count-from-1-to-a-round-number.patch))
+- Enter on the numpad works wherever Enter does. ([0087](../nodeworks-patches/patches/0087-Let-the-numpad-s-Enter-confirm-wherever-Enter-does.patch))
 
 ## Scripts
 

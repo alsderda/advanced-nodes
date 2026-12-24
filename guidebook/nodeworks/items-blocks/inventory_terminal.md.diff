@@ -1,13 +1,15 @@
 diff --git a/guidebook/items-blocks/inventory_terminal.md b/guidebook/items-blocks/inventory_terminal.md
-index 4b5c67960c40c333dc36cc8d4da734eb700484fc..d07015633b1a5eb7f11a0b46f03c0bdaf8dc8e5c 100644
+index 4b5c67960c40c333dc36cc8d4da734eb700484fc..c0accac8573e1f7b33aa173feefc03e56db375c3 100644
 --- a/guidebook/items-blocks/inventory_terminal.md
 +++ b/guidebook/items-blocks/inventory_terminal.md
-@@ -27,6 +27,9 @@ The Inventory Terminal is a viewport into a [network's storage](../nodeworks-mec
+@@ -27,6 +27,11 @@ The Inventory Terminal is a viewport into a [network's storage](../nodeworks-mec
  - Right-clicking a carried stack into the grid inserts one item
  - Hold `Alt` to show auto-craftable items in the network
  
 +> **[Advanced Nodes](../advanced_nodes/index.md):** Right-click with a filled bucket to empty it into your network's tanks.
 +> Left-click to store the bucket as an item.
++>
++> Hold `Shift` to keep items in their place while you move things in and out.
 +
  The left side has buttons for:
  
