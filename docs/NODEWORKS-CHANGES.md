@@ -60,6 +60,8 @@ The number after each line is the patch that makes the change.
 - Results are put behind any Storage Card that takes them, also when several cards are on one block. ([0065](../nodeworks-patches/patches/0065-Look-for-room-behind-every-Storage-Card-that-takes-a-craft-s-item.patch))
 - Craft Requesters and stockers carry on when the CPU that ran their craft was unloaded in the meantime. ([0040](../nodeworks-patches/patches/0040-Don-t-wait-forever-for-a-craft-whose-CPU-loaded-anew.patch))
 - A Craft Requester remembers its craft after a reload. ([0060](../nodeworks-patches/patches/0060-Let-a-Craft-Requester-find-its-craft-again-after-a-reload.patch))
+- A tank made of several blocks counts once in terminals and Storage Meters, however many of its blocks have a
+  Storage Card. ([0099](../nodeworks-patches/patches/0099-Count-a-tank-of-several-blocks-once-in-the-network-s-totals.patch))
 - Storage Meters and Craft Requesters show why their own craft failed. ([0064](../nodeworks-patches/patches/0064-Show-a-Storage-Meter-and-Craft-Requester-why-their-own-craft-failed.patch))
 
 ## Machines and handlers

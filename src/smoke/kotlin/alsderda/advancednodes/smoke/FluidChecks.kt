@@ -7,6 +7,7 @@ import alsderda.advancednodes.card.TransferType
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.StorageCard
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.NetworkDiscovery
@@ -21,6 +22,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
@@ -67,6 +69,12 @@ internal object TestTanks {
         tanks[pos.immutable()] = Tank(capacity)
         SmokeScenarios.place(level, pos, block.defaultBlockState())
         return at(pos)
+    }
+
+    /** Another block of the tank [tank] stands in. */
+    fun extend(level: ServerLevel, tank: BlockPos, pos: BlockPos, block: Block = Blocks.SPONGE) {
+        tanks[pos.immutable()] = at(tank)
+        SmokeScenarios.place(level, pos, block.defaultBlockState())
     }
 
     fun register(event: RegisterCapabilitiesEvent) =
@@ -334,6 +342,32 @@ internal object FluidChecks {
         check("a fluid new to the network has its name right away", net.runUntil(20) { lavaName() != null } && lavaName() == "Lava") { lavaName() }
         net.run(60)
         check("and keeps it", lavaName() == "Lava") { lavaName() }
+
+        // One tank of two blocks, a Storage Card on each. The second holds items of its own.
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        stored.empty()
+        stored.put(0, WATER, 6000)
+        extend(level, net.storagePos, second, MACHINE)
+        (level.getBlockEntity(second) as Container).setItem(0, ItemStack(Items.COAL, 7))
+        firstNode.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD).also { CardChannel.set(it, DyeColor.RED) })
+        net.run(25)
+        net.recount()
+        fun ofColor(color: DyeColor) = cache.channelFluidCounts(color)["minecraft:water"]
+        fun shared() = "${counted()}, white ${ofColor(DyeColor.WHITE)}, red ${ofColor(DyeColor.RED)}, coal ${cache.count("minecraft:coal")}"
+        check("a tank of several blocks counts once, and on every channel", counted() == 6000L && ofColor(DyeColor.WHITE) == 6000L && ofColor(DyeColor.RED) == 6000L, ::shared)
+        check("and the items in one of its blocks count too", cache.count("minecraft:coal") == 7L, ::shared)
+        tank.empty()
+        set(TransferMode.STOCK, rule("\$fluid:minecraft:water", 2000))
+        net.runUntil(10) { tank.count(WATER) == 2000 }
+        check("what a card takes from it goes once", tank.count(WATER) == 2000 && counted() == 4000L && ofColor(DyeColor.RED) == 4000L, ::shared)
+        firstNode.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.run(25)
+        net.recount()
+        check("it still counts through the other card", counted() == 4000L && ofColor(DyeColor.WHITE) == null && ofColor(DyeColor.RED) == 4000L, ::shared)
+        firstNode.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+        firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        (level.getBlockEntity(second) as Container).clearContent()
+        level.removeBlock(second, false)
 
         // A block with items and one with fluids, on one card's list.
         SmokeScenarios.place(level, net.storagePos, Blocks.BARREL.defaultBlockState())

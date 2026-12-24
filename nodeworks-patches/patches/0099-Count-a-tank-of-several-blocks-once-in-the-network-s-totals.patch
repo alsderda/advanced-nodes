@@ -1,0 +1,227 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 21:05:33 +0100
+Subject: [PATCH] Count a tank of several blocks once in the network's totals
+
+The blocks of a multiblock tank share one inventory. With a Storage Card on more than one of them, a
+terminal and a Storage Meter counted the fluid once for each card.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+index d53257091da41459dcd6216bceb2f98e3a744b3c..7b3b1292e6e3c8d161634268e0fd54cf3a60dae2 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+@@ -124,6 +124,17 @@ class NetworkInventoryCache(
+ 
+     private data class StorageKey(val pos: BlockPos, val face: Direction)
+ 
++    /** What the items, or the fluids, of a [Storage] count for, see [assignCounting]. */
++    private class Counting(
++        /** What inventory it is. Storages with an equal one show the same and count once. */
++        var inventory: Any,
++    ) {
++        var inTotal = false
++        var inChannels: Set<DyeColor> = emptySet()
++        /** Other storages with the same [inventory]. */
++        var siblings: List<Storage> = emptyList()
++    }
++
+     /** One block seen through one face. */
+     private class Storage(val key: StorageKey, var card: CardSnapshot) {
+         /** Where the card sits. */
+@@ -136,14 +147,8 @@ class NetworkInventoryCache(
+         /** Channels of every Storage Card looking at it. */
+         var channels: Set<DyeColor> = emptySet()
+ 
+-        /** What inventory it is. Storages with an equal one show the same items and count once. */
+-        var inventory: Any = key.pos
+-
+-        // What it counts for, see [assignCounting].
+-        var inTotal = false
+-        var inChannels: Set<DyeColor> = emptySet()
+-        /** Other storages with the same [inventory]. */
+-        var siblings: List<Storage> = emptyList()
++        val itemCounting = Counting(key.pos)
++        val fluidCounting = Counting(key.pos)
+ 
+         val items = StorageContents<BufferKey.Key, ItemInfo>({ it.count }, { info, n -> info.copy(count = n) })
+         val fluids = StorageContents<String, FluidInfo>({ it.amount }, { info, n -> info.copy(amount = n) })
+@@ -480,39 +485,52 @@ class NetworkInventoryCache(
+     }
+ 
+     /** Works out which storages count for the totals: each inventory once for the network and
+-     *  once for every channel, however many cards look at it. */
++     *  once for every channel, however many cards look at it. Items and fluids each on their
++     *  own, blocks may share a tank and hold their own items. */
+     private fun assignCounting() {
++        assignCounting({ it.itemCounting }, ::countItems)
++        assignCounting({ it.fluidCounting }, ::countFluids)
++    }
++
++    private fun assignCounting(countingOf: (Storage) -> Counting, count: (Storage, Boolean, Set<DyeColor>, Long) -> Unit) {
+         val byInventory = LinkedHashMap<Any, ArrayList<Storage>>()
+-        for (storage in storages.values) byInventory.getOrPut(storage.inventory) { ArrayList(1) }.add(storage)
++        for (storage in storages.values) byInventory.getOrPut(countingOf(storage).inventory) { ArrayList(1) }.add(storage)
+         val changes = ArrayList<Triple<Storage, Boolean, Set<DyeColor>>>()
+         for (group in byInventory.values) {
+             val counted = HashSet<DyeColor>()
+             // One not read yet would show nothing for what the others know.
+             group.sortBy { !it.wasRead }
+             for ((i, storage) in group.withIndex()) {
+-                storage.siblings = if (group.size == 1) emptyList() else group.filter { it !== storage }
++                val counting = countingOf(storage)
++                counting.siblings = if (group.size == 1) emptyList() else group.filter { it !== storage }
+                 val inChannels = storage.channels.filterTo(LinkedHashSet()) { counted.add(it) }
+                 val inTotal = i == 0
+-                if (inTotal != storage.inTotal || inChannels != storage.inChannels) changes.add(Triple(storage, inTotal, inChannels))
++                if (inTotal != counting.inTotal || inChannels != counting.inChannels) changes.add(Triple(storage, inTotal, inChannels))
+             }
+         }
+         // Added first, so an inventory that just counts through another card never looks gone in between.
+         for ((storage, inTotal, inChannels) in changes) {
+-            count(storage, inTotal && !storage.inTotal, inChannels - storage.inChannels, 1L)
++            val counting = countingOf(storage)
++            count(storage, inTotal && !counting.inTotal, inChannels - counting.inChannels, 1L)
+         }
+         for ((storage, inTotal, inChannels) in changes) {
+-            count(storage, storage.inTotal && !inTotal, storage.inChannels - inChannels, -1L)
+-            storage.inTotal = inTotal
+-            storage.inChannels = inChannels
++            val counting = countingOf(storage)
++            count(storage, counting.inTotal && !inTotal, counting.inChannels - inChannels, -1L)
++            counting.inTotal = inTotal
++            counting.inChannels = inChannels
+         }
+     }
+ 
+-    private fun count(storage: Storage, total: Boolean, channels: Set<DyeColor>, sign: Long) {
++    private fun countItems(storage: Storage, total: Boolean, channels: Set<DyeColor>, sign: Long) {
+         if (!total && channels.isEmpty()) return
+         for ((key, info) in storage.items.entries) {
+             if (total) addToTotal(key, info.count * sign, info)
+             for (channel in channels) addToChannel(channelItems, channel, key, info.count * sign)
+         }
++    }
++
++    private fun countFluids(storage: Storage, total: Boolean, channels: Set<DyeColor>, sign: Long) {
++        if (!total && channels.isEmpty()) return
+         for ((id, info) in storage.fluids.entries) {
+             if (total) addFluidToTotal(id, info.amount * sign, info)
+             for (channel in channels) addToChannel(channelFluids, channel, id, info.amount * sign)
+@@ -520,7 +538,8 @@ class NetworkInventoryCache(
+     }
+ 
+     private fun forget(storage: Storage) {
+-        count(storage, storage.inTotal, storage.inChannels, -1L)
++        countItems(storage, storage.itemCounting.inTotal, storage.itemCounting.inChannels, -1L)
++        countFluids(storage, storage.fluidCounting.inTotal, storage.fluidCounting.inChannels, -1L)
+         for (key in storage.items.entries.keys) removeHolder(key.itemId, storage)
+         readSoon.remove(storage)
+     }
+@@ -544,19 +563,18 @@ class NetworkInventoryCache(
+         // One that is gone must not keep standing for what the others still show, such as the
+         // other half of a double chest.
+         val inventory = if (handle != null) NetworkStorageHelper.inventoryOf(level, storage.key.pos, handle) else storage.key.pos
+-        if (inventory != storage.inventory) {
+-            storage.inventory = inventory
++        val fluids = if (level.isLoaded(storage.key.pos)) NetworkStorageHelper.getFluidStorage(level, storage.card) else null
++        val tank = fluids?.let(service::sharedInventory) ?: storage.key.pos
++        if (inventory != storage.itemCounting.inventory || tank != storage.fluidCounting.inventory) {
++            storage.itemCounting.inventory = inventory
++            storage.fluidCounting.inventory = tank
+             assignCounting()
+         }
+         val slots = if (handle != null) service.slotCount(handle) else 0
+         val lag = if (slots < 0) SNAPSHOT_LAG_TICKS else 0
+         // Independent of the items: a hybrid block (casting table, ME network) holds both.
+         storage.fluids.begin(now, lag)
+-        if (level.isLoaded(storage.key.pos)) {
+-            NetworkStorageHelper.getFluidStorage(level, storage.card)?.let { fluids ->
+-                for (info in service.findAllFluidInfo(fluids) { true }) storage.fluids.add(info.fluidId, info)
+-            }
+-        }
++        if (fluids != null) for (info in service.findAllFluidInfo(fluids) { true }) storage.fluids.add(info.fluidId, info)
+         storage.fluids.finish { id, before, after -> fluidChanged(storage, id, before, after) }
+ 
+         storage.items.begin(now, lag)
+@@ -635,7 +653,7 @@ class NetworkInventoryCache(
+         // Called while items are on their way, where an exception would lose them.
+         try {
+             val key = keyOf(itemId, componentsPatch)
+-            forInventory(card) { storage ->
++            forInventory(card, { it.itemCounting }) { storage ->
+                 storage.items.move(key, delta, level.gameTime, { describe(itemId, componentsPatch) }) { k, before, after ->
+                     itemChanged(storage, k, before, after)
+                 }
+@@ -652,7 +670,7 @@ class NetworkInventoryCache(
+     fun onFluidMoved(card: CardSnapshot, fluidId: String, delta: Long) {
+         if (delta == 0L) return
+         try {
+-            forInventory(card) { storage ->
++            forInventory(card, { it.fluidCounting }) { storage ->
+                 storage.fluids.move(fluidId, delta, level.gameTime, { FluidInfo(fluidId, PlatformServices.storage.fluidName(fluidId).string, 0L) }) { id, before, after ->
+                     fluidChanged(storage, id, before, after)
+                 }
+@@ -665,7 +683,7 @@ class NetworkInventoryCache(
+     /** [change] for the storage [card] looks at and for every other way into the same
+      *  inventory. [card] may be any card, one that is no Storage Card counts when a Storage
+      *  Card looks at the same block. */
+-    private fun forInventory(card: CardSnapshot, change: (Storage) -> Unit) {
++    private fun forInventory(card: CardSnapshot, countingOf: (Storage) -> Counting, change: (Storage) -> Unit) {
+         val cap = card.capability
+         val face = when (cap) {
+             is StorageSideCapability -> cap.defaultFace
+@@ -676,17 +694,17 @@ class NetworkInventoryCache(
+         val exact = storages[StorageKey(cap.adjacentPos, face)]
+         val storage = exact ?: byPos[cap.adjacentPos] ?: return
+         change(storage)
+-        if (exact == null) lookAgain(storage)
+-        for (sibling in storage.siblings) {
++        if (exact == null) lookAgain(storage, countingOf(storage))
++        for (sibling in countingOf(storage).siblings) {
+             change(sibling)
+-            lookAgain(sibling)
++            lookAgain(sibling, countingOf(sibling))
+         }
+     }
+ 
+     /** Another face of a block may well not show what just moved, so what was assumed about it
+      *  is checked on the next tick. A big one waits for its turn. */
+-    private fun lookAgain(storage: Storage) {
+-        if (storage.inventory is BlockPos && storage.size <= LOOK_AGAIN_SLOTS) readSoon.add(storage)
++    private fun lookAgain(storage: Storage, counting: Counting) {
++        if (counting.inventory is BlockPos && storage.size <= LOOK_AGAIN_SLOTS) readSoon.add(storage)
+     }
+ 
+     private fun describe(itemId: String, componentsPatch: DataComponentPatch): ItemInfo {
+@@ -708,14 +726,14 @@ class NetworkInventoryCache(
+         if (before == null && after != null) holders.getOrPut(key.itemId) { HashMap(2) }.merge(storage, 1, Int::plus)
+         if (before != null && after == null) removeHolder(key.itemId, storage)
+         val delta = (after?.count ?: 0L) - (before?.count ?: 0L)
+-        if (storage.inTotal) addToTotal(key, delta, after ?: before ?: return)
+-        for (channel in storage.inChannels) addToChannel(channelItems, channel, key, delta)
++        if (storage.itemCounting.inTotal) addToTotal(key, delta, after ?: before ?: return)
++        for (channel in storage.itemCounting.inChannels) addToChannel(channelItems, channel, key, delta)
+     }
+ 
+     private fun fluidChanged(storage: Storage, id: String, before: FluidInfo?, after: FluidInfo?) {
+         val delta = (after?.amount ?: 0L) - (before?.amount ?: 0L)
+-        if (storage.inTotal) addFluidToTotal(id, delta, after ?: before ?: return)
+-        for (channel in storage.inChannels) addToChannel(channelFluids, channel, id, delta)
++        if (storage.fluidCounting.inTotal) addFluidToTotal(id, delta, after ?: before ?: return)
++        for (channel in storage.fluidCounting.inChannels) addToChannel(channelFluids, channel, id, delta)
+     }
+ 
+     private fun removeHolder(itemId: String, storage: Storage) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index cabf6828b3a752dbf9154728bd35efb6adea06d6..e5d59776584bbc80598c22709d23db8cc50fb482 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -299,7 +299,7 @@ class StockerBuilder(
+             is CardRef.Channel -> damien.nodeworks.network.ChannelFilter.Color(targetRef.color)
+             else -> damien.nodeworks.network.ChannelFilter.All
+         }
+-        // The cache counts a tank made of several blocks once for each card. Reading tanks is quick.
++        // Reading tanks is quick, no need to wait for the cache.
+         val cache = if (card == null && !fluid) engine.inventoryCache else null
+         fun clampInt(n: Long): Int = n.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+         fun liveStock(): Int = clampInt(
