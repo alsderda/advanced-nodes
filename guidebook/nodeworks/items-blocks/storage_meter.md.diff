@@ -1,0 +1,14 @@
+diff --git a/guidebook/items-blocks/storage_meter.md b/guidebook/items-blocks/storage_meter.md
+index 0833da8421da3420973f1aa8077148316ce017af..0dc9f5fbfede81b833aed1ef7a8e7aba9b504aee 100644
+--- a/guidebook/items-blocks/storage_meter.md
++++ b/guidebook/items-blocks/storage_meter.md
+@@ -42,6 +42,9 @@ With Autocraft on (the default), it'll also start a craft job to top up
+ the stock. Turn Autocraft off if you'd rather drive a
+ <ItemLink id="craft_requester" /> with the signal.
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** While the meter has no Controller, or the Controller's chunk is
++> unloaded, it shows nothing and gives no signal.
++
+ The status label at the bottom of the GUI tells you what it's doing. Hover
+ it for details.
+ 

@@ -8,7 +8,10 @@ import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.CraftRequesterBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.ExportChestBlockEntity
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
+import damien.nodeworks.block.entity.MonitorBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
@@ -32,6 +35,8 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.item.crafting.CraftingInput
 import net.minecraft.world.item.crafting.RecipeType
+import net.minecraft.world.level.ChunkPos
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 import java.lang.ref.WeakReference
@@ -52,6 +57,9 @@ internal object NodeworksChecks {
         NodeConnectionHelper.propagateNetworkId(level, origin)
         net.run(5)
         craftRequester(net)
+        reloadedRequester(net)
+        circularRecipes(net)
+        monitor(server, net)
         lostController(net)
         lostCallback(net)
         net.clear()
@@ -120,6 +128,83 @@ internal object NodeworksChecks {
         level.removeBlock(net.freePos, false)
         net.storage.clearContent()
         net.run(40)
+    }
+
+    private fun reloadedRequester(net: LiveNetwork) {
+        val level = net.level
+        SmokeScenarios.place(level, net.freePos, ModBlocks.CRAFT_REQUESTER.defaultBlockState())
+        // Another CPU, free to take a second order.
+        val second = net.origin.south()
+        SmokeScenarios.place(level, second, ModBlocks.CRAFTING_CORE.defaultBlockState())
+        SmokeScenarios.place(level, second.south(), ModBlocks.CRAFTING_STORAGE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        fun requester() = level.getBlockEntity(net.freePos) as CraftRequesterBlockEntity
+        fun orders() = listOf(net.origin.east(4), second).map { (level.getBlockEntity(it) as CraftingCoreBlockEntity).scheduler }
+            .sumOf { listOfNotNull(it.currentPlan).size + it.queuedPlans.size }
+        requester().target = ItemStack(PLANKS)
+        requester().batchSize = 8
+        net.runUntil(3000) { orders() == 0 }
+        net.storage.setItem(0, ItemStack(LOG, 32))
+        net.run(30)
+        for (signal in listOf(true, false)) {
+            val with = if (signal) "with its signal on" else "without a signal"
+            val before = net.storage.count(PLANKS)
+            level.setBlockAndUpdate(net.freePos.above(), Blocks.REDSTONE_BLOCK.defaultBlockState())
+            check("a Craft Requester orders before it reloads $with", net.runUntil(100) { requester().hasActiveJob }) { "${requester().errorLines}, signal ${requester().signalActive}, ${orders()} orders" }
+            if (!signal) level.removeBlock(net.freePos.above(), false)
+            net.reload(net.freePos)
+            var most = 0
+            check("the craft is finished after a reload $with", net.runUntil(3000) { most = maxOf(most, orders()); net.storage.count(PLANKS) >= before + 8 }) { net.storage.count(PLANKS) }
+            check("and only that one was ordered $with", most == 1) { "$most at once" }
+            level.removeBlock(net.freePos.above(), false)
+            check("the Craft Requester sees that it is done $with", net.runUntil(3000) { !requester().hasActiveJob && orders() == 0 }) { "active ${requester().hasActiveJob}, ${orders()} orders" }
+            net.run(60)
+        }
+        for (pos in listOf(second.south(), second, net.freePos)) level.removeBlock(pos, false)
+        net.storage.clearContent()
+        net.run(40)
+    }
+
+    private fun circularRecipes(net: LiveNetwork) {
+        val sets = net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity
+        fun set(slot: Int, grid: List<String>, output: String, count: Int) =
+            sets.setItem(slot, ItemStack(ModItems.INSTRUCTION_SET).also { InstructionSet.setRecipe(it, grid, output, outputCount = count) })
+        set(1, List(9) { "minecraft:iron_nugget" }, "minecraft:iron_ingot", 1)
+        set(2, listOf("minecraft:iron_ingot") + List(8) { "" }, "minecraft:iron_nugget", 9)
+        net.run(5)
+        fun order(item: String, count: Int) = CraftingHelper.craft(item, count, net.level, NetworkDiscovery.discoverNetwork(net.level, net.nodePos)) != null
+        for (item in listOf("minecraft:iron_ingot", "minecraft:iron_nugget")) {
+            check("$item isn't made from itself", !order(item, 1) && CraftingHelper.isMissingIngredients(CraftingHelper.lastFailReason.orEmpty())) { CraftingHelper.lastFailReason }
+        }
+        net.storage.setItem(0, ItemStack(Items.IRON_NUGGET, 5))
+        check("a part of what it takes isn't enough either", !order("minecraft:iron_ingot", 1)) { CraftingHelper.lastFailReason }
+        net.storage.setItem(0, ItemStack(Items.IRON_INGOT))
+        check("with the other in storage it is made", order("minecraft:iron_nugget", 9) && net.runUntil(3000) { net.storage.count(Items.IRON_NUGGET) == 9 }) { CraftingHelper.lastFailReason }
+        sets.setItem(1, ItemStack.EMPTY)
+        sets.setItem(2, ItemStack.EMPTY)
+        net.storage.clearContent()
+        net.run(40)
+    }
+
+    private fun monitor(server: MinecraftServer, net: LiveNetwork) {
+        SmokeScenarios.place(net.level, net.freePos, ModBlocks.MONITOR.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
+        val monitor = net.level.getBlockEntity(net.freePos) as MonitorBlockEntity
+        monitor.setTrackedItem("minecraft:cobblestone")
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 5))
+        check("a Monitor counts", net.runUntil(100) { monitor.displayCount == 5L }) { monitor.displayCount }
+        // The same coordinates in the Nether are air.
+        val nether = server.getLevel(Level.NETHER)!!
+        val chunk = ChunkPos.containing(net.freePos)
+        nether.setChunkForced(chunk.x, chunk.z, true)
+        nether.getChunk(chunk.x, chunk.z)
+        check("the Nether is loaded there", nether.isLoaded(net.freePos) && nether.getBlockEntity(net.freePos) == null)
+        net.run(45)
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 9))
+        check("and goes on while another dimension is loaded", net.runUntil(100) { monitor.displayCount == 9L }) { monitor.displayCount }
+        nether.setChunkForced(chunk.x, chunk.z, false)
+        net.level.removeBlock(net.freePos, false)
+        net.storage.clearContent()
     }
 
     /** A script's craft that is done, but whose callback a reload lost. */

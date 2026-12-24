@@ -625,10 +625,10 @@ index 1b8dfa0087c31de989d74d83ccae2b8825bbc7d8..697bb7ef14962b2a1b4ecc0ada13b1a1
                  if (worn || !damien.nodeworks.script.BufferKey.isWorn(patch)) total += count
              }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
-index 93c7420faf73de089b74aee2ed3fb7deda451604..bbe941db5c82e2522be6f987249128e51416a5c7 100644
+index 0e7ef5eafbc23e296a4abd6ed9c1da3c095cc5c7..d53257091da41459dcd6216bceb2f98e3a744b3c 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
-@@ -1021,6 +1021,10 @@ class NetworkInventoryCache(
+@@ -1018,6 +1018,10 @@ class NetworkInventoryCache(
      /** How much of [fluidId] the network holds, in mB. */
      fun fluidAmount(fluidId: String): Long = fluidEntries[fluidId]?.info?.amount ?: 0L
  

@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 22:44:49 +0100
+Subject: [PATCH] Keep a terminal usable after a long handler timed out
+
+What timed out is named by every item its handler is for. With many of them the text
+was longer than the packet that opens the terminal allows, so the terminal could no
+longer be opened, and starting its script by redstone could disconnect players
+nearby. It is now cut short, also when it was saved before.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
+index 7fbf239448a118a387c96a51b90c56a39e156884..fcae8b3adf2a19f94852e60cc4354eee965f1c39 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
+@@ -33,6 +33,7 @@ class TerminalBlockEntity(
+ 
+     companion object {
+         const val MAX_TABS = 8
++        private const val MAX_ERROR_CHARS = 400
+         val SCRIPT_NAME_REGEX = Regex("^[a-z0-9_]+$")
+     }
+ 
+@@ -56,9 +57,12 @@ class TerminalBlockEntity(
+     /** Last execution error message, persisted across save/load so the player can
+      *  see why their terminal isn't running after a reboot. Set by [markTimedOut]
+      *  on top-level wall-clock soft-abort and cleared by a successful subsequent
+-     *  start. */
++     *  start. Cut short, since it names the callback, which can list any number of
++     *  recipes, and a packet with a longer one can't be sent. */
+     var lastError: String? = null
+-        private set
++        private set(value) {
++            field = value?.take(MAX_ERROR_CHARS)
++        }
+ 
+     /** The current script text (active tab = "main"). */
+     val scriptText: String get() = scripts["main"] ?: ""

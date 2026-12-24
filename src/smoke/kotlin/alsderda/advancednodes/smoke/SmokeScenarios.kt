@@ -90,6 +90,7 @@ object SmokeScenarios {
             scenario("inline recipe tags") { recipeTagMenu(level) }
             scenario("ghost slots") { TerminalChecks.ghostSlots() }
             scenario("patched Nodeworks") { NodeworksChecks.run(server, level, base.offset(0, 0, 104)) }
+            scenario("scripts") { ScriptChecks.run(server, level, base.offset(0, 0, 144)) }
             scenario("network state") { NetworkStateChecks.run(server, level, base.offset(0, 0, 120), base.offset(1600, 0, 0)) }
             scenario("advanced terminal") { TerminalChecks.run(level, base.offset(0, 0, 28)) }
             scenario("ordering a new recipe") { TerminalChecks.orderNewRecipe(server, level, base.offset(0, 0, 96)) }

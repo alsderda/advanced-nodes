@@ -1,0 +1,188 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 22:45:30 +0100
+Subject: [PATCH] Let a Craft Requester find its craft again after a reload
+
+A Craft Requester forgot the craft it had ordered when the world or its chunk loaded
+again. With its signal still on it ordered another one if a CPU was free, and once
+the signal was off it showed a running craft for good. It now asks the CPUs which
+crafts are its own, as a Storage Meter does.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
+index 20f6c2b6e3d592760c454b157eea2a72b90fddbb..62be7cf907961489eb4b4492911967415b29650e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
+@@ -1,6 +1,7 @@
+ package damien.nodeworks.block.entity
+ 
+ import damien.nodeworks.compat.getBlockPosList
++import damien.nodeworks.compat.getLongOrNull
+ import damien.nodeworks.compat.getStringOrNull
+ import damien.nodeworks.compat.putBlockPosList
+ import damien.nodeworks.network.ChannelFilter
+@@ -74,6 +75,9 @@ class CraftRequesterBlockEntity(
+     @Transient
+     internal var pendingJob: CraftingHelper.PendingHandlerJob? = null
+ 
++    /** The CPU the running job was submitted to, saved so a reload can find the job again. */
++    private var jobCpu: BlockPos? = null
++
+     // Mirrored to the client so the BER and GUI can react.
+     var hasActiveJob: Boolean = false
+         private set
+@@ -152,6 +156,16 @@ class CraftRequesterBlockEntity(
+             }
+         }
+ 
++        // After a reload only the CPU knows whether the job is still running.
++        if (hasActiveJob && pendingJob == null
++            && (tick + worldPosition.hashCode()) % ATTEMPT_SPREAD_TICKS == 0L
++            && !damien.nodeworks.network.NetworkDiscovery.isCutOff(level, worldPosition)
++            && !jobStillRunning(level)
++        ) {
++            setHasActiveJob(false, level)
++            lastJobAttemptTick = tick
++        }
++
+         // Particle burst, halved to every-other-tick. Caps packet load when
+         // N requesters fail simultaneously.
+         if (particleTicksRemaining > 0) {
+@@ -161,13 +175,13 @@ class CraftRequesterBlockEntity(
+ 
+         if (signalActive
+             && signalRiseTick >= 0L && tick - signalRiseTick >= DEBOUNCE_TICKS
+-            && pendingJob == null
++            && !hasActiveJob
+             && tick - lastJobAttemptTick >= JOB_COOLDOWN_TICKS
+             && !target.isEmpty
+         ) attemptDue = true
+ 
+         if (attemptDue
+-            && pendingJob == null
++            && !hasActiveJob
+             // Each on its own tick, so many on one signal don't all plan at once. A button's
+             // signal may be over by then.
+             && (tick + worldPosition.hashCode()) % ATTEMPT_SPREAD_TICKS == 0L
+@@ -180,6 +194,17 @@ class CraftRequesterBlockEntity(
+         }
+     }
+ 
++    /** Whether a CPU still holds the job of this block. One that can't be seen right now
++     *  counts as still working, waiting is the safe side. */
++    private fun jobStillRunning(level: ServerLevel): Boolean {
++        val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, worldPosition)
++        BlockCraftSubmitter.findJobCpu(level, snapshot, worldPosition, jobCpu)?.let {
++            jobCpu = it
++            return true
++        }
++        return jobCpu?.let { !level.isLoaded(it) } ?: false
++    }
++
+     private fun submitCraft(level: ServerLevel) {
+         val result = BlockCraftSubmitter.submit(
+             level, worldPosition, target, batchSize, outputChannel,
+@@ -187,6 +212,7 @@ class CraftRequesterBlockEntity(
+         when (result) {
+             is BlockCraftSubmitter.Result.Submitted -> {
+                 pendingJob = result.pending
++                jobCpu = result.cpuPos
+                 if (errorLines.isNotEmpty()) errorLines.clear()
+                 setHasActiveJob(true, level)
+             }
+@@ -306,7 +332,10 @@ class CraftRequesterBlockEntity(
+         output.putInt("batch", batchSize)
+         output.putInt("channel", outputChannel.toNbtInt())
+         if (signalActive) output.putBoolean("active", true)
+-        if (hasActiveJob) output.putBoolean("activeJob", true)
++        if (hasActiveJob) {
++            output.putBoolean("activeJob", true)
++            jobCpu?.let { output.putLong("jobCpu", it.asLong()) }
++        }
+         if (forcedPipeBlockedMask != 0) output.putInt("forcedPipeBlocked", forcedPipeBlockedMask)
+         if (errorLines.isNotEmpty()) {
+             output.store(
+@@ -330,6 +359,7 @@ class CraftRequesterBlockEntity(
+         outputChannel = ChannelFilter.fromNbtInt(input.getIntOr("channel", -1))
+         signalActive = input.getBooleanOr("active", false)
+         hasActiveJob = input.getBooleanOr("activeJob", false)
++        jobCpu = input.getLongOrNull("jobCpu")?.let { BlockPos.of(it) }
+         forcedPipeBlockedMask = input.getIntOr("forcedPipeBlocked", 0) and 0x3F
+         errorLines.clear()
+         val loaded = input.read(
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
+index cc4d57c9d3acb1c3523b3a8d9d3d1ca9a0b61a13..884579141710cda680acb10bd33cd8b19d1e9c8a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
+@@ -255,7 +255,7 @@ class StorageMeterBlockEntity(
+      *  CPU and carry the submitting block, so this holds across reloads. A CPU that can't
+      *  be seen right now counts as still working, waiting is the safe side. */
+     private fun jobStillRunning(level: ServerLevel, snapshot: damien.nodeworks.network.NetworkSnapshot): Boolean {
+-        val mine = findJobCpu(level, snapshot)
++        val mine = BlockCraftSubmitter.findJobCpu(level, snapshot, worldPosition, jobCpu)
+         if (mine != null) {
+             jobCpu = mine
+             return true
+@@ -270,25 +270,11 @@ class StorageMeterBlockEntity(
+         // attributed, so wait until no CPU on the network is making the item at all.
+         if (hasActiveJob) {
+             val itemId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(target.item).toString()
+-            return cpusOf(level, snapshot).any { cpu -> plansOf(cpu).any { it.rootItemId == itemId } }
++            return BlockCraftSubmitter.cpusOf(level, snapshot).any { cpu -> BlockCraftSubmitter.plansOf(cpu).any { it.rootItemId == itemId } }
+         }
+         return false
+     }
+ 
+-    /** The CPU holding a plan this meter submitted, [jobCpu] first, then the network. */
+-    private fun findJobCpu(level: ServerLevel, snapshot: damien.nodeworks.network.NetworkSnapshot): BlockPos? {
+-        val remembered = jobCpu?.takeIf { level.isLoaded(it) }
+-            ?.let { level.getBlockEntity(it) as? CraftingCoreBlockEntity }
+-        if (remembered != null && plansOf(remembered).any { it.requester == worldPosition }) return remembered.blockPos
+-        return cpusOf(level, snapshot).firstOrNull { cpu -> plansOf(cpu).any { it.requester == worldPosition } }?.blockPos
+-    }
+-
+-    private fun cpusOf(level: ServerLevel, snapshot: damien.nodeworks.network.NetworkSnapshot): List<CraftingCoreBlockEntity> =
+-        snapshot.cpus.mapNotNull { level.getBlockEntity(it.pos) as? CraftingCoreBlockEntity }
+-
+-    private fun plansOf(cpu: CraftingCoreBlockEntity): List<damien.nodeworks.script.cpu.CraftPlan> =
+-        listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans
+-
+     /** Sync [hasActiveJob] with what the CPUs hold. A finished job anchors the cooldown
+      *  so the next submit waits for the delivered items to be counted. */
+     private fun refreshJobState(level: ServerLevel, snapshot: damien.nodeworks.network.NetworkSnapshot, tick: Long) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
+index 885a49e7a212651d8610a663d4111fd0882ad980..36ebcaf8974ec0be2bc201a0a86fb1cac9664a74 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
+@@ -1,8 +1,11 @@
+ package damien.nodeworks.script
+ 
++import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+ import damien.nodeworks.network.ChannelFilter
+ import damien.nodeworks.network.NetworkDiscovery
++import damien.nodeworks.network.NetworkSnapshot
+ import damien.nodeworks.resource.Resource
++import damien.nodeworks.script.cpu.CraftPlan
+ import net.minecraft.core.BlockPos
+ import net.minecraft.core.component.DataComponentPatch
+ import net.minecraft.core.registries.BuiltInRegistries
+@@ -49,6 +52,20 @@ object BlockCraftSubmitter {
+         }
+     }
+ 
++    /** The CPU holding a plan the block at [pos] submitted, [remembered] first, then the network. */
++    fun findJobCpu(level: ServerLevel, snapshot: NetworkSnapshot, pos: BlockPos, remembered: BlockPos?): BlockPos? {
++        val known = remembered?.takeIf { level.isLoaded(it) }
++            ?.let { level.getBlockEntity(it) as? CraftingCoreBlockEntity }
++        if (known != null && plansOf(known).any { it.requester == pos }) return known.blockPos
++        return cpusOf(level, snapshot).firstOrNull { cpu -> plansOf(cpu).any { it.requester == pos } }?.blockPos
++    }
++
++    fun cpusOf(level: ServerLevel, snapshot: NetworkSnapshot): List<CraftingCoreBlockEntity> =
++        snapshot.cpus.mapNotNull { level.getBlockEntity(it.pos) as? CraftingCoreBlockEntity }
++
++    fun plansOf(cpu: CraftingCoreBlockEntity): List<CraftPlan> =
++        listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans
++
+     /** How many of exactly [target] storage really holds now. */
+     fun stored(level: ServerLevel, pos: BlockPos, target: ItemStack, channel: ChannelFilter): Long {
+         val snapshot = NetworkDiscovery.discoverNetwork(level, pos)

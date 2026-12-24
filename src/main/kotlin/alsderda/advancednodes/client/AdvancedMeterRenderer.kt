@@ -46,6 +46,7 @@ class AdvancedMeterRenderer(context: BlockEntityRendererProvider.Context) : Bloc
         state.facing = entity.blockState.getValue(StorageMeterBlock.FACING)
         state.sprite = null
         state.count = null
+        if (!entity.hasController) return
         val fluid = AdvancedMeter.fluidOf(entity) ?: return
         showFluid(entity, state, fluid)
         if (entity.threshold > 0) state.count = Component.literal("${short(entity.displayCount)}/${short(entity.threshold.toLong())}").visualOrderText
