@@ -1,179 +1,157 @@
 # What Advanced Nodes changes in Nodeworks
 
-Besides its own blocks and items, Advanced Nodes fixes and improves Nodeworks itself. These changes work
-with the normal Nodeworks blocks too, and you don't have to turn anything on. Your Nodeworks file isn't
-modified: the changes are applied each time the game starts.
+Besides its own blocks and items, Advanced Nodes changes some things in Nodeworks itself. The changes work
+with the normal Nodeworks blocks too, and you don't have to turn anything on. Your Nodeworks file stays as
+it is: the changes are applied each time the game starts.
 
-- [New things you can do](#new-things-you-can-do)
-- [Items that were lost or doubled](#items-that-were-lost-or-doubled)
+The number after each line is the patch that makes the change.
+
+- [Fluid crafting](#fluid-crafting)
+- [Recipes and terminals](#recipes-and-terminals)
 - [Autocrafting](#autocrafting)
 - [Machines and handlers](#machines-and-handlers)
-- [Storage and filters](#storage-and-filters)
+- [Items and storage](#items-and-storage)
 - [Networks and chunk loading](#networks-and-chunk-loading)
 - [Devices](#devices)
 - [Screens and settings](#screens-and-settings)
 - [Scripts](#scripts)
-- [Less lag](#less-lag)
+- [Performance](#performance)
 - [Servers](#servers)
 
-## New things you can do
+## Fluid crafting
 
-- **Craft with fluids.** Processing Sets can use and make fluids. The Crafting CPU takes them from your
-  network's tanks and puts the results back.
-- **Use big amounts of fluid.** One slot of a Processing Set holds up to a million buckets. Before, the
-  limit was 32,767 mB, about 32 buckets.
-- **Let a recipe take different fluids.** With Substitutions, an input takes any of the fluids JEI lists
-  for it. With Metadata: Any, it takes every variant of a fluid, such as any potion.
-- **Order missing ingredients from JEI.** Ingredients your network can craft are marked in blue.
-  Ctrl+click **+** to fill the grid and order them. For machine recipes, **+** orders the result.
-- **Choose how exact ingredients have to be.** Recipe sets have a new Metadata setting. **Exact**, the
-  default, never uses up your enchanted or renamed items unless the recipe asks for them. **Any** accepts
-  them.
-- **Empty a bucket into your network.** Right-click the items in a terminal with a filled bucket.
-  Left-click still stores the bucket itself.
+- Processing Sets can use and make fluids. The Crafting CPU takes them from your network's tanks and puts
+  the results back. ([0047](../nodeworks-patches/patches/0047-Craft-with-fluids.patch))
+- One slot of a Processing Set holds up to a million buckets. ([0050](../nodeworks-patches/patches/0050-Let-a-slot-of-a-Processing-Set-hold-up-to-a-million-buckets.patch))
+- With Substitutions, an input takes any of the fluids JEI lists for it. With Metadata: Any, it takes every
+  variant of a fluid, such as any potion. ([0051](../nodeworks-patches/patches/0051-Let-a-recipe-take-any-fluid-of-a-tag-or-a-fluid-with-any-data.patch))
+- Finished parts of a big fluid order are handed over while the rest is still being made. ([0052](../nodeworks-patches/patches/0052-Hand-a-crafted-fluid-over-while-the-rest-is-made.patch))
+- Fluids with different data, such as two potions, are told apart. ([0049](../nodeworks-patches/patches/0049-Tell-fluids-with-different-data-apart.patch))
 
-## Items that were lost or doubled
+## Recipes and terminals
 
-- Moving items out of the crafting grid, or filling it from a recipe, could double part of a stack when
-  your inventory was nearly full. Items that fit nowhere could be lost.
-- A Placer placed filled shulker boxes empty.
-- An item that a Placer or User couldn't use could be lost. It now goes back where it came from.
-- Two Users of the same owner could lose or double the items they held.
-- With a Card Programmer or Portable Inventory Terminal open, a hotbar key could double or lose the card
-  or Link Crystal inside.
-- Taking a finished craft from the terminal could give you a renamed or enchanted copy from storage
-  instead of the item that was crafted.
-- When a protection mod stopped you from replacing a Pipe with a Node, you kept an extra Pipe.
-- A block that was blown up or removed by another mod wasn't cleaned up. A Scripting Terminal lost its
-  scripts, a User lost its item, and a Controller could keep its chunks loaded.
-- When a script handled what a Breaker broke, the drops were always lost. What the script doesn't take now
-  goes into your network.
-- `network:shapeless` could lose the ingredients when storage was full, never gave back empty bottles and
-  buckets, and emptied shulker boxes when it dyed them.
-- When `network:insert` ran out of room, undoing it could take items out of storage that were there
-  before.
+- JEI marks ingredients your network can craft in blue. Ctrl+click **+** to fill the grid and order them. For
+  machine recipes, **+** orders the result. ([0001](../nodeworks-patches/patches/0001-Craft-missing-recipe-inputs-from-JEI.patch))
+- Recipe sets have a Metadata setting. **Exact**, the default, only uses enchanted or renamed items if the
+  recipe asks for them. **Any** accepts them. ([0003](../nodeworks-patches/patches/0003-Add-Metadata-Exact-Any-to-recipe-sets.patch))
+- Right-click the items in a terminal with a filled bucket to empty it into your network's tanks. ([0048](../nodeworks-patches/patches/0048-Empty-a-bucket-into-the-network-from-the-terminal.patch))
+- Moving items out of the crafting grid, or filling it from a recipe, works with a nearly full inventory. ([0039](../nodeworks-patches/patches/0039-Never-duplicate-or-lose-items-in-an-Inventory-Terminal.patch))
+- When you take a finished craft from the terminal, you get the plain item first, and a renamed or enchanted
+  one only if there is no other. ([0073](../nodeworks-patches/patches/0073-Hand-out-the-item-that-was-crafted.patch))
 
 ## Autocrafting
 
-- A craft goes to the smallest free CPU it fits in, so your big CPUs stay free for big crafts. To go back to
-  the largest first, set `smallestCpuFirst` to `false` in `advanced_nodes-server.toml`.
-- A craft that doesn't fit in the CPU is refused right away instead of failing halfway.
-- Crafts only go to a CPU that is really free, loaded and big enough, counting byproducts and leftovers
-  too.
-- A craft takes its ingredients from storage as soon as it starts, so two crafts can't count on the same
-  items.
-- Recipes that go in a circle, such as ingots from nuggets and nuggets from ingots, no longer start a
-  craft that can't work. You are told what is missing instead.
-- A craft that would take far too many steps is refused. Before, it could freeze the server.
-- Potions and other items that only differ in their data are no longer mixed up.
-- Ordering a plain item could pick a recipe for a renamed or enchanted copy, and then order it again and
-  again.
-- Results are put behind any Storage Card that takes them. Before, they could stay stuck in the machine
-  when the first card on a block kept them out.
-- Finished parts of a big fluid order are handed over while the rest is still being made, as with
-  items.
-- Craft Requesters and stockers no longer wait forever for a craft whose CPU was unloaded in the
-  meantime.
-- A Craft Requester remembers its craft after a reload, so it doesn't order it twice or show it as
-  running for good.
-- Storage Meters and Craft Requesters show why their own craft failed. Before, it could be the reason of
-  another block's craft.
+- A craft goes to the smallest free CPU it fits in, so big CPUs stay free for big crafts. To go to the
+  largest first, set `smallestCpuFirst` to `false` in `advanced_nodes-server.toml`. (part of the add-on, not
+  a patch)
+- A craft only starts if everything it has to hold at once fits in the CPU. ([0002](../nodeworks-patches/patches/0002-Reject-crafts-the-CPU-can-t-hold.patch))
+- Choosing a CPU also counts byproducts and leftovers, and skips CPUs that are in use or not loaded. ([0020](../nodeworks-patches/patches/0020-Pick-a-CPU-that-is-really-free-and-has-room.patch))
+- A craft takes its ingredients from storage as soon as it starts, so two crafts don't count on the same
+  items. ([0041](../nodeworks-patches/patches/0041-Take-a-craft-s-stored-ingredients-when-it-starts.patch))
+- A craft that would need its own result, such as ingots from nuggets that come from ingots, isn't started.
+  You are told what is missing. ([0054](../nodeworks-patches/patches/0054-Refuse-a-craft-that-would-need-its-own-result.patch))
+- A craft that takes too many steps to plan is refused. ([0042](../nodeworks-patches/patches/0042-Refuse-a-craft-that-takes-too-many-steps-to-plan.patch))
+- Potions and other items that only differ in their data are kept apart while crafting. ([0011](../nodeworks-patches/patches/0011-Keep-recipe-variants-that-share-an-item-id-apart.patch))
+- Ordering a plain item uses the recipe for the plain item, not one for a renamed or enchanted copy. ([0045](../nodeworks-patches/patches/0045-Make-a-plain-item-with-a-recipe-for-the-plain-item.patch))
+- Results are put behind any Storage Card that takes them, also when several cards are on one block. ([0065](../nodeworks-patches/patches/0065-Look-for-room-behind-every-Storage-Card-that-takes-a-craft-s-item.patch))
+- Craft Requesters and stockers carry on when the CPU that ran their craft was unloaded in the meantime. ([0040](../nodeworks-patches/patches/0040-Don-t-wait-forever-for-a-craft-whose-CPU-loaded-anew.patch))
+- A Craft Requester remembers its craft after a reload. ([0060](../nodeworks-patches/patches/0060-Let-a-Craft-Requester-find-its-craft-again-after-a-reload.patch))
+- Storage Meters and Craft Requesters show why their own craft failed. ([0064](../nodeworks-patches/patches/0064-Show-a-Storage-Meter-and-Craft-Requester-why-their-own-craft-failed.patch))
 
 ## Machines and handlers
 
-- A recipe's ingredients only go into a machine when all of them fit, so nothing gets stranded in it
-  halfway.
-- A craft waits for a busy machine instead of being cancelled.
-- Crafts that share a machine no longer take each other's results.
-- Batches are spread evenly over a handler's machines instead of filling the first one.
-- After a reload, a craft goes on with the same machines it was using.
-- After a reload, a set that runs one batch at a time only makes what is left.
-- Loading or breaking a handler no longer switches off another one at the same coordinates in a different
-  dimension.
-- The Multi-Processing Handler's list always shows the recipes you picked, also on networks with more
-  than 256 Processing Sets.
-- A Processing Handler remembers the channel you picked for potions and other items with data.
-- Saving a Processing Set keeps the data other mods or datapacks stored on it.
+- Ingredients only go into a machine when there is room for all of them. ([0004](../nodeworks-patches/patches/0004-Send-processing-inputs-in-whole-batches.patch))
+- A craft waits for a busy machine. ([0007](../nodeworks-patches/patches/0007-Wait-for-a-busy-machine-instead-of-cancelling-the-craft.patch))
+- Crafts that share a machine each get their own results. ([0008](../nodeworks-patches/patches/0008-Share-one-output-collector-per-machine-between-crafts.patch))
+- Batches are spread evenly over a handler's machines. ([0012](../nodeworks-patches/patches/0012-Spread-a-handler-s-batches-across-its-machines.patch))
+- After a reload, a craft goes on with the same machines. ([0006](../nodeworks-patches/patches/0006-Resume-a-craft-on-the-machines-it-was-using.patch))
+- After a reload, a set that runs one batch at a time makes what is left. ([0005](../nodeworks-patches/patches/0005-Keep-a-serial-set-s-remaining-batches-across-a-reload.patch))
+- Handlers at the same coordinates in different dimensions are told apart. ([0025](../nodeworks-patches/patches/0025-Tell-handlers-in-different-dimensions-apart.patch))
+- The Multi-Processing Handler's list always shows the recipes you picked, also with more than 256 Processing
+  Sets. ([0023](../nodeworks-patches/patches/0023-Never-cut-a-handler-s-own-recipes-off-its-list.patch))
+- A Processing Handler remembers the channel you picked for potions and other items with data. ([0075](../nodeworks-patches/patches/0075-Remember-a-Processing-Handler-s-channel-for-an-item-with-data.patch))
+- Saving a Processing Set keeps the data other mods or datapacks stored on it. ([0022](../nodeworks-patches/patches/0022-Keep-other-data-on-a-Processing-Set-when-it-is-saved-again.patch))
 
-## Storage and filters
+## Items and storage
 
-- A Storage Card's filter also applies to fluids.
-- A Storage Card's filter also applies when a script puts a craft's items into it.
-- Fluids with different data, such as two potions, are told apart. Before, they counted as the same
-  fluid.
-- Transfer Cards can use the white channel. Before, picking it did nothing and the card used every
-  channel.
-- Stockers and importers no longer count items that are moved into the storage they are already in, which
-  made them stop too early.
+- A Storage Card's filter also applies to fluids. ([0053](../nodeworks-patches/patches/0053-Let-a-fluid-into-storage-only-where-its-card-s-rules-allow-it.patch))
+- A Storage Card's filter also applies when a script puts a craft's items into it. ([0057](../nodeworks-patches/patches/0057-Check-a-Storage-Card-s-rules-for-a-craft-s-items-too.patch))
+- Placers keep an item's data, such as the contents of a shulker box. ([0068](../nodeworks-patches/patches/0068-Place-a-block-with-the-data-of-its-item.patch))
+- An item that a Placer or User can't use goes back where it came from. ([0074](../nodeworks-patches/patches/0074-Put-an-item-a-Placer-or-User-can-t-use-back-where-it-was.patch))
+- Users of the same owner each keep their own item. ([0069](../nodeworks-patches/patches/0069-Give-every-User-back-its-own-item.patch))
+- Blocks removed by an explosion or another mod are cleaned up as if a player broke them: a Scripting Terminal
+  drops with its scripts, a User gives back its item, and a Controller lets go of its chunks. ([0078](../nodeworks-patches/patches/0078-Clean-up-after-a-block-that-no-player-broke.patch))
+- Replacing a Pipe with a Node asks protection mods first. ([0043](../nodeworks-patches/patches/0043-Ask-protection-mods-before-a-Node-replaces-a-Pipe.patch))
+- Transfer Cards can use the white channel. ([0076](../nodeworks-patches/patches/0076-Let-a-Transfer-Card-use-the-white-channel.patch))
+- Stockers and importers don't count moves into the storage an item is already in. ([0067](../nodeworks-patches/patches/0067-Don-t-count-moving-items-into-the-storage-they-are-in.patch))
 
 ## Networks and chunk loading
 
 - When unloaded chunks cut off part of a network from its Controller, automation and crafting there pause
-  until it is back. You can still use terminals to store and take out items.
-- When an explosion takes out several blocks at once, everything behind them is properly
-  disconnected.
-- Linked Focus Nodes keep their link when one of them is unloaded.
-- Two laser links side by side no longer count as blocked when only one of them is.
-- Nodes no longer load the chunk next to them just to look at it.
+  until it is back. You can still use terminals to store and take out items. ([0036](../nodeworks-patches/patches/0036-Pause-what-is-cut-off-from-its-controller-by-unloaded-chunks.patch))
+- When several blocks disappear at once, such as in an explosion, everything behind them is
+  disconnected. ([0081](../nodeworks-patches/patches/0081-Cut-a-network-off-when-several-of-its-blocks-go-in-one-tick.patch))
+- Linked Focus Nodes keep their link when one of them is unloaded. ([0084](../nodeworks-patches/patches/0084-Keep-a-Focus-Node-s-links-when-a-chunk-unloads.patch))
+- Laser links side by side are blocked separately. ([0046](../nodeworks-patches/patches/0046-Tell-laser-links-with-the-same-shape-apart.patch))
+- Nodes don't load the chunk next to them to look at it. ([0038](../nodeworks-patches/patches/0038-Don-t-load-a-chunk-to-look-at-what-is-next-to-a-Node.patch))
 
 ## Devices
 
-- A Storage Meter that can't reach a Controller switches off. Before, it could keep showing an old count
-  and giving a signal.
-- Monitors no longer stop updating when a chunk at the same coordinates loads in another dimension.
-- The Grapple Beam's hook disappears when its player logs out or changes dimension.
+- A Storage Meter switches off while it can't reach a Controller. ([0061](../nodeworks-patches/patches/0061-Switch-a-Storage-Meter-off-while-it-reaches-no-controller.patch))
+- Monitors at the same coordinates in different dimensions are told apart. ([0059](../nodeworks-patches/patches/0059-Keep-a-Monitor-going-while-another-dimension-is-loaded.patch))
+- The Grapple Beam's hook disappears when its player logs out or changes dimension. ([0080](../nodeworks-patches/patches/0080-Remove-a-Grapple-Beam-hook-whose-player-is-gone.patch))
 
 ## Screens and settings
 
-- Text you typed in a Scripting Terminal is saved when you die or get pushed away from it.
-- With an Instruction Set or Processing Set open, a hotbar key could make you overwrite the recipe of
-  another set.
-- A filter you typed in a Breaker, Placer or User is kept when you click another button right after.
-- Scrolling an amount up from 1 with Shift or Ctrl now goes to 10 or 64, not 11 or 65.
+- Text you typed in a Scripting Terminal is saved when you die or get pushed away from it. ([0082](../nodeworks-patches/patches/0082-Save-a-script-when-the-server-closes-the-Terminal.patch))
+- A recipe is always saved into the set you opened, also if you swap the item in your hand with a hotbar
+  key. ([0083](../nodeworks-patches/patches/0083-Save-a-recipe-into-the-set-it-was-opened-from.patch))
+- The same goes for the card in a Card Programmer and the Link Crystal in a Portable Inventory Terminal. ([0077](../nodeworks-patches/patches/0077-Don-t-copy-a-card-or-crystal-into-another-programmer-or-terminal.patch))
+- A filter you typed in a Breaker, Placer or User is kept when you click another button right after. ([0079](../nodeworks-patches/patches/0079-Keep-every-setting-a-click-in-a-device-s-screen-sends.patch))
+- Scrolling an amount up from 1 with Shift or Ctrl goes to 10 or 64. ([0044](../nodeworks-patches/patches/0044-Scroll-a-count-from-1-to-a-round-number.patch))
 
 ## Scripts
 
-- Every function in a script now has a time limit. Before, an endless loop in some of them could freeze
-  the server.
-- A Scripting Terminal can still be opened after a handler with many items took too long.
-- Scripts that look for one variant of an item, such as one potion, only move that variant.
-- `network:insert` checks for the exact item and follows Storage Card filters when it looks for
-  room.
-- `network:insert` no longer counts a tank twice when it has two Storage Cards.
-- `card:insert` looks for room for the crafted item with its data, not for the plain item.
-- Presets take turns instead of all running at once, and a slow one can't hold up the others.
-- A stocker that has waited a minute for a free CPU tells you so, once.
+- The time limit applies to every function in a script. ([0071](../nodeworks-patches/patches/0071-Stop-every-script-function-that-takes-too-long.patch))
+- Messages about functions that took too long are shortened. ([0058](../nodeworks-patches/patches/0058-Keep-a-terminal-usable-after-a-long-handler-timed-out.patch))
+- What a script doesn't take of a Breaker's drops goes into your network. ([0070](../nodeworks-patches/patches/0070-Keep-a-Breaker-s-drops-when-a-script-handles-them.patch))
+- `network:shapeless` checks for room first, keeps the data of its ingredients and gives back empty bottles
+  and buckets. ([0072](../nodeworks-patches/patches/0072-Don-t-lose-items-in-network-shapeless.patch))
+- `network:insert` checks for the exact item and follows Storage Card filters when it looks for room. ([0062](../nodeworks-patches/patches/0062-Check-the-room-for-a-network-insert-by-card-rules-and-item-data.patch))
+- `network:insert` counts a tank with two Storage Cards once. ([0063](../nodeworks-patches/patches/0063-Count-a-tank-behind-two-Storage-Cards-once-in-network-insert.patch))
+- When `network:insert` has to undo a move, it takes back exactly what it put in. ([0055](../nodeworks-patches/patches/0055-Undo-a-refused-insert-without-taking-other-items-along.patch))
+- `card:insert` looks for room for the crafted item with its data. ([0066](../nodeworks-patches/patches/0066-Check-the-room-for-a-crafted-item-with-its-data-in-card-insert.patch))
+- Scripts that look for one variant of an item, such as one potion, only move that variant. ([0056](../nodeworks-patches/patches/0056-Move-only-the-variant-of-an-item-a-script-asked-for.patch))
+- Presets take turns instead of all running on the same tick. ([0014](../nodeworks-patches/patches/0014-Stagger-presets-and-keep-the-scheduler-fair.patch))
+- A stocker that has waited a minute for a free CPU says so, once. ([0018](../nodeworks-patches/patches/0018-Say-once-when-a-stocker-has-waited-a-minute-for-a-CPU.patch))
 
-## Less lag
+## Performance
 
-- Each network keeps a shared count of its storage and refreshes it every second, or faster while someone
-  has a terminal open. Before, many blocks counted everything for themselves.
-- Storage Meters and stockers use that shared count.
-- Crafts with missing ingredients are checked against that count first, so trying again costs little.
-- Stockers wait before they try a failed craft again, and don't plan anything while every CPU is
-  busy.
-- Stockers only count the items they are looking for.
-- A change to one network no longer makes all the others look for their blocks again.
-- Looking for a network's blocks goes through each group of storage blocks only once.
-- Processing Sets are read once instead of every time the network is checked.
-- Export Chests with nothing to do cost almost nothing.
-- Planning a craft remembers the crafting recipes it already looked up.
-- Planning a craft reads your storage once instead of once per ingredient.
-- Moving or crafting an item goes straight to that item instead of checking everything in storage.
-- Counting an item in a chest no longer copies every stack in it.
-- Counting items in an AE2 network is faster.
-- Reading a Sophisticated Storage controller is faster.
-- Opening a Processing Handler with many recipes is faster.
+- Each network keeps a shared count of its storage. It is refreshed every second, or faster while someone has
+  a terminal open. ([0032](../nodeworks-patches/patches/0032-Read-a-network-s-storage-every-second-and-keep-count-per-storage.patch))
+- Storage Meters and stockers use that shared count. ([0033](../nodeworks-patches/patches/0033-Decide-from-the-network-s-counts-instead-of-reading-storage.patch))
+- Crafts are checked against that count before storage is searched. ([0034](../nodeworks-patches/patches/0034-Check-what-the-network-last-saw-before-planning-a-craft-for-real.patch))
+- Stockers wait before they try a failed craft again, and don't plan anything while every CPU is busy. ([0015](../nodeworks-patches/patches/0015-Stop-stockers-from-replanning-crafts-that-can-t-start.patch))
+- Stockers only count the items they are looking for. ([0016](../nodeworks-patches/patches/0016-Count-a-stocker-s-stock-per-item.patch))
+- A change to one network only makes that network look for its blocks again. ([0035](../nodeworks-patches/patches/0035-Keep-the-walked-network-until-something-in-it-changes.patch))
+- Looking for a network's blocks goes through each group of storage blocks once. ([0019](../nodeworks-patches/patches/0019-Search-each-storage-cluster-once-per-network-walk.patch))
+- Processing Sets are read once and remembered until they change. ([0009](../nodeworks-patches/patches/0009-Decode-each-Processing-Set-once.patch))
+- Export Chests with nothing to do use the shared count. ([0010](../nodeworks-patches/patches/0010-Make-idle-Export-Chests-nearly-free.patch))
+- Planning a craft remembers the crafting recipes it already looked up. ([0013](../nodeworks-patches/patches/0013-Cache-crafting-recipe-lookups-while-planning.patch))
+- Planning a craft reads storage once. ([0029](../nodeworks-patches/patches/0029-Read-storage-once-while-planning-a-craft.patch))
+- Moving or crafting an item goes straight to that item. ([0030](../nodeworks-patches/patches/0030-Go-straight-to-the-item-a-move-or-a-craft-asks-for.patch))
+- Counting an item reads what is in a slot without copying the stack. ([0028](../nodeworks-patches/patches/0028-Read-what-is-in-a-slot-without-copying-the-stack.patch))
+- Counting an item in an AE2 network looks it up directly. ([0027](../nodeworks-patches/patches/0027-Look-an-item-up-in-AE2-storage-without-hashing-its-components.patch))
+- A Sophisticated Storage controller is read one storage at a time. ([0031](../nodeworks-patches/patches/0031-Read-a-storage-controller-one-storage-at-a-time.patch))
+- A Processing Handler's recipe list looks up the network once. ([0024](../nodeworks-patches/patches/0024-Look-up-the-network-once-for-a-handler-s-recipe-list.patch))
 
 ## Servers
 
-- A card name that ends in a very long number no longer crashes the server.
-- A filter with thousands of nested `$item:` prefixes no longer crashes the server.
-- Players can only change a handler's settings while they have its screen open. Before, anyone nearby could
-  with a modified client, even in spectator mode.
-- Fixes an error on dedicated servers that could happen while Processing Sets were loading.
+- Card names can end in a number of any length. ([0037](../nodeworks-patches/patches/0037-Allow-any-number-at-the-end-of-a-card-s-name.patch))
+- Filters can have up to four `$item:` prefixes in a row. ([0017](../nodeworks-patches/patches/0017-Limit-how-deep-filter-prefixes-nest.patch))
+- A handler's settings can only be changed by a player who has its screen open. ([0026](../nodeworks-patches/patches/0026-Only-change-a-Handler-from-its-own-open-GUI.patch))
+- Dedicated servers don't load client code for Processing Sets. ([0021](../nodeworks-patches/patches/0021-Keep-client-types-out-of-ProcessingSet.patch))
 
 ---
 
-The changes to the code are in [nodeworks-patches/patches](../nodeworks-patches/patches), one file per
-change. How they work is explained in [DEVELOPMENT.md](DEVELOPMENT.md).
+How the patches work is explained in [DEVELOPMENT.md](DEVELOPMENT.md).

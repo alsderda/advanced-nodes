@@ -20,7 +20,7 @@ how the Nodeworks patches work: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
   pages, what comes from the add-on or a patch goes in a note that starts with **Advanced Nodes**. Text about how
   Nodeworks itself works is edited without one.
 - **Changes to Nodeworks:** list every patch in [docs/NODEWORKS-CHANGES.md](docs/NODEWORKS-CHANGES.md), in words a
-  player understands.
+  player understands, with its number. Say what it does now, not what was wrong in Nodeworks.
 - **README:** for players only, and short. Anything for developers goes in `docs/`, details in the in-game guide.
   No plan files or lists of what was or wasn't tested in the repo; test results go in the PR.
 - **Comments:** write only what the code can't say: why a choice was made, gotchas, the quirk that forced a

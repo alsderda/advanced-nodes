@@ -1,7 +1,7 @@
 # Advanced Nodes
 
 An add-on for [Nodeworks](https://modrinth.com/mod/nodeworks) that makes autocrafting easier to set
-up, adds crafting with fluids, and fixes many bugs in Nodeworks itself.
+up and adds crafting with fluids.
 
 > **Still experimental: back up your world first.**
 
@@ -51,12 +51,12 @@ blocks or power. AE2's own wireless terminals can't be linked.
 Right-click a Node, Inventory Terminal or any other placed block that has an Advanced version with an
 **Advanced Upgrade Kit** to upgrade it. It keeps its contents, connections and settings.
 
-## Fixes for Nodeworks
+## Changes to Nodeworks
 
-Advanced Nodes also changes Nodeworks itself. It fixes crafts that got stuck, items that were lost or
-doubled and settings that weren't saved, and it makes big networks lag less.
+Advanced Nodes also includes fixes and performance improvements for Nodeworks itself, which work with the
+normal Nodeworks blocks too.
 
-**[See everything it changes](docs/NODEWORKS-CHANGES.md)**
+**[See the full list](docs/NODEWORKS-CHANGES.md)**
 
 ## Installing
 
