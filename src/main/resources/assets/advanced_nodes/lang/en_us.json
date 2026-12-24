@@ -102,6 +102,7 @@
   "gui.advanced_nodes.crafting_card.item.recipes": "Recipes: %s",
   "gui.advanced_nodes.crafting_card.item.touched_side": "the side it touches",
   "gui.advanced_nodes.crafting_card.item.sides": "In: %s, out: %s",
+  "gui.advanced_nodes.crafting_card.recipe_not_working": "Recipe doesn't work: %s",
   "gui.advanced_nodes.crafting_card.no_network": "The node is on no network",
   "gui.advanced_nodes.crafting_card.no_machine": "The card faces no machine",
   "gui.advanced_nodes.crafting_card.no_inventory.down": "The block has no inventory or tank on its bottom side",

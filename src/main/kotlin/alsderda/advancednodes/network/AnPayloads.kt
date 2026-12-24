@@ -4,6 +4,7 @@ import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.craft.CraftTarget
+import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.meter.MeterSettings
 import alsderda.advancednodes.screen.RecipeTagSuggestions
@@ -302,6 +303,30 @@ data class SetStorageMeterPayload(val containerId: Int, val settings: MeterSetti
                 MeterSettings.STREAM_CODEC.encode(buf, p.settings)
             },
             { buf -> SetStorageMeterPayload(buf.readVarInt(), MeterSettings.STREAM_CODEC.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+// ---- Advanced Node -----------------------------------------------------------
+
+/** S2C: the cards in the open Advanced Node menu [containerId] that don't work, by slot. */
+data class NodeWarningsPayload(val containerId: Int, val problems: Map<Int, Problem>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<NodeWarningsPayload> = type("node_warnings")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, NodeWarningsPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeVarInt(p.problems.size)
+                for ((slot, problem) in p.problems) {
+                    buf.writeVarInt(slot)
+                    Problem.STREAM_CODEC.encode(buf, problem)
+                }
+            },
+            { buf ->
+                val id = buf.readVarInt()
+                NodeWarningsPayload(id, buildMap { repeat(buf.readVarInt()) { put(buf.readVarInt(), Problem.STREAM_CODEC.decode(buf)) } })
+            },
         )
     }
     override fun type() = TYPE

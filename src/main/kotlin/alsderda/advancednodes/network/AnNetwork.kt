@@ -28,7 +28,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "9"
+    private const val VERSION = "10"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -45,6 +45,7 @@ object AnNetwork {
         registrar.playToClient(AdvancedTerminalStatePayload.TYPE, AdvancedTerminalStatePayload.CODEC)
         registrar.playToClient(TerminalTagsPayload.TYPE, TerminalTagsPayload.CODEC)
         registrar.playToClient(StockViewPayload.TYPE, StockViewPayload.CODEC)
+        registrar.playToClient(NodeWarningsPayload.TYPE, NodeWarningsPayload.CODEC)
     }
 
     /** The Advanced Multi-Processing Handler's settings. */

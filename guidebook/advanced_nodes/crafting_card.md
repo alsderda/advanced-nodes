@@ -37,7 +37,7 @@ channel could choose between.
 The card puts items in and takes them out through the same side of the machine. That doesn't work
 for every machine. A furnace, for example, needs the Advanced Crafting Card.
 
-> **Tip:** If a card isn't working, open its settings in the node to see why.
+> **Tip:** A card that isn't working has a red exclamation mark in the node. Hover over it to see why.
 
 You can also set the card up in your hand: right-click with it. The list then comes from the network
 your <ItemLink id="portable_inventory_terminal" /> is linked to, or else from the closest one.
