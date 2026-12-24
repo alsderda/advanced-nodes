@@ -14,6 +14,7 @@ import alsderda.advancednodes.stock.StockRules
 import alsderda.advancednodes.stock.StockView
 import alsderda.advancednodes.tag.RecipeTags
 import alsderda.advancednodes.terminal.EncodeRules
+import damien.nodeworks.network.SetCardNamePayload
 import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.BlockPos
 import net.minecraft.network.FriendlyByteBuf
@@ -257,6 +258,18 @@ data class SetCraftingCardPayload(val containerId: Int, val settings: CraftingCa
         val CODEC: StreamCodec<FriendlyByteBuf, SetCraftingCardPayload> = CustomPacketPayload.codec(
             { p, buf -> buf.writeVarInt(p.containerId); CraftingCardSettings.STREAM_CODEC.encode(buf, p.settings) },
             { buf -> SetCraftingCardPayload(buf.readVarInt(), CraftingCardSettings.STREAM_CODEC.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** Name the add-on card whose screen [containerId] is open. Nodeworks' own payload only takes its own cards. */
+data class NameCardPayload(val containerId: Int, val name: String) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<NameCardPayload> = type("name_card")
+        val CODEC: StreamCodec<FriendlyByteBuf, NameCardPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.name, SetCardNamePayload.MAX_NAME_LENGTH) },
+            { buf -> NameCardPayload(buf.readVarInt(), buf.readUtf(SetCardNamePayload.MAX_NAME_LENGTH)) },
         )
     }
     override fun type() = TYPE

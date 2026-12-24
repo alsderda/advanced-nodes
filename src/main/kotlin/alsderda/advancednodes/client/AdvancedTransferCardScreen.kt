@@ -55,7 +55,7 @@ import net.minecraft.world.level.material.Fluid
  * of its own. Above them the mode with its option, and in the list an amount where it counts.
  */
 class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inventory, title: Component) :
-    AnScreen<AdvancedTransferCardMenu>(menu, inventory, title, WIDTH, HEIGHT) {
+    CardScreen<AdvancedTransferCardMenu>(menu, inventory, title, WIDTH, HEIGHT, menu.data.name) {
 
     companion object {
         private const val WIDTH = 220

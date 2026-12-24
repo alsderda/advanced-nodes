@@ -4,8 +4,11 @@ import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.node.NodeCardEdit
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.ChannelFilter
+import damien.nodeworks.network.SetCardNamePayload
+import net.minecraft.core.component.DataComponents
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.chat.Component
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.player.Inventory
@@ -17,7 +20,7 @@ import net.minecraft.world.item.ItemStack
 
 /** What the Advanced Transfer Card's screen starts from. Menu data always travels in a
  *  registry-aware buffer, the Nodeworks menu service just doesn't say so. [channel] is a [ChannelFilter.toNbtInt]. */
-data class TransferCardOpenData(val settings: TransferSettings, val channel: Int, val problem: Problem?) {
+data class TransferCardOpenData(val settings: TransferSettings, val channel: Int, val problem: Problem?, val name: String = "") {
     companion object {
         val STREAM_CODEC: StreamCodec<FriendlyByteBuf, TransferCardOpenData> = StreamCodec.of(
             { b, d ->
@@ -25,14 +28,18 @@ data class TransferCardOpenData(val settings: TransferSettings, val channel: Int
                 TransferSettings.STREAM_CODEC.encode(buf, d.settings)
                 buf.writeVarInt(d.channel + 1)
                 Problem.writeOptional(buf, d.problem)
+                buf.writeUtf(d.name.take(SetCardNamePayload.MAX_NAME_LENGTH), SetCardNamePayload.MAX_NAME_LENGTH)
             },
             { b ->
                 val buf = b as RegistryFriendlyByteBuf
-                TransferCardOpenData(TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1, Problem.readOptional(buf))
+                TransferCardOpenData(TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1, Problem.readOptional(buf), buf.readUtf(SetCardNamePayload.MAX_NAME_LENGTH))
             },
         )
     }
 }
+
+/** The name the player gave the card, empty for none. */
+internal fun cardName(stack: ItemStack): String = stack.get(DataComponents.CUSTOM_NAME)?.string.orEmpty()
 
 /** A menu for one add-on card, with the player's inventory at [inventoryAt] if it needs that, in the hand or in an Advanced Node. */
 abstract class AddonCardMenu(type: MenuType<*>, id: Int, inventory: Inventory, private val hand: InteractionHand, inventoryAt: Pair<Int, Int>?) :
@@ -53,6 +60,14 @@ abstract class AddonCardMenu(type: MenuType<*>, id: Int, inventory: Inventory, p
     protected fun card(player: Player): ItemStack = NodeCardEdit.held(player, player.getItemInHand(hand).takeIf { it === opened } ?: ItemStack.EMPTY)
 
     protected abstract fun isCard(stack: ItemStack): Boolean
+
+    /** As naming a Nodeworks card in its screen does, blank takes the name off. */
+    fun rename(player: Player, name: String) {
+        val stack = card(player)
+        if (!isCard(stack)) return
+        val trimmed = name.trim().take(SetCardNamePayload.MAX_NAME_LENGTH)
+        if (trimmed.isEmpty()) stack.remove(DataComponents.CUSTOM_NAME) else stack.set(DataComponents.CUSTOM_NAME, Component.literal(trimmed))
+    }
 
     override fun stillValid(player: Player): Boolean = player.level().isClientSide || isCard(card(player))
 

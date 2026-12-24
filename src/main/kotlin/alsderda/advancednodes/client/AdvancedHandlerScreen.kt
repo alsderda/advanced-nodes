@@ -167,8 +167,8 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         val query = search.trim().lowercase()
         val byName = compareBy<Row>({ it.sortKey }, { it.name })
         if (view == View.TAGGED_SETS) {
-            // Those the tag runs first.
-            sets = all.filter { it.entry.recipeTag == state.tag }.sortedWith(compareBy<Row> { it.entry.claimedBy.isNotEmpty() }.then(byName))
+            // Only those the tag runs here.
+            sets = all.filter { it.entry.recipeTag == state.tag && it.entry.claimedBy.isEmpty() }.sortedWith(byName)
         } else {
             val bound = state.bound.toHashSet()
             sets = all.filter {
@@ -177,7 +177,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
                 (if (it.missing) it.name in bound else it.name in bound || it.entry.claimedBy.isEmpty()) && query in it.searchText
             }.sortedWith(compareBy<Row> { it.name !in bound }.then(byName))
         }
-        tags = menu.tags.filter { it.setCount > 0 && query in it.tag }.sortedBy { it.tag }
+        tags = menu.tags.filter { it.setCount > 0 && it.claimedBy.isEmpty() && query in it.tag }.sortedBy { it.tag }
         setList.rows = sets.size
         tagList.rows = tags.size
     }
@@ -277,18 +277,20 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
                 View.TAGGED_SETS -> drawTaggedSet(graphics, sets[i], y, i == hovered)
             }
         }
-        if (list.rows == 0) drawNote(graphics, tr(when {
-            view == View.TAGGED_SETS -> "handler.no_tagged_sets"
-            view == View.TAGS && menu.tags.isEmpty() -> "handler.no_tags"
-            view == View.SETS && all.isEmpty() -> "handler.no_sets"
-            else -> "no_matches"
+        if (list.rows == 0) drawNote(graphics, trLines(when {
+            view == View.TAGGED_SETS -> if (all.any { it.entry.recipeTag == state.tag }) "all_handled" else "handler.no_tagged_sets"
+            search.isNotBlank() -> "no_matches"
+            view == View.TAGS -> if (menu.tags.any { it.setCount > 0 }) "all_handled" else "handler.no_tags"
+            else -> if (all.any { !it.missing }) "all_handled" else "handler.no_sets"
         }))
         list.drawBar(graphics, mouseX, mouseY)
     }
 
-    private fun drawNote(graphics: GuiGraphicsExtractor, note: String) {
+    private fun drawNote(graphics: GuiGraphicsExtractor, note: List<String>) {
         graphics.fill(list.x, list.y, list.x + list.w + 1, list.y + ROWS_H, EMPTY)
-        graphics.drawString(font, note, list.x + (list.w - font.width(note)) / 2, list.y + (ROWS_H - font.lineHeight) / 2, WHITE)
+        note.forEachIndexed { i, line ->
+            graphics.drawString(font, line, list.x + (list.w - font.width(line)) / 2, list.y + (ROWS_H - note.size * 11) / 2 + 1 + i * 11, WHITE)
+        }
     }
 
     /** Greys a row out when it is [blocked], or lights it up, and shows [tip] when the mouse is on it. */
@@ -315,11 +317,8 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
 
     /** Not to be clicked, the tag decides which sets belong. */
     private fun drawTaggedSet(graphics: GuiGraphicsExtractor, row: Row, y: Int, hovered: Boolean) {
-        val by = row.entry.claimedBy
-        drawRecipe(graphics, row, y, ticked = by.isEmpty())
-        finishRow(graphics, y, by.isNotEmpty(), hovered) {
-            if (by.isEmpty()) trLines("handler.by_tag.tip", state.tag) else trLines("handler.not_by_tag.tip", by)
-        }
+        drawRecipe(graphics, row, y, ticked = true)
+        finishRow(graphics, y, false, hovered) { trLines("handler.by_tag.tip", state.tag) }
     }
 
     private fun drawRecipe(graphics: GuiGraphicsExtractor, row: Row, y: Int, ticked: Boolean) {
@@ -342,9 +341,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         icons.forEachIndexed { i, icon -> IngredientIcons.draw(graphics, icon, iconsX + i * 16, y) }
         val nameX = list.x + 5
         graphics.drawString(font, fit(tag.tag, iconsX - 4 - nameX), nameX, y + 5, WHITE)
-        finishRow(graphics, y, tag.claimedBy.isNotEmpty(), hovered) {
-            if (tag.claimedBy.isNotEmpty()) listOf(tag.tag, tr("handler.handled_by", tag.claimedBy)) else trLines("handler.pick_tag.tip", tag.tag, tag.setCount)
-        }
+        finishRow(graphics, y, false, hovered) { trLines("handler.pick_tag.tip", tag.tag, tag.setCount) }
     }
 
     // ---- Input ----
@@ -375,10 +372,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
                 if (blockedBy(row) != null) return true
                 send(MultiProcessingHandlerTogglePayload(menu.devicePos, row.name, row.name !in state.bound))
             }
-            View.TAGS -> {
-                if (tags[i].claimedBy.isNotEmpty()) return true
-                send(ToggleTagPayload(menu.devicePos, tags[i].tag, true))
-            }
+            View.TAGS -> send(ToggleTagPayload(menu.devicePos, tags[i].tag, true))
             View.TAGGED_SETS -> return true
         }
         click()
