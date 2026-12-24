@@ -1,13 +1,18 @@
 package alsderda.advancednodes.policy
 
+import alsderda.advancednodes.bridge.CpuOrderHolder
+import damien.nodeworks.block.entity.NetworkControllerBlockEntity
+import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.script.cpu.CpuSelection
+import net.minecraft.server.level.ServerLevel
+import java.util.function.Supplier
 
 /**
- * Advanced Nodes' order for picking a Crafting CPU. Advanced Nodes' Mixin on
- * [CpuSelection.select] tries eligible CPUs in this order instead of Nodeworks' own
- * (largest buffer first) while it is switched on. Nodeworks still decides which CPUs may
- * take a craft (formed, free, enough room now and when empty, in a ticking chunk) and
- * what a rejection says.
+ * Advanced Nodes' order for picking a Crafting CPU, a setting of each Network Controller.
+ * Advanced Nodes' Mixin on [CpuSelection.select] tries eligible CPUs in this order instead of
+ * Nodeworks' own (largest buffer first) for networks that have it on. Nodeworks still decides
+ * which CPUs may take a craft (formed, free, enough room now and when empty, in a ticking
+ * chunk) and what a rejection says.
  *
  * Smallest buffer first, so a craft uses the smallest CPU that can hold it and big CPUs
  * stay free for the crafts only they can run: 64 planks for an auto-restock should not
@@ -21,15 +26,28 @@ object CpuOrder {
         .thenByDescending { it.threadCount }
         .thenBy { it.posKey }
 
-    /** Whether [SMALLEST_FIRST] is in use, from the server config. Off until a server
-     *  config loads, so Nodeworks' order holds wherever no config applies. */
-    @Volatile
-    var smallestFirst: Boolean = false
-        private set
+    /** Whether the network a CPU is being picked for has [SMALLEST_FIRST] on. [CpuSelection.select]
+     *  isn't told the network, so [picking] keeps it here meanwhile. Only the server thread picks CPUs. */
+    private var smallestFirst = false
 
-    /** Switch the order on or off, as the server config says. */
-    fun apply(smallestFirst: Boolean) {
+    /** Whether the Controller of [network] sends crafts to the smallest CPU first. */
+    @JvmStatic
+    fun isSmallestFirst(level: ServerLevel, network: NetworkSnapshot): Boolean {
+        val pos = network.controller?.pos ?: return false
+        if (!level.isLoaded(pos)) return false
+        return (level.getBlockEntity(pos) as? NetworkControllerBlockEntity)?.smallestCpuFirst == true
+    }
+
+    /** Runs [pick] with the order of a network that has the setting at [smallestFirst]. */
+    @JvmStatic
+    fun <T> picking(smallestFirst: Boolean, pick: Supplier<T>): T {
+        val before = this.smallestFirst
         this.smallestFirst = smallestFirst
+        try {
+            return pick.get()
+        } finally {
+            this.smallestFirst = before
+        }
     }
 
     /** The order [CpuSelection.select] uses, given Nodeworks' [nodeworksOrder]. */
@@ -37,3 +55,8 @@ object CpuOrder {
     fun orderFor(nodeworksOrder: Comparator<CpuSelection.Stats>): Comparator<CpuSelection.Stats> =
         if (smallestFirst) SMALLEST_FIRST else nodeworksOrder
 }
+
+/** The setting of this Controller. */
+var NetworkControllerBlockEntity.smallestCpuFirst: Boolean
+    get() = (this as CpuOrderHolder).advancedNodesSmallestCpuFirst()
+    set(to) = (this as CpuOrderHolder).advancedNodesSetSmallestCpuFirst(to)

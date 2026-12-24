@@ -46,7 +46,7 @@ When you add another recipe with that tag, the furnaces can use it right away. W
 ## Changes to Nodeworks
 
 - [Crafting CPU](../items-blocks/crafting_cpu.md#multiple-cpus): a craft goes to the smallest idle CPU
-  it fits in.
+  it fits in, or to the largest. You choose in the Network Controller.
 - [Crafting with fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids): use fluids from
   network tanks in recipes and request fluids from a terminal.
 - [Recipe Sets](../items-blocks/recipe_sets.md): a **Metadata** setting, and fluids in Processing Sets.

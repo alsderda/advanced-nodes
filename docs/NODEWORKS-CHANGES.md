@@ -44,9 +44,10 @@ The number after each line is the patch that makes the change.
 
 ## Autocrafting
 
-- A craft goes to the smallest free CPU it fits in, so big CPUs stay free for big crafts. To go to the
-  largest first, set `smallestCpuFirst` to `false` in `advanced_nodes-server.toml`. (part of the add-on, not
-  a patch)
+- The Network Controller has a **CPU Order** setting. **Smallest First** sends a craft to the smallest free
+  CPU it fits in, so big CPUs stay free for big crafts. **Largest First** is Nodeworks' own order. New
+  Controllers start with Smallest First, ones placed before this setting existed stay on Largest First.
+  (part of the add-on, not a patch)
 - A craft only starts if everything it has to hold at once fits in the CPU. ([0002](../nodeworks-patches/patches/0002-Reject-crafts-the-CPU-can-t-hold.patch))
 - Choosing a CPU also counts byproducts and leftovers, and skips CPUs that are in use or not loaded. ([0020](../nodeworks-patches/patches/0020-Pick-a-CPU-that-is-really-free-and-has-room.patch))
 - A craft takes its ingredients from storage as soon as it starts, so two crafts don't count on the same

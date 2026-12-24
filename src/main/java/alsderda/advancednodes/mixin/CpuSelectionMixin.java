@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import java.util.Comparator;
 
 /** Smallest-fitting CPU first: {@link CpuOrder} replaces the order Nodeworks tries
- *  eligible CPUs in, while the server config has it on. */
+ *  eligible CPUs in, for networks whose Controller has it on. */
 @Mixin(value = CpuSelection.class, remap = false)
 public abstract class CpuSelectionMixin {
 

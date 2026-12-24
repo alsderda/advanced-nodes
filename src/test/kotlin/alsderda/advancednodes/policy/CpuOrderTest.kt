@@ -2,9 +2,9 @@ package alsderda.advancednodes.policy
 
 import damien.nodeworks.script.cpu.CpuSelection
 import damien.nodeworks.script.cpu.CpuSelection.Stats
-import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 /**
@@ -13,15 +13,14 @@ import org.junit.jupiter.api.Test
  */
 class CpuOrderTest {
 
-    @AfterEach
-    fun restore() = CpuOrder.apply(smallestFirst = false)
-
     @Test
     fun onlyReplacesNodeworksOrderWhileOn() {
-        CpuOrder.apply(smallestFirst = false)
-        assertSame(CpuSelection.ORDER, CpuOrder.orderFor(CpuSelection.ORDER))
-        CpuOrder.apply(smallestFirst = true)
-        assertSame(CpuOrder.SMALLEST_FIRST, CpuOrder.orderFor(CpuSelection.ORDER))
+        fun order() = CpuOrder.orderFor(CpuSelection.ORDER)
+        assertSame(CpuSelection.ORDER, order())
+        assertSame(CpuSelection.ORDER, CpuOrder.picking(false, ::order))
+        assertSame(CpuOrder.SMALLEST_FIRST, CpuOrder.picking(true, ::order))
+        assertThrows(IllegalStateException::class.java) { CpuOrder.picking(true) { error("no CPU") } }
+        assertSame(CpuSelection.ORDER, order())
     }
 
     private fun stats(buffer: Long, throttle: Float = 1.0f, threads: Int = 1, pos: Long = 0L) =
