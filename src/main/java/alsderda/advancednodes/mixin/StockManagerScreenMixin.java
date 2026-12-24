@@ -45,6 +45,7 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
     @Shadow private int craftX;
     @Shadow private int scrollOffset;
     @Shadow private int channelBtnX;
+    @Shadow private int channelBtnY;
     @Shadow private boolean craftingCollapsed;
     @Shadow private EditBox searchBox;
     @Shadow private VirtualSlotGrid playerMainGrid;
@@ -54,6 +55,8 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
     @Shadow @Final private InventoryRepo repo;
 
     @Unique private static final int ADVANCED_NODES$AWAY = -9999;
+    /** Two of the terminal's side buttons are gone, the ones below them move up by this. */
+    @Unique private static final int ADVANCED_NODES$MOVED_UP = 2 * 22;
     /** Height of the window above and below the grid. */
     @Unique private static final int ADVANCED_NODES$AROUND_GRID = 53;
     /** Width of the window left and right of the grid, without the panel, and of the buttons outside it. */
@@ -77,6 +80,12 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
     @Override
     public void advancedNodesRemove(AbstractWidget widget) {
         removeWidget(widget);
+    }
+
+    /** The panel, unless something of the terminal's takes clicks and keys first. */
+    @Unique @Nullable
+    private StockPanel advancedNodes$forInput() {
+        return advancedNodes$panel != null && advancedNodes$panel.getPickingChannel() ? null : advancedNodes$active();
     }
 
     /** The panel, unless the terminal's craft dialogue is open over it. */
@@ -130,8 +139,10 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
         StockPanel panel = advancedNodes$panel;
         if (panel == null) return;
         if (channelPicker != null) removeWidget(channelPicker);
-        channelPicker = null;
-        channelBtnX = ADVANCED_NODES$AWAY;
+        channelBtnY -= ADVANCED_NODES$MOVED_UP;
+        // The swatch sits in the middle of a side button, which is 20 wide.
+        channelPicker = panel.channelPicker(channelBtnX + (20 - ChannelPickerWidget.SWATCH) / 2, channelBtnY + (20 - ChannelPickerWidget.SWATCH) / 2);
+        addRenderableWidget(channelPicker);
         panel.arrangeButtons(leftPos - 24, topPos + 24, craftX - 18);
         // The box comes back empty from a change of layout or sorting, the search doesn't end with it.
         if (searchBox.getValue().isEmpty()) searchBox.setValue(panel.getKeptSearch());
@@ -143,16 +154,15 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
         playerHotbarGrid.moveTo(ADVANCED_NODES$AWAY, ADVANCED_NODES$AWAY);
     }
 
-    /** The network's saved channel belongs to terminals. Stock is counted over all channels. */
+    /** The network's saved channel belongs to terminals. A Stock Manager has its own. */
     @Inject(method = "onNetworkSynced", at = @At("HEAD"), cancellable = true)
-    private void advancedNodes$allChannels(CallbackInfo ci) {
+    private void advancedNodes$ownChannel(CallbackInfo ci) {
         if (StockPanel.isStockManager(menu)) ci.cancel();
     }
 
-    /** Two of the terminal's side buttons are gone, the ones below them moved up. */
     @ModifyVariable(method = "sideButtonTooltip", at = @At("HEAD"), argsOnly = true, ordinal = 1)
     private int advancedNodes$movedButtons(int mouseY) {
-        return advancedNodes$panel != null && mouseY >= topPos + 24 + 2 * 22 ? mouseY + 2 * 22 : mouseY;
+        return advancedNodes$panel != null && mouseY >= topPos + 24 + ADVANCED_NODES$MOVED_UP ? mouseY + ADVANCED_NODES$MOVED_UP : mouseY;
     }
 
     @Override
@@ -174,7 +184,7 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void advancedNodes$click(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
-        StockPanel panel = advancedNodes$active();
+        StockPanel panel = advancedNodes$forInput();
         if (panel != null && panel.clicked(event, doubleClick, scrollOffset)) cir.setReturnValue(true);
     }
 
@@ -198,7 +208,7 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
     private void advancedNodes$key(KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
-        StockPanel panel = advancedNodes$active();
+        StockPanel panel = advancedNodes$forInput();
         if (panel != null && !searchBox.isFocused() && panel.keyPressed(event)) cir.setReturnValue(true);
     }
 }

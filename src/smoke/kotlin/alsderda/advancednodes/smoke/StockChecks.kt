@@ -25,12 +25,14 @@ import alsderda.advancednodes.stock.StockView
 import alsderda.advancednodes.stock.StockViewer
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
+import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.InvTerminalChannelPrefs
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.script.BlockCraftSubmitter
@@ -49,7 +51,9 @@ import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -115,8 +119,12 @@ internal object StockChecks {
         act(StockAction.CPUS, number = 9999)
         check("the CPU number stays in range", entity.settings.maxCpus == StockRules.MAX_CPUS)
 
+        act(StockAction.CHANNEL, number = ChannelFilter.Color(DyeColor.WHITE).toNbtInt())
+        check("one channel is chosen", entity.settings.channel == ChannelFilter.Color(DyeColor.WHITE))
         val view = StockView.of(entity, 3)
         check("the screen's data survives the network", passed(net, StockViewPayload.CODEC, StockViewPayload(97, view)).view == view)
+        act(StockAction.CHANNEL, number = ChannelFilter.All.toNbtInt())
+        check("and all channels again", entity.settings.channel == ChannelFilter.All && passed(net, StockViewPayload.CODEC, StockViewPayload(97, StockView.of(entity, 3))).view.channel == ChannelFilter.All)
         val sent = passed(net, StockActionPayload.CODEC, StockActionPayload(97, StockAction.STOCK, 2, "Name", 7, listOf(key(LOG), key(PLANKS), lava)))
         check("an action survives the network", sent.action == StockAction.STOCK && sent.group == 2 && sent.name == "Name" && sent.number == 7 && sent.items == listOf(key(LOG), key(PLANKS), lava)) { sent }
 
@@ -126,6 +134,7 @@ internal object StockChecks {
         check("many items are added at once, without what can't be crafted", groups()[0].items == listOf(key(PLANKS), key(Items.STICK))) { groups() }
         act(StockAction.DELETE, 2)
         check("a group is deleted", groups().map { it.id } == listOf(1))
+        gridChannel(net, menu)
         val before = entity.settings
         StockViewer.act(player, StockActionPayload(96, StockAction.NEW, name = "Group 3"))
         check("a request for another menu is ignored", entity.settings == before)
@@ -135,6 +144,31 @@ internal object StockChecks {
         check("a player far away changes nothing", entity.settings == before)
         check("the screen closes far away", !StockViewer(entity, player, menu).tick(level) && player.containerMenu !== menu)
         check("the groups don't go to every client", !entity.getUpdateTag(level.registryAccess()).contains("stock"))
+    }
+
+    /** The grid follows the block's channel, and leaves the player's one for terminals alone. */
+    private fun gridChannel(net: LiveNetwork, menu: InventoryTerminalMenu) {
+        val entity = manager(net)
+        val player = menu.playerInventory.player as ServerPlayer
+        val red = ChannelFilter.Color(DyeColor.RED)
+        val blue = ChannelFilter.Color(DyeColor.BLUE)
+        val network = NetworkDiscovery.discoverNetwork(net.level, net.freePos).networkId
+        check("the network has an id", network != null)
+        InvTerminalChannelPrefs.set(player.uuid, network, blue)
+        fun open(pos: BlockPos) = InventoryTerminalMenu.createServer(98, player.inventory, net.level, NodeBackedSource(net.level.dimension(), net.freePos), pos)
+        check("the grid opens on the Stock Manager's channel", open(net.freePos).channel == ChannelFilter.All)
+        check("a terminal opens on the player's", open(net.origin).channel == blue)
+        val before = entity.settings
+        entity.change(before.copy(channel = red))
+        val viewer = StockViewer(entity, player, menu)
+        repeat(10) {
+            viewer.tick(net.level)
+            menu.broadcastChanges()
+        }
+        check("the grid follows the Stock Manager's channel", menu.channel == red)
+        check("the player's channel for terminals stays", InvTerminalChannelPrefs.get(player.uuid, network) == blue)
+        entity.change(before)
+        InvTerminalChannelPrefs.set(player.uuid, network, ChannelFilter.All)
     }
 
     private fun <T : Any> passed(net: LiveNetwork, codec: StreamCodec<RegistryFriendlyByteBuf, T>, value: T): T {
@@ -195,6 +229,7 @@ internal object StockChecks {
         net.runUntil(4000) { plans(net).all { it.isEmpty() } }
 
         problems(net)
+        channel(net)
         shared(net)
         exact(net)
         entity.change(StockSettings())
@@ -250,6 +285,35 @@ internal object StockChecks {
         net.run(60)
         check("an order of a group that is off is forgotten with its CPU", entity.running == 0) { "${entity.running} running" }
         net.placeCpu()
+    }
+
+    /** Set to a channel, only the storage on it counts and gets what is crafted. */
+    private fun channel(net: LiveNetwork) {
+        val entity = manager(net)
+        fun status() = entity.status(key(PLANKS))
+        fun left() = "${net.storage.count(PLANKS)} and ${net.target.count(PLANKS)} planks, ${status()?.stored} stored, ${status()?.state} ${status()?.problem}"
+        val wood = StockSettings(listOf(StockGroup(1, "Wood", stock = 4, batch = 4, items = listOf(key(PLANKS)))))
+        entity.change(StockSettings())
+        net.runUntil(4000) { plans(net).all { it.isEmpty() } }
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(LOG, 16))
+        net.storage.setItem(1, ItemStack(PLANKS, 32))
+        net.run(40)
+
+        entity.change(wood.copy(channel = ChannelFilter.Color(DyeColor.RED)))
+        check("a channel without storage is reported", net.runUntil(300) { status()?.problem == CraftProblems.noStorageOn(DyeColor.RED) } && entity.running == 0) { left() }
+        net.node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD).also { CardChannel.set(it, DyeColor.RED) })
+        check("crafts go to the storage on the channel", net.runUntil(6000) { net.target.count(PLANKS) == 4 && status()?.state == StockState.STOCKED }) { left() }
+        net.run(200)
+        check("only that counts", status()?.stored == 4L && net.storage.count(PLANKS) == 32 && net.target.count(PLANKS) == 4 && net.storage.count(LOG) == 15) { left() }
+        entity.change(wood)
+        check("without a channel all storage counts", net.runUntil(100) { status()?.stored == 36L }) { left() }
+
+        entity.change(StockSettings())
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.target.clearContent()
+        net.storage.setItem(1, ItemStack.EMPTY)
+        net.run(5)
     }
 
     /** A recipe for renamed planks comes before the one for planks. */
@@ -434,13 +498,16 @@ internal object StockChecks {
 
     // ---- Reload -------------------------------------------------------------
 
+    /** Storage Cards start on the white channel. */
+    private val kept = StockSettings(listOf(StockGroup(1, "Wood", stock = 1, batch = 4, items = listOf(key(PLANKS)))), 2, ChannelFilter.Color(DyeColor.WHITE))
+
     /** Leaves a network with an order running, and a Crafting Card on its barrel. */
     fun leaveRunning(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
         val net = LiveNetwork(server, level, origin)
         start(net)
         net.node.setStack(Direction.UP, 0, ItemStack(AnItems.CRAFTING_CARD).also { CraftingCardSettings.set(it, CraftingCardSettings(listOf("kept"))) })
         net.storage.setItem(0, ItemStack(LOG, 16))
-        manager(net).change(StockSettings(listOf(StockGroup(1, "Wood", stock = 1, batch = 4, items = listOf(key(PLANKS)))), 2))
+        manager(net).change(kept)
         check("an order runs when the server stops", net.runUntil(100) { manager(net).running == 1 } && net.storage.count(PLANKS) == 0 && net.storage.count(LOG) == 15)
     }
 
@@ -448,8 +515,7 @@ internal object StockChecks {
         val net = LiveNetwork(server, level, origin)
         net.resume()
         val entity = manager(net)
-        check("reload: the Stock Manager keeps its groups", entity.settings ==
-            StockSettings(listOf(StockGroup(1, "Wood", stock = 1, batch = 4, items = listOf(key(PLANKS)))), 2)) { entity.settings }
+        check("reload: the Stock Manager keeps its groups and channel", entity.settings == kept) { entity.settings }
         check("reload: the Crafting Card keeps its recipes", net.runUntil(20) { net.node.runtime(Direction.UP, 0) is CraftingCardRuntime } &&
             CraftingCardSettings.of(net.node.getStack(Direction.UP, 0)).recipes == listOf("kept"))
         // On a third run the order is long done and the counts are the same.
