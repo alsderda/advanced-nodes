@@ -135,7 +135,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
             val lines = when {
                 !menu.data.network -> trLines("crafting_card.no_network_near")
                 search.isNotBlank() -> trLines("no_matches")
-                if (settings.tagMode) menu.data.tags.isNotEmpty() else recipes.isNotEmpty() -> trLines("crafting_card.all_handled")
+                if (settings.tagMode) menu.data.tags.isNotEmpty() else recipes.isNotEmpty() -> trLines("all_handled")
                 else -> trLines(if (settings.tagMode) "crafting_card.no_tags" else "crafting_card.no_sets")
             }
             lines.forEachIndexed { i, line ->
