@@ -133,6 +133,9 @@ private data class Made(val target: CraftTarget, val count: Long) {
  *  loaded, after a reload they are found on the CPUs. What was made and still waits in
  *  storage is saved with the node. */
 private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private val side: Direction) : CardRuntime {
+    private companion object {
+        const val MAX_SLOTS_COUNTED = 256
+    }
 
     private inner class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: Problem? = null) {
         /** Always craft: made for this card and not brought over yet. */
@@ -154,7 +157,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private var settings = TransferSettings()
     private var channel: ChannelFilter = ChannelFilter.All
     private var countdown = 0
-    /** Runs in a row that moved nothing, each doubles the wait up to four times the interval. */
+    /** How often the wait is doubled, up to four times the interval, see [TransferRules.Pace]. */
     private var idle = 0
     private val orders = HashMap<CraftTarget, Order>()
     private val cursors = HashMap<Pair<Int, BlockPos>, ScanCursor>()
@@ -227,10 +230,10 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             suspend()
             return
         }
-        val moved = node.networkId != null && !NetworkDiscovery.isCutOff(level, node.blockPos) && run(level)
+        val pace = if (node.networkId != null && !NetworkDiscovery.isCutOff(level, node.blockPos)) run(level) else TransferRules.Pace.SLOWER
         // One that waits for ingredients tries again soon, however little there is to move.
         val retries = orders.values.any { it.retryAt - level.gameTime in 1L..TransferRules.MISSING_RETRY_TICKS }
-        idle = if (moved || retries) 0 else (idle + 1).coerceAtMost(2)
+        idle = if (retries) 0 else pace.next(idle)
         countdown = (settings.interval shl idle).coerceAtMost(TransferSettings.MAX_INTERVAL) - 1
     }
 
@@ -250,7 +253,18 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val counterpart: CardSnapshot?,
         var left: Long,
         var fluidLeft: Long = TransferCard.MAX_FLUID_PER_RUN,
-    )
+    ) {
+        var pace = TransferRules.Pace.SLOWER
+            private set
+
+        /** The rule in the greatest hurry decides. [held] is only asked when something [moved]. */
+        fun brought(moved: Long, held: (Long) -> Long) {
+            if (moved <= 0L) return
+            val now = if (left <= 0L || fluidLeft <= 0L || MoveDeadline.expired()) TransferRules.Pace.FULL
+                else TransferRules.pace(moved, held(moved * TransferRules.PLENTY))
+            pace = maxOf(pace, now)
+        }
+    }
 
     /** Whether [type] is on and there is anything to do for it. Without rules extract takes everything. */
     private fun moves(type: TransferType) = type in settings.types &&
@@ -285,12 +299,12 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         return if (holding.isEmpty()) emptyList() else run.cards.filter { it.pos in holding }
     }
 
-    private fun run(level: ServerLevel): Boolean {
+    private fun run(level: ServerLevel): TransferRules.Pace {
         val pos = node.blockPos.relative(side)
         val face = settings.face?.resolve(side) ?: side.opposite
         val target = if (moves(TransferType.ITEM)) PlatformServices.storage.getItemStorage(level, pos, face) else null
         val tank = if (moves(TransferType.FLUID)) PlatformServices.storage.getFluidStorage(level, pos, face) else null
-        if (target == null && tank == null) return false
+        if (target == null && tank == null) return TransferRules.Pace.SLOWER
         val snapshot = NetworkDiscovery.discoverNetwork(level, node.blockPos)
         val tick = PlatformServices.modState.tickCount
         val cap = TransferCard.maxItemsPerRun()
@@ -328,7 +342,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 }
             }
         }
-        return run.left < cap || run.fluidLeft < TransferCard.MAX_FLUID_PER_RUN
+        val extracted = settings.mode == TransferMode.EXTRACT && (run.left < cap || run.fluidLeft < TransferCard.MAX_FLUID_PER_RUN)
+        return if (extracted) TransferRules.Pace.FULL else run.pace
     }
 
     private fun cursor(entry: Int, pos: BlockPos) = cursors.getOrPut(entry to pos) { ScanCursor() }
@@ -386,6 +401,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             ) { stack, n -> note(run, stack, n, card, intoNetwork = false) }
         }
         run.left -= moved
+        run.brought(moved) { enough -> if (settings.mode == TransferMode.STOCK) inBlock + moved else held(run, matches, enough) }
         if (always) order.made -= moved
         if (order != null) {
             val item = entry.item!!
@@ -439,6 +455,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.fluidLeft)
         if (always) wanted = minOf(wanted, order.made)
         val moved = moveFluids(run, tank, matches, wanted)
+        run.brought(moved) { if (settings.mode == TransferMode.STOCK) inBlock + moved else storage.countFluid(tank, matches) }
         if (always) order.made -= moved
         if (order == null) return
         val resource = target.resource!!
@@ -580,6 +597,19 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private fun room(run: Run, item: ItemStack, max: Int): Long {
         val handler = run.level.getCapability(Capabilities.Item.BLOCK, run.pos, run.face) ?: return 0L
         return Transaction.openRoot().use { handler.insert(ItemResource.of(item), max, it) }.toLong()
+    }
+
+    /** How many items in the block match, counted up to [enough]. A block with a great many slots
+     *  isn't looked through to the end, that would cost more than running less often saves. */
+    private fun held(run: Run, matches: (ItemStack) -> Boolean, enough: Long): Long {
+        val handler = run.level.getCapability(Capabilities.Item.BLOCK, run.pos, run.face) ?: return 0L
+        var held = 0L
+        for (slot in 0 until minOf(handler.size(), MAX_SLOTS_COUNTED)) {
+            if (held >= enough) break
+            val resource = handler.getResource(slot)
+            if (!resource.isEmpty && matches(resource.toStack(1))) held += handler.getAmountAsLong(slot)
+        }
+        return held
     }
 
     /** Keeps the network's counts in step, as Nodeworks' Transfer Card does. */

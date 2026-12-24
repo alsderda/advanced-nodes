@@ -179,6 +179,7 @@ internal object TransferChecks {
         check("extract without items takes everything", net.runUntil(40) { net.target.isEmpty && net.storage.count(Items.COBBLESTONE) == 64 })
 
         rules(net)
+        slowMachines(net)
 
         val blue = card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(entry(Items.DIRT, 1))))
         CardChannel.set(blue, DyeColor.BLUE)
@@ -229,6 +230,51 @@ internal object TransferChecks {
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.storage.clearContent()
         net.target.clearContent()
+    }
+
+    /** A block that uses little of what it holds is filled less often, but never runs low. */
+    private fun slowMachines(net: LiveNetwork) {
+        /** Has the block use [amount] of the coal every 5 ticks. Returns the refills in 400 ticks and the least it held. */
+        fun use(settings: TransferSettings, amount: Int): Pair<Int, Int> {
+            net.storage.clearContent()
+            net.target.clearContent()
+            for (i in 0 until 27) net.storage.setItem(i, ItemStack(Items.COAL, 64))
+            for (i in 1 until 27) net.target.setItem(i, ItemStack(Items.STICK, 64))
+            net.recount()
+            net.node.setStack(Direction.UP, 0, card(settings))
+            net.runUntil(60) { net.target.count(Items.COAL) == 64 }
+            var refills = 0
+            var least = Int.MAX_VALUE
+            repeat(400) { tick ->
+                if (tick % 5 == 0) net.target.removeItem(0, amount)
+                val before = net.target.count(Items.COAL)
+                least = minOf(least, before)
+                net.run(1)
+                if (net.target.count(Items.COAL) > before) refills++
+            }
+            return refills to least
+        }
+        val insert = TransferSettings(TransferMode.INSERT, interval = 5, entries = listOf(entry(Items.COAL, 1)))
+        val slow = use(insert, 1)
+        check("insert runs less often for a slow machine", slow.first in 18..24 && slow.second >= 58) { slow }
+        val stock = use(insert.copy(mode = TransferMode.STOCK, entries = listOf(entry(Items.COAL, 64))), 1)
+        check("stock does too", stock.first in 18..24 && stock.second >= 58) { stock }
+        val tag = use(insert.copy(entries = listOf(TransferSettings.Entry("#minecraft:coals", 1))), 1)
+        check("and so does a tag", tag.first in 18..24 && tag.second >= 58) { tag }
+        val fast = use(insert, 20)
+        check("a fast machine is filled every time", fast.first >= 78 && fast.second == 44) { fast }
+
+        // One that was slow and gets fast is filled at the full rate again.
+        use(insert, 1)
+        net.target.removeItem(0, 40)
+        net.runUntil(25) { net.target.count(Items.COAL) == 64 }
+        net.target.removeItem(0, 40)
+        check("the card speeds up when a machine uses more", net.runUntil(6) { net.target.count(Items.COAL) == 64 }) { net.target.count(Items.COAL) }
+
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.target.clearContent()
+        net.storage.clearContent()
+        net.storage.setItem(1, ItemStack(Items.DIRT, 64))
     }
 
     /** Tags and patterns in place of an item. */
