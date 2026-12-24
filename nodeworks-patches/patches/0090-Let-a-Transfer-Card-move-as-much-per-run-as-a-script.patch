@@ -1,0 +1,322 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:17:26 +0100
+Subject: [PATCH] Let a Transfer Card move as much per run as a script
+
+A run stopped at nine stacks and nine buckets, and a round robin of fluids at one bucket per
+Storage Card. A card now moves as many items per run as an importer, by the same config value and
+apart from what scripts may move per tick, so a busy card leaves them their share. Fluids go up
+to 8,192 buckets, since moving any amount costs the same. A round robin splits a fluid evenly over
+the Storage Cards with room, in shares of a bucket or more.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index c1cbd6e07b5ec2c95b34ceec0ab44ae71ad19040..f9539c95f03db5c89ec7df0e99c0ba70b38f07da 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -361,6 +361,9 @@ open class NodeBlockEntity(
+     private val transferCursors =
+         arrayOfNulls<damien.nodeworks.script.NetworkTransfer.RoundRobinCursor>(TOTAL_SLOTS)
+ 
++    /** Where each card's next round robin of fluids starts. */
++    private val transferFluidIndex = IntArray(TOTAL_SLOTS)
++
+     /** Where each (card slot, inventory) pair resumes its scan of a slot-based inventory,
+      *  so a source too big for one run is covered over several runs instead of rescanning
+      *  its first slots every time. For an ME source the cursor holds the item type the
+@@ -389,6 +392,7 @@ open class NodeBlockEntity(
+                 // A slot that lost its Transfer Card starts fresh if one is put back.
+                 transferConfigs[slot] = null
+                 transferCursors[slot] = null
++                transferFluidIndex[slot] = 0
+                 transferCountdown[slot] = 0
+                 transferMisses[slot] = 0
+             }
+@@ -460,11 +464,9 @@ open class NodeBlockEntity(
+         if (itemTarget == null && fluidTarget == null) return false
+         var movedAny = false
+         val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, worldPosition)
+-        // Time comes from the Transfer Cards' own budget, items from the network's shared cap.
++        // Time is shared with the network's other Transfer Cards. Items are capped per run, as
++        // for an importer, so a busy card can't use up what scripts may move this tick.
+         val budget = damien.nodeworks.script.NetworkRateLimits.forTransferCards(networkId)
+-        val itemCap = damien.nodeworks.script.NetworkRateLimits.forNetwork(networkId)
+-        // Budgets count by the server tick, as scripts do. Mixing in the level's game time
+-        // would reset the shared item cap every time a card and a script took turns.
+         val tick = damien.nodeworks.platform.PlatformServices.modState.tickCount
+         // Only an existing cache is kept current, a terminal that is open somewhere.
+         // Never create one, a poller on a network nobody looks at is pure cost.
+@@ -497,21 +499,15 @@ open class NodeBlockEntity(
+         if (level.gameTime % CURSOR_PRUNE_TICKS == 0L) pruneScanCursors(slot, snapshot)
+ 
+         if (itemTarget != null) {
+-            // Never moves more than nine stacks' worth in one run however much cap is left.
+-            val maxItems = minOf(itemCap.availableItems(tick), damien.nodeworks.card.TransferCard.MAX_ITEMS_PER_RUN)
+-            if (maxItems > 0L) {
+-                val moved = when (config.mode) {
+-                    damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT ->
+-                        if (config.roundRobin) importRoundRobin(level, snapshot, cache, counterpart, itemTarget, excluded, config, slot, maxItems, budget, tick)
+-                        else importFromTarget(level, snapshot, cache, counterpart, itemTarget, excluded, config, slot, maxItems, budget, tick)
+-                    damien.nodeworks.card.TransferCard.Companion.Mode.EXPORT ->
+-                        exportToTarget(level, snapshot, cache, counterpart, itemTarget, excluded, config, slot, maxItems, budget, tick)
+-                }
+-                if (moved > 0L) {
+-                    itemCap.noteItemsMoved(tick, moved)
+-                    movedAny = true
+-                }
++            val maxItems = damien.nodeworks.card.TransferCard.maxItemsPerRun()
++            val moved = when (config.mode) {
++                damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT ->
++                    if (config.roundRobin) importRoundRobin(level, snapshot, cache, counterpart, itemTarget, excluded, config, slot, maxItems, budget, tick)
++                    else importFromTarget(level, snapshot, cache, counterpart, itemTarget, excluded, config, slot, maxItems, budget, tick)
++                damien.nodeworks.card.TransferCard.Companion.Mode.EXPORT ->
++                    exportToTarget(level, snapshot, cache, counterpart, itemTarget, excluded, config, slot, maxItems, budget, tick)
+             }
++            if (moved > 0L) movedAny = true
+         }
+         if (fluidTarget != null) {
+             val movedFluid = when (config.mode) {
+@@ -684,18 +680,6 @@ open class NodeBlockEntity(
+         return total
+     }
+ 
+-    /** The order Storage Cards are offered fluid this run. Round robin starts at the
+-     *  card the item pass's cursor points at, so the two passes of one run agree. */
+-    private fun transferOrder(
+-        destinations: List<damien.nodeworks.network.CardSnapshot>,
+-        slot: Int,
+-        roundRobin: Boolean,
+-    ): List<damien.nodeworks.network.CardSnapshot> {
+-        if (!roundRobin || destinations.size <= 1) return destinations
+-        val start = (transferCursors[slot]?.index ?: 0).mod(destinations.size)
+-        return destinations.drop(start) + destinations.take(start)
+-    }
+-
+     private fun importFluidFromTarget(
+         level: net.minecraft.server.level.ServerLevel,
+         cache: damien.nodeworks.script.NetworkInventoryCache?,
+@@ -719,12 +703,29 @@ open class NodeBlockEntity(
+         // The move fills the destination in simulation before draining anything, so a
+         // tank nothing wants is never touched.
+         budget.timedMove(tick, atomic = false) {
+-            for (dest in transferOrder(destinations, slot, config.roundRobin)) {
++            if (config.roundRobin) {
++                val service = damien.nodeworks.platform.PlatformServices.storage
++                val tanks = HashMap<Int, damien.nodeworks.platform.FluidStorageHandle?>()
++                for (info in service.findAllFluidInfo(source, matches)) {
++                    if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
++                    val result = service.moveFluidRoundRobin(
++                        source, info.fluidId, destinations.size,
++                        { i ->
++                            if (!damien.nodeworks.script.NetworkStorageHelper.acceptsFluid(destinations[i], info.fluidId)) null
++                            else tanks.getOrPut(i) { damien.nodeworks.script.NetworkStorageHelper.getFluidStorage(level, destinations[i]) }
++                        },
++                        remaining, transferFluidIndex[slot], damien.nodeworks.card.TransferCard.ROUND_ROBIN_WINDOW,
++                    ) { i, n -> noteFluidMoved(cache, info.fluidId, n, destinations[i], counterpart) }
++                    transferFluidIndex[slot] = result.nextIndex
++                    remaining -= result.moved
++                }
++                return@timedMove
++            }
++            for (dest in destinations) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+                 val storage = damien.nodeworks.script.NetworkStorageHelper.getFluidStorage(level, dest) ?: continue
+-                val allowance = if (config.roundRobin) minOf(remaining, damien.nodeworks.card.TransferCard.BUCKET_MB) else remaining
+                 val accepted: (String) -> Boolean = { matches(it) && damien.nodeworks.script.NetworkStorageHelper.acceptsFluid(dest, it) }
+-                remaining -= moveFluids(source, storage, accepted, allowance) { id, n -> noteFluidMoved(cache, id, n, dest, counterpart) }
++                remaining -= moveFluids(source, storage, accepted, remaining) { id, n -> noteFluidMoved(cache, id, n, dest, counterpart) }
+             }
+         }
+         return damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN - remaining
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
+index f6c96bc62940f1eedeea6c21285f013e16176555..4a957abde76ddc69ba54ffd5862dd941ec5a30ec 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
+@@ -96,17 +96,16 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
+         const val MIN_TICK_INTERVAL = 1
+         const val MAX_TICK_INTERVAL = 600
+ 
+-        /** One run moves at most nine full stacks' worth of items, a chest buffer's worth,
+-         *  however the source is laid out. The scan behind it is not capped: it walks as
+-         *  many slots as the network's move-time budget allows and resumes from where it
+-         *  stopped next run, so a large store is covered over several runs. */
+-        const val MAX_ITEMS_PER_RUN = 9L * 64L
+-
+-        const val BUCKET_MB = 1000L
+-
+-        /** Fluids move alongside items when the faced block has a tank: nine buckets per
+-         *  run, the fluid counterpart of nine stacks. */
+-        const val MAX_FLUID_PER_RUN = 9L * BUCKET_MB
++        /** Items one run may move, the same as an importer's. The scan behind it is not
++         *  capped: it walks as many slots as the network's move-time budget allows and
++         *  resumes from where it stopped next run, so a large store is covered over
++         *  several runs. */
++        fun maxItemsPerRun(): Long = damien.nodeworks.script.NetworkBudget.presetRunCap()
++
++        /** Fluids move alongside items when the faced block has a tank. A move costs
++         *  the same for any amount. The limit of 8,192 buckets keeps what a tank is offered
++         *  far below 2^31 mB, where one that adds in 32 bits would overflow. */
++        const val MAX_FLUID_PER_RUN = 8_192L * 1000L
+ 
+         /** Round robin spreads each stack over at most this many Storage Cards per run,
+          *  starting at the rotation index, and the window moves on next run. Small setups
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index 891dbbe24d8ea366819e4c5c2ee78f7e14b0c012..a72520ed82ebef955e084f6334f936abfb6f1e62 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -579,6 +579,52 @@ interface StorageService {
+     /** Move fluid between storages. Returns amount moved (mB). */
+     fun moveFluid(source: FluidStorageHandle, dest: FluidStorageHandle, filter: (String) -> Boolean, maxAmount: Long): Long = 0L
+ 
++    /**
++     * [moveItemsRoundRobin] for one fluid: splits it evenly over the targets, by their room and
++     * in shares of a bucket or more, so little of it goes to a few targets in turn. Asks
++     * [window] targets with room at a time and goes on with the next ones for what is left.
++     * [targetAt] returns null for a target that may not have the fluid.
++     */
++    fun moveFluidRoundRobin(
++        source: FluidStorageHandle,
++        fluidId: String,
++        targetCount: Int,
++        targetAt: (Int) -> FluidStorageHandle?,
++        maxAmount: Long,
++        startIndex: Int,
++        window: Int = targetCount,
++        onMoved: ((Int, Long) -> Unit)? = null,
++    ): RoundRobinResult {
++        if (targetCount <= 0) return RoundRobinResult(0L, startIndex)
++        val same: (String) -> Boolean = { it == fluidId }
++        val start = startIndex.mod(targetCount)
++        val amount = minOf(maxAmount, countFluid(source, same))
++        var left = amount
++        var next = start
++        var looked = 0
++        while (left > 0L && looked < targetCount && !MoveDeadline.expired()) {
++            val takers = ArrayList<Triple<Int, FluidStorageHandle, Long>>()
++            while (looked < targetCount && takers.size < window && !MoveDeadline.expired()) {
++                val index = (start + looked++) % targetCount
++                val target = targetAt(index) ?: continue
++                val room = simulateInsertFluid(target, fluidId, left)
++                if (room > 0L) takers.add(Triple(index, target, room))
++            }
++            val plan = LongArray(takers.size)
++            RoundRobinSpread.plan(left, LongArray(takers.size) { takers[it].third }, plan, FLUID_SHARE_MB)
++            for ((k, taker) in takers.withIndex()) {
++                if (plan[k] <= 0L) continue
++                val moved = moveFluid(source, taker.second, same, plan[k])
++                if (moved <= 0L) continue
++                MoveDeadline.progressed()
++                left -= moved
++                next = (taker.first + 1) % targetCount
++                onMoved?.invoke(taker.first, moved)
++            }
++        }
++        return RoundRobinResult(amount - left, next)
++    }
++
+     /** Atomically move exactly [amount] mB of fluid matching [filter] from [source] to [dest]. */
+     fun tryMoveAllFluid(source: FluidStorageHandle, dest: FluidStorageHandle, filter: (String) -> Boolean, amount: Long): Boolean = false
+ 
+@@ -664,6 +710,9 @@ object CraftWarning {
+     }
+ }
+ 
++/** The smallest share [StorageService.moveFluidRoundRobin] gives a target, a bucket. */
++private const val FLUID_SHARE_MB = 1000L
++
+ /** One destination of [StorageService.moveItemsRoundRobin]. [tag] rides along to the
+  *  move callback so the caller can tell which destination took what. */
+ class RoundRobinTarget(
+@@ -690,16 +739,16 @@ class RoundRobinTarget(
+ object RoundRobinSpread {
+     /** Shares [count] over a window of targets, each capped by its entry in [caps], as
+      *  evenly as the caps allow: every pass gives each target with room the same amount,
+-     *  and the last few go one each to the first targets in order. Shares land in [plan].
+-     *  Returns the last window position that received anything, or -1 for none. */
+-    fun plan(count: Long, caps: LongArray, plan: LongArray): Int {
++     *  and the last few go one each, or [least] each, to the first targets in order. Shares
++     *  land in [plan]. Returns the last window position that received anything, or -1 for none. */
++    fun plan(count: Long, caps: LongArray, plan: LongArray, least: Long = 1L): Int {
+         var left = count
+         var lastReceiver = -1
+         while (left > 0L) {
+             var live = 0
+             for (k in caps.indices) if (plan[k] < caps[k]) live++
+             if (live == 0) break
+-            val per = maxOf(1L, left / live)
++            val per = maxOf(least, left / live)
+             for (k in caps.indices) {
+                 if (left <= 0L) break
+                 val room = caps[k] - plan[k]
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkRateLimits.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkRateLimits.kt
+index e776eba4e20e3c1fd4714a7d44006e33e41ed6a1..f57b4d988d445aa825541efde8107165e83fd631 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkRateLimits.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkRateLimits.kt
+@@ -45,8 +45,8 @@ object NetworkRateLimits {
+ 
+     /** The budget a network's Transfer Cards share. Separate from [forNetwork] so a card
+      *  stuck on a slow inventory slows other cards on that network and nothing else:
+-     *  scripts, chests and crafting keep their full move time. Items still count
+-     *  against the shared per-tick item cap through [forNetwork]. */
++     *  scripts, chests and crafting keep their full move time. Items are capped per run,
++     *  see [damien.nodeworks.card.TransferCard.maxItemsPerRun]. */
+     fun forTransferCards(networkId: UUID?): NetworkBudget =
+         transferBudgets.computeIfAbsent(networkId ?: NO_NETWORK_UUID) { NetworkBudget(TRANSFER_CARD_TIME_SHARE) }
+ 
+@@ -228,7 +228,7 @@ class NetworkBudget(
+         /** The configured items-per-tick cap, with 0 meaning [DEFAULT_ITEMS_PER_TICK]. */
+         fun itemCap(): Long = ServerPolicy.current.maxItemsMovedPerTickPerNetwork.takeIf { it > 0L } ?: DEFAULT_ITEMS_PER_TICK
+ 
+-        /** Most items one importer or stocker run may move, whatever the config says, so one
++        /** Most items one importer, stocker or Transfer Card run may move, whatever the config says, so one
+          *  run's work, including a single huge drawer slot, stays bounded. */
+         const val MAX_ITEMS_PER_PRESET_RUN: Long = 16_384L
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
+index 33424049af01097a62ff4309a0525a57ba4c2633..9a3176548724131882b72e5537f37036eb97dade 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
+@@ -114,8 +114,8 @@ data class ServerSafetySettings(
+      *  any one tick cheap. */
+     val maxItemsMovedPerTickPerNetwork: Long = 16384,
+ 
+-    /** Max items one importer or stocker run moves. Separate from the script limit
+-     *  above, each preset gets its own allowance per run. A run that hits it stops
++    /** Max items one importer, stocker or Transfer Card run moves. Separate from the script
++     *  limit above, each of them gets its own allowance per run. A run that hits it stops
+      *  and the rest moves on later runs, like a `tryInsert` in a loop. 0, or anything
+      *  above 16384, means 16384, so one run's work stays bounded. */
+     val maxItemsPerPresetRun: Long = 8192,
+diff --git a/common/src/test/kotlin/damien/nodeworks/platform/RoundRobinSpreadTest.kt b/common/src/test/kotlin/damien/nodeworks/platform/RoundRobinSpreadTest.kt
+index 70ee4a3fd0a7544dc4ad89711b11ae908ec77502..e91cb501a4ca63d845ceda1265dc687b79d26146 100644
+--- a/common/src/test/kotlin/damien/nodeworks/platform/RoundRobinSpreadTest.kt
++++ b/common/src/test/kotlin/damien/nodeworks/platform/RoundRobinSpreadTest.kt
+@@ -59,4 +59,14 @@ class RoundRobinSpreadTest {
+         assertArrayEquals(longArrayOf(0, 0), plan)
+         assertEquals(-1, last)
+     }
++
++    private fun fluid(amount: Long, vararg caps: Long): List<Long> =
++        LongArray(caps.size).also { RoundRobinSpread.plan(amount, caps, it, 1000L) }.toList()
++
++    @Test
++    fun sharesNoSmallerThanTheLeast() {
++        assertEquals(listOf(1000L, 500L, 0L), fluid(1500, 9000, 9000, 9000))
++        assertEquals(listOf(40_000L, 40_000L), fluid(80_000, 90_000, 90_000))
++        assertEquals(listOf(300L, 4700L), fluid(5000, 300, 9000))
++    }
+ }
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt b/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
+index 3cec96fd4c48d7e47fbc30f628ee8f12813bc2a0..fd21af53ff1d0e8d97de7f754ec03869529366cc 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
+@@ -264,8 +264,8 @@ object NodeworksServerConfig {
+ 
+         MAX_ITEMS_PER_PRESET_RUN = builder
+             .comment(
+-                " Max items one importer or stocker run moves. Separate from",
+-                " maxItemsMovedPerTickPerNetwork, each preset gets its own allowance per run.",
++                " Max items one importer, stocker or Transfer Card run moves. Separate from",
++                " maxItemsMovedPerTickPerNetwork, each of them gets its own allowance per run.",
+                 " A run that hits it stops and the rest moves on later runs. 0, or anything",
+                 " above 16384, means 16384, this one has no unlimited setting."
+             )

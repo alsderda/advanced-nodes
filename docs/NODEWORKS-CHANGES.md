@@ -86,6 +86,7 @@ The number after each line is the patch that makes the change.
   drops with its scripts, a User gives back its item, and a Controller lets go of its chunks. ([0078](../nodeworks-patches/patches/0078-Clean-up-after-a-block-that-no-player-broke.patch))
 - Replacing a Pipe with a Node asks protection mods first. ([0043](../nodeworks-patches/patches/0043-Ask-protection-mods-before-a-Node-replaces-a-Pipe.patch))
 - Transfer Cards can use the white channel. ([0076](../nodeworks-patches/patches/0076-Let-a-Transfer-Card-use-the-white-channel.patch))
+- Transfer Cards move up to 8,192 items and 8,192 buckets of fluid per run. Round-robin splits fluids evenly. ([0090](../nodeworks-patches/patches/0090-Let-a-Transfer-Card-move-as-much-per-run-as-a-script.patch))
 - Stockers and importers don't count moves into the storage an item is already in. ([0067](../nodeworks-patches/patches/0067-Don-t-count-moving-items-into-the-storage-they-are-in.patch))
 
 ## Networks and chunk loading

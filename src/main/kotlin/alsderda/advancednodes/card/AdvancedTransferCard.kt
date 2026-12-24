@@ -293,15 +293,13 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (target == null && tank == null) return false
         val snapshot = NetworkDiscovery.discoverNetwork(level, node.blockPos)
         val tick = PlatformServices.modState.tickCount
-        val itemCap = NetworkRateLimits.forNetwork(node.networkId)
-        val cap = minOf(itemCap.availableItems(tick), TransferCard.MAX_ITEMS_PER_RUN)
-        if (cap <= 0L && tank == null) return true
+        val cap = TransferCard.maxItemsPerRun()
 
         // A Storage Card on the same block is no source or target, the card would only
         // move the block's items in circles.
         val excluded = sameInventory(level, pos)
         val run = Run(
-            level, snapshot, target.takeIf { cap > 0L }, tank, pos, face,
+            level, snapshot, target, tank, pos, face,
             cards(snapshot, excluded).map { Source(level, it) },
             if (settings.mode == TransferMode.EXTRACT) NetworkInventoryCache.existing(snapshot)
             else NetworkInventoryCache.getOrCreate(level, node.blockPos),
@@ -330,9 +328,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 }
             }
         }
-        val moved = cap - run.left
-        if (moved > 0L) itemCap.noteItemsMoved(tick, moved)
-        return moved > 0L || cap <= 0L || run.fluidLeft < TransferCard.MAX_FLUID_PER_RUN
+        return run.left < cap || run.fluidLeft < TransferCard.MAX_FLUID_PER_RUN
     }
 
     private fun cursor(entry: Int, pos: BlockPos) = cursors.getOrPut(entry to pos) { ScanCursor() }
@@ -420,15 +416,14 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 }
                 continue
             }
-            // A bucket for each in turn, until a whole round moves nothing.
-            var refused = 0
-            while (refused < run.cards.size) {
-                if (run.fluidLeft <= 0L || MoveDeadline.expired()) return
-                val to = run.cards[nextTank.mod(run.cards.size)]
-                nextTank = (nextTank + 1).mod(run.cards.size)
-                val moved = to.tank?.takeIf { NetworkStorageHelper.acceptsFluid(to.card, fluid.fluidId) }?.let { moveFluid(run, tank, it, fluid.fluidId, minOf(run.fluidLeft, FluidRules.BUCKET.toLong()), to.card, intoNetwork = true) } ?: 0L
-                refused = if (moved > 0L) 0 else refused + 1
-            }
+            if (run.fluidLeft <= 0L || MoveDeadline.expired()) return
+            val result = storage.moveFluidRoundRobin(
+                tank, fluid.fluidId, run.cards.size,
+                { i -> run.cards[i].let { to -> if (NetworkStorageHelper.acceptsFluid(to.card, fluid.fluidId)) to.tank else null } },
+                run.fluidLeft, nextTank, TransferCard.ROUND_ROBIN_WINDOW,
+            ) { i, amount -> noteFluid(run, fluid.fluidId, amount, run.cards[i].card, intoNetwork = true) }
+            nextTank = result.nextIndex
+            run.fluidLeft -= result.moved
         }
     }
 
