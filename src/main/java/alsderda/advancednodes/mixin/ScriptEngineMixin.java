@@ -21,14 +21,19 @@ public abstract class ScriptEngineMixin implements RecipeLabels.Holder {
 
     @Shadow @Final private ServerLevel level;
     @Shadow @Final private List<RecipeHandlerRule> recipeRules;
-    @Shadow private NetworkSnapshot networkSnapshot;
+
+    /** The network as it is now. The engine's own copy is only renewed while a preset runs. */
+    @Shadow
+    private NetworkSnapshot currentNetworkSnapshot() {
+        throw new AssertionError();
+    }
 
     @Unique
     private RecipeLabels advancedNodes$labels;
 
     @Override
     public RecipeLabels getAdvancedNodesLabels() {
-        if (advancedNodes$labels == null) advancedNodes$labels = new RecipeLabels(level, () -> networkSnapshot);
+        if (advancedNodes$labels == null) advancedNodes$labels = new RecipeLabels(level, this::currentNetworkSnapshot);
         return advancedNodes$labels;
     }
 

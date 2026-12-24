@@ -24,7 +24,7 @@ import java.util.function.Supplier
  * Recipe labels (recipe tags in the code) in scripts: `network:recipes():label("smelting")` and
  * `job.label`. One per script, for the network its terminal is on.
  */
-class RecipeLabels(private val level: ServerLevel, private val network: Supplier<NetworkSnapshot?>) {
+class RecipeLabels(private val level: ServerLevel, private val network: Supplier<NetworkSnapshot>) {
 
     /** What a handler asked for. */
     private class Wanted(val labels: Set<String>, val of: RecipeLabels)
@@ -42,7 +42,7 @@ class RecipeLabels(private val level: ServerLevel, private val network: Supplier
     /** The label of the recipe with the id [recipe], empty for none. Looking the labels up goes through
      *  every Set, and this is asked many times for one craft. */
     fun of(recipe: String): String {
-        val snapshot = network.get() ?: return ""
+        val snapshot = network.get()
         val now = level.gameTime
         if (snapshot !== readFrom || readVersion != AdvancedHandlerTracker.version || now - readAt !in 0 until AdvancedHandlerTracker.REFRESH_INTERVAL) {
             byRecipe = NetworkTags.tagByName(level, snapshot)

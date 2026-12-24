@@ -583,6 +583,15 @@ internal object ScriptChecks {
         check("a recipe labeled later is taken too", net.runUntil(1000) { net.target.count(Items.GRAVEL) == 1 }) { "$later, ${terminal.lastError}" }
         net.target.setItem(0, ItemStack(Items.FLINT))
         net.runUntil(1000) { net.storage.count(Items.FLINT) == 1 }
+
+        // One that wasn't on the network when the script started.
+        set(3, Items.SAND, Items.GLASS, "smelting")
+        net.storage.setItem(5, ItemStack(Items.SAND))
+        net.run(40)
+        net.runUntil(1000) { order(Items.GLASS).also { later = it } is BlockCraftSubmitter.Result.Submitted }
+        check("so is a recipe added later", net.runUntil(1000) { net.target.count(Items.SAND) == 1 }) { "$later, ${terminal.lastError}" }
+        net.target.setItem(0, ItemStack(Items.GLASS))
+        net.runUntil(1000) { net.storage.count(Items.GLASS) == 1 }
         PlatformServices.modState.stopScript(level, net.freePos)
 
         box(ItemStack(AnItems.ADVANCED_CRAFTING_CARD).also { CraftingCardSettings.set(it, CraftingCardSettings(tagMode = true, tag = "smelting")) })
