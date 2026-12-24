@@ -9,11 +9,13 @@ import alsderda.advancednodes.smoke.LiveNetwork.Companion.PLANKS
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NetworkControllerBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.block.entity.TerminalBlockEntity
 import damien.nodeworks.card.CardChannel
+import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.card.StorageCard
 import damien.nodeworks.network.ChannelFilter
@@ -72,6 +74,7 @@ internal object ScriptChecks {
         craftedIntoCard(net)
         craftedOntoItsStack(net)
         withinStorage(net)
+        fullTargets(net)
         roomBehindTwoCards(net)
         shapeless(net)
         spread(net)
@@ -258,6 +261,211 @@ internal object ScriptChecks {
         net.node.setStack(Direction.UP, 0, box)
         net.target.clearContent()
         net.run(2)
+    }
+
+    /** Stockers that craft for a target, or a network, with no room left. */
+    private fun fullTargets(net: LiveNetwork) {
+        val before = net.node.getStack(Direction.UP, 0).copy()
+        val cpu = net.level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
+        val planks = "minecraft:oak_planks"
+        fun run(text: String, checks: (settle: (() -> Boolean) -> Unit, state: () -> String) -> Unit) {
+            val out = ArrayList<String>()
+            val engine = ScriptEngine(net.level, net.nodePos, net.nodePos) { message, _ -> out += message }
+            net.recount()
+            engine.start(mapOf("main" to text))
+            checks({ done ->
+                net.runUntil(5000) { engine.tick(PlatformServices.modState.tickCount); done() && cpu.scheduler.isIdle }
+                // Long enough to start another craft, which then ends as well.
+                repeat(60) { engine.tick(PlatformServices.modState.tickCount); net.run(1) }
+                net.runUntil(3000) { cpu.scheduler.isIdle }
+                repeat(60) { engine.tick(PlatformServices.modState.tickCount); net.run(1) }
+            }) {
+                fun of(box: Container) = "${box.count(Items.OAK_LOG)} logs and ${box.count(Items.OAK_PLANKS)} planks"
+                "$text: ${of(net.storage)} in storage, ${of(net.target)} in the target, ${cpu.getBufferCount(planks)} planks in the CPU, printed $out"
+            }
+            engine.stop()
+            net.runUntil(3000) { cpu.scheduler.isIdle }
+        }
+        fun fill(box: Container, item: Item) = repeat(box.containerSize) { box.setItem(it, ItemStack(item, 64)) }
+        val io = ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) }
+        val red = ItemStack(ModItems.STORAGE_CARD).also { CardChannel.set(it, DyeColor.RED); StorageCard.setPriority(it, -5) }
+        for ((card, to) in listOf(io to "'box'", red to "network:channel('red')")) for (how in listOf("ensure", "craft")) {
+            net.node.setStack(Direction.UP, 0, card.copy())
+            net.storage.clearContent()
+            net.storage.setItem(0, ItemStack(Items.OAK_LOG, 64))
+            fill(net.target, Items.STICK)
+            net.run(2)
+            run("stocker:$how('$planks'):to($to):keep(8):every(5):start()") { settle, state ->
+                settle { net.storage.count(Items.OAK_PLANKS) >= 8 }
+                check("a stocker crafts no more than once for a full target", net.storage.count(Items.OAK_LOG) == 62 && net.storage.count(Items.OAK_PLANKS) == 8) { state() }
+                net.target.setItem(0, ItemStack.EMPTY)
+                settle { net.target.count(Items.OAK_PLANKS) >= 8 }
+                check("and fills it from that when there is room", net.storage.count(Items.OAK_LOG) == 62 && net.target.count(Items.OAK_PLANKS) == 8) { state() }
+                net.target.removeItem(0, 4)
+                settle { net.target.count(Items.OAK_PLANKS) >= 8 }
+                check("then crafts again for what is used", net.storage.count(Items.OAK_LOG) == 61 && net.target.count(Items.OAK_PLANKS) == 8) { state() }
+            }
+        }
+        // The target's card keeps planks out.
+        net.node.setStack(Direction.UP, 0, FluidChecks.storageCard("minecraft:cobblestone").also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
+        net.target.clearContent()
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.OAK_LOG, 64))
+        net.run(2)
+        run("stocker:ensure('$planks'):to('box'):keep(8):every(5):start()") { settle, state ->
+            settle { false }
+            check("a stocker crafts no more than once for a target that keeps the item out", net.storage.count(Items.OAK_LOG) == 62 && net.storage.count(Items.OAK_PLANKS) == 8) { state() }
+        }
+        // One free slot in network storage, for a craft that needs three.
+        net.node.setStack(Direction.UP, 0, io.copy())
+        fill(net.storage, Items.STICK)
+        for (slot in 0..2) net.storage.setItem(slot, ItemStack(Items.OAK_LOG, 64))
+        net.storage.setItem(3, ItemStack.EMPTY)
+        net.run(2)
+        run("stocker:ensure('$planks'):to('box'):keep(160):every(5):start()") { settle, state ->
+            settle { net.target.count(Items.OAK_PLANKS) >= 160 }
+            check("after a craft that was too big, a stocker makes what fits at a time", net.target.count(Items.OAK_PLANKS) == 160 && net.storage.count(Items.OAK_LOG) == 192 - 64) { state() }
+        }
+        // After a batch without room, there is room for two but logs for only one.
+        net.node.setStack(Direction.UP, 0, before)
+        fill(net.storage, Items.STICK)
+        net.storage.setItem(0, ItemStack(Items.OAK_LOG, 64))
+        net.target.clearContent()
+        net.run(2)
+        run("stocker:ensure('$planks'):to(network):keep(240):batch(64):every(5):start()") { settle, state ->
+            settle { false }
+            net.storage.setItem(0, ItemStack(Items.OAK_LOG, 20))
+            for (slot in 1..2) net.storage.setItem(slot, ItemStack.EMPTY)
+            settle { net.storage.count(Items.OAK_PLANKS) >= 64 }
+            check("a stocker still crafts batch by batch after one didn't fit", net.storage.count(Items.OAK_PLANKS) == 64 && net.storage.count(Items.OAK_LOG) == 4) { state() }
+        }
+        // Room for one batch, and logs for more.
+        fill(net.storage, Items.STICK)
+        net.storage.setItem(0, ItemStack(Items.OAK_LOG, 64))
+        net.run(2)
+        run("stocker:ensure('$planks'):to(network):keep(240):batch(64):every(5):start()") { settle, state ->
+            settle { false }
+            net.storage.setItem(1, ItemStack.EMPTY)
+            settle { false }
+            check("and only the batches there is room for", net.storage.count(Items.OAK_PLANKS) == 64 && net.storage.count(Items.OAK_LOG) == 32) { state() }
+        }
+        net.node.setStack(Direction.UP, 0, io.copy())
+        // Nine at once don't add up to a slot.
+        val sets = net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity
+        sets.setItem(1, ItemStack(ModItems.INSTRUCTION_SET).also { InstructionSet.setRecipe(it, listOf("minecraft:iron_ingot") + List(8) { "" }, "minecraft:iron_nugget", outputCount = 9) })
+        fill(net.storage, Items.STICK)
+        net.storage.setItem(0, ItemStack(Items.IRON_INGOT, 64))
+        net.storage.setItem(1, ItemStack.EMPTY)
+        net.target.clearContent()
+        net.run(25)
+        run("stocker:ensure('minecraft:iron_nugget'):to('box'):keep(128):every(5):start()") { settle, state ->
+            settle { net.target.count(Items.IRON_NUGGET) >= 128 }
+            check("a stocker makes whole batches that fit", net.target.count(Items.IRON_NUGGET) == 128 && net.storage.count(Items.IRON_INGOT) == 64 - 15 - 7 - 1) { "${net.target.count(Items.IRON_NUGGET)} nuggets, ${net.storage.count(Items.IRON_INGOT)} ingots left, ${state()}" }
+        }
+        // Rockets that fly further carry data, which the script doesn't ask for.
+        sets.setItem(1, ItemStack(ModItems.INSTRUCTION_SET).also {
+            InstructionSet.setRecipe(it, listOf("minecraft:paper", "minecraft:gunpowder", "minecraft:gunpowder") + List(6) { "" }, "minecraft:firework_rocket", outputCount = 3)
+        })
+        fun rockets(box: Container) = "${box.count(Items.FIREWORK_ROCKET)} rockets and ${box.count(Items.PAPER)} paper"
+        val dataOnly = ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setNbtFilter(it, StorageCard.Companion.NbtFilter.HAS_DATA) }
+        fun ingredients() {
+            net.storage.setItem(0, ItemStack(Items.PAPER, 64))
+            net.storage.setItem(1, ItemStack(Items.GUNPOWDER, 64))
+        }
+        net.node.setStack(Direction.UP, 0, dataOnly.copy().also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")); StorageCard.setPriority(it, -5) })
+        net.storage.clearContent()
+        ingredients()
+        fill(net.target, Items.STICK)
+        net.run(25)
+        run("stocker:ensure('minecraft:firework_rocket'):to('box'):keep(3):every(5):start()") { settle, state ->
+            settle { false }
+            check("a full target counts what the recipe really makes", net.storage.count(Items.FIREWORK_ROCKET) == 3 && net.storage.count(Items.PAPER) == 63) { "${rockets(net.storage)}, ${state()}" }
+        }
+        net.node.setStack(Direction.UP, 0, before)
+        val storesNode = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val storeCard = storesNode.getStack(Direction.UP, 0).copy()
+        storesNode.setStack(Direction.UP, 0, dataOnly)
+        net.target.clearContent()
+        fill(net.storage, Items.STICK)
+        ingredients()
+        net.run(25)
+        run("stocker:ensure('minecraft:firework_rocket'):to(network):keep(3):every(5):start()") { settle, state ->
+            settle { false }
+            net.storage.setItem(5, ItemStack.EMPTY)
+            settle { net.storage.count(Items.FIREWORK_ROCKET) >= 3 }
+            check("and so does the wait for room", net.storage.count(Items.FIREWORK_ROCKET) == 3 && net.storage.count(Items.PAPER) == 62) { "${rockets(net.storage)}, ${state()}" }
+        }
+        storesNode.setStack(Direction.UP, 0, storeCard)
+        net.node.setStack(Direction.UP, 0, io.copy())
+        sets.setItem(1, ItemStack.EMPTY)
+        // Room for one plank, and a craft makes four.
+        fill(net.storage, Items.STICK)
+        net.storage.setItem(0, ItemStack(Items.OAK_LOG, 64))
+        net.storage.setItem(1, ItemStack(Items.OAK_PLANKS, 63))
+        net.target.clearContent()
+        net.run(25)
+        run("stocker:ensure('$planks'):to(network):keep(64):every(5):start()") { settle, state ->
+            settle { net.storage.count(Items.OAK_PLANKS) == 64 }
+            repeat(2) {
+                net.storage.removeItem(1, 1)
+                settle { false }
+            }
+            check("and waits for room for one", net.storage.count(Items.OAK_LOG) == 63 && net.storage.count(Items.OAK_PLANKS) == 62) { state() }
+        }
+        // The target only takes planks without a name, and network storage has named ones.
+        val plainOnly = ItemStack(ModItems.STORAGE_CARD).also {
+            it.set(DataComponents.CUSTOM_NAME, Component.literal("box"))
+            StorageCard.setNbtFilter(it, StorageCard.Companion.NbtFilter.NO_DATA)
+            StorageCard.setPriority(it, -5)
+        }
+        net.node.setStack(Direction.UP, 0, plainOnly)
+        net.target.clearContent()
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.OAK_LOG, 64))
+        net.storage.setItem(1, ItemStack(Items.OAK_PLANKS, 8).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("named")) })
+        net.run(2)
+        run("stocker:ensure('$planks'):to('box'):keep(8):every(5):start()") { settle, state ->
+            settle { net.target.count(Items.OAK_PLANKS) >= 8 }
+            check("items the target's card keeps out don't stop a stocker from crafting", net.target.count(Items.OAK_PLANKS) == 8) { state() }
+        }
+        // The bottom of a furnace shows its fuel but doesn't give it out.
+        net.node.setStack(Direction.UP, 0, io.copy())
+        net.target.clearContent()
+        val stores = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val otherPos = net.origin.east().below()
+        SmokeScenarios.place(net.level, otherPos, Blocks.BARREL.defaultBlockState())
+        SmokeScenarios.place(net.level, net.storagePos, Blocks.FURNACE.defaultBlockState())
+        stores.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        (net.level.getBlockEntity(otherPos) as Container).setItem(0, ItemStack(Items.OAK_LOG, 64))
+        net.storage.setItem(1, ItemStack(Items.OAK_PLANKS, 16))
+        net.run(25)
+        run("stocker:ensure('$planks'):to('box'):keep(8):every(5):start()") { settle, state ->
+            settle { net.target.count(Items.OAK_PLANKS) >= 8 }
+            check("nor do items their block doesn't give out", net.target.count(Items.OAK_PLANKS) == 8 && net.storage.getItem(1).count == 16) { state() }
+        }
+        stores.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        net.level.removeBlock(otherPos, false)
+        SmokeScenarios.place(net.level, net.storagePos, Blocks.BARREL.defaultBlockState())
+
+        net.node.setStack(Direction.UP, 0, before)
+        net.target.clearContent()
+        repeat(net.storage.containerSize) { net.storage.setItem(it, ItemStack(Items.OAK_LOG)) }
+        net.run(25)
+        run("stocker:ensure('$planks'):to(network):keep(8):every(5):start()") { settle, state ->
+            settle { net.storage.count(Items.OAK_PLANKS) >= 8 }
+            check("a stocker crafts when only its ingredients fill the network", net.storage.count(Items.OAK_PLANKS) == 8) { state() }
+        }
+        fill(net.storage, Items.OAK_LOG)
+        net.run(2)
+        val logs = net.storage.count(Items.OAK_LOG)
+        run("stocker:ensure('$planks'):to(network):keep(8):every(5):start()") { settle, state ->
+            settle { false }
+            check("one craft that finds no room is the last", logs - net.storage.count(Items.OAK_LOG) == 2) { state() }
+            net.storage.setItem(0, ItemStack.EMPTY)
+            settle { net.storage.count(Items.OAK_PLANKS) >= 8 }
+            check("until there is some", net.storage.count(Items.OAK_PLANKS) == 8 && logs - net.storage.count(Items.OAK_LOG) == 64 + 2) { state() }
+        }
+        net.storage.clearContent()
     }
 
     /** Two cards on one block, the first of which keeps the item out. */
