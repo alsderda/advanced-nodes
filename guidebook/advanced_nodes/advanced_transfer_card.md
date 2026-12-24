@@ -93,8 +93,8 @@ Above the list, from left to right:
 - **Channel**: only use Storage Cards on this channel. If none is set, the card uses all of them.
 - **Side**: which side of the block to use, for example the bottom of a furnace.
 - **Redstone**: always run, or only run with or without a redstone signal at the node.
-- **Ticks**: how often the card runs. When there is nothing to do, it checks less often, up to four
-  times slower.
+- **Ticks**: how often the card runs. When there is nothing to do, or the block uses little and still
+  has plenty, it runs less often, up to four times slower. It speeds up again when the block uses more.
 
 A run moves up to 8,192 items (128 stacks) and 8,192 buckets of fluid.
 

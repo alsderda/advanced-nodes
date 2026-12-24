@@ -237,6 +237,23 @@ internal object FluidChecks {
         set(TransferMode.EXTRACT, rule("\$fluid:*"))
         check("a fluid with no room doesn't hold up another", net.runUntil(40) { stored.count(WATER) == 5000 } && tank.count(LAVA) == 5000, ::state)
 
+        // A block that uses little of what it holds is filled less often.
+        stored.empty()
+        tank.empty()
+        stored.put(0, WATER, 20_000)
+        tank.put(0, WATER, 8000)
+        net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(TransferMode.STOCK, interval = 5, entries = listOf(rule("\$fluid:minecraft:water", 8000)), types = ALL)))
+        var refills = 0
+        repeat(400) { tick ->
+            if (tick % 5 == 0) tank.put(0, WATER, tank.count(WATER) - 100)
+            val before = tank.count(WATER)
+            net.run(1)
+            if (tank.count(WATER) > before) refills++
+        }
+        check("a slow machine's tank is filled less often", refills in 18..24 && tank.count(WATER) >= 7500) { "$refills refills, ${state()}" }
+        stored.empty()
+        tank.empty()
+
         // Storage that is full takes nothing, and nothing is lost.
         stored.put(0, WATER, CAPACITY)
         stored.put(1, WATER, CAPACITY - 300)
