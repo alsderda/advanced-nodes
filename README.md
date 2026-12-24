@@ -33,11 +33,12 @@ runs low, and can order more.
 Give your recipes a tag such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of
 them, including the ones you add later. You also choose how it shares the work between your machines.
 
-### Use your network with AE2 items
+### Link items from other mods
 
-With Applied Energistics 2 installed, the **Advanced Broadcast Antenna** lets items that link to an AE2
-network, such as the gadgets from Building Gadgets, use your Nodeworks network. You don't need any AE2
-blocks or power. AE2's own wireless terminals can't be linked.
+The **Advanced Broadcast Antenna** can act as an Applied Energistics 2 Wireless Access Point. Items from
+other mods with AE2 compatibility, such as the gadgets from Building Gadgets or the Logistics Networks
+wrench, can be linked to it and then use your Nodeworks network. This requires AE2 to be installed, but no
+AE2 blocks or power.
 
 ## Quality of life improvements
 
