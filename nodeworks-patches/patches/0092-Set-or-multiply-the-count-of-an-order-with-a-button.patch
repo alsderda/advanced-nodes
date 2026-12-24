@@ -1,0 +1,174 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:53:35 +0100
+Subject: [PATCH] Set or multiply the count of an order with a button
+
+The craft dialogue has buttons for 1, 16, 64 and 1000, and for 2, 5, 10 and 100 times as
+much. For a fluid the first four are buckets.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index d5f6e405ae1006307bf873f7872b3bee41a93e6e..751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -89,6 +89,13 @@ class InventoryTerminalScreen(
+      *  success and closing the dialog. Generous enough for laggy connections,
+      *  short enough that players don't notice. */
+     private val CRAFT_CLOSE_DELAY_MS = 500L
++    private val CRAFT_DIALOGUE_W = 160
++    /** Without an error. */
++    private val CRAFT_DIALOGUE_H = 104
++    /** What the buttons in the craft dialogue set the count to, and multiply it by. */
++    private val CRAFT_COUNTS = listOf(1, 16, 64, 1000)
++    private val CRAFT_FACTORS = listOf(2, 5, 10, 100)
++    private val CRAFT_COUNT_W = 34
+     private val SIDE_BTN_W = 20
+     private val SIDE_BTN_GAP = 2
+     private val INV_BOTTOM_PAD = 6
+@@ -143,6 +150,7 @@ class InventoryTerminalScreen(
+     private var craftDialogueItemId: String? = null
+         set(value) {
+             field = value
++            craftCloseAfterMs = 0
+             craftDialogueField?.maxValue = InventoryTerminalMenu.maxCraftCount(craftResource)
+         }
+     private var craftDialogueItemName: String = ""
+@@ -209,8 +217,54 @@ class InventoryTerminalScreen(
+             .coerceIn(1, InventoryTerminalMenu.maxCraftCount(craftResource)).toString()
+     }
+ 
+-    /** Orders what the dialogue shows. False when its count can't be worked out. */
++    /** What the server said about the last order, wrapped to the dialogue's width. */
++    private fun craftErrorLines(): List<net.minecraft.util.FormattedCharSequence> =
++        craftError?.let { font.split(Component.literal(it), CRAFT_DIALOGUE_W - 12) } ?: emptyList()
++
++    private fun craftDialogueHeight(errorLines: Int): Int =
++        CRAFT_DIALOGUE_H + if (errorLines > 0) errorLines * (font.lineHeight + 1) + 6 else 0
++
++    /** A button of the craft dialogue that sets the count, or multiplies it. */
++    private inner class CraftCountButton(index: Int, private val amount: Int, private val multiplies: Boolean) {
++        private val left = 6 + index * (CRAFT_COUNT_W + 4)
++        private val top = if (multiplies) 63 else 47
++
++        /** What the count is set to, in the smallest unit: a bucket is 1000 of a fluid. */
++        private val count: Long get() = amount * (craftResource?.type?.amountPerPoint ?: 1L)
++
++        private val label: String
++            get() = when {
++                multiplies -> "×$amount"
++                count >= 1_000_000 && count % 1_000_000 == 0L -> "${count / 1_000_000}m"
++                count >= 10_000 && count % 1000 == 0L -> "${count / 1000}k"
++                else -> count.toString()
++            }
++
++        fun press() {
++            val field = craftDialogueField ?: return
++            val next = if (multiplies) (field.number ?: return).toLong() * amount else count
++            field.value = next.coerceAtMost(field.maxValue.toLong()).toString()
++        }
++
++        fun contains(dx: Int, dy: Int, mx: Int, my: Int): Boolean =
++            mx in dx + left until dx + left + CRAFT_COUNT_W && my in dy + top until dy + top + 14
++
++        fun draw(graphics: GuiGraphicsExtractor, dx: Int, dy: Int, mouseX: Int, mouseY: Int) {
++            val hover = contains(dx, dy, mouseX, mouseY)
++            (if (hover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, dx + left, dy + top, CRAFT_COUNT_W, 14)
++            val color = if (hover) 0xFFFFFFFF.toInt() else if (multiplies) 0xFF88BBEE.toInt() else 0xFFCCCCCC.toInt()
++            graphics.drawString(font, label, dx + left + (CRAFT_COUNT_W - font.width(label) + 1) / 2, dy + top + 3, color)
++        }
++    }
++
++    private val craftCountButtons =
++        CRAFT_COUNTS.mapIndexed { i, count -> CraftCountButton(i, count, multiplies = false) } +
++            CRAFT_FACTORS.mapIndexed { i, factor -> CraftCountButton(i, factor, multiplies = true) }
++
++    /** Orders what the dialogue shows, once. False when its count can't be worked out. */
+     private fun sendCraftRequest(): Boolean {
++        // Already ordered, the dialogue is about to close.
++        if (craftCloseAfterMs > 0) return false
+         val itemId = craftDialogueItemId ?: return false
+         val count = craftDialogueField?.number ?: return false
+         craftDialogueField?.settle()
+@@ -427,9 +481,9 @@ class InventoryTerminalScreen(
+         addRenderableWidget(searchBox)
+ 
+         // Craft dialogue count field (hidden until dialogue opens)
+-        val dialogDw = 160
++        val dialogDw = CRAFT_DIALOGUE_W
+         val dialogDx = leftPos + (imageWidth - dialogDw) / 2
+-        val dialogDy = topPos + (imageHeight - 70) / 2
++        val dialogDy = topPos + (imageHeight - CRAFT_DIALOGUE_H) / 2
+         // Keep the count across a re-init: JEI returns to this screen after a transfer, which
+         // runs init again after the JEI handler has already opened and prefilled the dialogue.
+         val previousCount = craftDialogueField?.value?.takeIf { craftDialogueItemId != null } ?: "1"
+@@ -1208,13 +1262,10 @@ class InventoryTerminalScreen(
+ 
+         // Craft dialogue overlay
+         if (craftDialogueItemId != null) {
+-            val dw = 160
++            val dw = CRAFT_DIALOGUE_W
+             // If an error is present, word-wrap it and expand the dialog height to fit
+-            val errorWrapLines: List<net.minecraft.util.FormattedCharSequence> = craftError?.let {
+-                font.split(Component.literal(it), dw - 12)
+-            } ?: emptyList()
+-            val errorHeight = if (errorWrapLines.isNotEmpty()) errorWrapLines.size * (font.lineHeight + 1) + 6 else 0
+-            val dh = 70 + errorHeight
++            val errorWrapLines = craftErrorLines()
++            val dh = craftDialogueHeight(errorWrapLines.size)
+             val dx = leftPos + (imageWidth - dw) / 2
+             val dy = topPos + (imageHeight - dh) / 2
+ 
+@@ -1234,7 +1285,7 @@ class InventoryTerminalScreen(
+                 graphics.renderItem(stack, dx + 6, dy + 6)
+             }
+             val dialogueName = if (resource != null) "$craftDialogueItemName (${resource.type.unit})" else craftDialogueItemName
+-            graphics.drawString(font, dialogueName, dx + 26, dy + 10, 0xFFFFFFFF.toInt())
++            graphics.drawString(font, font.plainSubstrByWidth(dialogueName, dw - 32), dx + 26, dy + 10, 0xFFFFFFFF.toInt())
+ 
+             // Keep the count field aligned with the (dynamic) dialog, when an error expands
+             // the dialog height, `dy` shifts up to stay centered, so the field must follow.
+@@ -1257,9 +1308,11 @@ class InventoryTerminalScreen(
+             graphics.drawString(font, "-", minusBtnX + (stepBtnW - font.width("-")) / 2, stepperY + 3, if (minusHover) 0xFFFFFFFF.toInt() else 0xFFAAAAAA.toInt())
+             graphics.drawString(font, "+", plusBtnX + (stepBtnW - font.width("+")) / 2, stepperY + 3, if (plusHover) 0xFFFFFFFF.toInt() else 0xFFAAAAAA.toInt())
+ 
+-            // Error text between the stepper and the action buttons
++            for (countButton in craftCountButtons) countButton.draw(graphics, dx, dy, mouseX, mouseY)
++
++            // Error text between the count and the action buttons
+             if (errorWrapLines.isNotEmpty()) {
+-                val errorTop = dy + 46
++                val errorTop = dy + 82
+                 for ((i, line) in errorWrapLines.withIndex()) {
+                     graphics.drawString(font, line, dx + 6, errorTop + i * (font.lineHeight + 1), 0xFFFF6666.toInt(), false)
+                 }
+@@ -1276,7 +1329,7 @@ class InventoryTerminalScreen(
+             val cancelSlice = if (cancelHover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON
+             craftSlice.draw(graphics, craftBtnX, btnY, btnW, 14)
+             cancelSlice.draw(graphics, cancelBtnX, btnY, btnW, 14)
+-            val craftColor = if (craftHover) 0xFF88FF88.toInt() else 0xFF55CC55.toInt()
++            val craftColor = if (craftDialogueField?.number == null) 0xFF777777.toInt() else if (craftHover) 0xFF88FF88.toInt() else 0xFF55CC55.toInt()
+             val cancelColor = if (cancelHover) 0xFFFFFFFF.toInt() else 0xFFAAAAAA.toInt()
+             graphics.drawString(font, "Craft", craftBtnX + (btnW - font.width("Craft")) / 2, btnY + 3, craftColor)
+             graphics.drawString(font, "Cancel", cancelBtnX + (btnW - font.width("Cancel")) / 2, btnY + 3, cancelColor)
+@@ -1316,8 +1369,8 @@ class InventoryTerminalScreen(
+ 
+         // Craft dialogue buttons
+         if (craftDialogueItemId != null) {
+-            val dw = 160
+-            val dh = 70
++            val dw = CRAFT_DIALOGUE_W
++            val dh = craftDialogueHeight(craftErrorLines().size)
+             val dx = leftPos + (imageWidth - dw) / 2
+             val dy = topPos + (imageHeight - dh) / 2
+             val craftBtnX = dx + 6
+@@ -1340,6 +1393,11 @@ class InventoryTerminalScreen(
+                 return true
+             }
+ 
++            craftCountButtons.firstOrNull { it.contains(dx, dy, mx, my) }?.let {
++                it.press()
++                return true
++            }
++
+             if (mx >= craftBtnX && mx < craftBtnX + btnW && my >= btnY && my < btnY + 14) {
+                 // Craft button. Clear prior error, send request, and schedule an auto-close:
+                 // if no error arrives within the window, the dialog closes optimistically.

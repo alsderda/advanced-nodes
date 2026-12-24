@@ -40,6 +40,8 @@ The number after each line is the patch that makes the change.
   one only if there is no other. ([0073](../nodeworks-patches/patches/0073-Hand-out-the-item-that-was-crafted.patch))
 - Terminals search and sort by item names in your own language. ([0085](../nodeworks-patches/patches/0085-Search-and-sort-a-terminal-by-the-names-the-player-sees.patch))
 - You can order up to a million items at once from a terminal. ([0086](../nodeworks-patches/patches/0086-Order-up-to-a-million-at-once-from-a-terminal.patch))
+- The window for ordering a craft has buttons that set the amount to 1, 16, 64 or 1000, or multiply it by 2, 5,
+  10 or 100. ([0092](../nodeworks-patches/patches/0092-Set-or-multiply-the-count-of-an-order-with-a-button.patch))
 - While you hold Shift, items in a terminal stay in their place. ([0088](../nodeworks-patches/patches/0088-Keep-items-in-their-place-in-a-terminal-while-Shift-is-held.patch))
 
 ## Autocrafting
@@ -113,6 +115,8 @@ The number after each line is the patch that makes the change.
 - The same goes for the card in a Card Programmer and the Link Crystal in a Portable Inventory Terminal. ([0077](../nodeworks-patches/patches/0077-Don-t-copy-a-card-or-crystal-into-another-programmer-or-terminal.patch))
 - A filter you typed in a Breaker, Placer or User is kept when you click another button right after. ([0079](../nodeworks-patches/patches/0079-Keep-every-setting-a-click-in-a-device-s-screen-sends.patch))
 - Scrolling an amount up from 1 with Shift or Ctrl goes to 10 or 64. ([0044](../nodeworks-patches/patches/0044-Scroll-a-count-from-1-to-a-round-number.patch))
+- Fields for a whole number take calculations such as `13*7`, and `k`, `m`, `b` and `t` for thousand, million,
+  billion and trillion. The result shows while you type. ([0091](../nodeworks-patches/patches/0091-Work-out-calculations-typed-into-a-number-field.patch))
 - Enter on the numpad works wherever Enter does. ([0087](../nodeworks-patches/patches/0087-Let-the-numpad-s-Enter-confirm-wherever-Enter-does.patch))
 
 ## Scripts

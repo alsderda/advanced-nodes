@@ -1,8 +1,8 @@
 diff --git a/guidebook/items-blocks/inventory_terminal.md b/guidebook/items-blocks/inventory_terminal.md
-index 4b5c67960c40c333dc36cc8d4da734eb700484fc..c0accac8573e1f7b33aa173feefc03e56db375c3 100644
+index 4b5c67960c40c333dc36cc8d4da734eb700484fc..d3ffc0ce56df6cbb6b02f7bc31626b91f2a19bcb 100644
 --- a/guidebook/items-blocks/inventory_terminal.md
 +++ b/guidebook/items-blocks/inventory_terminal.md
-@@ -27,6 +27,11 @@ The Inventory Terminal is a viewport into a [network's storage](../nodeworks-mec
+@@ -27,6 +27,14 @@ The Inventory Terminal is a viewport into a [network's storage](../nodeworks-mec
  - Right-clicking a carried stack into the grid inserts one item
  - Hold `Alt` to show auto-craftable items in the network
  
@@ -10,6 +10,9 @@ index 4b5c67960c40c333dc36cc8d4da734eb700484fc..c0accac8573e1f7b33aa173feefc03e5
 +> Left-click to store the bucket as an item.
 +>
 +> Hold `Shift` to keep items in their place while you move things in and out.
++>
++> When you order a craft, buttons set the amount to 1, 16, 64 or 1000, or multiply it by 2, 5, 10 or 100.
++> You can also [type a calculation](../advanced_nodes/index.md#calculations).
 +
  The left side has buttons for:
  

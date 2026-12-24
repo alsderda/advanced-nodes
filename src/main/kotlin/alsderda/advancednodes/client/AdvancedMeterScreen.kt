@@ -105,7 +105,6 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
             settings = settings.copy(threshold = it)
         }
         val max = MeterSettings.maxThreshold(settings.isFluid)
-        amount.setMaxLength(max.toString().length)
         amount.setValueBounds(0, max)
         add(amount) { trLines(if (settings.isFluid) "meter.amount.fluid.tip" else "meter.amount.tip") }
         add(ChoiceButton(leftPos + MINUS_X, topPos + ROW_Y + 1, STEP, STEP, "-") { step(false) })

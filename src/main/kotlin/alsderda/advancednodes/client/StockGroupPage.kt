@@ -35,6 +35,9 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
     private var known: Set<CraftTarget> = emptySet()
     private var mouseOnList = false
     private var deleteAsked = false
+    /** Kept while the page is laid out anew, which can be before the server knows of an edit. */
+    private val stock = SyncedNumber()
+    private val batch = SyncedNumber()
     private var enabledButton: ChoiceButton? = null
     private var addButton: ChoiceButton? = null
 
@@ -51,6 +54,10 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
     }
 
     override fun tick() {
+        group?.group?.let {
+            stock.tick(it.stock)
+            batch.tick(it.batch)
+        }
         if (!mouseOnList) arrange()
     }
 
@@ -74,8 +81,6 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
         val group = group?.group ?: return
         val (x, y) = panel.x to panel.y
         var name = group.name
-        var stock = group.stock
-        var batch = group.batch
         panel.add(ChoiceButton(x, y, 34, 16, tr("stock.back")) { panel.open(null) }) { trLines("stock.back.tip") }
         panel.add(EditBox(panel.font, x + 37, y + 1, W - 37 - 31, 14, text("stock.name")).also {
             it.setMaxLength(StockRules.MAX_NAME)
@@ -87,10 +92,10 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
         enabledButton = panel.add(ChoiceButton(x + W - 28, y, 28, 16, enabledText(), enabled) { panel.send(StockAction.TOGGLE, id) }) {
             trLines(if (enabled) "stock.on.tip" else "stock.off.tip")
         }
-        panel.add(ScrollableCountField(panel.font, x + 28, panel.gridY + 1, 50, 14, stock) { if (it != stock) { stock = it; panel.send(StockAction.STOCK, id, number = it) } }.also {
+        panel.add(ScrollableCountField(panel.font, x + 28, panel.gridY + 1, 50, 14, stock.value ?: group.stock) { if (stock.edit(it)) panel.send(StockAction.STOCK, id, number = it) }.also {
             it.setValueBounds(1, StockRules.MAX_STOCK)
         }) { trLines("stock.keep.tip") }
-        panel.add(ScrollableCountField(panel.font, x + W - 50, panel.gridY + 1, 50, 14, batch) { if (it != batch) { batch = it; panel.send(StockAction.BATCH, id, number = it) } }.also {
+        panel.add(ScrollableCountField(panel.font, x + W - 50, panel.gridY + 1, 50, 14, batch.value ?: group.batch) { if (batch.edit(it)) panel.send(StockAction.BATCH, id, number = it) }.also {
             it.setValueBounds(1, StockRules.MAX_BATCH)
         }) { trLines("stock.batch.tip") }
         listButton(0, if (byStatus) Icons.CHECKMARK else Icons.SORT_ALPHA, { byStatus = !byStatus }) {
