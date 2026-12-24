@@ -17,7 +17,8 @@ item_ids:
 A <ItemLink id="processing_storage" /> that can read
 [recipe tags](./advanced_processing_set.md#recipe-tags). Put your tagged Sets in here so an
 [Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md) can find them. Normal
-Processing Sets work in it too.
+Processing Sets work in it too. You can tell it from a normal one by the light at the bottom of its
+front, which is always blue instead of the network's color.
 
 You can connect it to normal Processing Storage, but tags only work for the Sets inside the Advanced
 one.
