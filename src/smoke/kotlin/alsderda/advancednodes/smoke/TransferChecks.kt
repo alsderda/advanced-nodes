@@ -27,6 +27,7 @@ import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.NodeSideScreenHandler
+import damien.nodeworks.script.ServerPolicy
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -189,9 +190,13 @@ internal object TransferChecks {
         wholeChests(net)
     }
 
-    /** Tries [attempt] a few times: until Java has compiled the code, a run on a slow machine can hit
-     *  the time limit for Transfer Cards and stop early. */
-    fun inOneRun(attempt: () -> Boolean): Boolean = (1..20).any { attempt() }
+    /** Runs [attempt] with the most move time the config allows, or a slow machine stops a run
+     *  before it reaches the amount a run may move. */
+    fun inOneRun(attempt: () -> Boolean): Boolean {
+        val before = ServerPolicy.current
+        ServerPolicy.update(before.copy(maxItemMoveMsPerTickPerNetwork = 50))
+        return try { attempt() } finally { ServerPolicy.update(before) }
+    }
 
     /** A barrel full of items moves in one run, with both cards and in both directions. */
     private fun wholeChests(net: LiveNetwork) {
