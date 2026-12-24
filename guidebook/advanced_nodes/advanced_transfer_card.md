@@ -95,7 +95,7 @@ Above the list, from left to right:
 - **Ticks**: how often the card runs. When there is nothing to do, it checks less often, up to four
   times slower.
 
-A run moves up to 8,192 items, or 128 stacks. Fluids have no limit.
+A run moves up to 8,192 items (128 stacks) and 8,192 buckets of fluid.
 
 The card ignores Storage Cards on the block it is connected to.
 

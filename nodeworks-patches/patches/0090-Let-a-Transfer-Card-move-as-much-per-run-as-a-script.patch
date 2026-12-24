@@ -5,9 +5,9 @@ Subject: [PATCH] Let a Transfer Card move as much per run as a script
 
 A run stopped at nine stacks and nine buckets, and a round robin of fluids at one bucket per
 Storage Card. A card now moves as many items per run as an importer, by the same config value and
-apart from what scripts may move per tick, so a busy card leaves them their share. Fluids have no
-limit, as for a script, since moving any amount costs the same. A round robin splits a fluid
-evenly over the Storage Cards with room, in shares of a bucket or more.
+apart from what scripts may move per tick, so a busy card leaves them their share. Fluids go up
+to 8,192 buckets, since moving any amount costs the same. A round robin splits a fluid evenly over
+the Storage Cards with room, in shares of a bucket or more.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 index c1cbd6e07b5ec2c95b34ceec0ab44ae71ad19040..f9539c95f03db5c89ec7df0e99c0ba70b38f07da 100644
@@ -128,10 +128,10 @@ index c1cbd6e07b5ec2c95b34ceec0ab44ae71ad19040..f9539c95f03db5c89ec7df0e99c0ba70
          }
          return damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN - remaining
 diff --git a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
-index f6c96bc62940f1eedeea6c21285f013e16176555..f9dd739ddac8a94de5b7e12f76369b0ad1591ec5 100644
+index f6c96bc62940f1eedeea6c21285f013e16176555..4a957abde76ddc69ba54ffd5862dd941ec5a30ec 100644
 --- a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
-@@ -96,17 +96,15 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
+@@ -96,17 +96,16 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
          const val MIN_TICK_INTERVAL = 1
          const val MAX_TICK_INTERVAL = 600
  
@@ -153,8 +153,9 @@ index f6c96bc62940f1eedeea6c21285f013e16176555..f9dd739ddac8a94de5b7e12f76369b0a
 +        fun maxItemsPerRun(): Long = damien.nodeworks.script.NetworkBudget.presetRunCap()
 +
 +        /** Fluids move alongside items when the faced block has a tank. A move costs
-+         *  the same for any amount, so there is no limit, as for a script's `tryInsert`. */
-+        const val MAX_FLUID_PER_RUN = Long.MAX_VALUE
++         *  the same for any amount. The limit of 8,192 buckets keeps what a tank is offered
++         *  far below 2^31 mB, where one that adds in 32 bits would overflow. */
++        const val MAX_FLUID_PER_RUN = 8_192L * 1000L
  
          /** Round robin spreads each stack over at most this many Storage Cards per run,
           *  starting at the rotation index, and the window moves on next run. Small setups

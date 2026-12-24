@@ -42,8 +42,8 @@ internal object TestTanks {
 
     fun at(pos: BlockPos) = tanks.getOrPut(pos.immutable()) { FluidStacksResourceHandler(2, CAPACITY) }
 
-    fun place(level: ServerLevel, pos: BlockPos, block: Block = Blocks.SPONGE): FluidStacksResourceHandler {
-        tanks.remove(pos)
+    fun place(level: ServerLevel, pos: BlockPos, block: Block = Blocks.SPONGE, capacity: Int = CAPACITY): FluidStacksResourceHandler {
+        tanks[pos.immutable()] = FluidStacksResourceHandler(2, capacity)
         SmokeScenarios.place(level, pos, block.defaultBlockState())
         return at(pos)
     }
@@ -73,7 +73,10 @@ internal object FluidChecks {
         rules(level)
         val net = LiveNetwork(server, level, origin)
         net.build(cpu = false)
-        with(TestTanks) { moves(net) }
+        with(TestTanks) {
+            moves(net)
+            hugeTanks(net)
+        }
         net.clear()
     }
 
@@ -147,6 +150,52 @@ internal object FluidChecks {
         check("what was just taken out can always go back", insert("minecraft:water", giveBack = true) == 1000L && stored.count(WATER) + other.count(WATER) == 1000, ::state)
         start(ItemStack(ModItems.STORAGE_CARD), ItemStack(ModItems.STORAGE_CARD))
         tank.empty()
+    }
+
+    /** Tanks as large as they can be, which hold more than fits in 32 bits together. */
+    private fun TestTanks.hugeTanks(net: LiveNetwork) {
+        val level = net.level
+        val second = net.origin.east().below()
+        val stored = place(level, net.storagePos, capacity = Int.MAX_VALUE)
+        val other = place(level, second, capacity = Int.MAX_VALUE)
+        val tank = place(level, net.targetPos, capacity = Int.MAX_VALUE)
+        val firstNode = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        firstNode.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        net.run(25)
+        fun FluidStacksResourceHandler.total() = (0 until size()).sumOf { getAmountAsLong(it) }
+        fun advanced(mode: TransferMode, roundRobin: Boolean = false) =
+            TransferChecks.card(TransferSettings(mode, interval = 1, roundRobin = roundRobin, entries = listOf(rule("\$fluid:minecraft:water")), types = ALL))
+        fun plain(mode: TransferCard.Companion.Mode, roundRobin: Boolean = false) = ItemStack(ModItems.TRANSFER_CARD).also {
+            TransferCard.setMode(it, mode)
+            TransferCard.setRoundRobin(it, roundRobin)
+            TransferCard.setFilterRules(it, listOf("\$fluid:minecraft:water"))
+            TransferCard.setTickInterval(it, 1)
+        }
+        val full = 2L * Int.MAX_VALUE
+        for ((name, card, out) in listOf(
+            Triple("insert", advanced(TransferMode.INSERT), true),
+            Triple("extract", advanced(TransferMode.EXTRACT), false),
+            Triple("round-robin", advanced(TransferMode.EXTRACT, roundRobin = true), false),
+            Triple("a plain card's export", plain(TransferCard.Companion.Mode.EXPORT), true),
+            Triple("a plain card's import", plain(TransferCard.Companion.Mode.IMPORT), false),
+            Triple("a plain card's round-robin", plain(TransferCard.Companion.Mode.IMPORT, roundRobin = true), false),
+        )) {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            listOf(stored, other, tank).forEach { it.empty() }
+            val from = if (out) stored else tank
+            repeat(2) { from.put(it, WATER, Int.MAX_VALUE) }
+            // Already partly full, so what is offered comes on top.
+            if (!out) stored.put(0, WATER, 2_000_000_000)
+            val before = stored.total() + other.total() + tank.total()
+            net.node.setStack(Direction.UP, 0, card)
+            net.runUntil(40) { from.total() < full }
+            check("$name takes 8,192 buckets a run from a huge tank and loses none", full - from.total() == 8_192_000L && stored.total() + other.total() + tank.total() == before) {
+                "${full - from.total()} taken, ${stored.total() + other.total() + tank.total() - before} off"
+            }
+        }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        level.removeBlock(second, false)
     }
 
     private fun TestTanks.moves(net: LiveNetwork) {
