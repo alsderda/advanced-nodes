@@ -14,22 +14,32 @@ import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.ProcessingSet
+import damien.nodeworks.card.TransferCard
+import damien.nodeworks.item.CardProgrammerItem
+import damien.nodeworks.item.PortableInventoryTerminalItem
+import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
-import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.CardProgrammerMenu
+import damien.nodeworks.screen.CraftQueueManager
 import damien.nodeworks.screen.InventoryTerminalMenu
+import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.CraftingRecipeCache
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.RecipeIngredient
+import java.lang.ref.WeakReference
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.inventory.ContainerInput
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -40,7 +50,6 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.neoforged.neoforge.common.util.FakePlayerFactory
-import java.lang.ref.WeakReference
 
 /** What the Nodeworks patches change and only a running game can show. */
 internal object NodeworksChecks {
@@ -54,6 +63,8 @@ internal object NodeworksChecks {
         level.removeBlock(net.freePos, false)
         hugeNumber(net)
         fullInventory(net)
+        swappedInHand(net)
+        whiteChannel()
         net.placeCpu()
         NodeConnectionHelper.propagateNetworkId(level, origin)
         net.run(5)
@@ -93,9 +104,64 @@ internal object NodeworksChecks {
             "${player.inventory.countItem(LOG)} and ${menu.slots[grid].item}"
         }
         menu.slots[grid].set(ItemStack.EMPTY)
+
+        player.inventory.clearContent()
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.STONE_SWORD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("mine")) })
+        net.storage.setItem(1, ItemStack(Items.STONE_SWORD))
+        net.recount()
+        val networkId = NetworkDiscovery.discoverNetwork(level, net.origin).networkId
+        val crafted = CraftQueueManager.addEntry(player.uuid, networkId, "minecraft:stone_sword", "Stone Sword", 1)
+        CraftQueueManager.finishEntry(player.uuid, crafted, true)
+        menu.handleQueueExtract(player, crafted.id, 0)
+        check("a finished craft hands over the plain item it made", menu.carried.item == Items.STONE_SWORD && !menu.carried.has(DataComponents.CUSTOM_NAME)) { menu.carried }
+        menu.carried = ItemStack.EMPTY
+        net.storage.clearContent()
+
         menu.removed(player)
         player.inventory.clearContent()
         level.removeBlock(net.freePos, false)
+    }
+
+    /** A hotbar key puts another one of the same item into the hand while its screen is open. */
+    private fun swappedInHand(net: LiveNetwork) {
+        val player = FakePlayerFactory.getMinecraft(net.level)
+        val inventory = player.inventory
+        inventory.clearContent()
+        inventory.selectedSlot = 0
+        val cards = listOf(Items.AIR, ModItems.IO_CARD).map { card ->
+            ItemStack(ModItems.CARD_PROGRAMMER).also { CardProgrammerItem.setTemplate(it, ItemStack(card)) }
+        }
+        inventory.setItem(0, cards[1])
+        inventory.setItem(9, cards[0])
+        val programmer = CardProgrammerMenu(95, inventory, InteractionHand.MAIN_HAND)
+        programmer.clicked(programmer.slots.indexOfFirst { it.container === inventory && it.containerSlot == 9 }, 0, ContainerInput.SWAP, player)
+        programmer.removed(player)
+        val templates = listOf(0, 9).map { CardProgrammerItem.getTemplate(inventory.getItem(it)).item }
+        check("a template card stays in its own Card Programmer", templates == listOf(Items.AIR, ModItems.IO_CARD)) { templates }
+
+        inventory.clearContent()
+        inventory.setItem(0, ItemStack(ModItems.PORTABLE_INVENTORY_TERMINAL).also {
+            PortableInventoryTerminalItem.setInstalledCrystal(it, ItemStack(ModItems.LINK_CRYSTAL))
+        })
+        val terminal = InventoryTerminalMenu.createServer(96, inventory, net.level, null, null, true) { inventory.getItem(0) }
+        terminal.slots[InventoryTerminalMenu.CRAFT_INPUT_START].set(ItemStack(ModItems.PORTABLE_INVENTORY_TERMINAL))
+        terminal.clicked(InventoryTerminalMenu.CRAFT_INPUT_START, 0, ContainerInput.SWAP, player)
+        terminal.clicked(InventoryTerminalMenu.CRYSTAL_SLOT, 0, ContainerInput.PICKUP, player)
+        val crystals = listOf(terminal.carried, PortableInventoryTerminalItem.getInstalledCrystal(terminal.slots[InventoryTerminalMenu.CRAFT_INPUT_START].item))
+        check("a Link Crystal stays in its own terminal", crystals.count { it.item == ModItems.LINK_CRYSTAL } == 1) { crystals }
+        terminal.slots[InventoryTerminalMenu.CRAFT_INPUT_START].set(ItemStack.EMPTY)
+        terminal.carried = ItemStack.EMPTY
+        terminal.removed(player)
+        inventory.clearContent()
+    }
+
+    private fun whiteChannel() {
+        val card = ItemStack(ModItems.TRANSFER_CARD)
+        TransferCard.setChannelFilter(card, ChannelFilter.Color(DyeColor.WHITE))
+        check("a Transfer Card can use the white channel", TransferCard.getChannelFilter(card) == ChannelFilter.Color(DyeColor.WHITE)) { TransferCard.getChannelFilter(card).toNbtInt() }
+        TransferCard.setChannelFilter(card, ChannelFilter.All)
+        check("and any channel again", TransferCard.getChannelFilter(card) == ChannelFilter.All)
     }
 
     private fun craftRequester(net: LiveNetwork) {

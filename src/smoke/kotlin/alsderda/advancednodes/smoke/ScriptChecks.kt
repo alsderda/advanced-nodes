@@ -7,14 +7,21 @@ import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.TerminalBlockEntity
+import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
+import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.StorageCard
 import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.TerminalOpenData
+import damien.nodeworks.script.BufferKey
 import damien.nodeworks.script.BufferSource
 import damien.nodeworks.script.CardHandle
+import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.ItemsHandle
+import damien.nodeworks.script.ProcessingJob
+import damien.nodeworks.script.ResumeScheduler
 import damien.nodeworks.script.ScriptEngine
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
@@ -25,11 +32,13 @@ import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.alchemy.PotionContents
 import net.minecraft.world.item.alchemy.Potions
 import net.minecraft.world.item.component.Fireworks
+import net.minecraft.world.item.component.ItemContainerContents
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluids
 
@@ -46,6 +55,10 @@ internal object ScriptChecks {
         refusedInsert(net)
         roomForInsert(net)
         craftedIntoCard(net)
+        craftedOntoItsStack(net)
+        withinStorage(net)
+        roomBehindTwoCards(net)
+        shapeless(net)
         longTimeout(net)
         net.clear()
     }
@@ -175,6 +188,104 @@ internal object ScriptChecks {
         cpu.clearBuffer()
         SmokeScenarios.place(level, net.storagePos, Blocks.BARREL.defaultBlockState())
         store(net, ItemStack(ModItems.STORAGE_CARD))
+    }
+
+    /** In a storage where only the stack of the same item with the same data has room left. */
+    private fun craftedOntoItsStack(net: LiveNetwork) {
+        val cpu = net.level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
+        fun rockets(count: Int) = ItemStack(Items.FIREWORK_ROCKET, count).also { it.set(DataComponents.FIREWORKS, Fireworks(2, emptyList())) }
+        net.storage.clearContent()
+        net.storage.setItem(0, rockets(10))
+        for (i in 1 until net.storage.containerSize) net.storage.setItem(i, ItemStack(Items.STONE, 64))
+        cpu.clearBuffer()
+        cpu.addToBuffer(rockets(1), 5)
+        val card = NetworkDiscovery.discoverNetwork(net.level, net.origin).storageCards.single()
+        val items = ItemsHandle("minecraft:firework_rocket", "Rocket", 5, 64, true, "minecraft:firework_rocket", { null }, net.level, BufferSource(cpu, BufferKey.of(rockets(1)), 5))
+        val out = CardHandle.create(card, net.level).method("insert", ItemsHandle.toLuaTable(items)).tojstring()
+        check("a craft's items with data go onto their own stack in a full storage", net.storage.getItem(0).count == 15 && cpu.bufferUsed == 0L) { "$out, ${net.storage.getItem(0)}, ${cpu.bufferUsed} left" }
+        cpu.clearBuffer()
+        net.storage.clearContent()
+    }
+
+    /** Stockers and importers between parts of network storage, the target being the first to take from. */
+    private fun withinStorage(net: LiveNetwork) {
+        val box = net.node.getStack(Direction.UP, 0).copy()
+        net.node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD).also {
+            it.set(DataComponents.CUSTOM_NAME, Component.literal("fuel"))
+            StorageCard.setPriority(it, 5)
+            CardChannel.set(it, DyeColor.RED)
+        })
+        fun run(text: String, stored: Int, target: Int, done: () -> Boolean) {
+            net.storage.clearContent()
+            net.target.clearContent()
+            if (stored > 0) net.storage.setItem(0, ItemStack(Items.COBBLESTONE, stored))
+            if (target > 0) net.target.setItem(0, ItemStack(Items.COBBLESTONE, target))
+            net.recount()
+            val out = ArrayList<String>()
+            val engine = ScriptEngine(net.level, net.nodePos, net.nodePos) { message, _ -> out += message }
+            engine.start(mapOf("main" to text))
+            repeat(60) { engine.tick(PlatformServices.modState.tickCount); net.run(1) }
+            engine.stop()
+            check(text, done()) { "${net.storage.count(Items.COBBLESTONE)} in storage, ${net.target.count(Items.COBBLESTONE)} in the target, printed $out" }
+        }
+        for (to in listOf("'fuel'", "network:channel('red')")) {
+            run("stocker:from(network):to($to):keep(40):every(5):start()", 64, 30) { net.target.count(Items.COBBLESTONE) == 40 && net.storage.count(Items.COBBLESTONE) == 54 }
+        }
+        run("importer:from(network:channel('red')):to(network):every(5):start()", 0, 50) { net.target.isEmpty && net.storage.count(Items.COBBLESTONE) == 50 }
+        run("importer:from(network):to(network:channel('red')):every(5):start()", 20, 50) { net.storage.isEmpty && net.target.count(Items.COBBLESTONE) == 70 }
+        net.node.setStack(Direction.UP, 0, box)
+        net.target.clearContent()
+        net.run(2)
+    }
+
+    /** Two cards on one block, the first of which keeps the item out. */
+    private fun roomBehindTwoCards(net: LiveNetwork) {
+        val node = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        node.setStack(Direction.UP, 0, FluidChecks.storageCard("minecraft:dirt").also { StorageCard.setPriority(it, 5) })
+        node.setStack(Direction.UP, 1, ItemStack(ModItems.STORAGE_CARD))
+        val cpu = net.level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
+        val api = ProcessingStorageBlockEntity.ProcessingApiInfo("smoke", emptyList(), emptyList(), 0)
+        val job = ProcessingJob(api, cpu, net.level, ResumeScheduler.scheduler, CraftingHelper.PendingHandlerJob())
+        // Internal to Nodeworks, so its name is mangled.
+        val room = ProcessingJob::class.java.declaredMethods.single { it.name.startsWith("roomInStorage") && it.parameterTypes[0] == ItemStack::class.java }
+            .invoke(job, ItemStack(Items.COBBLESTONE), 32L)
+        check("a block has room for an item one of its two cards takes", room == 32L) { room }
+        node.setStack(Direction.UP, 1, ItemStack.EMPTY)
+        store(net, ItemStack(ModItems.STORAGE_CARD))
+    }
+
+    /** `network:shapeless` with items that hold something, leave something over or find no room. */
+    private fun shapeless(net: LiveNetwork) {
+        val full = ItemStack(Items.SHULKER_BOX).also {
+            it.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(listOf(ItemStack(Items.DIAMOND, 7))))
+        }
+        fun run(what: String, stored: List<ItemStack>, args: String, done: () -> Boolean) {
+            net.storage.clearContent()
+            stored.forEachIndexed { slot, stack -> net.storage.setItem(slot, stack.copy()) }
+            net.recount()
+            val out = ArrayList<String>()
+            val engine = ScriptEngine(net.level, net.nodePos, net.nodePos) { message, _ -> out += message }
+            engine.start(mapOf("main" to "print(network:shapeless($args))"))
+            engine.stop()
+            val left = (0 until net.storage.containerSize).map(net.storage::getItem).filter { !it.isEmpty && it.item != Items.BEDROCK }
+            check("network:shapeless $what", done()) { "$left in storage, printed $out" }
+        }
+        val dye = "'minecraft:shulker_box', 1, 'minecraft:red_dye', 1"
+        run("keeps what is in a shulker box it dyes", listOf(full, ItemStack(Items.RED_DYE)), dye) {
+            val box = (0 until net.storage.containerSize).map(net.storage::getItem).singleOrNull { !it.isEmpty }
+            box?.item == Items.RED_SHULKER_BOX && box.get(DataComponents.CONTAINER) == full.get(DataComponents.CONTAINER)
+        }
+        run("takes the empty shulker box first", listOf(full, ItemStack(Items.RED_DYE), ItemStack(Items.SHULKER_BOX)), dye) {
+            net.storage.getItem(0).get(DataComponents.CONTAINER) == full.get(DataComponents.CONTAINER) && net.storage.count(Items.RED_SHULKER_BOX) == 1
+        }
+        run("keeps the bottles", listOf(ItemStack(Items.HONEY_BOTTLE, 4)), "'minecraft:honey_bottle', 4") {
+            net.storage.count(Items.HONEY_BLOCK) == 1 && net.storage.count(Items.GLASS_BOTTLE) == 4
+        }
+        val bedrock = List(net.storage.containerSize - 1) { ItemStack(Items.BEDROCK, 64) }
+        run("puts the ingredients back when there is no room", listOf(ItemStack(Items.OAK_LOG, 2)) + bedrock, "'minecraft:oak_log', 1") {
+            net.storage.count(Items.OAK_LOG) == 2 && net.storage.count(Items.OAK_PLANKS) == 0
+        }
+        net.storage.clearContent()
     }
 
     private fun longTimeout(net: LiveNetwork) {

@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:42:25 +0100
+Subject: [PATCH] Remove a Grapple Beam hook whose player is gone
+
+A player who logged out or changed dimension while hanging on the beam left the hook behind,
+stuck in the air until its chunk unloaded.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/entity/GrappleBeamHookEntity.kt b/common/src/main/kotlin/damien/nodeworks/entity/GrappleBeamHookEntity.kt
+index 214fa681526bdfc9e455cc51d84ebcffe97a9feb..ae91b29d7ca842b21790765af991676451bfed70 100644
+--- a/common/src/main/kotlin/damien/nodeworks/entity/GrappleBeamHookEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/entity/GrappleBeamHookEntity.kt
+@@ -93,6 +93,11 @@ class GrappleBeamHookEntity : Projectile, ItemSupplier {
+ 
+         if (attached) {
+             deltaMovement = Vec3.ZERO
++            // Its player logged out or is in another dimension, where nothing else finds it.
++            if (!level().isClientSide && (getOwner() as? Player)?.let { damien.nodeworks.item.GrappleBeamSessions.current(it) } !== this) {
++                discard()
++                return
++            }
+             // Follow the attached entity so the anchor and beam endpoint
+             // track it. Discard if the entity vanished.
+             val followId = attachedEntityId

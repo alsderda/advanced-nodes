@@ -1,0 +1,294 @@
+package alsderda.advancednodes.smoke
+
+import alsderda.advancednodes.node.AdvancedNodeBlockEntity
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
+import alsderda.advancednodes.smoke.SmokeScenarios.check
+import alsderda.advancednodes.upgrade.BlockUpgrade
+import com.mojang.authlib.GameProfile
+import damien.nodeworks.Nodeworks
+import damien.nodeworks.block.BreakerBlock
+import damien.nodeworks.block.PlacerBlock
+import damien.nodeworks.block.UserBlock
+import damien.nodeworks.block.entity.BreakerBlockEntity
+import damien.nodeworks.block.entity.NetworkControllerBlockEntity
+import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.block.entity.PlacerBlockEntity
+import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
+import damien.nodeworks.block.entity.TerminalBlockEntity
+import damien.nodeworks.block.entity.UserBlockEntity
+import damien.nodeworks.block.entity.VariableBlockEntity
+import damien.nodeworks.entity.GrappleBeamHookEntity
+import damien.nodeworks.item.GrappleBeamSessions
+import damien.nodeworks.network.Connectable
+import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NetworkIds
+import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.RecipeIngredient
+import damien.nodeworks.script.ScriptEngine
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponents
+import net.minecraft.network.chat.Component
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.Container
+import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.item.DyeColor
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.minecraft.world.item.alchemy.PotionContents
+import net.minecraft.world.item.alchemy.Potions
+import net.minecraft.world.item.component.ItemContainerContents
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
+import net.neoforged.neoforge.common.util.FakePlayerFactory
+import java.util.UUID
+
+/** Placers and Users, which take one item out of storage and act on the world with it. */
+internal object DeviceChecks {
+    fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        val net = LiveNetwork(server, level, origin)
+        net.build(cpu = false)
+        shulkerBox(net)
+        sharedHand(net)
+        breakerDrops(net)
+        reloadedHandler(net)
+        blownUp(net)
+        settings()
+        grapple(net)
+        net.clear()
+    }
+
+    private fun shulkerBox(net: LiveNetwork) {
+        val level = net.level
+        SmokeScenarios.place(level, net.freePos, ModBlocks.PLACER.defaultBlockState().setValue(PlacerBlock.FACING, Direction.WEST))
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val placer = level.getBlockEntity(net.freePos) as PlacerBlockEntity
+        val full = ItemStack(Items.SHULKER_BOX).also {
+            it.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(listOf(ItemStack(Items.DIAMOND, 7))))
+        }
+        fun placed(how: String, place: () -> Unit) {
+            level.setBlock(placer.targetPos, Blocks.AIR.defaultBlockState(), 3)
+            net.storage.clearContent()
+            net.storage.setItem(0, full.copy())
+            place()
+            val box = level.getBlockEntity(placer.targetPos) as? Container
+            check("a Placer places a shulker box with what is in it $how", box?.count(Items.DIAMOND) == 7 && net.storage.isEmpty) {
+                "${level.getBlockState(placer.targetPos)} with ${box?.count(Items.DIAMOND)} diamonds, ${net.storage.getItem(0)} in storage"
+            }
+        }
+        placed("on its own") {
+            placer.redstoneMode = PlacerBlockEntity.REDSTONE_LOW
+            net.runUntil(60) { !level.getBlockState(placer.targetPos).isAir }
+            placer.redstoneMode = PlacerBlockEntity.REDSTONE_IGNORED
+        }
+        placed("from a script") {
+            val engine = ScriptEngine(level, net.nodePos, net.nodePos) { _, _ -> }
+            engine.start(mapOf("main" to "network:get('placer_1'):place('minecraft:shulker_box')"))
+            engine.stop()
+        }
+
+        level.setBlock(placer.targetPos, Blocks.AIR.defaultBlockState(), 3)
+
+        // A sapling can't stand on air, and the storage it is in would not take a new one.
+        val node = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        node.setStack(Direction.UP, 0, FluidChecks.storageCard("minecraft:dirt"))
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.OAK_SAPLING))
+        val out = ArrayList<String>()
+        val engine = ScriptEngine(level, net.nodePos, net.nodePos) { message, _ -> out += message }
+        engine.start(mapOf("main" to "print(network:get('placer_1'):place('minecraft:oak_sapling'))"))
+        engine.stop()
+        check("a block that can't be placed goes back where it was", net.storage.count(Items.OAK_SAPLING) == 1 && level.getBlockState(placer.targetPos).isAir) {
+            "${net.storage.count(Items.OAK_SAPLING)} saplings in storage, ${level.getBlockState(placer.targetPos)}, printed $out"
+        }
+        node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+
+        level.removeBlock(net.freePos, false)
+        net.storage.clearContent()
+    }
+
+    /** Two Users of one owner holding something at the same time. */
+    private fun sharedHand(net: LiveNetwork) {
+        val level = net.level
+        val owner = UUID(4, 2)
+        val users = listOf(Direction.WEST to "minecraft:spyglass", Direction.NORTH to "minecraft:shield").map { (facing, item) ->
+            val pos = net.origin.relative(facing)
+            SmokeScenarios.place(level, pos, ModBlocks.USER.defaultBlockState().setValue(UserBlock.FACING, facing))
+            (level.getBlockEntity(pos) as UserBlockEntity).also {
+                it.ownerUuid = owner
+                it.filterRule = item
+            }
+        }
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.storage.setItem(0, ItemStack(Items.SPYGLASS))
+        net.storage.setItem(1, ItemStack(Items.SHIELD))
+        net.run(25)
+        check("a User holds an item", users[0].tryStartHold(level) && net.runUntil(20) { users[0].holdingTicks > 0 }) { users[0].heldStack }
+        check("another User holds its own", users[1].tryStartHold(level) && net.runUntil(20) { users[1].holdingTicks > 0 }) { users[1].heldStack }
+        net.run(5)
+        for (user in users) user.stop(level)
+        net.runUntil(60) { users.none { it.isUsing } }
+        check("both give back their own item", net.storage.count(Items.SPYGLASS) == 1 && net.storage.count(Items.SHIELD) == 1) {
+            "${net.storage.count(Items.SPYGLASS)} spyglasses, ${net.storage.count(Items.SHIELD)} shields"
+        }
+        for (user in users) level.removeBlock(user.blockPos, false)
+        net.storage.clearContent()
+    }
+
+    /** What becomes of a Breaker's drops when a script takes them. */
+    private fun breakerDrops(net: LiveNetwork) {
+        val level = net.level
+        SmokeScenarios.place(level, net.freePos, ModBlocks.BREAKER.defaultBlockState().setValue(BreakerBlock.FACING, Direction.WEST))
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val breaker = level.getBlockEntity(net.freePos) as BreakerBlockEntity
+        net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("chest")) })
+        fun mined(how: String, handler: String, inTarget: Int) {
+            net.storage.clearContent()
+            net.target.clearContent()
+            level.setBlock(breaker.targetPos, Blocks.OAK_LOG.defaultBlockState(), 3)
+            val out = ArrayList<String>()
+            val engine = ScriptEngine(level, net.nodePos, net.nodePos) { message, _ -> out += message }
+            engine.start(mapOf("main" to "network:get('breaker_1'):mine():connect(function(items) $handler end)"))
+            net.runUntil(400) { level.getBlockState(breaker.targetPos).isAir && !breaker.isBreaking }
+            engine.stop()
+            check("a Breaker's drops with a script that $how", net.target.count(LiveNetwork.LOG) == inTarget && net.storage.count(LiveNetwork.LOG) == 1 - inTarget &&
+                (how != "takes too long" || out.any { "took too long" in it })) {
+                "${net.target.count(LiveNetwork.LOG)} in the target, ${net.storage.count(LiveNetwork.LOG)} in storage, printed $out"
+            }
+        }
+        mined("inserts them", "network:get('chest'):insert(items)", 1)
+        mined("ignores them", "", 0)
+        mined("fails", "error('no')", 0)
+        // Ends by itself, so a missing limit fails the check instead of hanging the server.
+        mined("takes too long", "for i = 1, 1000000000 do end", 0)
+
+        val out = ArrayList<String>()
+        val engine = ScriptEngine(level, net.nodePos, net.nodePos) { message, _ -> out += message }
+        engine.start(mapOf("main" to "network:handle('slow', function() for i = 1, 1000000000 do end end)"))
+        val stopped = try {
+            engine.handlerFor("slow", null)!!.function.call()
+            false
+        } catch (_: RuntimeException) {
+            true
+        }
+        check("a processing handler that takes too long is stopped and let go", stopped && engine.handlerFor("slow", null) == null) { out }
+        engine.stop()
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        level.removeBlock(net.freePos, false)
+        net.storage.clearContent()
+        net.target.clearContent()
+    }
+
+    /** A Processing Handler with two inputs that differ only in their data. */
+    private fun reloadedHandler(net: LiveNetwork) {
+        SmokeScenarios.place(net.level, net.freePos, ModBlocks.PROCESSING_HANDLER.defaultBlockState())
+        fun handler() = net.level.getBlockEntity(net.freePos) as ProcessingHandlerBlockEntity
+        val inputs = listOf(Potions.STRENGTH, Potions.HEALING).map { RecipeIngredient(PotionContents.createItemStack(Items.POTION, it), 1) }
+        handler().bindToProcessingSet("smoke", inputs)
+        handler().setInputChannel(inputs[0].bufferKey(), DyeColor.LIME)
+        handler().setInputChannel(inputs[1].bufferKey(), DyeColor.PINK)
+        net.reload(net.freePos)
+        val channels = inputs.map { handler().getInputChannel(it.bufferKey()) }
+        check("a Processing Handler still knows the channel of each potion after a reload", channels == listOf(DyeColor.LIME, DyeColor.PINK)) { handler().snapshotInputChannels() }
+        net.level.removeBlock(net.freePos, false)
+    }
+
+    /** Blocks that go without a player breaking them, by an explosion or another mod's machine. */
+    private fun blownUp(net: LiveNetwork) {
+        val level = net.level
+        val pos = net.freePos
+        fun dropped() = level.getEntitiesOfClass(ItemEntity::class.java, AABB(pos).inflate(2.0))
+        dropped().forEach(ItemEntity::discard)
+
+        SmokeScenarios.place(level, pos, ModBlocks.TERMINAL.defaultBlockState())
+        (level.getBlockEntity(pos) as TerminalBlockEntity).setScript("main", "print('kept')")
+        level.removeBlock(pos, false)
+        val terminals = dropped().map { it.item }.filter { it.`is`(ModBlocks.TERMINAL.asItem()) }
+        check("a blown up Terminal drops with its scripts", terminals.size == 1 && "kept" in terminals.single().get(DataComponents.BLOCK_ENTITY_DATA).toString()) { terminals }
+        dropped().forEach(ItemEntity::discard)
+
+        SmokeScenarios.place(level, pos, ModBlocks.USER.defaultBlockState().setValue(UserBlock.FACING, pos.subtract(net.origin).let { Direction.getApproximateNearest(it.x.toDouble(), it.y.toDouble(), it.z.toDouble()) }))
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.storage.setItem(0, ItemStack(Items.SPYGLASS))
+        net.run(25)
+        val user = level.getBlockEntity(pos) as UserBlockEntity
+        user.filterRule = "minecraft:spyglass"
+        check("a User holds a spyglass", user.tryStartHold(level) && net.runUntil(20) { user.holdingTicks > 0 }) { user.heldStack }
+        level.removeBlock(pos, false)
+        check("a blown up User gives back what it holds", net.storage.count(Items.SPYGLASS) + dropped().sumOf { it.item.count } == 1) {
+            "${net.storage.count(Items.SPYGLASS)} in storage, ${dropped().map { it.item }} dropped"
+        }
+        dropped().forEach(ItemEntity::discard)
+        net.storage.clearContent()
+
+        val controllerPos = net.origin.above(6)
+        val variablePos = controllerPos.east()
+        SmokeScenarios.place(level, variablePos, ModBlocks.VARIABLE.defaultBlockState())
+        SmokeScenarios.place(level, controllerPos, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, controllerPos)
+        net.run(5)
+        val variable = level.getBlockEntity(variablePos) as VariableBlockEntity
+        val controller = level.getBlockEntity(controllerPos) as NetworkControllerBlockEntity
+        check("a Variable next to a Controller", variable.networkId == controller.permanentId) { variable.networkId }
+        level.removeBlock(controllerPos, false)
+        net.run(3)
+        check("a blown up Controller leaves no network behind", variable.networkId == null && NetworkIds.isRetiredController(controller.permanentId)) { variable.networkId }
+        level.removeBlock(variablePos, false)
+
+        // A Variable that two ways lead to, both blown up at once.
+        val ways = listOf(controllerPos.east(), controllerPos.above())
+        val corner = ways[0].above()
+        val far = corner.east()
+        for (at in ways + corner) SmokeScenarios.place(level, at, ModBlocks.PIPE.defaultBlockState())
+        SmokeScenarios.place(level, far, ModBlocks.VARIABLE.defaultBlockState())
+        SmokeScenarios.place(level, controllerPos, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+        net.run(5)
+        val reached = level.getBlockEntity(far) as VariableBlockEntity
+        check("a Variable two Pipes lead to", reached.networkId != null)
+        for (at in ways) level.removeBlock(at, false)
+        net.run(3)
+        check("it is cut off once both are gone in one tick", reached.networkId == null) { reached.networkId }
+        for (at in listOf(controllerPos, corner, far)) level.removeBlock(at, false)
+        net.run(3)
+
+        SmokeScenarios.place(level, pos, ModBlocks.PIPE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val pipe = level.getBlockEntity(pos) as Connectable
+        level.setBlock(pos, ModBlocks.NODE.defaultBlockState(), 3)
+        NodeConnectionHelper.propagateNetworkId(level, pos)
+        check("a Node in a Pipe's place doesn't count as breaking it", !pipe.blockDestroyed)
+        val node = level.getBlockEntity(pos) as Connectable
+        net.run(3)
+        check("the Node is on the network", node.networkId == NetworkDiscovery.discoverNetwork(level, net.origin).networkId) { node.networkId }
+        BlockUpgrade.upgrade(level, pos)
+        check("nor does upgrading it", level.getBlockEntity(pos) is AdvancedNodeBlockEntity && !node.blockDestroyed)
+        level.removeBlock(pos, false)
+    }
+
+    private fun settings() {
+        val player = UUID(4, 3)
+        check("two settings sent by one click both count", (1..2).all { Nodeworks.mayChangeDevice(player, 1000) })
+        check("a flood of them doesn't", !(1..100).all { Nodeworks.mayChangeDevice(player, 1000) } && Nodeworks.mayChangeDevice(player, 1001))
+    }
+
+    /** A hook that lost its player, who left or went through a portal. */
+    private fun grapple(net: LiveNetwork) {
+        val player = FakePlayerFactory.get(net.level, GameProfile(UUID(4, 4), "grapple"))
+        val hook = GrappleBeamHookEntity(net.level, player)
+        val anchor = Vec3.atCenterOf(net.freePos.above(2))
+        hook.attachInstantly(anchor, 0)
+        net.level.addFreshEntity(hook)
+        GrappleBeamSessions.start(player, hook)
+        val found = net.level.getEntity(hook.id)
+        hook.tick()
+        check("a hook in use stays", !hook.isRemoved) { "owner ${hook.owner}, found $found, ${hook.uuid}, session ${GrappleBeamSessions.snapshot()}" }
+        GrappleBeamSessions.clearForPlayer(player.uuid)
+        hook.tick()
+        check("a hook goes once its player is gone", hook.isRemoved)
+        if (!hook.isRemoved) hook.discard()
+    }
+}

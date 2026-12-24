@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:47:19 +0100
+Subject: [PATCH] Cut a network off when several of its blocks go in one tick
+
+Once a walk had reached a block, it wasn't walked again in the same tick. When an explosion
+took two blocks at once, the walk after the first still found the way through the second, and
+what lay behind stayed on a network it could no longer reach.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+index 9d7c8233a7457fdc6f3dec5dc6d250636e6a56a5..73ae072b60ab1406fc7c99ff0a544a872c321811 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+@@ -207,6 +207,8 @@ object NodeConnectionHelper {
+         for (level in server.allLevels) {
+             val pending = pendingRevalidateByDim[level.dimension()] ?: continue
+             if (pending.isEmpty()) continue
++            // What was walked before the last change in this tick has to be walked again.
++            propagatedThisTick(level).clear()
+             // Snapshot so we can clear and let setLevel calls that happen DURING processing
+             // accumulate into the next-tick batch rather than mutate the set we're iterating.
+             val snapshot = pending.entries.map { it.key to it.value }
+@@ -860,6 +862,9 @@ object NodeConnectionHelper {
+                 if (level.getBlockEntity(adjPos) !is Connectable) continue
+                 propagateNetworkId(level, adjPos, joined)
+             }
++            // An explosion takes many blocks in one tick. What a walk for the first of them reached
++            // isn't walked again in this tick, though the next one may cut it off.
++            for (neighborPos in joined) queueRevalidation(level, neighborPos, joined)
+         }
+     }
+ }

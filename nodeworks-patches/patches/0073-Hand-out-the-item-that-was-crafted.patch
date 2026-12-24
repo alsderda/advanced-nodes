@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:34:46 +0100
+Subject: [PATCH] Hand out the item that was crafted
+
+Taking a finished craft from the pinned row could hand over a renamed or enchanted copy
+that was already in storage, although the plain item had been crafted. The plain one now
+goes first.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index a26dfb1374e5e72e94089b8e8f1772c78f78bdc6..876025986a00490eb3b6b217d2f4ea0a6ff9383b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -2223,9 +2223,13 @@ class InventoryTerminalMenu(
+             else -> minOf(entry.availableCount.toLong(), maxStack)
+         }
+ 
+-        // Only the crafted variant, never another one already in storage.
+-        val variant = entry.componentsPatch.takeIf { it.size() > 0 }
+-        val stacks = extractRealStacks(lvl, snap, cache, entry.itemId, toExtract, variant, settle = false)
++        // Only the crafted variant, never another one already in storage. A plain request can
++        // come out with data of its ingredients ("Metadata: Any"), so any copy will do for it
++        // once no plain one is left.
++        val stacks = extractRealStacks(lvl, snap, cache, entry.itemId, toExtract, entry.componentsPatch, settle = false).ifEmpty {
++            if (entry.componentsPatch.size() > 0) emptyList()
++            else extractRealStacks(lvl, snap, cache, entry.itemId, toExtract, settle = false)
++        }
+         if (stacks.isNotEmpty()) {
+             val totalExtracted = stacks.sumOf { it.count }
+             entry.takenCount += totalExtracted

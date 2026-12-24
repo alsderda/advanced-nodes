@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:38:08 +0100
+Subject: [PATCH] Let a Transfer Card use the white channel
+
+A Transfer Card without a channel uses every Storage Card. Picking the white channel wrote
+nothing, since a card without one counts as white elsewhere, so the card went on using all of
+them. The Card Programmer turned a card with a channel white instead of taking the channel
+off when its template had none.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/CardChannel.kt b/common/src/main/kotlin/damien/nodeworks/card/CardChannel.kt
+index a2a563eb1fa819b10801dad02e8cd0500b392804..8a5fa966d156545dc0738b49455be48d63449355 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/CardChannel.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/CardChannel.kt
+@@ -62,9 +62,10 @@ object CardChannel {
+      *  doesn't add a CUSTOM_DATA patch to a previously-pristine stack. The tag
+      *  rendering pipeline treats any stack with component patches as a
+      *  "modified" subtype and drops the mod-name tooltip line, so we want to
+-     *  avoid noisy no-op writes. */
+-    fun set(stack: ItemStack, color: DyeColor) {
+-        if (get(stack) == color) return
++     *  avoid noisy no-op writes. With [storeWhite] white is written to an unset card
++     *  too, where the two differ, see [isSet]. */
++    fun set(stack: ItemStack, color: DyeColor, storeWhite: Boolean = false) {
++        if (get(stack) == color && (!storeWhite || isSet(stack))) return
+         val existing = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: CompoundTag()
+         existing.putInt(KEY, color.id)
+         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(existing))
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
+index 6c8344a5a9cb014cc58e41b37dc0f895e127b8b5..f6c96bc62940f1eedeea6c21285f013e16176555 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
+@@ -168,7 +168,7 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
+         fun setChannelFilter(stack: ItemStack, filter: damien.nodeworks.network.ChannelFilter) {
+             when (filter) {
+                 damien.nodeworks.network.ChannelFilter.All -> CardChannel.clear(stack)
+-                is damien.nodeworks.network.ChannelFilter.Color -> CardChannel.set(stack, filter.color)
++                is damien.nodeworks.network.ChannelFilter.Color -> CardChannel.set(stack, filter.color, storeWhite = true)
+             }
+         }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CardProgrammerMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/CardProgrammerMenu.kt
+index d87d4fea3580d22010ac9af7aef1505f86a9930e..71f7ab3bdb543dff3ac02b4e52bb75f3edc86ff5 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/CardProgrammerMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/CardProgrammerMenu.kt
+@@ -129,9 +129,13 @@ class CardProgrammerMenu(
+         // cards inherit the template's channel without having to dye each one
+         // by hand.
+         if (getCopyChannel()) {
+-            damien.nodeworks.card.CardChannel.set(
+-                stack, damien.nodeworks.card.CardChannel.get(template),
+-            )
++            if (template.item is damien.nodeworks.card.TransferCard) {
++                damien.nodeworks.card.TransferCard.setChannelFilter(stack, damien.nodeworks.card.TransferCard.getChannelFilter(template))
++            } else {
++                damien.nodeworks.card.CardChannel.set(
++                    stack, damien.nodeworks.card.CardChannel.get(template),
++                )
++            }
+         }
+     }
+ 

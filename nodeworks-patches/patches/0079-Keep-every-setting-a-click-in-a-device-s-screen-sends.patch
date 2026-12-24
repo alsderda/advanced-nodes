@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:42:25 +0100
+Subject: [PATCH] Keep every setting a click in a device's screen sends
+
+Clicking a button while a text field has the focus sends two settings in the same tick, the
+field's and the button's. The server took one per two ticks and dropped the other, so a filter
+typed into a Breaker, Placer or User was lost although the screen went on showing it. It now
+takes ten per tick, which still stops a flood.
+
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+index 054638fc6cf481314165cb35275af20674e1ebaf..7d8b6c6c4450be68d96d725d54088149efe19d7c 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+@@ -50,8 +50,20 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+         // it must be concurrent.
+         private val diagnosticPreviewLastTick = java.util.concurrent.ConcurrentHashMap<java.util.UUID, Long>()
+ 
+-        // Per-player throttle for DeviceSettingsPayload, ~10 pkt/sec.
+-        private val deviceSettingsLastTick = java.util.concurrent.ConcurrentHashMap<java.util.UUID, Long>()
++        /** Per player, a tick and how many [DeviceSettingsPayload]s came in it. */
++        private val deviceSettingsSeen = java.util.concurrent.ConcurrentHashMap<java.util.UUID, LongArray>()
++        private const val DEVICE_SETTINGS_PER_TICK = 10
++
++        /** Caps macro spam. One click may send two settings, a text field's as it loses the
++         *  focus and the button's own, and a dropped one is never sent again. */
++        fun mayChangeDevice(player: java.util.UUID, tick: Long): Boolean {
++            val seen = deviceSettingsSeen.computeIfAbsent(player) { longArrayOf(tick, 0) }
++            if (seen[0] != tick) {
++                seen[0] = tick
++                seen[1] = 0
++            }
++            return ++seen[1] <= DEVICE_SETTINGS_PER_TICK
++        }
+     }
+ 
+     init {
+@@ -575,14 +587,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+                 val player = context.player()
+                 val level = player.level() as? ServerLevel ?: return@enqueueWork
+                 if (!player.blockPosition().closerThan(payload.pos, 8.0)) return@enqueueWork
+-                // Per-player throttle, 2 ticks (~10 pkt/sec). Caps macro spam.
+-                // Null-check the map entry rather than using Long.MIN_VALUE as
+-                // a sentinel, since `now - Long.MIN_VALUE` overflows and would
+-                // drop the player's very first packet.
+-                val now = level.server.tickCount.toLong()
+-                val last = deviceSettingsLastTick[player.uuid]
+-                if (last != null && now - last < 2) return@enqueueWork
+-                deviceSettingsLastTick[player.uuid] = now
++                if (!mayChangeDevice(player.uuid, level.server.tickCount.toLong())) return@enqueueWork
+                 val entity = level.getBlockEntity(payload.pos) ?: return@enqueueWork
+                 val newColor: net.minecraft.world.item.DyeColor? = if (payload.key == "channel") {
+                     runCatching { net.minecraft.world.item.DyeColor.byId(payload.intValue) }.getOrNull()
+@@ -1312,7 +1317,7 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+     private fun onPlayerDisconnect(event: net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent) {
+         damien.nodeworks.item.NetworkWrenchItem.clearSelection(event.entity.uuid)
+         diagnosticPreviewLastTick.remove(event.entity.uuid)
+-        deviceSettingsLastTick.remove(event.entity.uuid)
++        deviceSettingsSeen.remove(event.entity.uuid)
+         damien.nodeworks.item.GrappleBeamSessions.clearForPlayer(event.entity.uuid)
+         damien.nodeworks.screen.InvTerminalChannelPrefs.clear(event.entity.uuid)
+     }

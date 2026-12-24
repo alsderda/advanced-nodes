@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:38:30 +0100
+Subject: [PATCH] Don't copy a card or crystal into another programmer or
+ terminal
+
+With a Card Programmer open, a hotbar key could put another one into the hand. Its template
+was then replaced with the first one's, which kept its own, so there were two of the card.
+The Link Crystal of a Handheld Inventory Terminal could be doubled or lost the same way. The
+screen now shows what the item in the hand really holds.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CardProgrammerMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/CardProgrammerMenu.kt
+index 71f7ab3bdb543dff3ac02b4e52bb75f3edc86ff5..5f75c41ce1650c9f3e834e1a0a193f1a5d91d00b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/CardProgrammerMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/CardProgrammerMenu.kt
+@@ -34,15 +34,29 @@ class CardProgrammerMenu(
+      *          of cards starts on the same channel without manual dyeing. */
+     val counterData: ContainerData = SimpleContainerData(3)
+ 
++    /** The programmer this menu shows the template of. Its template is saved nowhere else. */
++    private var programmer: ItemStack = ItemStack.EMPTY
++
++    private fun readProgrammer(stack: ItemStack) {
++        programmer = stack
++        templateContainer.setItem(0, CardProgrammerItem.getTemplate(stack).copy())
++        counterData.set(0, CardProgrammerItem.getCounter(stack))
++        counterData.set(1, if (CardProgrammerItem.getCopyName(stack)) 1 else 0)
++        counterData.set(2, if (CardProgrammerItem.getCopyChannel(stack)) 1 else 0)
++    }
++
++    /** A hotbar key can put another programmer into the hand while the menu is open. Its own
++     *  template is shown then, the first one took the one from before along. */
++    private fun followHand(player: Player) {
++        if (hand == null || player.level().isClientSide) return
++        val held = player.getItemInHand(hand)
++        if (held !== programmer) readProgrammer(held)
++    }
++
+     init {
+         // Load template + counter from programmer item (server side only)
+         if (hand != null) {
+-            val programmerStack = playerInventory.player.getItemInHand(hand)
+-            val template = CardProgrammerItem.getTemplate(programmerStack)
+-            if (!template.isEmpty) templateContainer.setItem(0, template.copy())
+-            counterData.set(0, CardProgrammerItem.getCounter(programmerStack))
+-            counterData.set(1, if (CardProgrammerItem.getCopyName(programmerStack)) 1 else 0)
+-            counterData.set(2, if (CardProgrammerItem.getCopyChannel(programmerStack)) 1 else 0)
++            readProgrammer(playerInventory.player.getItemInHand(hand))
+         } else {
+             // Defaults for the client dummy menu (when there's no item to read).
+             counterData.set(1, 1)
+@@ -152,7 +166,9 @@ class CardProgrammerMenu(
+     }
+ 
+     override fun clicked(slotIndex: Int, button: Int, clickType: ContainerInput, player: Player) {
++        followHand(player)
+         super.clicked(slotIndex, button, clickType, player)
++        followHand(player)
+         // Anything that ends up in the input slot, direct PICKUP, drag-spread
+         // (QUICK_CRAFT), hotbar SWAP, the various shift-click paths, should
+         // immediately get the template applied and bounce back into the player's
+@@ -236,7 +252,7 @@ class CardProgrammerMenu(
+     private fun saveToProgrammer(player: Player) {
+         if (hand == null) return
+         val programmerStack = player.getItemInHand(hand)
+-        if (programmerStack.item !is CardProgrammerItem) return
++        if (programmerStack !== programmer || programmerStack.item !is CardProgrammerItem) return
+         CardProgrammerItem.setTemplate(programmerStack, templateContainer.getItem(0))
+         CardProgrammerItem.setCounter(programmerStack, getCounter())
+         CardProgrammerItem.setCopyName(programmerStack, getCopyName())
+@@ -281,7 +297,7 @@ class CardProgrammerMenu(
+         val player = playerInventory.player
+         if (player.level().isClientSide) return
+         val programmerStack = player.getItemInHand(hand)
+-        if (programmerStack.item !is CardProgrammerItem) return
++        if (programmerStack !== programmer || programmerStack.item !is CardProgrammerItem) return
+         CardProgrammerItem.setTemplate(programmerStack, templateContainer.getItem(0))
+     }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index 876025986a00490eb3b6b217d2f4ea0a6ff9383b..c7c09f7533e0ebca0eb6ec43f0a80355f6acd43d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -269,6 +269,29 @@ class InventoryTerminalMenu(
+         }
+     }
+ 
++    private fun readCrystal(portable: ItemStack) {
++        shownPortable = portable
++        val installed = damien.nodeworks.item.PortableInventoryTerminalItem.getInstalledCrystal(portable)
++        suppressSlotsChanged = true
++        try {
++            crystalContainer?.setItem(0, installed.copy())
++        } finally {
++            suppressSlotsChanged = false
++        }
++    }
++
++    /** The Portable whose crystal the slot shows. */
++    private var shownPortable: ItemStack = ItemStack.EMPTY
++
++    /** A hotbar key can put another Portable in the place of the one this menu was opened
++     *  with. The slot shows its own crystal then, the first one took its along. */
++    private fun followPortable() {
++        val portable = crystalHolderProvider?.invoke() ?: return
++        if (portable === shownPortable) return
++        readCrystal(portable)
++        tryResolveSource()
++    }
++
+     /**
+      * Persist the current crystal-slot contents back to the Portable that opened this
+      * menu, then attempt to (re)resolve the network source. Called every time the slot
+@@ -323,15 +346,7 @@ class InventoryTerminalMenu(
+             // Seed the slot from the Portable's current installed crystal. The
+             // suppress-slotsChanged guard prevents this initial populate from
+             // triggering a redundant write-back to the same Portable we just read.
+-            val portable = crystalHolderProvider()
+-            val installed = damien.nodeworks.item.PortableInventoryTerminalItem
+-                .getInstalledCrystal(portable)
+-            suppressSlotsChanged = true
+-            try {
+-                crystalContainer?.setItem(0, installed.copy())
+-            } finally {
+-                suppressSlotsChanged = false
+-            }
++            readCrystal(crystalHolderProvider())
+             // Try to resolve whatever crystal is in the slot now. Fails silently into
+             // the disconnected state if no crystal / antenna missing / out of range.
+             tryResolveSource()
+@@ -938,6 +953,7 @@ class InventoryTerminalMenu(
+     }
+ 
+     override fun clicked(slotId: Int, button: Int, clickType: net.minecraft.world.inventory.ContainerInput, player: Player) {
++        followPortable()
+         // Any click ends a craft-all still running from an earlier one.
+         pendingCraft = null
+         // Capture the grid pattern BEFORE super.clicked() consumes ingredients
+@@ -1317,6 +1333,7 @@ class InventoryTerminalMenu(
+      * action: 0=left click, 1=right click, 2=shift-click (insert into network)
+      */
+     fun handlePlayerSlotClick(player: Player, slotIndex: Int, action: Int) {
++        followPortable()
+         if (slotIndex < 0 || slotIndex >= 36) return
+ 
+         // Map virtual slot index to actual inventory index
+@@ -2274,6 +2291,7 @@ class InventoryTerminalMenu(
+     override fun broadcastChanges() {
+         cache?.markViewed()
+         if (batchCrafting) return
++        followPortable()
+         refreshNetwork()
+         if (!inSlotsChanged) pendingCraft?.let { pending ->
+             val slot = slots[CRAFT_OUTPUT_SLOT]

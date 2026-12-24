@@ -1,0 +1,200 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:31:53 +0100
+Subject: [PATCH] Stop every script function that takes too long
+
+The time limit covered timers and the redstone and observer handlers. A processing handler,
+the function that takes a craft's result and the one that takes a Breaker's drops ran
+without one, so an endless loop in any of them froze the server for good. They now stop
+after the same time, and the terminal says so.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/BreakBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/BreakBuilder.kt
+index 066fac68a6af4d7ee1deb43229c723dfe9aabf44..9caa231800f6b27e318a2714b2f451016e050647 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/BreakBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/BreakBuilder.kt
+@@ -1,6 +1,7 @@
+ package damien.nodeworks.script
+ 
+ import damien.nodeworks.block.entity.BreakerBlockEntity
++import org.luaj.vm2.LuaFunction
+ import org.luaj.vm2.LuaTable
+ import org.luaj.vm2.LuaValue
+ import org.luaj.vm2.lib.TwoArgFunction
+@@ -24,7 +25,7 @@ object BreakBuilder {
+ 
+     /** Build the builder Lua table. Pass [entity] = null for the no-op variant
+      *  used when the break didn't actually start. */
+-    fun create(entity: BreakerBlockEntity?): LuaTable {
++    fun create(entity: BreakerBlockEntity?, limit: (LuaFunction) -> LuaFunction): LuaTable {
+         val t = LuaTable()
+ 
+         // :connect(fn), set the drop-redirect handler on the entity. The function
+@@ -34,7 +35,7 @@ object BreakBuilder {
+         t.set("connect", object : TwoArgFunction() {
+             override fun call(self: LuaValue, fnArg: LuaValue): LuaValue {
+                 val fn = fnArg.checkfunction()
+-                entity?.pendingHandler = fn
++                entity?.pendingHandler = limit(fn)
+                 return self
+             }
+         })
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/BreakerHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/BreakerHandle.kt
+index 19f10eff6fe5c4391af91cced2d2b34e1895c7ec..e7a71afd221b224dccf81a98a4d9b23067d8e0ce 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/BreakerHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/BreakerHandle.kt
+@@ -29,6 +29,8 @@ object BreakerHandle {
+     fun create(
+         snapshot: BreakerSnapshot,
+         level: ServerLevel,
++        /** Puts the script's own limits around a function the breaker is to call later. */
++        limit: (LuaFunction) -> LuaFunction,
+     ): LuaTable {
+         val pos = snapshot.pos
+         val alias = snapshot.effectiveAlias
+@@ -55,7 +57,7 @@ object BreakerHandle {
+             override fun call(self: LuaValue): LuaValue {
+                 val entity = getEntity()
+                 val started = entity.startBreak(level)
+-                return BreakBuilder.create(if (started) entity else null)
++                return BreakBuilder.create(if (started) entity else null, limit)
+             }
+         })
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/LuaExecGate.kt b/common/src/main/kotlin/damien/nodeworks/script/LuaExecGate.kt
+index 046acf82bc04917008909a0388dfbd7ba791dc42..dd9d9ce3d575f34673e8ff3ecd2161f70672e524 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/LuaExecGate.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/LuaExecGate.kt
+@@ -175,6 +175,13 @@ class LuaExecGate(
+         }
+     }
+ 
++    /** Run [body] under the per-callback wall-clock budget, for a caller that deals with
++     *  its errors itself. Throws like [runTopLevel]. */
++    fun <T> runHandler(label: String, body: () -> T): T {
++        val s = settingsProvider()
++        return runWithDeadline(label, s.callbackSoftAbortMs * 1_000_000L, s.instructionsPerWallClockCheck, body)
++    }
++
+     fun stripLuaTraceback(message: String?): String? = Companion.stripLuaTraceback(message)
+ 
+     companion object {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index 07ba09c7987711916fee13cb1af050fb5910c2c6..2c26bd3db5ba35d7cc2d911730391ef03afc49a3 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -191,14 +191,18 @@ class ScriptEngine(
+                     if (outputs.isNotEmpty()) append(" outputs(").append(outputs.joinToString(", ")).append(")")
+                     if (!exclusive) append(" parallel")
+                 }
+-                val rule = RecipeHandlerRule(
++                lateinit var rule: RecipeHandlerRule
++                rule = RecipeHandlerRule(
+                     inputs = damien.nodeworks.script.preset.RuleSet().apply {
+                         setAllow(inputs.allow.toList())
+                         except(inputs.deny.toList())
+                     },
+                     outputs = if (outputs.isEmpty()) null
+                         else damien.nodeworks.script.preset.RuleSet().apply { setAllow(outputs.toList()) },
+-                    handler = fn,
++                    handler = timeLimited(label, fn) {
++                        rule.active = false
++                        recipeRules.remove(rule)
++                    },
+                     exclusive = exclusive,
+                     label = label,
+                 )
+@@ -539,6 +543,23 @@ class ScriptEngine(
+         return outcome
+     }
+ 
++    /** [fn] under the per-callback wall-clock budget, for a function a block calls by itself
++     *  (a Crafting CPU, a Breaker) rather than this engine's tick. On a timeout [evict] lets
++     *  go of it, and the caller gets the error like any other. */
++    private fun timeLimited(label: String, fn: LuaFunction, evict: () -> Unit = {}): LuaFunction = object : VarArgFunction() {
++        override fun invoke(args: Varargs): Varargs = try {
++            gate.runHandler(label) { fn.invoke(args) }
++        } catch (e: LuaExecGate.TimeoutLuaError) {
++            evict()
++            logCallback("'$label' took too long to run and was stopped.", true)
++            markCallbackTimedOut(label)
++            throw e
++        }
++    }
++
++    private fun breakerHandle(breaker: damien.nodeworks.network.BreakerSnapshot): LuaTable =
++        BreakerHandle.create(breaker, level) { timeLimited("breaker-handler:${breaker.effectiveAlias}", it) }
++
+     /** Handle a fatal script-side fault: stop the engine and lock the terminal so
+      *  the player must edit the script before it can run again. Used for errors
+      *  that would otherwise re-fire every tick (e.g. callback registry full,
+@@ -1207,7 +1228,7 @@ class ScriptEngine(
+                 }
+                 if (type == "breaker") {
+                     val b = snapshot().breakers.firstOrNull { it.channel == color } ?: return LuaValue.NIL
+-                    return BreakerHandle.create(b, level)
++                    return breakerHandle(b)
+                 }
+                 if (type == "placer") {
+                     val p = snapshot().placers.firstOrNull { it.channel == color } ?: return LuaValue.NIL
+@@ -1246,7 +1267,7 @@ class ScriptEngine(
+                 if (type == null || type == "breaker") {
+                     for (b in snapshot().breakers) {
+                         if (b.channel != color) continue
+-                        members.add(BreakerHandle.create(b, level))
++                        members.add(breakerHandle(b))
+                     }
+                 }
+                 if (type == null || type == "placer") {
+@@ -1287,7 +1308,7 @@ class ScriptEngine(
+                 val v = snapshot().variables.firstOrNull { it.channel == color && it.name == alias }
+                 if (v != null) return createVariableTable(v)
+                 val b = snapshot().breakers.firstOrNull { it.channel == color && it.effectiveAlias == alias }
+-                if (b != null) return BreakerHandle.create(b, level)
++                if (b != null) return breakerHandle(b)
+                 val p = snapshot().placers.firstOrNull { it.channel == color && it.effectiveAlias == alias }
+                 if (p != null) return createPlacerTable(p)
+                 val u = snapshot().users.firstOrNull { it.channel == color && it.effectiveAlias == alias }
+@@ -1856,7 +1877,7 @@ class ScriptEngine(
+                 val s = snapshot()
+                 s.findByAlias(alias)?.let { return createCardTable(it, alias) }
+                 s.findVariable(alias)?.let { return createVariableTable(it) }
+-                s.findBreaker(alias)?.let { return BreakerHandle.create(it, level) }
++                s.findBreaker(alias)?.let { return breakerHandle(it) }
+                 s.findPlacer(alias)?.let { return createPlacerTable(it) }
+                 s.findUser(alias)?.let { return createUserTable(it) }
+                 throw LuaError("Not found on network: '$alias'")
+@@ -1881,7 +1902,7 @@ class ScriptEngine(
+                 }
+                 if (type == "breaker") {
+                     val members = snapshot().breakers.map {
+-                        BreakerHandle.create(it, level) as LuaValue
++                        breakerHandle(it) as LuaValue
+                     }
+                     return createHandleListTable(
+                         members,
+@@ -2312,6 +2333,7 @@ class ScriptEngine(
+                 fun fireHandler(handle: LuaValue) {
+                     val fn = handler ?: return
+                     try { fn.call(handle) }
++                    catch (_: LuaExecGate.TimeoutLuaError) {}
+                     catch (e: LuaError) { logCallback("craft callback error: ${gate.stripLuaTraceback(e.message)}", true) }
+                 }
+ 
+@@ -2372,7 +2394,7 @@ class ScriptEngine(
+                 val builder = LuaTable()
+                 builder.set("connect", object : TwoArgFunction() {
+                     override fun call(selfArg: LuaValue, callbackArg: LuaValue): LuaValue {
+-                        handler = callbackArg.checkfunction()
++                        handler = timeLimited("craft-callback:$identifier", callbackArg.checkfunction())
+                         return LuaValue.NIL
+                     }
+                 })
+@@ -2453,7 +2475,7 @@ class ScriptEngine(
+                 val name = nameArg.checkjstring()
+                 val handler = handlerArg.checkfunction()
+                 if (name !in processingHandlers) assertCallbackCap(processingHandlers.size, "processing-handler")
+-                processingHandlers[name] = handler
++                processingHandlers[name] = timeLimited("processing-handler:$name", handler) { processingHandlers.remove(name) }
+                 return LuaValue.NIL
+             }
+         })

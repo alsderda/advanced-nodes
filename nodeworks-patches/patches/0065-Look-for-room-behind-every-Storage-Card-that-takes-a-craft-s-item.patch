@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:24:44 +0100
+Subject: [PATCH] Look for room behind every Storage Card that takes a craft's
+ item
+
+With two Storage Cards on one block, the first of which keeps the item
+out, the block counted as full and a craft's late outputs stayed in the
+machine.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ProcessingJob.kt b/common/src/main/kotlin/damien/nodeworks/script/ProcessingJob.kt
+index 117f28bd33f36a649a16af5a2360f05c2a587fab..6e08bf56bc7a4883f14fb5e0e838e790413856c0 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ProcessingJob.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ProcessingJob.kt
+@@ -564,8 +564,9 @@ class ProcessingJob(
+         for (card in NetworkTransfer.destinationCards(snapshot, damien.nodeworks.network.ChannelFilter.All)) {
+             if (room >= limit) break
+             val cap = card.capability as? damien.nodeworks.card.StorageSideCapability ?: continue
+-            if (!seen.add(cap.adjacentPos)) continue
++            // The rules first, another card on the same block may still let the item in.
+             if (!cap.acceptsItem(stack, registries)) continue
++            if (!seen.add(cap.adjacentPos)) continue
+             val dest = NetworkStorageHelper.getStorage(level, card) ?: continue
+             val ask = minOf(limit - room, stack.maxStackSize.toLong()).toInt()
+             room += try {

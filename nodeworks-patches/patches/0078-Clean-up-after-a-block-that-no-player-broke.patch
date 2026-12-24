@@ -1,0 +1,363 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:40:53 +0100
+Subject: [PATCH] Clean up after a block that no player broke
+
+Only a player breaking a block marked it as gone for good. One lost to an explosion or another mod's machine looked like a chunk unload: a Terminal vanished with its scripts, a User with the item it held, a Controller left its chunks loaded, and what it cut off stayed on a network that no longer exists. Each block entity now sets the mark when its block is replaced.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/TerminalBlock.kt b/common/src/main/kotlin/damien/nodeworks/block/TerminalBlock.kt
+index 9ba9f2f8c5edefa4263dcfe69bfc45fa0c508ea4..4a38d6186bba155adb6e0f20fe618b91316a2e28 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/TerminalBlock.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/TerminalBlock.kt
+@@ -192,15 +192,4 @@ class TerminalBlock(properties: Properties) : BaseEntityBlock(properties), Wrenc
+         entity?.blockDestroyed = true
+         return super.playerWillDestroy(level, pos, state, player)
+     }
+-
+-    override fun affectNeighborsAfterRemoval(
+-        state: BlockState,
+-        level: ServerLevel,
+-        pos: BlockPos,
+-        movedByPiston: Boolean
+-    ) {
+-        val entity = level.getBlockEntity(pos) as? TerminalBlockEntity
+-        if (entity != null) entity.blockDestroyed = true
+-        super.affectNeighborsAfterRemoval(state, level, pos, movedByPiston)
+-    }
+ }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
+index 8b2a167f57e8fb46f740f17424edfe3e87f8c4e8..200147b9c2bdbe67b924b9cf2163c44f4e1a37b2 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/BreakerBlockEntity.kt
+@@ -366,6 +366,11 @@ class BreakerBlockEntity(
+         }
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         if (level?.isClientSide == true) {
+             damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CoveredPipeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CoveredPipeBlockEntity.kt
+index 38aa04763948c572b8faba17c9ef40f93e3a2cde..63ec321fb61ed37be57849924da7e66642b6b91c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/CoveredPipeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CoveredPipeBlockEntity.kt
+@@ -89,6 +89,11 @@ class CoveredPipeBlockEntity(
+         }
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         val lvl = level
+         if (lvl is net.minecraft.server.level.ServerLevel) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
+index 324fb068d36b08a23111c4b7ed96f720b4db7b1b..faa7b7f0ef924ae8b6a5b5e1362fd8764906bc8e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
+@@ -310,6 +310,11 @@ class CraftRequesterBlockEntity(
+         NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val lvl = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+index f5f3311b40fe61eabe39c9753539eefea607dd41..58d7dfa4b78696714877f0dea1cd777f1e6f0108 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+@@ -659,6 +659,11 @@ class ExportChestBlockEntity(
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val lvl = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt
+index 425dfacd4fb5e11c74a8583ad0b151e396f25e5f..2a8c693dcb2b2d80412a28f79b7c2716bc55a28c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ImportChestBlockEntity.kt
+@@ -237,6 +237,11 @@ class ImportChestBlockEntity(
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val lvl = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
+index 875cbed65bf51ccb65628a0fdcf1e35e1c5aa7b0..e5b5df9374e4f358ada73938721288f5e64e1616 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
+@@ -189,6 +189,11 @@ class InstructionStorageBlockEntity(
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val lvl = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/InventoryTerminalBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/InventoryTerminalBlockEntity.kt
+index ce28c9ba1d5a648f0593410510d1baa35b52a72b..eb8ecde320f15bc27598899efbf1519c03ef6ae5 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/InventoryTerminalBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/InventoryTerminalBlockEntity.kt
+@@ -68,6 +68,11 @@ class InventoryTerminalBlockEntity(
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val lvl = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/MonitorBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/MonitorBlockEntity.kt
+index a255949720a4c0241af03624ba6e04e60604f2fe..6ccaa2c6db4e5231e49205d9b7537d2cc762b00e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/MonitorBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/MonitorBlockEntity.kt
+@@ -97,6 +97,11 @@ class MonitorBlockEntity(
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val currentLevel = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NetworkControllerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NetworkControllerBlockEntity.kt
+index 72942fc0a3424dc449134146e372f5828b9e0f52..4b845bbf0707733869c4a8e5e4fe27379dcb9d7f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NetworkControllerBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NetworkControllerBlockEntity.kt
+@@ -182,6 +182,11 @@ class NetworkControllerBlockEntity(
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = true
++    }
++
+     override fun setRemoved() {
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val lvl = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index 650cd0222d00220005d07260c2d839f944065121..13e5a91b139ae2f64f0c0e370ce87636ca9801be 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -1001,6 +1001,11 @@ open class NodeBlockEntity(
+     override var blockDestroyed: Boolean = false
+     override var networkId: UUID? = null
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         nodeTracker?.onNodeChanged(worldPosition, false)
+         val currentLevel = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/PipeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/PipeBlockEntity.kt
+index c3b0ca67c1445e56508b92af9daf97b795000552..d0ff6caf6fcf68fd32fa5c564fed74e1e8658ba9 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/PipeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/PipeBlockEntity.kt
+@@ -64,6 +64,11 @@ class PipeBlockEntity(
+         }
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         val lvl = level
+         if (lvl is net.minecraft.server.level.ServerLevel) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
+index 76e72c460443cbdf0de28f94ac4c6511fbb8a788..0a1a4f34b0f23d0ebb99d7442c385ed0cc319781 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
+@@ -147,6 +147,11 @@ class PlacerBlockEntity(
+         }
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         if (level?.isClientSide == true) {
+             damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
+index b6e6912a5d5d724de8a39f2cf5913d004a60f00b..8dea366d36b36bc7bf6c1679bdd5e0bf4bada48a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingHandlerBlockEntity.kt
+@@ -343,6 +343,11 @@ open class ProcessingHandlerBlockEntity(
+         }
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         if (level?.isClientSide == true) {
+             damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
+index 2df5130d5cefbfd023b061b86c5f373fdacbdc82..9bd12351b8fe75ddb630ce87ec58f46735ebc1c0 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
+@@ -264,6 +264,11 @@ class ProcessingStorageBlockEntity(
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val lvl = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ReceiverAntennaBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ReceiverAntennaBlockEntity.kt
+index 353a8fdd73897ff76b49940c572594efaf3ecf66..0ba683fa570df006d6e5fa0c92d00ba6490c5420 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ReceiverAntennaBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ReceiverAntennaBlockEntity.kt
+@@ -249,6 +249,11 @@ class ReceiverAntennaBlockEntity(
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         // Flip the BE's removed flag FIRST so updateSegmentConnectedState bails out.
+         // Otherwise the chain removeAllConnections → removeConnection → setBlock
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
+index 239e4a62deb11ba115371f442dd21c1cc991176f..1d8159153c6220031e412841eeacae0917ad898d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
+@@ -381,6 +381,11 @@ class StorageMeterBlockEntity(
+         NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val lvl = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
+index fcae8b3adf2a19f94852e60cc4354eee965f1c39..15fcf0b373aa6bcbe97ac9503595b7d4de405117 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
+@@ -200,6 +200,11 @@ class TerminalBlockEntity(
+     }
+ 
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = true
++    }
++
+     override fun setRemoved() {
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val currentLevel = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
+index 5196af313018a3c3570fe8d75cbad45a43cdde32..1da5bb8733d55485c01fed75f5bac3716f145e6f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
+@@ -263,6 +263,11 @@ class UserBlockEntity(
+         }
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = true
++    }
++
+     override fun setRemoved() {
+         if (level?.isClientSide == true) {
+             damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/VariableBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/VariableBlockEntity.kt
+index d2753a6a619e6f9e14a6e08d05f689f18c09c48b..341ff49ed5d28d4b578e2cf93e5176426d1e588b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/VariableBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/VariableBlockEntity.kt
+@@ -194,6 +194,11 @@ class VariableBlockEntity(
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, true)
+     }
+ 
++    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
++        super.preRemoveSideEffects(pos, state)
++        blockDestroyed = NodeConnectionHelper.leavesGap(level, pos)
++    }
++
+     override fun setRemoved() {
+         damien.nodeworks.render.NodeConnectionRenderer.trackConnectable(level, worldPosition, false)
+         val lvl = level
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/Connectable.kt b/common/src/main/kotlin/damien/nodeworks/network/Connectable.kt
+index 8c497f258c78f9bce6c7d982ddcb3fb8ff7ca12b..45f99ba9ad075e5431ea772f3c49da25cb61b788 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/Connectable.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/Connectable.kt
+@@ -19,6 +19,9 @@ interface Connectable {
+     /** Network UUID this block belongs to. Null until propagate finds a controller. */
+     var networkId: UUID?
+ 
++    /** Set before the block entity goes away for good. A chunk unload removes it too and leaves
++     *  this false. Implementors set it in `preRemoveSideEffects`, which runs for every way a
++     *  block is replaced, an explosion or another mod's machine included. */
+     var blockDestroyed: Boolean
+ 
+     /** Whether this block joins the network through face-adjacency. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+index 5dd35693665bb0c79e0d093c46d52179b09b45d3..9d7c8233a7457fdc6f3dec5dc6d250636e6a56a5 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+@@ -824,6 +824,13 @@ object NodeConnectionHelper {
+         return true
+     }
+ 
++    /** Asked while the block entity at [pos] is taken away. False when the new block there goes on
++     *  with the network, like a Node put in a Pipe's place. */
++    fun leavesGap(level: net.minecraft.world.level.Level?, pos: BlockPos): Boolean {
++        val state = level?.getBlockState(pos) ?: return true
++        return (state.block as? net.minecraft.world.level.block.EntityBlock)?.newBlockEntity(pos, state) !is Connectable
++    }
++
+     fun removeAllConnections(level: ServerLevel, entity: Connectable) {
+         val pos = entity.getBlockPos()
+         val neighbors = entity.getConnections().toList()
