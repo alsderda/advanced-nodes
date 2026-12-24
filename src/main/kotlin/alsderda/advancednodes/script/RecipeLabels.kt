@@ -60,6 +60,7 @@ class RecipeLabels(private val level: ServerLevel, private val network: Supplier
             val names = strings(args)
             if (names.isEmpty()) labels.clear()
             for (name in names) {
+                if (labels.size >= MAX_LABELS) throw LuaError("at most $MAX_LABELS recipe labels")
                 labels += RecipeTags.normalize(name).ifEmpty { throw LuaError("'$name' can't be a recipe label, use letters, numbers, _ and -") }
             }
             matcher
@@ -77,9 +78,21 @@ class RecipeLabels(private val level: ServerLevel, private val network: Supplier
             override fun invoke(args: Varargs): Varargs = body(args)
         }
 
-        /** What was passed to a method: strings and tables of them. */
-        private fun strings(args: Varargs): List<String> = (2..args.narg()).map(args::arg).filterNot { it.isnil() }.flatMap { arg ->
-            if (arg.istable()) (1..arg.length()).map { arg.get(it).checkjstring() } else listOf(arg.checkjstring())
+        private const val MAX_LABELS = 64
+
+        /** What was passed to a method: strings and tables of them. Stops at the limit instead of
+         *  reading on, Lua's own time limit doesn't reach in here. */
+        private fun strings(args: Varargs): List<String> {
+            val out = ArrayList<String>()
+            fun add(value: LuaValue) {
+                if (out.size >= MAX_LABELS) throw LuaError("at most $MAX_LABELS recipe labels")
+                out += value.checkjstring()
+            }
+            for (i in 2..args.narg()) {
+                val arg = args.arg(i)
+                if (arg.istable()) for (k in 1..arg.length()) add(arg.get(k)) else if (!arg.isnil()) add(arg)
+            }
+            return out
         }
 
         @JvmStatic

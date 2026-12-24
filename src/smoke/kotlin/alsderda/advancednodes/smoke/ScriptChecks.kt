@@ -548,6 +548,8 @@ internal object ScriptChecks {
         )) check("$matcher takes $takes", sets(matcher) == takes) { sets(matcher) }
         val bad = script(net, "network:recipes():label('!')")
         check("a label with no usable letters is refused", bad.any { "can't be a recipe label" in it }) { bad }
+        val many = script(net, "local t = {} for i = 1, 1000 do t[i] = 'l' .. i end\nnetwork:recipes():label(t, t, t)")
+        check("so are far too many labels", many.any { "at most 64" in it }) { many }
         val sealed = LuaApiRegistry.methodsOf("RecipeMatcher").map { it.displayName }
         check("the script editor knows them", "label" in sealed && "except" in sealed && LuaApiRegistry.propertiesOf("Job").any { it.displayName == "label" }) { sealed }
 
