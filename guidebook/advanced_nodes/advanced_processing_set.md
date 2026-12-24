@@ -34,6 +34,11 @@ The suggestions come from the Sets you carry and from the network your
 <ItemLink id="portable_inventory_terminal" /> is linked to. If you see a **?**, that network can't be
 reached right now. You can still type a label yourself.
 
+### In scripts
+
+A script can take every recipe with a label too, with
+[`network:recipes():label("smelting")`](../lua-api/network.md#recipes).
+
 ### Removing a label
 
 - **Only the label**: right-click the **Label** field.

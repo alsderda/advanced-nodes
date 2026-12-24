@@ -1,5 +1,5 @@
 diff --git a/guidebook/lua-api/network.md b/guidebook/lua-api/network.md
-index 2f0ebbb617947b2afeeabfc087f817e47f21c849..82fe6bbbfb75401ed66e48cc0afa4637d4e957ba 100644
+index 2f0ebbb617947b2afeeabfc087f817e47f21c849..0a0b84cbb19553cc06def727d7c00e551b60e8aa 100644
 --- a/guidebook/lua-api/network.md
 +++ b/guidebook/lua-api/network.md
 @@ -170,6 +170,10 @@ end
@@ -46,3 +46,16 @@ index 2f0ebbb617947b2afeeabfc087f817e47f21c849..82fe6bbbfb75401ed66e48cc0afa4637
  ---
  
  ## handle
+@@ -382,6 +405,12 @@ network:recipes("#c:raw_materials"):outputs("#c:ingots"):handle(smelt)
+ ```
+ </LuaCode>
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** `:label(...)` only takes sets with one of these
++> [labels](../advanced_nodes/advanced_processing_set.md#recipe-labels), for example
++> `network:recipes():label("smelting", "blasting")`. The sets have to be in
++> [Advanced Processing Storage](../advanced_nodes/advanced_processing_storage.md). A Handler or an Advanced Crafting Card
++> that has the label comes before the script.
++
+ Rules use the same syntax as [Storage Card filters](../items-blocks/storage_card.md#filters),
+ so item ids, `#tags` and `*` wildcards all work.
+ 

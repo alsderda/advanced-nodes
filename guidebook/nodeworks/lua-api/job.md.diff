@@ -1,0 +1,14 @@
+diff --git a/guidebook/lua-api/job.md b/guidebook/lua-api/job.md
+index 20058af2fa2f0af6dad31121d7ede1d0d4641694..47d4a90ff8245aed05cf4954d083f864959764b9 100644
+--- a/guidebook/lua-api/job.md
++++ b/guidebook/lua-api/job.md
+@@ -89,6 +89,9 @@ few of them differently.
+ - `job.outputs` lists what the set makes. Each entry has `id`, `count` and
+   `optional`, which is true for a chance output.
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** `job.label` is the set's
++> [label](../advanced_nodes/advanced_processing_set.md#recipe-labels), or `nil` if it has none.
++
+ <LuaCode>
+ ```lua
+ local furnace = network:get("furnace")
