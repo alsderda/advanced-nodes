@@ -1,6 +1,10 @@
 package alsderda.advancednodes.smoke
 
+import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.card.FluidRules
+import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.PLANKS
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
@@ -30,6 +34,7 @@ import damien.nodeworks.script.ProcessingJob
 import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.script.ResumeScheduler
 import damien.nodeworks.script.ScriptEngine
+import damien.nodeworks.script.api.LuaApiRegistry
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -72,6 +77,7 @@ internal object ScriptChecks {
         spread(net)
         longTimeout(net)
         busyMachine(net)
+        labels(net)
         net.clear()
     }
 
@@ -507,6 +513,85 @@ internal object ScriptChecks {
         }
         check("a terminal opens after a handler for many items timed out", sent.getOrNull()?.startsWith("Callback 'recipes(minecraft:stone") == true) { sent }
         net.level.removeBlock(net.freePos, false)
+    }
+
+    /** A script's handler for the recipes with a label. */
+    private fun labels(net: LiveNetwork) {
+        val level = net.level
+        val setsPos = net.origin.south()
+        SmokeScenarios.place(level, setsPos, AnBlocks.ADVANCED_PROCESSING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, net.freePos, ModBlocks.TERMINAL.defaultBlockState())
+        fun box(card: ItemStack) = net.node.setStack(Direction.UP, 0, card)
+        val io = ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) }
+        box(io.copy())
+        val sets = level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity
+        fun set(slot: Int, from: Item, to: Item, label: String) {
+            val set = ItemStack(AnItems.ADVANCED_PROCESSING_SET)
+            ProcessingSet.setRecipe(set, "", listOf(RecipeIngredient(ItemStack(from), 1)), listOf(RecipeIngredient(ItemStack(to), 1)), 0, registryAccess = level.registryAccess())
+            AdvancedProcessingSet.setRecipeTag(set, label)
+            sets.setItem(slot, set)
+        }
+        set(0, Items.DIRT, Items.DIAMOND, "smelting")
+        set(1, Items.COBBLESTONE, Items.EMERALD, "crushing")
+        set(2, Items.GRAVEL, Items.FLINT, "")
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.run(5)
+        fun sets(matcher: String) = script(net, "for _, s in ipairs($matcher:handle(function() end):sets()) do print(s:match('%-> minecraft:(.*)')) end")
+            .map { it.trim('"') }.filter { it in setOf("diamond", "emerald", "flint") }.toSet()
+        for ((matcher, takes) in listOf(
+            "network:recipes():label('Smelting')" to setOf("diamond"),
+            "network:recipes():label('smelting', 'crushing')" to setOf("diamond", "emerald"),
+            "network:recipes():label({'smelting', 'crushing'}):except('minecraft:dirt')" to setOf("emerald"),
+            "network:recipes('minecraft:gravel'):label('smelting')" to emptySet(),
+            "network:recipes():label('nothing')" to emptySet(),
+            "network:recipes():label('smelting'):label()" to setOf("diamond", "emerald", "flint"),
+        )) check("$matcher takes $takes", sets(matcher) == takes) { sets(matcher) }
+        val bad = script(net, "network:recipes():label('!')")
+        check("a label with no usable letters is refused", bad.any { "can't be a recipe label" in it }) { bad }
+        val sealed = LuaApiRegistry.methodsOf("RecipeMatcher").map { it.displayName }
+        check("the script editor knows them", "label" in sealed && "except" in sealed && LuaApiRegistry.propertiesOf("Job").any { it.displayName == "label" }) { sealed }
+
+        val terminal = level.getBlockEntity(net.freePos) as TerminalBlockEntity
+        terminal.setScript("main", """
+            local box = network:get('box')
+            network:recipes():label('smelting'):handle(function(job, items)
+                if job.label ~= 'smelting' then return false end
+                for _, input in ipairs(items:all()) do box:insert(input) end
+                job:pull(box)
+            end)
+        """.trimIndent())
+        PlatformServices.modState.startScript(level, net.freePos)
+        net.target.clearContent()
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.DIRT))
+        net.storage.setItem(1, ItemStack(Items.GRAVEL))
+        net.run(40)
+        fun order(item: Item) = BlockCraftSubmitter.submit(level, net.nodePos, ItemStack(item), 1, ChannelFilter.All)
+        val unlabeled = order(Items.FLINT)
+        check("nothing handles a recipe without the label", unlabeled is BlockCraftSubmitter.Result.Failed) { unlabeled }
+        val job = order(Items.DIAMOND)
+        check("one with it goes to the script, which is told the label", net.runUntil(1000) { net.target.count(Items.DIRT) == 1 }) { "$job, ${terminal.lastError}" }
+        net.target.setItem(0, ItemStack(Items.DIAMOND))
+        check("and is finished", net.runUntil(1000) { net.storage.count(Items.DIAMOND) == 1 }) { job }
+
+        // The running script goes by the labels as they are now.
+        set(2, Items.GRAVEL, Items.FLINT, "smelting")
+        net.run(40)
+        // The CPU is busy for a moment after the last craft.
+        var later: BlockCraftSubmitter.Result? = null
+        net.runUntil(1000) { order(Items.FLINT).also { later = it } is BlockCraftSubmitter.Result.Submitted }
+        check("a recipe labeled later is taken too", net.runUntil(1000) { net.target.count(Items.GRAVEL) == 1 }) { "$later, ${terminal.lastError}" }
+        net.target.setItem(0, ItemStack(Items.FLINT))
+        net.runUntil(1000) { net.storage.count(Items.FLINT) == 1 }
+        PlatformServices.modState.stopScript(level, net.freePos)
+
+        box(ItemStack(AnItems.ADVANCED_CRAFTING_CARD).also { CraftingCardSettings.set(it, CraftingCardSettings(tagMode = true, tag = "smelting")) })
+        net.run(80)
+        check("a card that has the label comes first", sets("network:recipes():label('smelting')").isEmpty()) { sets("network:recipes():label('smelting')") }
+        for (pos in listOf(net.freePos, setsPos)) level.removeBlock(pos, false)
+        box(io)
+        net.target.clearContent()
+        net.storage.clearContent()
     }
 
     /** Handlers of a script that wait for a machine another craft is using. */

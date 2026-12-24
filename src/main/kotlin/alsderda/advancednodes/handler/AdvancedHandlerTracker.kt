@@ -2,6 +2,7 @@ package alsderda.advancednodes.handler
 
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Keeps every loaded [TagHandler]'s tag resolution current. A change
@@ -19,6 +20,10 @@ object AdvancedHandlerTracker {
     @Volatile
     private var dirty = true
 
+    /** Goes up with every [markDirty], for scripts, which look tags up when they need them. */
+    val version: Int get() = changes.get()
+    private val changes = AtomicInteger()
+
     fun add(handler: TagHandler) {
         if (loaded.add(handler)) dirty = true
     }
@@ -30,6 +35,7 @@ object AdvancedHandlerTracker {
     /** A tagged set may have come, gone or changed its tag. */
     fun markDirty() {
         dirty = true
+        changes.incrementAndGet()
     }
 
     fun tick(tick: Long) {
