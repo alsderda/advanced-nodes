@@ -1,0 +1,208 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:37:17 +0100
+Subject: [PATCH] Let network:shapeless take any item of a tag
+
+A script had to name the very item, so a recipe for any planks only worked with one wood. A tag
+now stands for whichever of its items are in storage, the most plentiful first.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ShapelessCraftHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/ShapelessCraftHelper.kt
+index 284250558795bce4a88327d0d91dd931bce029c1..9621f4fa2b12ffc974787340722a8c2a1abc4688 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ShapelessCraftHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ShapelessCraftHelper.kt
+@@ -35,19 +35,25 @@ object ShapelessCraftHelper {
+     /**
+      * Craft using vanilla recipes by specifying ingredients.
+      * Searches all crafting recipes to find one that matches the given ingredients.
++     * `#tag` stands for the items of it that are in storage.
+      */
+     fun craft(
+-        ingredients: Map<String, Int>,
++        asked: Map<String, Int>,
+         level: ServerLevel,
+         snapshot: NetworkSnapshot,
+         cache: NetworkInventoryCache? = null
+     ): CraftResult? {
+         val recipeManager = level.recipeAccess() ?: return null
+-        if (ingredients.values.any { it > 9 }) return null
++        // Before storage is searched for every tag.
++        if (asked.values.any { it > 9 } || asked.values.sumOf { it.toLong() } > 9L || asked.any { (id, count) -> id.startsWith("#") && count < 1 }) return null
++        val inOrder = if (asked.keys.none { it.startsWith("#") }) asked.toList() else {
++            TagPick.pick(asked) { tag -> stockOf(tag, level, snapshot) } ?: return null
++        }
++        val ingredients = inOrder.groupingBy { it.first }.fold(0) { sum, (_, count) -> sum + count }
+ 
+         // Build the 3x3 crafting grid from the ingredients
+         val gridItems = mutableListOf<ItemStack>()
+-        for ((itemId, count) in ingredients) {
++        for ((itemId, count) in inOrder) {
+             val identifier = Identifier.tryParse(itemId) ?: return null
+             val item = BuiltInRegistries.ITEM.getValue(identifier) ?: return null
+             repeat(count) { gridItems.add(ItemStack(item, 1)) }
+@@ -83,6 +89,11 @@ object ShapelessCraftHelper {
+         return executeCraft(recipeResult.value(), gridItems, ingredients, level, snapshot, cache)
+     }
+ 
++    /** How many of each item in [tag], written with its `#`, network storage holds. */
++    private fun stockOf(tag: String, level: ServerLevel, snapshot: NetworkSnapshot): Map<String, Long> =
++        NetworkStorageHelper.findAllItemInfoAcrossNetwork(level, snapshot, tag)
++            .groupingBy { (info, _) -> info.itemId }.fold(0L) { sum, (info, _) -> sum + info.count }
++
+     /**
+      * Try different placements of ingredients in the 3x3 grid to match shaped recipes.
+      */
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/TagPick.kt b/common/src/main/kotlin/damien/nodeworks/script/TagPick.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..62302feba186d2da5a90e484fd18e1cb3f815143
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/TagPick.kt
+@@ -0,0 +1,67 @@
++package damien.nodeworks.script
++
++/** Picks the items that stand in for the `#tag` ingredients of a craft. Free of Minecraft so it can be tested. */
++object TagPick {
++    /**
++     * [asked] with each tag replaced by items [stockOf] has: by one that covers all of it if there
++     * is one, else by several, always the most plentiful first. In the order of [asked], which says
++     * where in the grid each goes. Null when there aren't enough.
++     */
++    fun pick(asked: Map<String, Int>, stockOf: (tag: String) -> Map<String, Long>): List<Pair<String, Int>>? {
++        // The tag with the fewest items to choose from first, or another could take them all.
++        val tags = asked.keys.filter { it.startsWith("#") }.map { it to stockOf(it) }.sortedBy { it.second.size }.toMutableList()
++        val moved = HashSet<String>()
++        while (true) {
++            val picked = HashMap<String, List<Pair<String, Int>>>()
++            val short = fill(asked, tags, picked) ?: return asked.flatMap { (id, count) -> picked[id] ?: listOf(id to count) }
++            // Another tag took what it needs, so it goes first, each only once.
++            if (!moved.add(short)) return share(asked, tags)
++            tags.add(0, tags.removeAt(tags.indexOfFirst { it.first == short }))
++        }
++    }
++
++    /** For tags that each need a part of the same items: every one asked for gets an item of its own,
++     *  moving those before it to others where it has to. */
++    private fun share(asked: Map<String, Int>, tags: List<Pair<String, Map<String, Long>>>): List<Pair<String, Int>>? {
++        val stocks = tags.toMap()
++        val wanted = tags.flatMap { (tag, _) -> List(asked.getValue(tag)) { tag } }
++        val takers = HashMap<String, MutableList<Int>>()
++        fun place(one: Int, tried: MutableSet<String>): Boolean {
++            for ((item, amount) in stocks.getValue(wanted[one]).entries.sortedByDescending { it.value }) {
++                if (!tried.add(item)) continue
++                val by = takers.getOrPut(item) { ArrayList() }
++                if (by.size < amount - (asked[item] ?: 0)) return by.add(one)
++                val other = by.firstOrNull { place(it, tried) } ?: continue
++                by[by.indexOf(other)] = one
++                return true
++            }
++            return false
++        }
++        if (!wanted.indices.all { place(it, HashSet()) }) return null
++        return asked.flatMap { (id, count) ->
++            if (id !in stocks) listOf(id to count)
++            else takers.mapNotNull { (item, by) -> by.count { wanted[it] == id }.takeIf { it > 0 }?.let { item to it } }
++        }
++    }
++
++    /** Fills [picked] for one of [tags] after the other. Returns the first there isn't enough left for. */
++    private fun fill(asked: Map<String, Int>, tags: List<Pair<String, Map<String, Long>>>, picked: MutableMap<String, List<Pair<String, Int>>>): String? {
++        // Items asked for by name are spoken for, wherever in the list they are.
++        val used = HashMap<String, Int>(asked.filterKeys { !it.startsWith("#") })
++        for ((tag, stock) in tags) {
++            val free = stock.mapValues { (item, amount) -> amount - (used[item] ?: 0) }.entries.sortedByDescending { it.value }
++            var missing = asked.getValue(tag)
++            val items = ArrayList<Pair<String, Int>>()
++            for ((item, amount) in free) {
++                val take = minOf(amount, missing.toLong()).toInt()
++                if (take <= 0) break
++                items += item to take
++                used.merge(item, take, Int::plus)
++                missing -= take
++            }
++            if (missing > 0) return tag
++            picked[tag] = items
++        }
++        return null
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/api/NetworkApi.kt b/common/src/main/kotlin/damien/nodeworks/script/api/NetworkApi.kt
+index 18100fed27cb9f56fe0436abc5db0a4494d3fd07..2938c65f3d6422c604bc79e1b1212eac5dfce8f2 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/api/NetworkApi.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/api/NetworkApi.kt
+@@ -174,8 +174,8 @@ val NetworkApi: ApiSurface = api(Network) {
+     }
+ 
+     method("shapeless") {
+-        param("itemId", ItemId, description = "Output item from a vanilla shapeless recipe.")
+-        param("count", Number, description = "Number of crafts to attempt.")
++        param("itemId", Filter, description = "An ingredient, or a tag like `#minecraft:planks` for whichever of its items is in storage.")
++        param("count", Number, description = "How many of it. More ingredients and their counts can follow.")
+         returns(ItemsHandle.optional())
+         description = "Crafts via a vanilla shapeless recipe, pulling the given ingredients from storage."
+         guidebookRef = "nodeworks:lua-api/network.md#shapeless"
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/TagPickTest.kt b/common/src/test/kotlin/damien/nodeworks/script/TagPickTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9f831e8bc6f9d2a1b664aaf72f23180d5cb73450
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/TagPickTest.kt
+@@ -0,0 +1,61 @@
++package damien.nodeworks.script
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertNull
++import org.junit.jupiter.api.Test
++
++class TagPickTest {
++    private fun pick(asked: Map<String, Int>, vararg stock: Pair<String, Long>) = TagPick.pick(asked) { mapOf(*stock) }
++
++    @Test
++    fun oneItemCoversATag() =
++        assertEquals(listOf("birch" to 4), pick(mapOf("#planks" to 4), "oak" to 3, "birch" to 9))
++
++    @Test
++    fun severalItemsTogetherCoverATag() =
++        assertEquals(listOf("oak" to 3, "birch" to 1), pick(mapOf("#planks" to 4), "birch" to 2, "oak" to 3))
++
++    @Test
++    fun anItemAskedForByNameIsNotUsedForTheTag() {
++        val asked = mapOf("#planks" to 1, "oak" to 5)
++        assertEquals(listOf("birch" to 1, "oak" to 5), pick(asked, "oak" to 5, "birch" to 1))
++        assertNull(pick(asked, "oak" to 5))
++    }
++
++    @Test
++    fun twoTagsDoNotShareAnItem() {
++        assertNull(pick(mapOf("#planks" to 1, "#wood" to 1), "oak" to 1))
++        assertEquals(listOf("oak" to 1, "oak" to 1), pick(mapOf("#planks" to 1, "#wood" to 1), "oak" to 2))
++    }
++
++    @Test
++    fun aTagWithFewerItemsGetsThemFirst() {
++        val stock = mapOf("#planks" to mapOf("oak" to 3L, "birch" to 1L), "#pale" to mapOf("oak" to 3L))
++        assertEquals(listOf("oak" to 2, "birch" to 1, "oak" to 1), TagPick.pick(mapOf("#planks" to 3, "#pale" to 1), stock::getValue))
++        assertEquals(listOf("oak" to 1, "oak" to 2, "birch" to 1), TagPick.pick(mapOf("#pale" to 1, "#planks" to 3), stock::getValue))
++    }
++
++    @Test
++    fun theOrderStays() {
++        val stock = mapOf("#coals" to mapOf("coal" to 9L, "charcoal" to 5L), "#planks" to mapOf("oak" to 9L))
++        assertEquals(listOf("coal" to 1, "stick" to 1, "oak" to 2), TagPick.pick(mapOf("#coals" to 1, "stick" to 1, "#planks" to 2), stock::getValue))
++    }
++
++    @Test
++    fun tooFewGiveNothing() = assertNull(pick(mapOf("#planks" to 4), "oak" to 1, "birch" to 2))
++
++    @Test
++    fun aTagLeftShortGoesFirst() {
++        val stock = mapOf("#a" to mapOf("x" to 4L, "y" to 4L), "#b" to mapOf("x" to 4L, "z" to 1L))
++        assertEquals(listOf("y" to 4, "x" to 4), TagPick.pick(mapOf("#a" to 4, "#b" to 4), stock::getValue))
++        assertEquals(null, TagPick.pick(mapOf("#a" to 5, "#b" to 5), stock::getValue))
++    }
++
++    @Test
++    fun tagsShareAnItemBothNeed() {
++        val stock = mapOf("#a" to mapOf("x" to 4L, "y" to 2L), "#b" to mapOf("x" to 4L, "z" to 2L))
++        val picked = TagPick.pick(mapOf("#a" to 4, "#b" to 4), stock::getValue)!!
++        assertEquals(mapOf("x" to 4, "y" to 2, "z" to 2), picked.groupingBy { it.first }.fold(0) { sum, (_, count) -> sum + count })
++        assertNull(TagPick.pick(mapOf("#a" to 4, "#b" to 4, "x" to 1), stock::getValue))
++    }
++}

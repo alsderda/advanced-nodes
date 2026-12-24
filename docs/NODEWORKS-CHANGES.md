@@ -66,6 +66,7 @@ The number after each line is the patch that makes the change.
 
 - Ingredients only go into a machine when there is room for all of them. ([0004](../nodeworks-patches/patches/0004-Send-processing-inputs-in-whole-batches.patch))
 - A craft waits for a busy machine. ([0007](../nodeworks-patches/patches/0007-Wait-for-a-busy-machine-instead-of-cancelling-the-craft.patch))
+- The list of recipes a script's handler takes is always up to date, and Handler blocks come first on the network it is on now. ([0097](../nodeworks-patches/patches/0097-Ask-the-network-as-it-is-now-which-recipes-a-script-takes.patch))
 - Handlers in a script wait for a busy machine too. ([0089](../nodeworks-patches/patches/0089-Let-a-script-s-handler-wait-for-a-busy-machine-too.patch))
 - Crafts that share a machine each get their own results. ([0008](../nodeworks-patches/patches/0008-Share-one-output-collector-per-machine-between-crafts.patch))
 - Batches are spread evenly over a handler's machines. ([0012](../nodeworks-patches/patches/0012-Spread-a-handler-s-batches-across-its-machines.patch))
@@ -131,6 +132,11 @@ The number after each line is the patch that makes the change.
 - When `network:insert` has to undo a move, it takes back exactly what it put in. ([0055](../nodeworks-patches/patches/0055-Undo-a-refused-insert-without-taking-other-items-along.patch))
 - `card:insert` looks for room for the crafted item with its data. ([0066](../nodeworks-patches/patches/0066-Check-the-room-for-a-crafted-item-with-its-data-in-card-insert.patch))
 - Scripts that look for one variant of an item, such as one potion, only move that variant. ([0056](../nodeworks-patches/patches/0056-Move-only-the-variant-of-an-item-a-script-asked-for.patch))
+- What a script finds in network storage is moved from every storage that has
+  some. ([0094](../nodeworks-patches/patches/0094-Move-what-a-script-found-from-everywhere-it-is-stored.patch))
+- Stockers can keep fluids in stock. ([0093](../nodeworks-patches/patches/0093-Keep-a-fluid-in-stock-with-a-stocker.patch))
+- A stocker doesn't craft a fluid its target has no room for. ([0096](../nodeworks-patches/patches/0096-Don-t-craft-a-fluid-the-target-has-no-room-for.patch))
+- `network:shapeless` takes tags as ingredients. ([0095](../nodeworks-patches/patches/0095-Let-network-shapeless-take-any-item-of-a-tag.patch))
 - Presets take turns instead of all running on the same tick. ([0014](../nodeworks-patches/patches/0014-Stagger-presets-and-keep-the-scheduler-fair.patch))
 - A stocker that has waited a minute for a free CPU says so, once. ([0018](../nodeworks-patches/patches/0018-Say-once-when-a-stocker-has-waited-a-minute-for-a-CPU.patch))
 

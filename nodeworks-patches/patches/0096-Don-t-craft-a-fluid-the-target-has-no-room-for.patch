@@ -1,0 +1,130 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 16:04:58 +0100
+Subject: [PATCH] Don't craft a fluid the target has no room for
+
+A stocker for a tank that was full, held something else or didn't let the fluid in kept crafting
+it, and all of it piled up in network storage. What is still there now counts against what it
+crafts.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index 76808bc138d16bc144c7368c36797a6351eb8a68..28dd64c7956e73d444c47afc1deb827c347c3548 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -7,6 +7,7 @@ import damien.nodeworks.platform.ResourceKind
+ import damien.nodeworks.resource.FluidResourceType
+ import damien.nodeworks.resource.ResourceTypes
+ import damien.nodeworks.script.CardHandle
++import damien.nodeworks.script.BlockCraftSubmitter
+ import damien.nodeworks.script.CraftingHelper
+ import damien.nodeworks.script.FilterRule
+ import damien.nodeworks.script.NetworkStorageHelper
+@@ -124,6 +125,9 @@ class StockerBuilder(
+     /** The crafts [pendingCraftCount] counts, each with what to do once it ended. */
+     private val pendingCrafts = mutableListOf<Pair<CraftingHelper.PendingHandlerJob, (Boolean) -> Unit>>()
+ 
++    /** Whether the next craft is only as big as the room there is. */
++    private var limited: Boolean = false
++
+     /** Runs in a row whose move time ran out before their pulls or drains, see tickOnce. */
+     private var outOfMoveTimeRuns: Int = 0
+ 
+@@ -137,6 +141,10 @@ class StockerBuilder(
+     private var lastLoggedReason: String? = null
+     private var lastLoggedTick: Long = Long.MIN_VALUE
+ 
++    /** The same for [reportNoRoom]. */
++    private var lastNoRoomReason: String? = null
++    private var lastNoRoomTick: Long = Long.MIN_VALUE
++
+     /** Spaces out planning retries while crafts keep failing, see [CraftRetryBackoff]. */
+     private val craftBackoff = CraftRetryBackoff()
+ 
+@@ -366,10 +374,78 @@ class StockerBuilder(
+         // 3. Crafting phase (POOL_OR_CRAFT / CRAFT_ONLY).
+         //    Unconfirmed here means nothing moved yet (pulls and drains confirm first).
+         if (mode == StockerMode.POOL_OR_CRAFT || mode == StockerMode.CRAFT_ONLY) {
+-            issueCraft(need, if (stock.confirmed) null else stock::liveNeed)
++            val fits = if (!fluid) need else {
++                val into = if (targetRef is CardRef.Pool) null
++                    else NetworkStorageHelper.Destination(card?.snapshot?.capability?.adjacentPos, tank = namedTank, channel = channel.takeIf { card == null })
++                fluidToCraft(snapshot, level, into, card?.snapshot, filterPred, need)
++            }
++            if (fits <= 0) return endBusyStretch()
++            issueCraft(fits, if (stock.confirmed) null else stock::liveNeed)
+         }
+     }
+ 
++    /** How much of [need] is worth crafting. What is crafted goes into network storage first, so
++     *  without room there it would stay in the CPU. From there it goes [into] a card or channel, so
++     *  what is still there comes before it, and what the target has no room for would only pile up.
++     *  [into] is null when network storage is the target. */
++    private fun fluidToCraft(
++        snapshot: NetworkSnapshot,
++        level: net.minecraft.server.level.ServerLevel,
++        into: NetworkStorageHelper.Destination?,
++        card: damien.nodeworks.network.CardSnapshot?,
++        filterPred: (String) -> Boolean,
++        need: Int,
++    ): Int {
++        val crafted = craftTarget?.let { ResourceTypes.of(it.itemId) } ?: return 0
++        if (!filterPred(crafted.id)) return 0
++        // What is being crafted will need its share of the room, and so will what a finished craft
++        // made more of than fit, which its CPU holds until there is.
++        val held = snapshot.cpus.filter { level.isLoaded(it.pos) }
++            .mapNotNull { level.getBlockEntity(it.pos) as? damien.nodeworks.block.entity.CraftingCoreBlockEntity }
++            .filter { BlockCraftSubmitter.plansOf(it).isEmpty() }.sumOf { it.getBufferCount(crafted.key) }
++        val coming = pendingCraftCount + held
++        val wanted = maxOf(need, batchSize) + coming
++        val stored = NetworkStorageHelper.roomFor(level, snapshot, crafted, wanted) - coming
++        if (stored < 1L) {
++            if (pendingCraftCount > 0) return 0
++            val anyTank = NetworkStorageHelper.getStorageCards(snapshot).any {
++                NetworkStorageHelper.acceptsFluid(it, crafted.id) && NetworkStorageHelper.getFluidStorage(level, it) != null
++            }
++            if (anyTank) reportNoRoom("Network storage has no room for ${crafted.name.string}.")
++            else reportNoRoom("No Storage Card has a tank for ${crafted.name.string}. What is crafted goes into network storage first.", always = true)
++            return 0
++        }
++        limited = stored < batchSize
++        if (into == null) return minOf(need - held, stored).coerceAtLeast(0L).toInt()
++        val tank = into.tank
++        val room = when {
++            card == null || tank == null -> NetworkStorageHelper.roomFor(level, snapshot, crafted, wanted, into.channel ?: return 0)
++            !NetworkStorageHelper.acceptsFluid(card, crafted.id) -> 0L
++            else -> PlatformServices.storage.simulateInsertFluid(tank, crafted.id, wanted)
++        } - coming
++        if (room <= 0L) {
++            if (coming <= 0L) reportNoRoom("The target has no room for ${crafted.name.string}.")
++            return 0
++        }
++        // A tank that doesn't give out what it has only counts while more could end up in it.
++        val storage = PlatformServices.storage
++        val waiting = NetworkStorageHelper.fluidParts(level, snapshot, damien.nodeworks.network.ChannelFilter.All, into, filterPred)
++            .filter { storage.simulateExtractFluid(it, crafted.id, 1L) > 0L || storage.simulateInsertFluid(it, crafted.id, 1L) > 0L }
++            .sumOf { storage.countFluid(it, filterPred) }
++        return minOf(stored, room, need - held - waiting).coerceAtLeast(0L).toInt()
++    }
++
++    /** Full tanks are expected for a while, so only `:verbose()` reads about them, unless it's a
++     *  matter of the setup ([always]). At most once in a while for the same reason. */
++    private fun reportNoRoom(reason: String, always: Boolean = false) {
++        if (!always && !verboseLogging) return
++        val tick = engine.level.gameTime
++        if (reason == lastNoRoomReason && tick - lastNoRoomTick in 0 until (if (always) BUSY_NOTICE_TICKS else VERBOSE_REPEAT_TICKS)) return
++        engine.logError("[stocker] $reason")
++        lastNoRoomReason = reason
++        lastNoRoomTick = tick
++    }
++
+     /** [pullIntoTarget] for fluids. */
+     private fun moveFluidIntoTarget(
+         snapshot: NetworkSnapshot,
+@@ -551,6 +627,7 @@ class StockerBuilder(
+         fun confirmNeed(): Int = confirmed ?: (liveNeed?.invoke() ?: staleNeed).also { confirmed = it }
+         val snapshot = lastSnapshotSeen ?: return
+         val output = craftTarget ?: return
++        val batchSize = if (limited) 0 else batchSize
+         if ((if (batchSize > 0) batchSize else staleNeed) <= 0) return
+ 
+         val level = engine.level

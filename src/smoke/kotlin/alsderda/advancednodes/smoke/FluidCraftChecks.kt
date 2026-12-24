@@ -29,6 +29,7 @@ import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.platform.FluidStacks
+import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.resource.FluidIds
@@ -41,6 +42,7 @@ import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.RecipeIngredient
+import damien.nodeworks.script.ScriptEngine
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -127,6 +129,7 @@ internal object FluidCraftChecks {
         variants()
         interchangeable()
         early()
+        stockers()
         handler()
         level.removeBlock(setsPos, false)
         net.clear()
@@ -389,6 +392,124 @@ internal object FluidCraftChecks {
         check("one it is in is taken", edit { setInputTag(0, TAG) } == TAG)
         check("and goes with the fluid", edit { setSlotResource(0, FluidRules.resource(LAVA), 1000) } == null)
         player.setItemInHand(InteractionHand.MAIN_HAND, held)
+    }
+
+    /** Scripts that keep a fluid in stock. */
+    private fun stockers() = with(TestTanks) {
+        noRecipes()
+        handle(recipe(3, listOf(item(Items.COBBLESTONE, 1)), listOf(fluid(LAVA, 1000))))
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 10))
+        net.node.setStack(Direction.UP, 1, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
+        val out = ArrayList<String>()
+        fun state() = "${this@FluidCraftChecks.state()}, printed $out"
+        fun script(text: String, during: (run: (Int, () -> Boolean) -> Boolean) -> Unit) {
+            out.clear()
+            net.recount()
+            val engine = ScriptEngine(net.level, net.nodePos, net.nodePos) { message, _ -> out += message }
+            engine.start(mapOf("main" to text))
+            during { max, done -> net.runUntil(max) { engine.tick(PlatformServices.modState.tickCount); done() } }
+            engine.stop()
+        }
+        val lava = "\$fluid:minecraft:lava"
+        tank.put(0, LAVA, 500)
+        script("stocker:ensure('$lava'):to(network):keep(2000):every(5):start()") { run ->
+            check("a stocker crafts the fluid that is missing", run(4000) { net.target.count(Items.COBBLESTONE) == 2 }) { state() }
+            net.target.clearContent()
+            machine.put(0, LAVA, 2000)
+            check("which goes into the network", run(4000) { tank.count(LAVA) == 2500 && cpu.scheduler.isIdle }) { state() }
+            run(200) { false }
+            check("and then crafts no more", net.storage.count(Items.COBBLESTONE) == 8 && net.target.isEmpty && cpu.scheduler.isIdle) { state() }
+        }
+        tank.put(0, LAVA, 30_000)
+        for (how in listOf("ensure('$lava')", "craft('$lava')", "from(network):filter('$lava')")) {
+            machine.empty()
+            tank.put(0, LAVA, 30_000)
+            script("stocker:$how:to('box'):keep(20000):every(5):start()") { run ->
+                run(100) { false }
+                check("a stocker with $how fills a tank from stock, without crafting", machine.count(LAVA) == 20_000 && tank.count(LAVA) == 10_000 && net.storage.count(Items.COBBLESTONE) == 8) { state() }
+            }
+        }
+        for (what in listOf("ensure", "craft")) {
+            machine.empty()
+            repeat(2) { machine.put(it, Fluids.WATER, 1000) }
+            tank.put(0, LAVA, 5000)
+            script("stocker:$what('$lava'):to('box'):keep(4000):every(5):start()") { run ->
+                run(300) { false }
+                check("a stocker with $what doesn't craft for a tank with no room for the fluid", tank.count(LAVA) == 5000 && net.storage.count(Items.COBBLESTONE) == 8 && cpu.scheduler.isIdle) { state() }
+                tank.empty()
+                run(300) { false }
+                check("nor with none in stock", net.storage.count(Items.COBBLESTONE) == 8 && cpu.scheduler.isIdle) { state() }
+                machine.empty()
+                tank.put(0, LAVA, 5000)
+                tank.gives = false
+                run(300) { false }
+                check("nor when the one in stock can't be taken out", net.storage.count(Items.COBBLESTONE) == 8 && cpu.scheduler.isIdle) { state() }
+                tank.gives = true
+                machine.empty()
+                repeat(2) { tank.put(it, Fluids.WATER, TestTanks.CAPACITY) }
+                run(300) { false }
+                check("nor when network storage has no room for it on the way", net.storage.count(Items.COBBLESTONE) == 8 && cpu.scheduler.isIdle) { state() }
+            }
+            script("stocker:$what('$lava'):to(network):keep(4000):every(5):start()") { run ->
+                run(300) { false }
+                check("a stocker with $what doesn't craft for a network with no room for the fluid", net.storage.count(Items.COBBLESTONE) == 8 && cpu.scheduler.isIdle) { state() }
+            }
+            tank.empty()
+            script("stocker:$what('$lava'):except('$lava'):to(network):keep(4000):every(5):start()") { run ->
+                run(300) { false }
+                check("nor one with $what that leaves out what it crafts", out.any { "leaves out" in it } && net.storage.count(Items.COBBLESTONE) == 8 && cpu.scheduler.isIdle) { state() }
+            }
+        }
+        // A batch is bigger than the room there is.
+        tank.put(0, LAVA, TestTanks.CAPACITY - 1000)
+        tank.put(1, Fluids.WATER, TestTanks.CAPACITY)
+        script("stocker:ensure('$lava'):to(network):keep(${TestTanks.CAPACITY}):batch(16000):every(5):start()") { run ->
+            check("a batch of a fluid is only as big as the room for it", run(1000) { net.target.count(Items.COBBLESTONE) == 1 } && !run(100) { net.target.count(Items.COBBLESTONE) > 1 }) { state() }
+            net.target.clearContent()
+            machine.put(0, LAVA, 1000)
+            run(1000) { cpu.scheduler.isIdle }
+        }
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 8))
+        // A recipe makes more than there is room for.
+        tank.put(0, LAVA, TestTanks.CAPACITY - 300)
+        tank.put(1, Fluids.WATER, TestTanks.CAPACITY)
+        script("stocker:ensure('$lava'):to(network):keep(${TestTanks.CAPACITY}):every(5):start()") { run ->
+            run(1000) { net.target.count(Items.COBBLESTONE) == 1 }
+            net.target.clearContent()
+            machine.put(0, LAVA, 1000)
+            check("a craft that makes more than fits is held in the CPU", run(1000) { tank.count(LAVA) == TestTanks.CAPACITY && cpu.scheduler.isIdle } && cpu.getBufferCount(lava) == 700L) { state() }
+            tank.put(0, LAVA, TestTanks.CAPACITY - 300)
+            run(200) { false }
+            check("and used up before more is crafted", net.storage.count(Items.COBBLESTONE) == 7 && tank.count(LAVA) == TestTanks.CAPACITY && cpu.getBufferCount(lava) == 400L) { state() }
+        }
+        tank.empty()
+        net.runUntil(200) { cpu.getBufferCount(lava) == 0L }
+        tank.empty()
+        val stores = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val storeCard = stores.getStack(Direction.DOWN, 0).copy()
+        stores.setStack(Direction.DOWN, 0, FluidChecks.storageCard("minecraft:cobblestone"))
+        machine.empty()
+        net.run(25)
+        script("stocker:ensure('$lava'):to('box'):keep(4000):every(5):start()") { run ->
+            run(100) { false }
+            check("a stocker says once that network storage has no tank for the fluid", out.count { "No Storage Card has a tank" in it } == 1 && cpu.scheduler.isIdle) { state() }
+        }
+        stores.setStack(Direction.DOWN, 0, storeCard)
+        net.run(25)
+        // The target is another block of the tank network storage has.
+        machine.empty()
+        tank.put(0, LAVA, 6000)
+        TestTanks.sides[net.targetPos to Direction.DOWN] = tank
+        script("stocker:ensure('$lava'):to('box'):keep(8000):every(5):start()") { run ->
+            check("a tank isn't filled from itself, so what it lacks is crafted", run(1000) { net.target.count(Items.COBBLESTONE) == 2 }) { state() }
+            TestTanks.sides.clear()
+            net.target.clearContent()
+            machine.put(0, LAVA, 2000)
+            run(1000) { cpu.scheduler.isIdle }
+        }
+        net.node.setStack(Direction.UP, 1, ItemStack.EMPTY)
+        net.storage.clearContent()
+        reset()
     }
 
     /** What is done is handed over while the rest is made. */

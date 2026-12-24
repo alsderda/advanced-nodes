@@ -148,6 +148,9 @@ internal object Ae2StorageChecks {
         me().insert(AEFluidKey.of(Fluids.WATER), 20_000, Actionable.MODULATE, source)
         me().insert(AEFluidKey.of(Fluids.LAVA), 20_000, Actionable.MODULATE, source)
         net.run(20)
+        val storage = PlatformServices.storage
+        val room = storage.simulateInsertFluids(storage.getFluidStorage(level, drive.below(), Direction.DOWN)!!, List(2) { "minecraft:water" to Int.MAX_VALUE.toLong() })
+        check("ae2 storage: a second way in has no more room than the first left", room[0] in 1 until Int.MAX_VALUE.toLong() && room[1] == 0L) { room }
         set(TransferMode.STOCK, 3500, "\$fluid:minecraft:lava")
         net.run(40)
         check("ae2 storage: a card stocks a fluid from it", tank.count(Fluids.LAVA) == 3500 && has(Fluids.LAVA) == 16_500L && tank.count(Fluids.WATER) == 0, ::state)

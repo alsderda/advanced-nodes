@@ -1,0 +1,48 @@
+diff --git a/guidebook/lua-api/network.md b/guidebook/lua-api/network.md
+index 2f0ebbb617947b2afeeabfc087f817e47f21c849..82fe6bbbfb75401ed66e48cc0afa4637d4e957ba 100644
+--- a/guidebook/lua-api/network.md
++++ b/guidebook/lua-api/network.md
+@@ -170,6 +170,10 @@ end
+ ```
+ </LuaCode>
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** Moving a found handle takes the items or fluid from every storage that
++> has some. If the filter matches several fluids, the handle is for the first one. Use
++> [findEach](./network.md#findeach) to get them all.
++
+ ---
+ 
+ ## findEach
+@@ -287,6 +291,15 @@ end)
+ ```
+ </LuaCode>
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** You can craft fluids too. Put `$fluid:` in front of the ID, and give the
++> amount in millibuckets.
++
++<LuaCode>
++```lua
++network:craft("$fluid:minecraft:lava", 4000) -- four buckets
++```
++</LuaCode>
++
+ ---
+ 
+ ## shapeless
+@@ -302,6 +315,16 @@ network:shapeless("minecraft:flint", 1, "minecraft:iron_ingot", 1)
+ ```
+ </LuaCode>
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** An ingredient can also be a tag. It uses the items of that tag you have
++> the most of.
++
++<LuaCode>
++```lua
++-- a crafting table from any planks
++network:shapeless("#minecraft:planks", 4)
++```
++</LuaCode>
++
+ ---
+ 
+ ## handle
