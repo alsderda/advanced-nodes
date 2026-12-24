@@ -1,31 +1,77 @@
 # Advanced Nodes
 
-A NeoForge add-on for [Nodeworks](https://modrinth.com/mod/nodeworks) (Minecraft 26.1.2). It needs
-the official Nodeworks **0.11.3**, exactly that version.
+An add-on for [Nodeworks](https://modrinth.com/mod/nodeworks) that expands what is possible and makes your
+life easier with quality of life improvements.
 
-**Still experimental: back up your world first.**
+> **Still experimental: back up your world first.**
 
-- **Recipe tags**: tag Advanced Processing Sets, and an Advanced Multi-Processing Handler takes
-  every recipe with that tag, including ones you add later.
-- **Advanced Terminals**: save crafting and machine recipes straight to the network, by hand or
-  from JEI.
-- **Advanced Node and cards**: change card settings without taking the card out. Crafting Cards run
-  a machine from a single card, Transfer Cards move, stock and order items and fluids.
-- **Fluid recipes**: Processing Sets can use and make fluids, and everything that orders items
-  can order fluids too.
-- **Stock Manager**: keeps items and fluids in stock by crafting them, in groups.
-- **Advanced Broadcast Antenna**: lets items that link to AE2 use a Nodeworks network.
-- **Advanced Storage Meter**: gives a redstone signal when an item or a fluid runs low.
-- **Smarter crafting**: jobs go to the smallest CPU that fits, and you choose how handlers share
-  work across machines.
-- **Advanced Upgrade Kit**: turns placed blocks into their Advanced versions.
-- **Fixes for Nodeworks itself**: crafts that got stuck or lost items, less lag from stockers and
-  Export Chests, and ordering missing ingredients from JEI. The full list is in
-  [nodeworks-patches/patches](nodeworks-patches/patches).
+## New content
 
-Details are in the in-game Nodeworks guide, under *Advanced Nodes*. Its pages are in
-[guidebook](guidebook/README.md).
+### Craft with fluids
 
-[Building and testing](docs/DEVELOPMENT.md)
+Recipes can use and make fluids, straight from and into the tanks on your network. You can order a
+fluid from a terminal just like an item.
+
+### Run a machine from a single card
+
+A **Crafting Card** runs recipes on the machine next to it, without a Processing Handler or a separate
+network. The advanced version can use different sides of the machine and pick recipes by tag.
+
+### Move, stock and order with one card
+
+An **Advanced Transfer Card** fills an inventory or tank, empties it, or keeps a set amount in it. If
+something is missing, it can have it crafted.
+
+### Keep things in stock
+
+The **Stock Manager** crafts items and fluids whenever you run low. You sort them into groups, each
+with its own amounts. The **Advanced Storage Meter** gives a redstone signal when an item or a fluid
+runs low, and can order more.
+
+### Tag your recipes
+
+Give your recipes a tag such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of
+them, including the ones you add later. You also choose how it shares the work between your machines.
+
+### Link items from other mods
+
+The **Advanced Broadcast Antenna** can act as an Applied Energistics 2 Wireless Access Point. Items from
+other mods with AE2 compatibility, such as the gadgets from Building Gadgets or the Logistics Networks
+wrench, can be linked to it and then use your Nodeworks network. This requires AE2 to be installed, but no
+AE2 blocks or power.
+
+## Quality of life improvements
+
+- **Save recipes from JEI:** press **+** on a recipe in JEI and save it straight to your network with an
+  **Advanced Terminal**. This works for crafting and machine recipes, and there is a wireless version too.
+- **Order missing ingredients from JEI:** Ctrl+click **+** to fill the crafting grid and have your network
+  craft what's missing.
+- **Change cards in place:** in an **Advanced Node** you can change a card's settings without taking the
+  card out. Crafting Cards and Advanced Transfer Cards go in this node.
+- **Upgrade placed blocks:** right-click a Node, Inventory Terminal or any other block that has an Advanced
+  version with an **Advanced Upgrade Kit**. The block keeps its contents, connections and settings.
+- **Empty buckets into your network:** right-click the items in a terminal with a filled bucket.
+- **Keep big CPUs free:** a craft goes to the smallest free Crafting CPU it fits in.
+- **Fixes and better performance:** Advanced Nodes also improves Nodeworks itself, and this works with the
+  normal Nodeworks blocks too. **[See the full list](docs/NODEWORKS-CHANGES.md)**
+
+## Installing
+
+You need:
+
+- Minecraft **26.1.2** with NeoForge **26.1.2.109** or newer
+- the official [Nodeworks](https://modrinth.com/mod/nodeworks) **0.11.3** and the mods it requires
+
+It has to be exactly that version of Nodeworks. When Nodeworks updates, wait for a new version of
+Advanced Nodes before you update it. On a server, both the server and every player need the add-on.
+
+JEI and Applied Energistics 2 are optional.
+
+## Help and bugs
+
+Every block and item is explained in the in-game Nodeworks guide, under **Advanced Nodes**.
+
+Found a bug? [Report it here](https://github.com/alsderda/advanced-nodes/issues), even if it looks like
+a Nodeworks bug. Advanced Nodes changes parts of Nodeworks, so it may come from this add-on.
 
 Licensed under [MIT](LICENSE).

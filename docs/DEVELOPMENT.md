@@ -50,11 +50,15 @@ scripts/nodeworks-patches.sh save   # writes the commits back as patches and gui
 rm -rf nodeworks-patches/workspace
 ```
 
+Then update the list for players, [NODEWORKS-CHANGES.md](NODEWORKS-CHANGES.md). It links every patch by
+number and file name, and both change when patches are added or dropped in between.
+
 ## Moving to a new Nodeworks release
 
 1. Set `nodeworks_version` and `nodeworks_commit` (the "bump version" commit of the release) in
    `gradle.properties`, and the version in the README.
-2. Delete the patches the release already contains.
+2. Delete the patches the release already contains, and their lines in
+   [NODEWORKS-CHANGES.md](NODEWORKS-CHANGES.md). Update its links after `save`.
 3. Run `edit`, solve conflicts as in a rebase (`git am --continue`), then `save`. Guide changes that
    no longer fit are left as `.rej` files next to the page.
 4. Build, and fix Mixins that no longer apply.
