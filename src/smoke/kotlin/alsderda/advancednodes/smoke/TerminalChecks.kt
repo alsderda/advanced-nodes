@@ -14,14 +14,16 @@ import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.ProcessingSet
+import damien.nodeworks.network.InventorySyncPayload
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.resource.FluidResourceType
+import damien.nodeworks.resource.Resource
+import damien.nodeworks.screen.InventoryRepo
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.script.CraftTreeBuilder
-import damien.nodeworks.resource.FluidResourceType
-import damien.nodeworks.resource.Resource
 import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
@@ -30,6 +32,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.alchemy.PotionContents
@@ -239,4 +242,29 @@ internal object TerminalChecks {
 
     private fun countOf(player: ServerPlayer, item: net.minecraft.world.item.Item): Int =
         (0 until player.inventory.containerSize).map { player.inventory.getItem(it) }.filter { it.item === item }.sumOf { it.count }
+
+    /** The list a terminal's screen shows, which needs no client. */
+    fun itemList() {
+        val repo = InventoryRepo()
+        fun entry(serial: Long, item: Item, count: Long) =
+            InventorySyncPayload.SyncEntry(serial, BuiltInRegistries.ITEM.getKey(item).toString(), "from the server", count, 64, false, false)
+        fun news(vararg entries: InventorySyncPayload.SyncEntry, removed: List<Long> = emptyList(), full: Boolean = false) {
+            repo.handleUpdate(InventorySyncPayload(full, entries.toList(), removed, 0, 1))
+            repo.ensureUpdated()
+        }
+        fun shown() = repo.view.map { it.serial to it.info.count }
+        news(entry(1, Items.APPLE, 5), entry(2, Items.BREAD, 6), entry(3, Items.CLAY, 7), full = true)
+        check("a terminal names items itself", repo.view.first().info.name == ItemStack(Items.APPLE).hoverName.string) { repo.view }
+
+        repo.keepPlaces = true
+        news(entry(4, Items.ANDESITE, 1), entry(3, Items.CLAY, 2), removed = listOf(1))
+        check("nothing moves while places are kept", shown() == listOf(1L to 0L, 2L to 6L, 3L to 2L, 4L to 1L), ::shown)
+        repo.searchText = "clay"
+        repo.ensureUpdated()
+        check("a search still applies", shown() == listOf(3L to 2L), ::shown)
+        repo.searchText = ""
+        repo.keepPlaces = false
+        repo.ensureUpdated()
+        check("then all is sorted again", shown() == listOf(4L to 1L, 2L to 6L, 3L to 2L), ::shown)
+    }
 }

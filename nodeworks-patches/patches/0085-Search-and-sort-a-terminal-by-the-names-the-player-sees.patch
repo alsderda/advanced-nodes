@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:14:08 +0100
+Subject: [PATCH] Search and sort a terminal by the names the player sees
+
+The server sent the names, and a dedicated server only has the English ones. Searching in
+another language found nothing, and sorting by name went by the English names.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt
+index ff574402a07a34e9ab459e3decb0dc52a0f7cb2a..3d0c7464135f4faf3e1c454179cadcbda1752156 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt
+@@ -2,6 +2,7 @@ package damien.nodeworks.screen
+ 
+ import damien.nodeworks.network.InventorySyncPayload
+ import damien.nodeworks.platform.ItemInfo
++import damien.nodeworks.platform.PlatformServices
+ 
+ /**
+  * Client-side mirror of the network inventory. Receives delta updates from the server
+@@ -116,7 +117,7 @@ class InventoryRepo {
+                     serial = syncEntry.serial,
+                     info = ItemInfo(
+                         itemId = syncEntry.itemId,
+-                        name = syncEntry.name ?: syncEntry.itemId,
++                        name = localName(syncEntry),
+                         count = syncEntry.count,
+                         maxStackSize = syncEntry.maxStackSize,
+                         hasData = syncEntry.hasData,
+@@ -132,6 +133,18 @@ class InventoryRepo {
+         }
+     }
+ 
++    /** The name in this player's language. A dedicated server only knows the English one. */
++    private fun localName(entry: InventorySyncPayload.SyncEntry): String {
++        val itemId = entry.itemId ?: return ""
++        val fallback = entry.name ?: itemId
++        if (entry.kind == 1.toByte()) return PlatformServices.storage.fluidName(itemId).string.ifEmpty { fallback }
++        val item = net.minecraft.resources.Identifier.tryParse(itemId)
++            ?.let { net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return fallback
++        val stack = net.minecraft.world.item.ItemStack(item)
++        if (!entry.componentsPatch.isEmpty) stack.applyComponents(entry.componentsPatch)
++        return stack.hoverName.string
++    }
++
+     private fun putEntry(entry: RepoEntry) {
+         val previous = entries.put(entry.serial, entry)
+         if (previous != null && previous.info.itemId != entry.info.itemId) {

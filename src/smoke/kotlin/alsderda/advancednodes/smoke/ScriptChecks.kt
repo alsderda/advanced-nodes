@@ -5,16 +5,21 @@ import alsderda.advancednodes.smoke.LiveNetwork.Companion.PLANKS
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.block.entity.NetworkControllerBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
-import damien.nodeworks.block.entity.TerminalBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
+import damien.nodeworks.block.entity.TerminalBlockEntity
 import damien.nodeworks.card.CardChannel
+import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.card.StorageCard
+import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.TerminalOpenData
+import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.BufferKey
 import damien.nodeworks.script.BufferSource
 import damien.nodeworks.script.CardHandle
@@ -22,6 +27,7 @@ import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.ItemsHandle
 import damien.nodeworks.script.NetworkRateLimits
 import damien.nodeworks.script.ProcessingJob
+import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.script.ResumeScheduler
 import damien.nodeworks.script.ScriptEngine
 import io.netty.buffer.Unpooled
@@ -34,6 +40,7 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
 import net.minecraft.world.item.DyeColor
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.alchemy.PotionContents
@@ -61,6 +68,7 @@ internal object ScriptChecks {
         roomBehindTwoCards(net)
         shapeless(net)
         longTimeout(net)
+        busyMachine(net)
         net.clear()
     }
 
@@ -314,5 +322,68 @@ internal object ScriptChecks {
         }
         check("a terminal opens after a handler for many items timed out", sent.getOrNull()?.startsWith("Callback 'recipes(minecraft:stone") == true) { sent }
         net.level.removeBlock(net.freePos, false)
+    }
+
+    /** Handlers of a script that wait for a machine another craft is using. */
+    private fun busyMachine(net: LiveNetwork) {
+        val level = net.level
+        val setsPos = net.origin.south()
+        val secondCpu = net.origin.below()
+        SmokeScenarios.place(level, setsPos, ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, net.freePos, ModBlocks.TERMINAL.defaultBlockState())
+        SmokeScenarios.place(level, secondCpu.west(), ModBlocks.CRAFTING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, secondCpu, ModBlocks.CRAFTING_CORE.defaultBlockState())
+        val controller = level.getBlockEntity(net.origin) as NetworkControllerBlockEntity
+        controller.handlerRetryLimit = 2
+        net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
+        val sets = level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity
+        val (first, second) = listOf(Items.DIRT to Items.DIAMOND, Items.COBBLESTONE to Items.EMERALD).mapIndexed { slot, (from, to) ->
+            val set = ItemStack(ModItems.PROCESSING_SET)
+            ProcessingSet.setRecipe(set, "", listOf(RecipeIngredient(ItemStack(from), 1)), listOf(RecipeIngredient(ItemStack(to), 1)), 0, registryAccess = level.registryAccess())
+            sets.setItem(slot, set)
+            ProcessingSet.computeRecipeId(set, level.registryAccess())
+        }
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.run(5)
+        val terminal = level.getBlockEntity(net.freePos) as TerminalBlockEntity
+        fun order(item: Item) = BlockCraftSubmitter.submit(level, net.nodePos, ItemStack(item), 1, ChannelFilter.All)
+        fun BlockCraftSubmitter.Result.job() = (this as? BlockCraftSubmitter.Result.Submitted)?.pending
+
+        for ((what, wait) in listOf("says it can't yet" to "if box:find('minecraft:dirt') then return false end", "finds no room" to "")) {
+            PlatformServices.modState.stopScript(level, net.freePos)
+            terminal.setScript("main", """
+                local box = network:get('box')
+                network:handle('$first', function(job, items) box:insert(items.dirt) job:pull(box) end)
+                network:handle('$second', function(job, items) $wait box:insert(items.cobblestone) job:pull(box) end)
+            """.trimIndent())
+            PlatformServices.modState.startScript(level, net.freePos)
+            net.target.clearContent()
+            for (slot in 1 until net.target.containerSize) net.target.setItem(slot, ItemStack(Items.BEDROCK, 64))
+            net.storage.clearContent()
+            net.storage.setItem(0, ItemStack(Items.DIRT))
+            net.storage.setItem(1, ItemStack(Items.COBBLESTONE))
+            net.run(40)
+            val running = order(Items.DIAMOND)
+            check("a script's handler fills the machine", net.runUntil(1000) { net.target.count(Items.DIRT) == 1 }) { "$running, ${terminal.lastError}" }
+            val waiting = order(Items.EMERALD)
+            // Without waiting it gives up after some 700 ticks.
+            net.run(1000)
+            check("a handler that $what waits while the machine is busy", waiting.job()?.isComplete == false) { "$waiting, ${waiting.job()?.failReason}" }
+            net.target.setItem(0, ItemStack(Items.DIAMOND))
+            check("and goes on once it is free", net.runUntil(3000) { net.target.count(Items.COBBLESTONE) == 1 && running.job()?.success == true }) { "$running, $waiting, ${waiting.job()?.failReason}" }
+            net.target.setItem(0, ItemStack(Items.EMERALD))
+            check("until its craft is done", net.runUntil(1000) { waiting.job()?.success == true }) { "$waiting, ${waiting.job()?.failReason}" }
+        }
+        net.target.setItem(0, ItemStack(Items.BEDROCK, 64))
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE))
+        net.run(40)
+        val stuck = order(Items.EMERALD)
+        check("a machine that is full with nothing running in it still fails the craft", net.runUntil(3000) { stuck.job()?.isComplete == true } && stuck.job()?.success == false) { stuck }
+
+        PlatformServices.modState.stopScript(level, net.freePos)
+        for (pos in listOf(net.freePos, setsPos, secondCpu, secondCpu.west())) level.removeBlock(pos, false)
+        net.target.clearContent()
+        net.storage.clearContent()
     }
 }

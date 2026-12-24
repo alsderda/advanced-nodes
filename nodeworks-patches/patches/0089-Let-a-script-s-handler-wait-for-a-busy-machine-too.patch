@@ -1,0 +1,150 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:14:48 +0100
+Subject: [PATCH] Let a script's handler wait for a busy machine too
+
+A handler that returned false or found no room while an earlier job still ran in the machine used
+up the craft's retries, so a long wait cancelled the craft. Handler blocks already waited.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt b/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt
+index 248a70cea317359833fd049bee29e376fa8d2023..c13ed447632747217dfce711bbb6a3ed6fc13edc 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/OutputCollector.kt
+@@ -181,6 +181,7 @@ internal class OutputCollector(
+             label = "collect:$key",
+             machines = machines,
+         )
++        d.collector = true
+         d.onComplete = { _ -> if (driver === d) { driver = null; retireIfIdle() } }
+         driver = d
+         scheduler.addPendingJob(d)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/SchedulerImpl.kt b/common/src/main/kotlin/damien/nodeworks/script/SchedulerImpl.kt
+index 132f005ae261246b54effed99fbced289eb6f15c..72ad8ddebb3682cb0d39c09fc1138023178c763b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/SchedulerImpl.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/SchedulerImpl.kt
+@@ -50,7 +50,13 @@ class SchedulerImpl(
+         /** Machines this job waits on, with their dimension. Unlike [targets] this is set
+          *  on resumed jobs too: it only tells a full machine apart from a busy one. */
+         val machines: Set<net.minecraft.core.GlobalPos> = emptySet(),
+-    )
++    ) {
++        /** The script whose handler started this job, null for any other. */
++        var engine: Any? = null
++
++        /** Reads a machine for the jobs that wait on it, and is no craft's job itself. */
++        var collector = false
++    }
+ 
+     private val tasks = mutableListOf<ScheduledTask>()
+ 
+@@ -185,6 +191,14 @@ class SchedulerImpl(
+         return pendingJobs.any { !it.passive && it.machines.any(machines::contains) }
+     }
+ 
++    /** Like [hasActiveJobOnMachines], without the collectors: a handler that was just refused
++     *  has started one for itself. */
++    fun hasCraftOnMachines(machines: Set<net.minecraft.core.GlobalPos>): Boolean =
++        pendingJobs.any { !it.passive && !it.collector && it.machines.any(machines::contains) }
++
++    /** True while a job that a handler of [engine] started is still running. */
++    fun hasJobFrom(engine: Any): Boolean = pendingJobs.any { it.engine === engine }
++
+     /** Remove a pending poll registered via [addPendingJob]. Returns true if it was
+      *  present. Called by the CPU to unwind `job:pull` side effects when the handler's
+      *  inserts failed and we're about to retry the invocation. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+index 69f19e4a51f46587c8fe9f3c5c153a646c79425d..1836fc4f63188b999fe0f6021346038ec0a87a65 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+@@ -48,7 +48,9 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         val processingJob: damien.nodeworks.script.ProcessingJob,
+         val handler: org.luaj.vm2.LuaFunction?,
+         val luaArgs: List<org.luaj.vm2.LuaValue>,
+-        val scheduler: damien.nodeworks.script.SchedulerImpl
++        val scheduler: damien.nodeworks.script.SchedulerImpl,
++        /** The script [handler] belongs to. */
++        val engine: ScriptEngine? = null,
+     )
+     private val processState = mutableMapOf<Int, ProcessState>()
+ 
+@@ -1421,7 +1423,8 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+             processingJob = job,
+             handler = handler,
+             luaArgs = luaArgs,
+-            scheduler = scheduler
++            scheduler = scheduler,
++            engine = handlerEngine,
+         )
+         // Aggregate per-slot inputs by item id for the conservation check. With the new
+         // per-slot format, duplicate entries like [cu@1, au@1, cu@1] collapse to
+@@ -1492,7 +1495,8 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         }
+         // A retry that left the buffer untouched, so a smaller chunk is safe to try.
+         val untouched = declaredInputs.keys.all { cpu.getBufferCount(it) == pre[it] }
+-        if (result is CraftScheduler.OpResult.InProgress && tried > 1L && untouched) {
++        val refused = result is CraftScheduler.OpResult.InProgress || result is CraftScheduler.OpResult.Deferred
++        if (refused && tried > 1L && untouched) {
+             cpu.setChunkProgress(op.id, chunk.copy(fit = tried / 2L))
+             // Rebuilt on the next dispatch at the smaller size.
+             processBatchProgress.remove(op.id)
+@@ -1542,7 +1546,12 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // Explicit false return → immediate retry (handler opted into deferral)
+         if (!result.isnil() && result.isboolean() && !result.toboolean()) {
+             cancelInvocationPulls(state)
+-            return scheduleRetry(op, state, "handler returned false")
++            // It rarely got as far as job:pull, so which machine it waits for isn't known.
++            // Any job its script still runs may be the one in the way, or one of this CPU's,
++            // which after a reload no longer know their script.
++            val busy = state.engine?.let(state.scheduler::hasJobFrom) == true ||
++                processState.any { (id, other) -> id != op.id && !other.pending.isComplete }
++            return scheduleRetry(op, state, "handler returned false", busy)
+         }
+ 
+         // Conservation check, diff buffer vs pre-invocation
+@@ -1595,6 +1604,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+             //    early return, or just buggy). Retrying never helps.
+             //    Fail loudly so the player notices.
+             val hadPulls = state.processingJob.invocationPulls.isNotEmpty()
++            val machines = state.processingJob.invocationPulls.flatMapTo(HashSet()) { it.machines }
+             cancelInvocationPulls(state)
+             if (!hadPulls) {
+                 return CraftScheduler.OpResult.Failed(
+@@ -1603,7 +1613,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+                     "job:pull to collect outputs."
+                 )
+             }
+-            return scheduleRetry(op, state, "destination unavailable")
++            return scheduleRetry(op, state, "destination unavailable", busy = state.scheduler.hasCraftOnMachines(machines))
+         }
+ 
+         // All inputs consumed. Handler must have registered at least one pull, otherwise
+@@ -1620,6 +1630,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+             else CraftScheduler.OpResult.Failed("Pending job failed synchronously: $apiName")
+         }
+ 
++        for (pull in state.processingJob.invocationPulls) pull.engine = state.engine
+         processState[op.id] = state
+         return CraftScheduler.OpResult.InProgress
+     }
+@@ -2050,8 +2061,11 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         op: Operation.Process,
+         state: ProcessState?,
+         reason: String,
++        /** The machine is busy with another job, which ends or times out: wait without using
++         *  up a retry, and leave the thread to other work. */
++        busy: Boolean = false,
+     ): CraftScheduler.OpResult {
+-        val count = (processRetries[op.id] ?: 0) + 1
++        val count = (processRetries[op.id] ?: 0) + if (busy) 0 else 1
+         processRetries[op.id] = count
+         val cap = maxHandlerRetries()
+         if (count > cap) {
+@@ -2075,7 +2089,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // line doesn't flicker to Idle between retries.
+         val itemLabel = op.outputs.firstOrNull()?.first?.let(ResourceTypes::shortName) ?: cpu.currentCraftItem
+         cpu.setCrafting(true, itemLabel)
+-        return CraftScheduler.OpResult.InProgress
++        return if (busy) CraftScheduler.OpResult.Deferred else CraftScheduler.OpResult.InProgress
+     }
+ 
+     // =====================================================================
