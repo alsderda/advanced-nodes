@@ -1,0 +1,71 @@
+name: Development build
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+# One at a time. GitHub drops all but the newest waiting run, which is fine: each run releases
+# everything since the last release.
+concurrency:
+  group: development-build
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Pick the version
+        id: version
+        run: |
+          version=$(scripts/development-build.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "${version:-Nothing in the jar changed, no release}" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v6
+        if: steps.version.outputs.version
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - name: Build and unit tests
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sed -i "s/^mod_version=.*/mod_version=$VERSION/" gradle.properties
+          ./gradlew build
+          mkdir dist
+          cp build/libs/advanced-nodes-*.jar "dist/advanced-nodes-$VERSION.jar"
+      - name: Publish
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Before the version commit, so the notes only see what was merged.
+          scripts/development-build.sh notes "dist/advanced-nodes-$VERSION.jar" > notes.md
+          if ! git diff --quiet -- gradle.properties; then
+            built=$(git rev-parse HEAD)
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --quiet -m "chore: version $VERSION" -- gradle.properties
+            if ! git push origin HEAD:main; then
+              git fetch --quiet origin main
+              [ "$(git rev-parse FETCH_HEAD)" != "$built" ] || exit 1
+              echo "::notice::Another PR was merged during the build. Its run releases both."
+              exit 0
+            fi
+          fi
+          # Creates the tag too. Without a tag, the next run releases this version again.
+          gh release create "$VERSION" "dist/advanced-nodes-$VERSION.jar" --prerelease \
+            --target "$(git rev-parse HEAD)" --title "Advanced Nodes $VERSION — Development Build" --notes-file notes.md

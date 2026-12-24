@@ -22,6 +22,17 @@ A Mixin that hits several calls says how many with `require`, or a missed one go
 Texts go in `assets/advanced_nodes/lang/en_us.json`, read with `text`, `tr` or `trLines`. A unit test
 finds missing ones. Another checks that Nodeworks still has the texts the add-on looks for.
 
+## PR checks and development builds
+
+Every PR runs all of the checks above on GitHub ([pr.yml](../.github/workflows/pr.yml)). The jar of its
+newest commit is under **Artifacts** on the run's page, named `advanced-nodes-PR#<PR>-#<number of commits>.jar`.
+GitHub only lets you download it when you're signed in.
+
+After a merge into `main` that changes the jar, [development-build.yml](../.github/workflows/development-build.yml)
+raises the patch number and publishes a pre-release. A version the PR set itself is released as it is.
+The release text is the `## Release notes` section of the PR, or its title without one.
+What counts as changing the jar is listed in `scripts/development-build.sh`.
+
 ## Two kinds of changes to Nodeworks
 
 | | Where | How it works |
