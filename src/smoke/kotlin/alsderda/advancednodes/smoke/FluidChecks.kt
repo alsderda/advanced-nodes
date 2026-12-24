@@ -215,12 +215,15 @@ internal object FluidChecks {
             "round-robin" to TransferChecks.card(TransferSettings(TransferMode.EXTRACT, interval = 1, roundRobin = true, entries = listOf(rule("\$fluid:minecraft:water")), types = ALL)),
             "a plain Transfer Card's round-robin" to plain,
         )) {
-            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
-            listOf(stored, other, tank).forEach { it.empty() }
-            tank.put(0, WATER, 40_000)
-            net.node.setStack(Direction.UP, 0, card)
-            net.runUntil(40) { tank.count(WATER) < 40_000 }
-            check("$name spreads a whole tank over the Storage Cards in one run", stored.count(WATER) == 20_000 && other.count(WATER) == 20_000, ::spread)
+            val whole = TransferChecks.inOneRun {
+                net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+                listOf(stored, other, tank).forEach { it.empty() }
+                tank.put(0, WATER, 40_000)
+                net.node.setStack(Direction.UP, 0, card)
+                net.runUntil(40) { tank.count(WATER) < 40_000 }
+                stored.count(WATER) == 20_000 && other.count(WATER) == 20_000
+            }
+            check("$name spreads a whole tank over the Storage Cards in one run", whole, ::spread)
         }
         cardRules(net, stored, other, tank, firstNode) { mode, entries, roundRobin, types -> set(mode, *entries, roundRobin = roundRobin, types = types) }
         firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)

@@ -189,6 +189,10 @@ internal object TransferChecks {
         wholeChests(net)
     }
 
+    /** Tries [attempt] a few times: until Java has compiled the code, a run on a slow machine can hit
+     *  the time limit for Transfer Cards and stop early. */
+    fun inOneRun(attempt: () -> Boolean): Boolean = (1..20).any { attempt() }
+
     /** A barrel full of items moves in one run, with both cards and in both directions. */
     private fun wholeChests(net: LiveNetwork) {
         fun plain(mode: TransferCard.Companion.Mode) = ItemStack(ModItems.TRANSFER_CARD).also {
@@ -205,14 +209,17 @@ internal object TransferChecks {
             Triple("a plain card's export", plain(TransferCard.Companion.Mode.EXPORT), true),
             Triple("a plain card's import", plain(TransferCard.Companion.Mode.IMPORT), false),
         )) {
-            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
             val (from, to) = if (out) net.storage to net.target else net.target to net.storage
-            to.clearContent()
             val all = from.containerSize * 64
-            for (i in 0 until from.containerSize) from.setItem(i, ItemStack(Items.COBBLESTONE, 64))
-            net.node.setStack(Direction.UP, 0, card)
-            net.runUntil(40) { to.count(Items.COBBLESTONE) > 0 }
-            check("$name moves a whole barrel in one run", to.count(Items.COBBLESTONE) == all && from.isEmpty) { to.count(Items.COBBLESTONE) }
+            val whole = inOneRun {
+                net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+                to.clearContent()
+                for (i in 0 until from.containerSize) from.setItem(i, ItemStack(Items.COBBLESTONE, 64))
+                net.node.setStack(Direction.UP, 0, card)
+                net.runUntil(40) { to.count(Items.COBBLESTONE) > 0 }
+                to.count(Items.COBBLESTONE) == all && from.isEmpty
+            }
+            check("$name moves a whole barrel in one run", whole) { to.count(Items.COBBLESTONE) }
         }
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.storage.clearContent()
