@@ -65,6 +65,12 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     /** The stripe over the title bar, null for the plain one. */
     protected open val titleColor: Int? get() = null
 
+    protected open fun drawTitle(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        val color = titleColor
+        if (color == null) NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TITLE_H)
+        else NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TITLE_H, color)
+    }
+
     /** Draw behind the slots, inside the window frame and title bar. */
     protected abstract fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int)
 
@@ -86,7 +92,7 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
             it.setResponder(onChange)
         })
 
-    private fun pickerOpen() = channelPickers.any { it.expanded } || facePickers.any { it.expanded }
+    protected fun pickerOpen() = channelPickers.any { it.expanded } || facePickers.any { it.expanded }
 
     /** Show [lines] at the mouse, the first as the heading. */
     protected fun tooltip(lines: List<String>) {
@@ -107,9 +113,7 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
         super.extractBackground(graphics, mouseX, mouseY, partialTick)
         tooltip = emptyList()
         drawFrame(graphics)
-        val color = titleColor
-        if (color == null) NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TITLE_H)
-        else NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TITLE_H, color)
+        drawTitle(graphics, mouseX, mouseY)
         // Every element is compared with all before it in its stratum, and the window is many tiles.
         graphics.nextStratum()
         drawPanel(graphics, mouseX, mouseY)

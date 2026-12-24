@@ -1,6 +1,9 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.mixin.CardPreviewAccessor
+import alsderda.advancednodes.mixin.DiagnosticScreenAccessor
 import alsderda.advancednodes.mixin.NodeRendererAccessor
+import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnMenus
 import damien.nodeworks.render.InstructionStorageRenderer
@@ -41,11 +44,13 @@ object AnClient {
         colorCards()
     }
 
-    /** The lights on a Node's faces are coloured by kind of card, Nodeworks skips kinds it doesn't know. */
+    /** Nodeworks has a list of colours by kind of card in each place that shows them: the lights on a
+     *  Node's faces, the preview of where a card goes, and the Diagnostic Tool. */
     private fun colorCards() {
-        val colors = NodeRendererAccessor.`advancedNodes$cardColors`()
-        colors["advanced_transfer"] = Triple(0x5B, 0x6C, 0xFF)
-        colors["crafting"] = Triple(0x5B, 0xD9, 0x6B)
-        colors["advanced_crafting"] = Triple(0x3F, 0xC8, 0xD8)
+        for ((type, color) in AddonCard.COLORS) {
+            NodeRendererAccessor.`advancedNodes$cardColors`()[type] = Triple(color shr 16 and 0xFF, color shr 8 and 0xFF, color and 0xFF)
+            CardPreviewAccessor.`advancedNodes$cardColors`()[type] = color
+            DiagnosticScreenAccessor.`advancedNodes$cardColors`()[type] = color or (0xFF shl 24)
+        }
     }
 }

@@ -18,9 +18,10 @@ Can push items and fluids from the network into an inventory or tank, pull them 
 or keep a set amount in stock.
 
 Put the card in an [Advanced Node](./advanced_node.md), on the side that faces the block. It doesn't
-work in a normal Node. Then right-click the card to set it up.
+work in a normal Node. Right-click the card to set it up, in the node or in your hand.
 
-> **Tip:** Sneak and use the card in your hand to clear its settings.
+To clear the settings, put the card in a crafting grid, or sneak and right-click with it. The
+<ItemLink id="card_programmer" /> copies them to other Advanced Transfer Cards.
 
 ## Modes
 

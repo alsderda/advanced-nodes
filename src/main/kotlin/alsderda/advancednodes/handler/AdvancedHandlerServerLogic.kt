@@ -21,10 +21,10 @@ import net.minecraft.server.level.ServerPlayer
  */
 object AdvancedHandlerServerLogic {
 
-    /** Who else owns [tag] on [self]'s parent network, or null. */
-    fun tagClaimedBy(self: TagHandler, tag: String, snapshot: NetworkSnapshot): String? =
-        AdvancedHandlerTracker.tagOwners(snapshot.networkId ?: self.ownNetwork, tag)
-            .firstOrNull { it.registeredAt != self.registeredAt }?.ownerLabel()
+    /** Who else owns [tag] on [snapshot]'s network, or null. No [self] is a card in the hand. */
+    fun tagClaimedBy(self: TagHandler?, tag: String, snapshot: NetworkSnapshot): String? =
+        AdvancedHandlerTracker.tagOwners(snapshot.networkId ?: self?.ownNetwork, tag)
+            .firstOrNull { it.registeredAt != self?.registeredAt }?.ownerLabel()
 
     /** Bind the tag in place of the current one, or unbind it. A bind must find the tag
      *  on a set in the parent network's own storage and see no other Handler owning it. */
@@ -79,7 +79,7 @@ object AdvancedHandlerServerLogic {
     }
 
     /** The recipe tags on [snapshot], and [tag] even when no recipe has it any more. */
-    fun tagEntries(self: TagHandler, tag: String, tagByName: Map<String, String>, snapshot: NetworkSnapshot): List<AdvancedHandlerOpenData.TagEntry> {
+    fun tagEntries(self: TagHandler?, tag: String, tagByName: Map<String, String>, snapshot: NetworkSnapshot): List<AdvancedHandlerOpenData.TagEntry> {
         val counts = TagResolution.counts(tagByName)
         val local = snapshot.processingApis.filter(NetworkTags::isLocal).flatMap { it.apis }.distinctBy { it.name }
         val tagNames = (counts.keys + listOfNotNull(tag.takeIf { it.isNotEmpty() })).distinct().sorted()

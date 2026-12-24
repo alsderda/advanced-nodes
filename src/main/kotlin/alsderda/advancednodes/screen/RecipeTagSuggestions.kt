@@ -5,10 +5,6 @@ import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.tag.RecipeTags
 import damien.nodeworks.block.entity.NetworkControllerBlockEntity
 import damien.nodeworks.card.ProcessingSet
-import damien.nodeworks.screen.CrystalBackedSource
-import damien.nodeworks.item.PortableInventoryTerminalItem
-import damien.nodeworks.item.PortableTerminalOpener
-import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSnapshot
 import io.netty.handler.codec.DecoderException
 import net.minecraft.network.FriendlyByteBuf
@@ -21,8 +17,7 @@ import org.slf4j.LoggerFactory
 /**
  * The recipe tags the Advanced Processing Set tag editor suggests. A set is edited in the hand, away
  * from any network, so the player's Portable Inventory Terminal says which network to
- * ask: the first one carried, found the way the open-terminal hotkey finds it, linked
- * and reachable by the same rules as opening it. With none, [found] is false and the
+ * ask, see [PlayerNetwork.linked]. With none, [found] is false and the
  * editor shows a hint. Tags on the Processing Sets the player carries are suggested
  * either way, so a batch of sets can share a new tag before any sits in storage.
  */
@@ -67,14 +62,7 @@ data class RecipeTagSuggestions(
         }
 
         private fun resolve(player: ServerPlayer): RecipeTagSuggestions {
-            val holder = findPortable(player) ?: return NONE
-            val crystal = PortableInventoryTerminalItem.getInstalledCrystal(holder())
-            if (crystal.isEmpty) return NONE
-            val server = player.level().server
-            val resolution = CrystalBackedSource.resolve(server, crystal, player, holder)
-            val source = (resolution as? CrystalBackedSource.Resolution.Success)?.source ?: return NONE
-            val level = server.getLevel(source.dimension) ?: return NONE
-            val snapshot = NetworkDiscovery.discoverNetwork(level, source.entryPoint)
+            val (level, snapshot) = PlayerNetwork.linked(player) ?: return NONE
             // This network's own sets only, as the Advanced Multi-Processing Handler lists them.
             val tags = NetworkTags.tagByName(level, snapshot).values
                 .distinct()
@@ -84,18 +72,6 @@ data class RecipeTagSuggestions(
                 ?.let { level.getBlockEntity(it) as? NetworkControllerBlockEntity }
                 ?.networkName.orEmpty()
             return RecipeTagSuggestions(true, name.take(MAX_NETWORK_NAME), tags)
-        }
-
-        /** Hotbar, main inventory, offhand, then other carry slots such as Curios. */
-        private fun findPortable(player: ServerPlayer): (() -> ItemStack)? {
-            val inv = player.inventory
-            val slots = (0 until 36) + Inventory.SLOT_OFFHAND
-            val slot = slots.firstOrNull { inv.getItem(it).item is PortableInventoryTerminalItem }
-            if (slot != null) return { inv.getItem(slot) }
-            for (find in PortableTerminalOpener.extraHolders) {
-                find(player)?.let { return it }
-            }
-            return null
         }
 
         fun encode(buf: FriendlyByteBuf, data: RecipeTagSuggestions) {

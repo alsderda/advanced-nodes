@@ -1,7 +1,7 @@
 package alsderda.advancednodes.mixin;
 
-import alsderda.advancednodes.card.AdvancedTransferCard;
-import damien.nodeworks.card.TransferCard;
+import alsderda.advancednodes.node.AddonCard;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import damien.nodeworks.screen.CardProgrammerMenu;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -10,16 +10,23 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Copies the channel of an Advanced Transfer Card as that of a Transfer Card, where all channels
- *  and the white one differ. */
+/** The Card Programmer copies the settings of add-on cards too. */
 @Mixin(value = CardProgrammerMenu.class, remap = false)
 public abstract class CardProgrammerMenuMixin {
-    @Shadow public abstract boolean getCopyChannel();
-    @Shadow public abstract ItemStack getTemplate();
+
+    @Shadow
+    public abstract ItemStack getTemplate();
+
+    @Shadow
+    public abstract boolean getCopyChannel();
+
+    @ModifyReturnValue(method = "isValidInput", at = @At("RETURN"))
+    private boolean advancedNodes$sameKind(boolean original, ItemStack stack) {
+        return original && AddonCard.sameKind(getTemplate(), stack);
+    }
 
     @Inject(method = "applyTemplate", at = @At("TAIL"))
-    private void advancedNodes$channel(ItemStack stack, CallbackInfo ci) {
-        if (!getCopyChannel() || !(getTemplate().getItem() instanceof AdvancedTransferCard)) return;
-        TransferCard.Companion.setChannelFilter(stack, TransferCard.Companion.getChannelFilter(getTemplate()));
+    private void advancedNodes$copy(ItemStack stack, CallbackInfo ci) {
+        AddonCard.copySettings(getTemplate(), stack, getCopyChannel());
     }
 }

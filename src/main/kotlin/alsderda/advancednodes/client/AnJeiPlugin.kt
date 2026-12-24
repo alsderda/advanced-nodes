@@ -1,13 +1,16 @@
 package alsderda.advancednodes.client
 
 import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.registry.AnItems
 import damien.nodeworks.screen.InventoryTerminalScreen
 import mezz.jei.api.IModPlugin
 import mezz.jei.api.JeiPlugin
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler
 import mezz.jei.api.gui.handlers.IGuiContainerHandler
 import mezz.jei.api.ingredients.ITypedIngredient
+import mezz.jei.api.ingredients.subtypes.ISubtypeInterpreter
 import mezz.jei.api.registration.IGuiHandlerRegistration
+import mezz.jei.api.registration.ISubtypeRegistration
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.resources.Identifier
 import net.minecraft.world.item.ItemStack
@@ -18,6 +21,15 @@ import net.neoforged.neoforge.fluids.FluidStack
 @JeiPlugin
 class AnJeiPlugin : IModPlugin {
     override fun getPluginUid(): Identifier = Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, "jei")
+
+    /** One item whatever its settings, as Nodeworks' own cards. Without this JEI doesn't know a card
+     *  that is set up, and leaves the mod's name off its tooltip. */
+    override fun registerItemSubtypes(registration: ISubtypeRegistration) {
+        val same = ISubtypeInterpreter<ItemStack> { _, _ -> null }
+        for (item in listOf(AnItems.CRAFTING_CARD, AnItems.ADVANCED_CRAFTING_CARD, AnItems.ADVANCED_TRANSFER_CARD, AnItems.ADVANCED_PROCESSING_SET)) {
+            registration.registerSubtypeInterpreter(item, same)
+        }
+    }
 
     override fun registerGuiHandlers(registration: IGuiHandlerRegistration) {
         // JEI only knows the window, not the Stock Manager's buttons at its right.
