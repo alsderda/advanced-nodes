@@ -8,6 +8,7 @@ import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.network.AnNetwork
 import alsderda.advancednodes.policy.CpuOrder
+import alsderda.advancednodes.policy.smallestCpuFirst
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
@@ -19,6 +20,7 @@ import alsderda.advancednodes.upgrade.BlockUpgrade
 import alsderda.advancednodes.upgrade.UpgradeTarget
 import damien.nodeworks.block.ProcessingHandlerBlock
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
+import damien.nodeworks.block.entity.NetworkControllerBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.NetworkDiscovery
@@ -81,6 +83,7 @@ object SmokeScenarios {
             scenario("antenna reload") { AntennaChecks.reloaded(level, base.offset(0, 0, 88)) }
             scenario("running order reload") { StockChecks.reloaded(server, level, base.offset(0, 0, 72)) }
         } else {
+            scenario("CPU order setting") { CpuOrderChecks.run(server, level, base.offset(0, 0, 160)) }
             scenario("set edit keeps foreign keys") { setEditKeepsTag(level) }
             scenario("set tooltips") { setTooltips(level) }
             scenario("storage upgrade") { storageUpgrade(level, base) }
@@ -170,21 +173,16 @@ object SmokeScenarios {
     }
 
     private fun cpuOrder() {
-        check("smallest-first is on from the server config", CpuOrder.smallestFirst)
+        fun pick(cpus: List<CpuSelection.Candidate<String>>) = CpuOrder.picking(true) { CpuSelection.select(cpus, needs(64)) }
         val cpus = listOf(cpu("huge", 300_000), cpu("tiny", 32), cpu("small", 1_000))
-        check("select takes the smallest CPU that fits", CpuSelection.select(cpus, needs(64)) == CpuSelection.Outcome.Chosen("small")) { CpuSelection.select(cpus, needs(64)) }
+        check("select takes the smallest CPU that fits", pick(cpus) == CpuSelection.Outcome.Chosen("small")) { pick(cpus) }
         val equal = listOf(cpu("slow", 1_000, throttle = 0.7f, pos = 1), cpu("fast", 1_000, throttle = 1.3f, pos = 2))
-        check("equal buffers go to the faster CPU", CpuSelection.select(equal, needs(64)) == CpuSelection.Outcome.Chosen("fast"))
+        check("equal buffers go to the faster CPU", pick(equal) == CpuSelection.Outcome.Chosen("fast"))
         val busySmall = listOf(cpu("small", 1_000, accepting = false), cpu("big", 300_000))
-        check("busy small CPU falls through to the next size", CpuSelection.select(busySmall, needs(64)) == CpuSelection.Outcome.Chosen("big"))
+        check("busy small CPU falls through to the next size", pick(busySmall) == CpuSelection.Outcome.Chosen("big"))
         val far = listOf(cpu("farSmall", 1_000, ticking = false), cpu("big", 300_000))
-        check("Nodeworks still skips non-ticking CPUs", CpuSelection.select(far, needs(64)) == CpuSelection.Outcome.Chosen("big"))
-        CpuOrder.apply(false)
-        try {
-            check("off restores Nodeworks' largest-first order", CpuSelection.select(cpus, needs(64)) == CpuSelection.Outcome.Chosen("huge"))
-        } finally {
-            CpuOrder.apply(true)
-        }
+        check("Nodeworks still skips non-ticking CPUs", pick(far) == CpuSelection.Outcome.Chosen("big"))
+        check("off keeps Nodeworks' largest-first order", CpuSelection.select(cpus, needs(64)) == CpuSelection.Outcome.Chosen("huge"))
     }
 
     private fun setEditKeepsTag(level: ServerLevel) {
@@ -484,6 +482,7 @@ object SmokeScenarios {
         place(level, origin.east(), AnBlocks.ADVANCED_PROCESSING_STORAGE.defaultBlockState())
         place(level, origin.east(2), AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER.defaultBlockState().setValue(ProcessingHandlerBlock.FACING, Direction.EAST))
         NodeConnectionHelper.propagateNetworkId(level, origin)
+        (level.getBlockEntity(origin) as NetworkControllerBlockEntity).smallestCpuFirst = false
         val storage = AdvancedStorage.of(level.getBlockEntity(origin.east()))!!.entity
         storage.setItem(0, recipe(level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT, "smelting"))
         storage.setChanged()
@@ -501,6 +500,7 @@ object SmokeScenarios {
         val handlerEntity = level.getBlockEntity(origin.east(2))
         check("reload: block entities reload as Advanced", handlerEntity?.type === AnBlockEntities.ADVANCED_MULTI_PROCESSING_HANDLER &&
             storage.type === AnBlockEntities.ADVANCED_PROCESSING_STORAGE) { handlerEntity?.type }
+        check("reload: CPU order kept", !(level.getBlockEntity(origin) as NetworkControllerBlockEntity).smallestCpuFirst)
         val handler = AdvancedHandler.of(handlerEntity)!!
         val set = storage.getItem(0)
         check("reload: set and tag kept", AdvancedProcessingSet.isAdvanced(set) && AdvancedProcessingSet.getRecipeTag(set) == "smelting") { set }

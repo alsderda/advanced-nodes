@@ -356,3 +356,17 @@ data class StockActionPayload(
     }
     override fun type() = TYPE
 }
+
+// ---- Network Controller -------------------------------------------------------
+
+/** C2S: whether the network of the Controller whose screen [containerId] is open sends crafts to the smallest CPU first. */
+data class SetCpuOrderPayload(val containerId: Int, val smallestFirst: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetCpuOrderPayload> = type("controller_cpu_order")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetCpuOrderPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeBoolean(p.smallestFirst) },
+            { buf -> SetCpuOrderPayload(buf.readVarInt(), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
