@@ -1,21 +1,16 @@
 # Advanced Nodes
 
-An add-on for [Nodeworks](https://modrinth.com/mod/nodeworks) that makes autocrafting easier to set
-up and adds crafting with fluids.
+An add-on for [Nodeworks](https://modrinth.com/mod/nodeworks) that expands what is possible and makes your
+life easier with quality of life improvements.
 
 > **Still experimental: back up your world first.**
 
-## Features
+## New content
 
-### Save recipes from JEI
+### Craft with fluids
 
-With an **Advanced Terminal** you can press **+** on a recipe in JEI and save it straight to your
-network. This works for crafting recipes and for machine recipes. There is a wireless version too.
-
-### Tag recipes instead of picking them one by one
-
-Give your recipes a tag such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of
-them, including the ones you add later. You also choose how it shares the work between your machines.
+Recipes can use and make fluids, straight from and into the tanks on your network. You can order a
+fluid from a terminal just like an item.
 
 ### Run a machine from a single card
 
@@ -27,18 +22,16 @@ network. The advanced version can use different sides of the machine and pick re
 An **Advanced Transfer Card** fills an inventory or tank, empties it, or keeps a set amount in it. If
 something is missing, it can have it crafted.
 
-These cards go in an **Advanced Node**, where you can change a card's settings without taking it out.
-
-### Craft with fluids
-
-Recipes can use and make fluids, straight from and into the tanks on your network. You can order a
-fluid from a terminal just like an item.
-
 ### Keep things in stock
 
 The **Stock Manager** crafts items and fluids whenever you run low. You sort them into groups, each
 with its own amounts. The **Advanced Storage Meter** gives a redstone signal when an item or a fluid
 runs low, and can order more.
+
+### Tag your recipes
+
+Give your recipes a tag such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of
+them, including the ones you add later. You also choose how it shares the work between your machines.
 
 ### Use your network with AE2 items
 
@@ -46,17 +39,20 @@ With Applied Energistics 2 installed, the **Advanced Broadcast Antenna** lets it
 network, such as the gadgets from Building Gadgets, use your Nodeworks network. You don't need any AE2
 blocks or power. AE2's own wireless terminals can't be linked.
 
-### Upgrade what you already have
+## Quality of life improvements
 
-Right-click a Node, Inventory Terminal or any other placed block that has an Advanced version with an
-**Advanced Upgrade Kit** to upgrade it. It keeps its contents, connections and settings.
-
-## Changes to Nodeworks
-
-Advanced Nodes also includes fixes and performance improvements for Nodeworks itself, which work with the
-normal Nodeworks blocks too.
-
-**[See the full list](docs/NODEWORKS-CHANGES.md)**
+- **Save recipes from JEI:** press **+** on a recipe in JEI and save it straight to your network with an
+  **Advanced Terminal**. This works for crafting and machine recipes, and there is a wireless version too.
+- **Order missing ingredients from JEI:** Ctrl+click **+** to fill the crafting grid and have your network
+  craft what's missing.
+- **Change cards in place:** in an **Advanced Node** you can change a card's settings without taking the
+  card out. Crafting Cards and Advanced Transfer Cards go in this node.
+- **Upgrade placed blocks:** right-click a Node, Inventory Terminal or any other block that has an Advanced
+  version with an **Advanced Upgrade Kit**. The block keeps its contents, connections and settings.
+- **Empty buckets into your network:** right-click the items in a terminal with a filled bucket.
+- **Keep big CPUs free:** a craft goes to the smallest free Crafting CPU it fits in.
+- **Fixes and better performance:** Advanced Nodes also improves Nodeworks itself, and this works with the
+  normal Nodeworks blocks too. **[See the full list](docs/NODEWORKS-CHANGES.md)**
 
 ## Installing
 
