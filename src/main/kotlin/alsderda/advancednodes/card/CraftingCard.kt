@@ -14,6 +14,7 @@ import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import net.minecraft.ChatFormatting
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.ComponentUtils
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
@@ -62,6 +63,18 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
             }
         val tags = if (advanced) AdvancedHandlerServerLogic.tagEntries(handler, settings.tag, tagByName, snapshot) else emptyList()
         return CraftingCardOpenData(settings, advanced, recipes, tags, runtime.problem())
+    }
+
+    override fun copySettings(from: ItemStack, to: ItemStack): Component? {
+        val settings = CraftingCardSettings.of(from)
+        CraftingCardSettings.set(to, settings.sane(advanced))
+        if (advanced) return null
+        val dropped = listOfNotNull(
+            text("crafting_card.dropped.sides").takeIf { settings.insertFace != null || settings.extractFace != null },
+            text("crafting_card.dropped.tag").takeIf { settings.tagMode },
+            text("crafting_card.dropped.parallel").takeIf { settings.parallel },
+        )
+        return if (dropped.isEmpty()) null else text("crafting_card.dropped", ComponentUtils.formatList(dropped, Component.literal(", ")) { it })
     }
 
     override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {

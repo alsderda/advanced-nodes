@@ -75,6 +75,11 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
     override fun openInNode(player: ServerPlayer, session: NodeCardEdit.Session) =
         open(player, InteractionHand.MAIN_HAND, session.working, session.node()?.runtime(session.side, session.slot)?.problem())
 
+    override fun copySettings(from: ItemStack, to: ItemStack): Component? {
+        TransferSettings.set(to, TransferSettings.of(from))
+        return null
+    }
+
     override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
         if (level.isClientSide) return InteractionResult.SUCCESS
         val stack = player.getItemInHand(hand)

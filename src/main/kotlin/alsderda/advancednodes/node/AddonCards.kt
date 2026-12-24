@@ -5,6 +5,7 @@ import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.NodeCard
 import damien.nodeworks.script.cpu.CraftPlan
 import net.minecraft.core.Direction
+import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.Container
@@ -25,6 +26,10 @@ abstract class AddonCard(properties: Properties) : NodeCard(properties) {
 
     /** Opens the card's settings for the card in a node, see [NodeCardEdit]. */
     abstract fun openInNode(player: ServerPlayer, session: NodeCardEdit.Session)
+
+    /** Gives [to], which is this card, the settings of [from], one of the same class, as a Card Programmer does.
+     *  Name and channel are left alone. Returns what to tell the player when this card can't take all of them. */
+    abstract fun copySettings(from: ItemStack, to: ItemStack): Component?
 }
 
 /** What one add-on card does while it sits in a loaded Advanced Node. */

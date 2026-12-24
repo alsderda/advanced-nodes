@@ -42,6 +42,9 @@ for every machine. A furnace, for example, needs the Advanced Crafting Card.
 
 <Recipe id="advanced_nodes:crafting_card" />
 
+To give several cards the same recipes, use a <ItemLink id="card_programmer" />. On one network, only
+one card can handle a recipe, so this is for machines on different networks.
+
 ## Advanced Crafting Card
 
 <ItemImage id="advanced_nodes:advanced_crafting_card" scale="4" />
@@ -54,5 +57,8 @@ with **Extract**. For a furnace on top of the node, set Insert to **Up** and lea
 **Recipes by tag.** Switch to **By tag** and pick a
 [recipe tag](./advanced_processing_set.md#recipe-tags). The card then handles every recipe with that
 tag, including ones you add later. It skips recipes that were picked by name somewhere else.
+
+A Card Programmer can also copy its settings to a plain Crafting Card. That only takes the recipes
+picked by name, and a red message tells you what was left out.
 
 <Recipe id="advanced_nodes:advanced_crafting_card" />

@@ -97,6 +97,8 @@ Above the list, from left to right:
 
 Fluids move at up to 9 buckets per run.
 
+To give several cards the same settings, use a <ItemLink id="card_programmer" />.
+
 The card ignores Storage Cards on the block it is connected to.
 
 ## Recipe
