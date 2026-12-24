@@ -27,7 +27,8 @@ object NodeWarnings {
         val node = player.level().getBlockEntity(menu.getNodePos()) as? AdvancedNodeBlockEntity
         val now = node?.let(::of).orEmpty()
         val before = sent.put(menu, now)
-        if (now != before.orEmpty()) player.connection.send(NodeWarningsPayload(menu.containerId, now))
+        // An empty list too at first: menu ids repeat, and the client still knows the last list for this one.
+        if (now != before) player.connection.send(NodeWarningsPayload(menu.containerId, now))
     }
 
     fun of(node: AdvancedNodeBlockEntity): Map<Int, Problem> = buildMap {
