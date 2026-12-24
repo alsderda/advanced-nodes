@@ -1,0 +1,74 @@
+name: Bug report
+description: Something in Advanced Nodes or Nodeworks doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Is it a security problem**, such as a script that reads files on the server? Don't report it here,
+        [report it privately](https://github.com/alsderda/advanced-nodes/security/policy) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: And what did you expect instead? Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from placing the blocks if you can. Include the script or recipes if they matter.
+      placeholder: |
+        1. Place a Stock Manager and connect it to ...
+        2. Add a group with ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: advanced-nodes
+    attributes:
+      label: Advanced Nodes version
+      description: The Mods screen in the game shows the versions, and so do the file names in your mods folder.
+      placeholder: "0.2.13"
+    validations:
+      required: true
+  - type: input
+    id: nodeworks
+    attributes:
+      label: Nodeworks version
+      placeholder: "0.11.3"
+    validations:
+      required: true
+  - type: input
+    id: neoforge
+    attributes:
+      label: NeoForge version
+      placeholder: "26.1.2.109"
+    validations:
+      required: true
+  - type: input
+    id: other-mods
+    attributes:
+      label: Other mods involved
+      description: The modpack, or mods such as JEI and Applied Energistics 2, with their versions.
+  - type: dropdown
+    id: world
+    attributes:
+      label: Where does it happen?
+      options:
+        - Singleplayer
+        - Server
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Drag `logs/latest.log` from your game folder into this box, or paste a link to it. After a crash, add the
+        newest file from `crash-reports` too. If it happens on a server, add the server's log.
+        Logs can contain player names and IP addresses, so check them first.
+    validations:
+      required: true

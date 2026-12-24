@@ -74,4 +74,6 @@ Every block and item is explained in the in-game Nodeworks guide, under **Advanc
 Found a bug? [Report it here](https://github.com/alsderda/advanced-nodes/issues), even if it looks like
 a Nodeworks bug. Advanced Nodes changes parts of Nodeworks, so it may come from this add-on.
 
+Found a security problem? Please [report it privately](.github/SECURITY.md).
+
 Licensed under [MIT](LICENSE).

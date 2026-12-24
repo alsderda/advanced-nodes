@@ -1,11 +1,14 @@
 modLoader = "kotlinforforge"
 loaderVersion = "[6,)"
 license = "MIT"
+issueTrackerURL = "https://github.com/alsderda/advanced-nodes/issues"
 
 [[mods]]
 modId = "advanced_nodes"
 version = "${version}"
 displayName = "Advanced Nodes"
+displayURL = "https://github.com/alsderda/advanced-nodes"
+logoFile = "icon.png"
 description = '''
 Tag-based processing sets, advanced terminals, node cards, stock management and crafting fixes for Nodeworks.
 Made for Nodeworks ${nodeworks_version} exactly.
