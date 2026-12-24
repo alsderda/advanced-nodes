@@ -1,8 +1,8 @@
 diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..587da6471bd992bfa8b84bad352e42ce286363f8 100644
+index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..bb142b2efe2e2f36329ab066a19a46951f1f5f3a 100644
 --- a/guidebook/items-blocks/crafting_cpu.md
 +++ b/guidebook/items-blocks/crafting_cpu.md
-@@ -111,6 +111,29 @@ other), and arrange heat sources so each Coolant has only one or two
+@@ -111,6 +111,28 @@ other), and arrange heat sources so each Coolant has only one or two
  heat faces to deal with. Then add Substrate on the remaining Buffer/
  Co-Processor faces to crank the speed.
  
@@ -16,10 +16,9 @@ index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..587da6471bd992bfa8b84bad352e42ce
 +If you have more than one CPU, Nodeworks always tries the largest one that isn't busy. If the
 +craft doesn't fit in that one, it fails.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** A craft goes to the smallest idle CPU it fits in instead, so larger
-+> CPUs stay free for larger crafts.
-+>
-+> A CPU is skipped if its chunk isn't active, or if leftover items don't leave enough room for the craft.
++> **[Advanced Nodes](../advanced_nodes/index.md):** The **CPU Order** setting in the
++> [Network Controller](./network_controller.md#cpu-order) decides whether crafts go to the smallest
++> Crafting CPU they fit in, or to the largest first.
 +
 +## Fluids
 +

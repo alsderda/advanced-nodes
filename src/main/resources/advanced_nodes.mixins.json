@@ -17,6 +17,7 @@
 		"CraftPlanCompanionMixin",
 		"CraftPlanMixin",
 		"CraftingCoreBlockEntityMixin",
+		"CraftingHelperMixin",
 		"InstructionStorageBlockEntityMixin",
 		"InventoryTerminalBlockEntityMixin",
 		"InventoryTerminalMenuAccessor",
@@ -28,6 +29,7 @@
 		"MultiProcessingHandlerAccessor",
 		"MultiProcessingHandlerBlockEntityMixin",
 		"MultiProcessingHandlerBlockMixin",
+		"NetworkControllerBlockEntityMixin",
 		"NetworkDiscoveryMixin",
 		"NodeCardRulesMixin",
 		"NodeCardSlotMixin",
@@ -46,7 +48,7 @@
 		"StorageMeterBlockMixin"
 	],
 	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "StockManagerScreenMixin", "InventoryRepoMixin",
-    "ItemAtlasMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
+    "ItemAtlasMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "NetworkControllerScreenMixin", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	},
