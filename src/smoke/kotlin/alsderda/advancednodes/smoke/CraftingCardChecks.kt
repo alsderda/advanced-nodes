@@ -16,6 +16,10 @@ import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
+import alsderda.advancednodes.craft.Problem
+import alsderda.advancednodes.network.NodeWarningsPayload
+import alsderda.advancednodes.node.NodeWarnings
+import net.minecraft.network.chat.Component
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
@@ -60,6 +64,7 @@ internal object CraftingCardChecks {
         val names = sets.getAllProcessingApis().map { it.name }
         check("the network has both recipes", names.size == 2) { names }
         plain(net, names[0])
+        twice(net, names)
         settings(net, names)
         advanced(net, names)
         parallel(net, names)
@@ -107,7 +112,7 @@ internal object CraftingCardChecks {
         val taken = GlobalPos.of(net.level.dimension(), net.origin.above(9))
         BlockHandlerRegistry.register(net.node.networkId!!, ironName, taken)
         put(net, AnItems.CRAFTING_CARD, CraftingCardSettings(listOf(ironName)))
-        check("the card leaves a taken recipe alone", find(net, ironName) == taken.pos && handler(net).problem()?.let(SmokeScenarios::keyOf) == "gui.advanced_nodes.crafting_card.recipe_taken") { handler(net).problem() }
+        check("the card leaves a taken recipe alone", find(net, ironName) == taken.pos && handler(net).problem()?.title?.string == "Recipe doesn't work: Iron Ingot") { handler(net).problem() }
         BlockHandlerRegistry.unregisterByPos(taken)
         check("the card takes the recipe once it is free", net.runUntil(60) { find(net, ironName) is CardHandlerPos })
 
@@ -117,7 +122,7 @@ internal object CraftingCardChecks {
         BlockHandlerRegistry.register(net.node.networkId!!, ironName, taken)
         SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
         net.run(5)
-        check("a card back at work leaves a recipe taken meanwhile alone", find(net, ironName) == taken.pos && handler(net).problem()?.let(SmokeScenarios::keyOf) == "gui.advanced_nodes.crafting_card.recipe_taken") { find(net, ironName) }
+        check("a card back at work leaves a recipe taken meanwhile alone", find(net, ironName) == taken.pos && handler(net).problem()?.title?.string == "Recipe doesn't work: Iron Ingot") { find(net, ironName) }
         BlockHandlerRegistry.unregisterByPos(taken)
         net.level.setBlockAndUpdate(net.targetPos, Blocks.AIR.defaultBlockState())
         net.run(2)
@@ -131,6 +136,27 @@ internal object CraftingCardChecks {
         BlockHandlerRegistry.unregisterByPos(here)
         check("a card leaves the one at the same place in another dimension alone", BlockHandlerRegistry.find(ids[0], ironName) == null && BlockHandlerRegistry.find(ids[1], ironName) === there.pos)
         BlockHandlerRegistry.unregisterByPos(there)
+    }
+
+    /** Two cards with the same recipe in one node: one works, the other is marked until it can take over. */
+    private fun twice(net: LiveNetwork, names: List<String>) {
+        SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        put(net, AnItems.CRAFTING_CARD, CraftingCardSettings(listOf(names[0])))
+        net.node.setStack(Direction.UP, 1, ItemStack(AnItems.CRAFTING_CARD).also { CraftingCardSettings.set(it, CraftingCardSettings(names)) })
+        net.run(3)
+        val at = net.nodePos
+        val second = NodeWarnings.of(net.node)
+        val expected = Problem(Component.literal("Recipe doesn't work: Iron Ingot"), Component.literal("A recipe is taken by a Crafting Card at ${at.x}, ${at.y}, ${at.z}"))
+        check("only the second card with a recipe is marked", second.keys == setOf(UP_SLOT + 1) && second.values.single().lines() == expected.lines()) { second.mapValues { it.value.lines() } }
+        check("its other recipe works", handler(net).handles(names[0]) && (find(net, names[1]) as? CardHandlerPos)?.handler?.handles(names[1]) == true)
+        val buf = RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), net.level.registryAccess(), ConnectionType.NEOFORGE)
+        NodeWarningsPayload.CODEC.encode(buf, NodeWarningsPayload(5, second))
+        check("the marks survive the network", NodeWarningsPayload.CODEC.decode(buf) == NodeWarningsPayload(5, second) && !buf.isReadable)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        check("the mark goes once the recipe is free", net.runUntil(60) { NodeWarnings.of(net.node).isEmpty() && find(net, names[0]) is CardHandlerPos }) { NodeWarnings.of(net.node) }
+        net.node.setStack(Direction.UP, 1, ItemStack.EMPTY)
+        net.level.setBlockAndUpdate(net.targetPos, Blocks.AIR.defaultBlockState())
+        net.run(2)
     }
 
     private fun settings(net: LiveNetwork, names: List<String>) {

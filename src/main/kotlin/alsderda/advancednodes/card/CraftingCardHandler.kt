@@ -1,5 +1,6 @@
 package alsderda.advancednodes.card
 
+import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
@@ -31,6 +32,7 @@ import java.util.UUID
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.ComponentUtils
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.DyeColor
@@ -153,7 +155,9 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     }
 
     /** What keeps the card from handling something it is set to. */
-    fun problem(): Component? {
+    fun problem(): Problem? = setupProblem()?.let { Problem(it) } ?: takenRecipes()
+
+    private fun setupProblem(): Component? {
         val level = level as? ServerLevel
         if (level == null || networkId == null) return text(if (node.networkId == null) "crafting_card.no_network" else "crafting_card.no_machine")
         val machine = (worldPosition as CardHandlerPos).machine
@@ -169,11 +173,29 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
             return if (names.isEmpty()) text("crafting_card.no_tagged_recipe") else null
         }
         val known = snapshot.processingApis.filter(NetworkTags::isLocal).flatMapTo(HashSet()) { s -> s.apis.map { it.name } }
-        for (name in settings.recipes) {
-            if (name !in known) return text("crafting_card.recipe_missing")
-            ProcessingHandlerServerLogic.claimedBy(level, this, name, snapshot)?.let { return text("crafting_card.recipe_taken", it) }
-        }
-        return null
+        return if (known.containsAll(settings.recipes)) null else text("crafting_card.recipe_missing")
+    }
+
+    /** The recipes it is set to that something else on the network handles. */
+    private fun takenRecipes(): Problem? {
+        val level = level as? ServerLevel ?: return null
+        if (settings.tagMode) return null
+        val snapshot = network() ?: return null
+        val owners = LinkedHashMap<String, String>()
+        for (name in settings.recipes) ProcessingHandlerServerLogic.claimedBy(level, this, name, snapshot)?.let { owners[name] = it }
+        if (owners.isEmpty()) return null
+        val apis = snapshot.processingApis.flatMap { it.apis }.filter { it.name in owners }.distinctBy { it.name }
+        val made = apis.take(MAX_NAMED).map { api -> api.outputs.firstOrNull()?.let { CraftOrder.nameOf(it.itemId) } ?: Component.literal(api.name) }
+        val more = if (apis.size > MAX_NAMED) listOf(Component.literal("...")) else emptyList()
+        return Problem(
+            text("crafting_card.recipe_not_working", ComponentUtils.formatList(made + more, Component.literal(", ")) { it }),
+            ComponentUtils.formatList(owners.values.distinct().take(MAX_NAMED), Component.literal("\n")) { text("crafting_card.recipe_taken", it) },
+        )
+    }
+
+    private companion object {
+        /** Recipes and their owners listed in a problem. */
+        const val MAX_NAMED = 3
     }
 }
 
@@ -190,5 +212,7 @@ internal class CraftingCardRuntime(node: AdvancedNodeBlockEntity, side: Directio
 
     override fun suspend() = handler.update(null, works = false)
 
-    override fun problem(): Problem? = handler.problem()?.let { Problem(it) }
+    override fun problem(): Problem? = handler.problem()
+
+    override fun warning(): Problem? = problem()
 }

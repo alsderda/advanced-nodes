@@ -37,7 +37,7 @@ channel could choose between.
 The card puts items in and takes them out through the same side of the machine. That doesn't work
 for every machine. A furnace, for example, needs the Advanced Crafting Card.
 
-> **Tip:** If a card isn't working, open its settings to see why. To clear the settings, sneak and
+> **Tip:** A card that isn't working has a red exclamation mark in the node. Hover over it to see why. To clear the settings, sneak and
 > use the card in your hand.
 
 <Recipe id="advanced_nodes:crafting_card" />

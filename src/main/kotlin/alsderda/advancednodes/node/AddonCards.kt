@@ -42,6 +42,9 @@ interface CardRuntime {
     /** What keeps the card from working, for its settings screen. */
     fun problem(): Problem? = null
 
+    /** The [problem], if the node's menu should mark the card for it. Not for what passes by itself. */
+    fun warning(): Problem? = null
+
     /** Whether [plan] is an order this card waits for. */
     fun ordered(plan: CraftPlan): Boolean = false
 

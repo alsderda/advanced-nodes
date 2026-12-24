@@ -3,6 +3,7 @@ package alsderda.advancednodes.client
 import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
+import alsderda.advancednodes.network.NodeWarningsPayload
 import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.network.StockViewPayload
@@ -20,6 +21,7 @@ object AnClientNetwork {
         event.register(RecipeTagsPayload.TYPE) { payload, _ -> showTags(payload) }
         event.register(AdvancedTerminalStatePayload.TYPE) { payload, _ -> AdvancedTerminalClient.applyState(payload) }
         event.register(TerminalTagsPayload.TYPE) { payload, _ -> AdvancedTerminalClient.showTags(payload) }
+        event.register(NodeWarningsPayload.TYPE) { payload, _ -> AdvancedNodeClient.warnings = payload }
         event.register(StockViewPayload.TYPE) { payload, _ -> StockPanel.receive(payload) }
     }
 

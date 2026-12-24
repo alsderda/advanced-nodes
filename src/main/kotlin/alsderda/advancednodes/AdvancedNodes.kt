@@ -9,6 +9,7 @@ import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.network.AnNetwork
 import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.node.NodeCardEdit
+import alsderda.advancednodes.node.NodeWarnings
 import alsderda.advancednodes.policy.CardClaims
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
@@ -98,6 +99,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NodeCardEdit.tick()
         tick++
         AdvancedHandlerTracker.tick(tick)
+        NodeWarnings.tick(event.server, tick)
     }
 
     /** The Upgrade works on a block whose own right-click opens a screen, so it acts
