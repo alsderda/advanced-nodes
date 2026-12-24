@@ -21,6 +21,7 @@
 		"InstructionStorageBlockEntityMixin",
 		"InventoryTerminalBlockEntityMixin",
 		"InventoryTerminalMenuAccessor",
+		"InventoryTerminalMenuMixin",
 		"DiagnosticToolItemMixin",
 		"HandlerReservationsMixin",
 		"MachineAccessor",

@@ -3,6 +3,7 @@ package alsderda.advancednodes.craft
 import alsderda.advancednodes.text
 import damien.nodeworks.resource.ResourceTypes
 import net.minecraft.network.chat.Component
+import net.minecraft.world.item.DyeColor
 
 /**
  * Why a craft couldn't start or failed, in words that say what to do about it. Nodeworks'
@@ -52,7 +53,7 @@ object CraftProblems {
         rule("""never appeared after""") { noHandler(it.made) },
         rule("""^No processing API for""") { noHandler(it.made) },
         rule("""no output storage cards on micro-network with channel (\w+)""") {
-            problem("no_output", details = listOf(it.made, Component.translatable("color.minecraft.${it[1].lowercase()}")))
+            problem("no_output", details = listOf(it.made, colorName(it[1].lowercase())))
         },
         rule("""couldn't progress for""") { problem("takes_nothing", details = listOf(it.made)) },
         rule("""^Processing handler failed""") { unfinished(it) },
@@ -65,6 +66,10 @@ object CraftProblems {
         rule("""^Cancelled""") { problem("cancelled") },
     )
 
+    /** No Storage Card is on the channel crafts should go to. */
+    fun noStorageOn(channel: DyeColor): Problem = problem("no_storage", details = listOf(colorName(channel.serializedName)))
+
+    private fun colorName(color: String) = Component.translatable("color.minecraft.$color")
     private fun rule(pattern: String, say: (Match) -> Problem) = Rule(Regex(pattern), say)
     /** `3×`, or `1500 mB` as it is. */
     private fun times(amount: String) = if (amount.last().isDigit()) "$amount×" else amount

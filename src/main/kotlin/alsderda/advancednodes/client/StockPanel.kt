@@ -17,6 +17,7 @@ import damien.nodeworks.compat.hasShiftDownCompat
 import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
 import damien.nodeworks.compat.renderComponentTooltip
+import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.platform.CraftWarning
 import damien.nodeworks.platform.ItemInfo
 import damien.nodeworks.platform.PlatformServices
@@ -26,6 +27,7 @@ import damien.nodeworks.screen.InventoryRepo
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.InventoryTerminalScreen
 import damien.nodeworks.screen.NineSlice
+import damien.nodeworks.screen.widget.ChannelPickerWidget
 import damien.nodeworks.screen.widget.ScrollableCountField
 import damien.nodeworks.screen.widget.SlicedButton
 import damien.nodeworks.script.RecipeIngredient
@@ -42,6 +44,7 @@ import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
 import org.lwjgl.glfw.GLFW
 
@@ -221,14 +224,42 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
 
     fun tick() {
         if (!loaded) return
+        channel.tick(view.channel.toNbtInt())
+        showChannel()
         list.tick()
         opened?.tick()
     }
 
+    // ---- Channel ----
+
+    /** As a [ChannelFilter.toNbtInt]. */
+    private val channel = SyncedNumber()
+    private var channelPicker: ChannelPickerWidget? = null
+    /** Its colors hang over the grid, and get the mouse and keys first. */
+    val pickingChannel: Boolean get() = channelPicker?.expanded == true
+
+    /** The Stock Manager's own channel, in place of the one a terminal shows. */
+    fun channelPicker(x: Int, y: Int): ChannelPickerWidget =
+        ChannelPickerWidget(x, y, DyeColor.WHITE, canBeNone = true, initialIsNone = true, tooltipPrefix = tr("stock.channel")) { picked ->
+            val to = (picked?.let { ChannelFilter.Color(it) } ?: ChannelFilter.All).toNbtInt()
+            if (channel.edit(to)) send(StockAction.CHANNEL, number = to)
+        }.also {
+            channelPicker = it
+            showChannel()
+        }
+
+    private fun showChannel() {
+        val picker = channelPicker ?: return
+        when (val now = ChannelFilter.fromNbtInt(channel.value ?: return)) {
+            ChannelFilter.All -> picker.setNone()
+            is ChannelFilter.Color -> picker.setColor(now.color)
+        }
+    }
+
     // ---- Layout ----
 
-    /** Of the terminal's own buttons, keep the layout, sorting, auto-focus and JEI sync. The
-     *  grid only has craftable items, so there is no filter or kind to choose. */
+    /** Of the terminal's own buttons, keep the layout, sorting, auto-focus and JEI sync, and
+     *  the place of the channel. The grid only has craftable items, so there is no filter or kind to choose. */
     fun arrangeButtons(sideX: Int, sideY: Int, craftButtonsX: Int) {
         for (button in screen.children().filterIsInstance<SlicedButton>()) {
             when (button.x) {
@@ -310,6 +341,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
 
     /** Over everything the terminal draws. */
     fun drawOver(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        if (pickingChannel) return
         if (loaded && repo.viewSize == 0 && !repo.isLoadingFullSync) {
             val text = tr(when {
                 repoHooks.advancedNodesEntries().any { free(it) } -> "no_matches"

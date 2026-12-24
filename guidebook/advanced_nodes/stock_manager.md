@@ -36,8 +36,17 @@ For fluids, both numbers are in buckets.
 
 A craft can start a second or two after the stock drops below **Keep**.
 
-> **Note:** After you change **Keep** or **Batch**, the group waits 5 seconds before it orders
-> anything.
+> **Note:** After you change **Keep**, **Batch** or the channel, it takes 5 seconds before anything
+> is ordered.
+
+## Channel
+
+The Stock Manager counts every Storage Card on the network and puts what it crafts into any of them.
+Pick a [channel](../lua-api/channel.md#choosing-a-channel) with the color button to the left of the
+grid if it should only use the Storage Cards on that channel. The channel is for all groups, and the
+grid shows what is stored on it.
+
+Ingredients still come from the whole network.
 
 ## Finding items
 
