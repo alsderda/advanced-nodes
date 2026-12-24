@@ -43,6 +43,16 @@ starts with **Advanced Nodes**.
 When you add another recipe with that tag, the furnaces can use it right away. With an
 [Advanced Terminal](./advanced_terminal.md) you can do steps 1 and 2 on one screen.
 
+## Calculations
+
+Every field for an amount or another whole number can do math. Type `13*7` and press `Enter`, or click
+somewhere else, to get 91. The result shows while you type.
+
+- `+`, `-`, `*` and `/`, and brackets. `x` works for `*` too.
+- `k`, `m`, `b` and `t` for thousand, million, billion and trillion: `1.5k` is 1500.
+
+Results are rounded down. A result over the field's limit becomes the limit.
+
 ## Changes to Nodeworks
 
 - [Network Controller](../items-blocks/network_controller.md#cpu-order): a setting for whether crafts go to
@@ -53,7 +63,7 @@ When you add another recipe with that tag, the furnaces can use it right away. W
 - [Multi-Processing Handler](../items-blocks/multi_processing_handler.md#distribution): crafting
   batches are distributed between machines.
 - [Inventory Terminal](../items-blocks/inventory_terminal.md): filled buckets can be emptied into the
-  network.
+  network, and orders have buttons for common amounts.
 - [Storage Card](../items-blocks/storage_card.md#rules): filter rules also apply to fluids.
 - [Network Controller](../items-blocks/network_controller.md#chunk-loading): the network pauses while
   the Controller is unloaded.
