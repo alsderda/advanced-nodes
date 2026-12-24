@@ -24,17 +24,34 @@ jobs:
     name: Release
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
-      - name: Pick the version
+      - name: Commit the version before building
         id: version
         run: |
-          version=$(scripts/development-build.sh version)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            version=$(scripts/development-build.sh version)
+            if [[ -z "$version" ]] || grep -Fxq "mod_version=$version" gradle.properties; then
+              break
+            fi
+            base=$(git rev-parse HEAD)
+            perl -pi -e "s/^mod_version=.*/mod_version=$version/" gradle.properties
+            git commit --quiet -m "chore: version $version" -- gradle.properties
+            if git push origin HEAD:main; then
+              break
+            fi
+            # A docs-only merge won't start another run. Recompute here on the new main.
+            git fetch --quiet origin main
+            if [[ $(git rev-parse FETCH_HEAD) == "$base" || $attempt == 3 ]]; then
+              exit 1
+            fi
+            git switch --detach FETCH_HEAD
+          done
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "${version:-Nothing in the jar changed, no release}" >> "$GITHUB_STEP_SUMMARY"
 
@@ -49,29 +66,16 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          sed -i "s/^mod_version=.*/mod_version=$VERSION/" gradle.properties
           ./gradlew build
           mkdir dist
           cp build/libs/advanced-nodes-*.jar "dist/advanced-nodes-$VERSION.jar"
       - name: Publish
         if: steps.version.outputs.version
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # Before the version commit, so the notes only see what was merged.
           scripts/development-build.sh notes "dist/advanced-nodes-$VERSION.jar" > notes.md
-          if ! git diff --quiet -- gradle.properties; then
-            built=$(git rev-parse HEAD)
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit --quiet -m "chore: version $VERSION" -- gradle.properties
-            if ! git push origin HEAD:main; then
-              git fetch --quiet origin main
-              [ "$(git rev-parse FETCH_HEAD)" != "$built" ] || exit 1
-              echo "::notice::Another PR was merged during the build. Its run releases both."
-              exit 0
-            fi
-          fi
           # Creates the tag too. Without a tag, the next run releases this version again.
           gh release create "$VERSION" "dist/advanced-nodes-$VERSION.jar" --prerelease \
             --target "$(git rev-parse HEAD)" --title "Advanced Nodes $VERSION — Development Build" --notes-file notes.md
