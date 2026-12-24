@@ -220,7 +220,7 @@ internal object TransferChecks {
 
     /** Runs [attempt] with the most move time the config allows, or a slow machine stops a run
      *  before it reaches the amount a run may move. */
-    fun inOneRun(attempt: () -> Boolean): Boolean {
+    fun <T> inOneRun(attempt: () -> T): T {
         val before = ServerPolicy.current
         ServerPolicy.update(before.copy(maxItemMoveMsPerTickPerNetwork = 50))
         return try { attempt() } finally { ServerPolicy.update(before) }
@@ -262,7 +262,7 @@ internal object TransferChecks {
     /** A block that uses little of what it holds is filled less often, but never runs low. */
     private fun slowMachines(net: LiveNetwork) {
         /** Has the block use [amount] of the coal every 5 ticks. Returns the refills in 400 ticks and the least it held. */
-        fun use(settings: TransferSettings, amount: Int): Pair<Int, Int> {
+        fun use(settings: TransferSettings, amount: Int): Pair<Int, Int> = inOneRun {
             net.storage.clearContent()
             net.target.clearContent()
             for (i in 0 until 27) net.storage.setItem(i, ItemStack(Items.COAL, 64))
@@ -279,7 +279,7 @@ internal object TransferChecks {
                 net.run(1)
                 if (net.target.count(Items.COAL) > before) refills++
             }
-            return refills to least
+            refills to least
         }
         val insert = TransferSettings(TransferMode.INSERT, interval = 5, entries = listOf(entry(Items.COAL, 1)))
         val slow = use(insert, 1)

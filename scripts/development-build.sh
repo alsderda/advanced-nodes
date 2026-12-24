@@ -40,7 +40,9 @@ notes)
   seen=" "
   for commit in $(git rev-list --first-parent --reverse "$last..HEAD"); do
     git diff --quiet "$commit^1" "$commit" -- "${JAR_SOURCES[@]}" && continue
-    pr=$(gh api "repos/{owner}/{repo}/commits/$commit/pulls" --jq 'map(select(.merged_at and .base.ref == "main"))[0] // empty')
+    # A PR merged as part of a stack keeps the branch below it as its base.
+    pr=$(gh api "repos/{owner}/{repo}/commits/$commit/pulls" \
+      --jq "map(select(.merged_at and (.base.ref == \"main\" or .merge_commit_sha == \"$commit\")))[0] // empty")
     [ -n "$pr" ] || continue
     number=$(jq .number <<<"$pr")
     [[ $seen != *" $number "* ]] || continue
