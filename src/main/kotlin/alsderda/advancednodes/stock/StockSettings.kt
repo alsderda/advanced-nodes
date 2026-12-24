@@ -3,6 +3,7 @@ package alsderda.advancednodes.stock
 import alsderda.advancednodes.craft.CraftTarget
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
+import damien.nodeworks.network.ChannelFilter
 
 /** Items and fluids kept in stock with one set of numbers. */
 data class StockGroup(
@@ -36,8 +37,9 @@ data class StockGroup(
     }
 }
 
-/** Everything a player sets on a Stock Manager. An item is in one group at most. */
-data class StockSettings(val groups: List<StockGroup> = emptyList(), val maxCpus: Int = 1) {
+/** Everything a player sets on a Stock Manager. An item is in one group at most. Only what is behind the
+ *  Storage Cards of [channel] counts as stock, and crafts are delivered there. */
+data class StockSettings(val groups: List<StockGroup> = emptyList(), val maxCpus: Int = 1, val channel: ChannelFilter = ChannelFilter.All) {
 
     fun group(id: Int): StockGroup? = groups.firstOrNull { it.id == id }
     fun groupOf(item: CraftTarget): StockGroup? = groups.firstOrNull { item in it.items }
@@ -61,8 +63,9 @@ data class StockSettings(val groups: List<StockGroup> = emptyList(), val maxCpus
             i.group(
                 StockGroup.CODEC.listOf().optionalFieldOf("groups", emptyList()).forGetter(StockSettings::groups),
                 Codec.INT.optionalFieldOf("max_cpus", 1).forGetter(StockSettings::maxCpus),
-            ).apply(i) { groups, cpus ->
-                StockSettings(groups.map { it.sane() }.distinctBy { it.id }.take(StockRules.MAX_GROUPS), cpus.coerceIn(1, StockRules.MAX_CPUS))
+                Codec.INT.optionalFieldOf("channel", ChannelFilter.All.toNbtInt()).forGetter { it.channel.toNbtInt() },
+            ).apply(i) { groups, cpus, channel ->
+                StockSettings(groups.map { it.sane() }.distinctBy { it.id }.take(StockRules.MAX_GROUPS), cpus.coerceIn(1, StockRules.MAX_CPUS), ChannelFilter.fromNbtInt(channel))
             }
         }
     }

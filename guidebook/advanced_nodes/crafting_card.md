@@ -31,6 +31,9 @@ The list shows the Processing Sets on the node's network. Recipes can also use
 > **Why is a recipe greyed out?** Something else on the network already handles it, such as a
 > script, a Processing Handler or another card.
 
+The card has no channel to set. It works on its machine directly, without Storage Cards that a
+channel could choose between.
+
 The card puts items in and takes them out through the same side of the machine. That doesn't work
 for every machine. A furnace, for example, needs the Advanced Crafting Card.
 

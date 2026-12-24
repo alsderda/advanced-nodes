@@ -4,6 +4,7 @@ import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.network.StockActionPayload
 import alsderda.advancednodes.network.StockViewPayload
+import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.screen.InventoryTerminalMenu
 import net.minecraft.network.RegistryFriendlyByteBuf
@@ -14,7 +15,7 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.player.Player
 
 /** The groups as the screen shows them, with how each item is doing. */
-data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int, val cpus: Int) {
+data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int, val cpus: Int, val channel: ChannelFilter = ChannelFilter.All) {
     data class Group(val group: StockGroup, val items: List<Item>)
     data class Item(val item: CraftTarget, val state: StockState, val stored: Long, val problem: Problem?)
 
@@ -24,6 +25,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
                 buf.writeVarInt(v.maxCpus)
                 buf.writeVarInt(v.running)
                 buf.writeVarInt(v.cpus)
+                buf.writeVarInt(v.channel.toNbtInt() + 1)
                 buf.writeVarInt(v.groups.size)
                 for ((g, items) in v.groups) {
                     buf.writeVarInt(g.id)
@@ -44,6 +46,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
                 val maxCpus = buf.readVarInt()
                 val running = buf.readVarInt()
                 val cpus = buf.readVarInt()
+                val channel = ChannelFilter.fromNbtInt(buf.readVarInt() - 1)
                 val groups = List(buf.readVarInt()) {
                     val g = StockGroup(buf.readVarInt(), buf.readUtf(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt())
                     val items = List(buf.readVarInt()) {
@@ -51,7 +54,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
                     }
                     Group(g.copy(items = items.map { it.item }), items)
                 }
-                StockView(groups, maxCpus, running, cpus)
+                StockView(groups, maxCpus, running, cpus, channel)
             },
         )
 
@@ -63,7 +66,7 @@ data class StockView(val groups: List<Group>, val maxCpus: Int, val running: Int
                     Item(item, state, s?.stored ?: 0L, if (state == StockState.PROBLEM) s?.problem else null)
                 })
             },
-            entity.settings.maxCpus, entity.running, cpus,
+            entity.settings.maxCpus, entity.running, cpus, entity.settings.channel,
         )
     }
 }
@@ -84,11 +87,13 @@ enum class StockAction {
     REMOVE,
     /** [StockActionPayload.number] CPUs. */
     CPUS,
+    /** [StockActionPayload.number] as a [ChannelFilter.toNbtInt]. */
+    CHANNEL,
 }
 
 /**
  * Someone with a Stock Manager open. The menu is Nodeworks' own Inventory Terminal menu, which
- * sends what is stored and what can be crafted. This sends the groups along with it.
+ * sends what is stored on the Stock Manager's channel and what can be crafted. This sends the groups along with it.
  */
 class StockViewer(private val entity: StockManagerBlockEntity, private val player: ServerPlayer, private val menu: InventoryTerminalMenu) {
     private var ticks = 0
@@ -102,6 +107,7 @@ class StockViewer(private val entity: StockManagerBlockEntity, private val playe
             player.closeContainer()
             return false
         }
+        if (menu.channel != entity.settings.channel) menu.selectChannel(entity.settings.channel)
         val second = ticks++ % REFRESH_TICKS == 0
         if (!second && sentRevision == entity.revision) return true
         sentRevision = entity.revision
@@ -116,15 +122,22 @@ class StockViewer(private val entity: StockManagerBlockEntity, private val playe
     companion object {
         private const val REFRESH_TICKS = 20
 
+        private val WITHOUT_GROUP = setOf(StockAction.NEW, StockAction.CPUS, StockAction.CHANNEL)
+
+        /** The Stock Manager [menu] was opened from, null for a terminal's own. */
+        @JvmStatic
+        fun managerOf(menu: InventoryTerminalMenu): StockManagerBlockEntity? =
+            if (menu.hasCrystalSlot) null else menu.terminalPos?.let { menu.playerInventory.player.level().getBlockEntity(it) } as? StockManagerBlockEntity
+
         /** Do what [player] did on the Stock Manager they have open. */
         fun act(player: Player, action: StockActionPayload) {
             val menu = player.containerMenu as? InventoryTerminalMenu ?: return
-            if (menu.containerId != action.containerId || menu.hasCrystalSlot) return
-            val entity = menu.terminalPos?.let { player.level().getBlockEntity(it) } as? StockManagerBlockEntity ?: return
+            if (menu.containerId != action.containerId) return
+            val entity = managerOf(menu) ?: return
             if (!entity.stillValid(player) || player.isSpectator) return
             val now = entity.settings
             val group = now.group(action.group)
-            if (group == null && action.action != StockAction.NEW && action.action != StockAction.CPUS) return
+            if (group == null && action.action !in WITHOUT_GROUP) return
             val items = action.items
             entity.change(when (action.action) {
                 StockAction.NEW -> now.withNewGroup(action.name)
@@ -136,6 +149,7 @@ class StockViewer(private val entity: StockManagerBlockEntity, private val playe
                 StockAction.ADD -> craftable(entity, items).fold(now) { to, item -> to.withItem(action.group, item) }
                 StockAction.REMOVE -> now.edit(action.group) { it.copy(items = it.items - items.toSet()) }
                 StockAction.CPUS -> now.copy(maxCpus = action.number.coerceIn(1, StockRules.MAX_CPUS))
+                StockAction.CHANNEL -> now.copy(channel = ChannelFilter.fromNbtInt(action.number))
             })
         }
 

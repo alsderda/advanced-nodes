@@ -20,6 +20,7 @@ import damien.nodeworks.render.NodeConnectionRenderer
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkInventoryCache
+import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.cpu.CraftPlan
 import damien.nodeworks.screen.InventoryTerminalMenu
 import net.minecraft.core.BlockPos
@@ -78,9 +79,11 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
     private class Entry(val group: StockGroup, val item: CraftTarget, val status: Status) {
         private val id = item.id
 
-        fun stored(cache: NetworkInventoryCache): Long =
-            if (item.resource != null) item.resource.type.remembered(cache, item.resource.id) ?: 0L
-            else cache.variantCount(ChannelFilter.All, id, item.item!!.components())
+        fun stored(cache: NetworkInventoryCache, channel: ChannelFilter): Long = when {
+            item.resource == null -> cache.variantCount(channel, id, item.item!!.components())
+            channel is ChannelFilter.Color -> cache.channelFluidCounts(channel.color)[item.resource.id] ?: 0L
+            else -> item.resource.type.remembered(cache, item.resource.id) ?: 0L
+        }
     }
 
     var settings = StockSettings()
@@ -102,7 +105,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
      *  take every CPU that comes free. */
     private var lastOrder = -1
     private var nextRoundAt = 0L
-    /** When each group whose numbers were just changed may order again, by its id. */
+    /** When each group whose numbers or channel were just changed may order again, by its id. */
     private val editedUntil = HashMap<Int, Long>()
     /** When orders may start, some time after loading. */
     private var settledAt = -1L
@@ -114,7 +117,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         val now = level?.gameTime ?: 0L
         for (group in to.groups) {
             val before = settings.group(group.id) ?: continue
-            if (before.stock != group.stock || before.batch != group.batch) editedUntil[group.id] = now + StockRules.EDIT_TICKS
+            if (before.stock != group.stock || before.batch != group.batch || to.channel != settings.channel) editedUntil[group.id] = now + StockRules.EDIT_TICKS
         }
         editedUntil.keys.retainAll(to.groups.mapTo(HashSet()) { it.id })
         settings = to
@@ -196,7 +199,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         val group = entry.group
         val item = entry.item
         val status = entry.status
-        status.stored = entry.stored(cache)
+        status.stored = entry.stored(cache, settings.channel)
         status.job?.let { job ->
             if (!job.isComplete && !job.isLost(level)) {
                 status.state = StockState.CRAFTING
@@ -225,6 +228,10 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             return false
         }
         if (waited && !Craftables.has(level, snapshot, item)) return fail(status, now, CraftProblems.NO_RECIPE)
+        val channel = settings.channel
+        // A craft that can't be delivered anywhere ends up on the ground.
+        if (channel is ChannelFilter.Color && NetworkStorageHelper.getStorageCards(snapshot).none { channel.matches(it.channel) })
+            return fail(status, now, CraftProblems.noStorageOn(channel.color))
         // [plans] can be from a slightly older look at the network than the order will use.
         if (plans(level, NetworkDiscovery.discoverNetwork(level, worldPosition)).any { CraftOrder.isFor(it, item) }) {
             status.state = StockState.CRAFTING
@@ -232,11 +239,11 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         }
         status.wait.end()
         val batch = item.amountOf(group.batch).toInt()
-        val result = if (item.resource != null) BlockCraftSubmitter.submit(level, worldPosition, item.resource, batch, ChannelFilter.All) {
-            status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.resource, ChannelFilter.All)
+        val result = if (item.resource != null) BlockCraftSubmitter.submit(level, worldPosition, item.resource, batch, channel) {
+            status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.resource, channel)
             toOrder(status, entry)
-        } else BlockCraftSubmitter.submit(level, worldPosition, item.stack(), batch, ChannelFilter.All) {
-            status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.stack(), ChannelFilter.All)
+        } else BlockCraftSubmitter.submit(level, worldPosition, item.stack(), batch, channel) {
+            status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.stack(), channel)
             toOrder(status, entry)
         }
         when (result) {

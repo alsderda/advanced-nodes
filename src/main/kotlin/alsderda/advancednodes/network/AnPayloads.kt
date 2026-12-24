@@ -309,7 +309,7 @@ data class StockViewPayload(val containerId: Int, val view: StockView) : CustomP
 }
 
 /** C2S: a change made in the Stock Manager screen [containerId], see [StockAction].
- *  [number] is the stock amount, the batch size, or the number of CPUs. */
+ *  [number] is the stock amount, the batch size, the number of CPUs, or the channel. */
 data class StockActionPayload(
     val containerId: Int,
     val action: StockAction,

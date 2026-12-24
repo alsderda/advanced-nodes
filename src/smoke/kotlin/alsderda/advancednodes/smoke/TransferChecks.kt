@@ -19,6 +19,9 @@ import damien.nodeworks.block.NodeBlock
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.CardChannel
+import damien.nodeworks.screen.CardProgrammerMenu
+import damien.nodeworks.item.CardProgrammerItem
+import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.registry.ModBlocks
@@ -62,6 +65,7 @@ internal object TransferChecks {
         onlyInAdvancedNodes(net)
         settingsInPlace(net)
         settingsInHand(net)
+        programmed(net)
         takenOut(net)
         moves(net)
         crafts(net)
@@ -124,6 +128,24 @@ internal object TransferChecks {
         menu.apply(player, TransferSettings(interval = 50), -1)
         check("the card it was opened for is set up", TransferSettings.of(first).interval == 50)
         menu.removed(player)
+        player.inventory.clearContent()
+    }
+
+    /** A Card Programmer copies the channel as it is, where all channels, white and red are three different ones. */
+    private fun programmed(net: LiveNetwork) {
+        val player = FakePlayerFactory.getMinecraft(net.level)
+        val channels = listOf(ChannelFilter.All, ChannelFilter.Color(DyeColor.WHITE), ChannelFilter.Color(DyeColor.RED))
+        for (from in channels) for (before in channels) {
+            player.inventory.clearContent()
+            player.inventory.selectedSlot = 0
+            val template = card(TransferSettings()).also { TransferCard.setChannelFilter(it, from) }
+            player.inventory.setItem(0, ItemStack(ModItems.CARD_PROGRAMMER).also { CardProgrammerItem.setTemplate(it, template) })
+            player.inventory.setItem(9, card(TransferSettings()).also { TransferCard.setChannelFilter(it, before) })
+            val menu = CardProgrammerMenu(94, player.inventory, InteractionHand.MAIN_HAND)
+            menu.quickMoveStack(player, menu.slots.indexOfFirst { it.container === player.inventory && it.containerSlot == 9 })
+            val now = TransferCard.getChannelFilter(player.inventory.getItem(9))
+            check("a Card Programmer copies the channel ${from.toNbtInt()} over ${before.toNbtInt()}", now == from) { now.toNbtInt() }
+        }
         player.inventory.clearContent()
     }
 
