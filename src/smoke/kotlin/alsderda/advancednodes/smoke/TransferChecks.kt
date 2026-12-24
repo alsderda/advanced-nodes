@@ -19,6 +19,9 @@ import damien.nodeworks.block.NodeBlock
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.CardChannel
+import damien.nodeworks.screen.widget.RelDir
+import alsderda.advancednodes.node.AddonCard
+import alsderda.advancednodes.card.CraftingCardSettings
 import damien.nodeworks.screen.CardProgrammerMenu
 import damien.nodeworks.item.CardProgrammerItem
 import damien.nodeworks.network.ChannelFilter
@@ -147,6 +150,30 @@ internal object TransferChecks {
             val now = TransferCard.getChannelFilter(player.inventory.getItem(9))
             check("a Card Programmer copies the channel ${from.toNbtInt()} over ${before.toNbtInt()}", now == from) { now.toNbtInt() }
         }
+
+        /** What becomes of [card] when it is put through a programmer with [template]. */
+        fun put(template: ItemStack, card: ItemStack): ItemStack {
+            player.inventory.clearContent()
+            player.inventory.setItem(0, ItemStack(ModItems.CARD_PROGRAMMER).also { CardProgrammerItem.setTemplate(it, template) })
+            player.inventory.setItem(9, card)
+            val menu = CardProgrammerMenu(94, player.inventory, InteractionHand.MAIN_HAND)
+            menu.quickMoveStack(player, menu.slots.indexOfFirst { it.container === player.inventory && it.containerSlot == 9 })
+            return player.inventory.getItem(9)
+        }
+        val transfer = TransferSettings(TransferMode.STOCK, CraftMode.MISSING, 40, RelDir.UP, redstone = 1, roundRobin = true, entries = listOf(entry(PLANKS, 50)))
+        val copied = put(card(transfer), card(TransferSettings(interval = 7)))
+        check("a Card Programmer copies an Advanced Transfer Card's settings", TransferSettings.of(copied) == transfer) { TransferSettings.of(copied) }
+        check("also when nothing is set", put(card(TransferSettings()), card(transfer)).get(TransferSettings.COMPONENT) == null)
+        fun crafting(item: Item, settings: CraftingCardSettings) = ItemStack(item).also { CraftingCardSettings.set(it, settings) }
+        val plain = CraftingCardSettings(listOf("a", "b"))
+        val advanced = CraftingCardSettings(listOf("c"), true, "smelting", RelDir.UP, RelDir.DOWN, true)
+        check("and a Crafting Card's", CraftingCardSettings.of(put(crafting(AnItems.CRAFTING_CARD, plain), ItemStack(AnItems.CRAFTING_CARD))) == plain)
+        check("and an Advanced Crafting Card's", CraftingCardSettings.of(put(crafting(AnItems.ADVANCED_CRAFTING_CARD, advanced), ItemStack(AnItems.ADVANCED_CRAFTING_CARD))) == advanced)
+        check("a plain one takes just the recipes of an advanced one", CraftingCardSettings.of(put(crafting(AnItems.ADVANCED_CRAFTING_CARD, advanced), crafting(AnItems.CRAFTING_CARD, plain))) == CraftingCardSettings(listOf("c")))
+        check("an advanced one takes those of a plain one", CraftingCardSettings.of(put(crafting(AnItems.CRAFTING_CARD, plain), crafting(AnItems.ADVANCED_CRAFTING_CARD, advanced))) == plain)
+        fun dropped(from: CraftingCardSettings, to: Item) = AddonCard.copySettings(crafting(AnItems.ADVANCED_CRAFTING_CARD, from), ItemStack(to), false)?.string
+        val told = listOf(dropped(advanced, AnItems.CRAFTING_CARD), dropped(CraftingCardSettings(extractFace = RelDir.UP), AnItems.CRAFTING_CARD), dropped(plain, AnItems.CRAFTING_CARD), dropped(advanced, AnItems.ADVANCED_CRAFTING_CARD))
+        check("the player is told what was left out", told == listOf("Not copied to the Crafting Card: sides, recipe tag, Parallel", "Not copied to the Crafting Card: sides", null, null)) { told }
         player.inventory.clearContent()
     }
 

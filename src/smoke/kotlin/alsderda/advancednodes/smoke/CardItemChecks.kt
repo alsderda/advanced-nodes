@@ -105,8 +105,6 @@ internal object CardItemChecks {
             val done = program(template, ItemStack(item, 5))
             check("the Card Programmer copies $item", ItemStack.matches(done, template.copyWithCount(5))) { "$done ${done.components}" }
         }
-        val other = program(card(AnItems.ADVANCED_CRAFTING_CARD), ItemStack(AnItems.CRAFTING_CARD))
-        check("it doesn't copy one kind of Crafting Card to the other", CraftingCardSettings.of(other) == CraftingCardSettings())
         val white = ItemStack(AnItems.ADVANCED_TRANSFER_CARD).also { TransferCard.setChannelFilter(it, ChannelFilter.Color(DyeColor.WHITE)) }
         check("it copies the white channel", TransferCard.getChannelFilter(program(white, ItemStack(AnItems.ADVANCED_TRANSFER_CARD))) == ChannelFilter.Color(DyeColor.WHITE))
         val red = ItemStack(AnItems.ADVANCED_TRANSFER_CARD).also { TransferCard.setChannelFilter(it, ChannelFilter.Color(DyeColor.RED)) }

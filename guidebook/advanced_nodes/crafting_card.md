@@ -60,4 +60,7 @@ with **Extract**. For a furnace on top of the node, set Insert to **Up** and lea
 [recipe tag](./advanced_processing_set.md#recipe-tags). The card then handles every recipe with that
 tag, including ones you add later. Tags another card or Handler uses aren't listed. It skips recipes that were picked by name somewhere else.
 
+The Card Programmer can also copy its settings to a plain Crafting Card. That only takes the recipes
+picked by name, and a red message tells you what was left out.
+
 <Recipe id="advanced_nodes:advanced_crafting_card" />

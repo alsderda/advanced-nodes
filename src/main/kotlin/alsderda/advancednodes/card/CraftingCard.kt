@@ -22,6 +22,7 @@ import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.ComponentUtils
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
@@ -42,6 +43,19 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
     override fun createRuntime(node: AdvancedNodeBlockEntity, side: Direction, slot: Int): CardRuntime = CraftingCardRuntime(node, side, slot, advanced)
 
     override val settings get() = CraftingCardSettings.COMPONENT
+
+    /** Both Crafting Cards are one class, but the plain one can do less. */
+    override fun dropForeign(stack: ItemStack): Component? {
+        if (advanced) return null
+        val copied = CraftingCardSettings.of(stack)
+        CraftingCardSettings.set(stack, copied.sane(advanced))
+        val dropped = listOfNotNull(
+            text("crafting_card.dropped.sides").takeIf { copied.insertFace != null || copied.extractFace != null },
+            text("crafting_card.dropped.tag").takeIf { copied.tagMode },
+            text("crafting_card.dropped.parallel").takeIf { copied.parallel },
+        )
+        return if (dropped.isEmpty()) null else text("crafting_card.dropped", ComponentUtils.formatList(dropped, Component.literal(", ")) { it })
+    }
 
     override fun openInNode(player: ServerPlayer, session: NodeCardEdit.Session) {
         val runtime = session.node()?.runtime(session.side, session.slot) as? CraftingCardRuntime ?: return

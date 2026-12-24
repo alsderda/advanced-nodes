@@ -42,6 +42,9 @@ abstract class AddonCard(properties: Properties) : NodeCard(properties) {
     /** Where the card keeps its settings. Its channel is custom data, as on every card. */
     protected abstract val settings: DataComponentType<*>
 
+    /** Takes settings off [stack] that this card can't have, copied from another card of its class. Returns what to tell the player. */
+    protected open fun dropForeign(stack: ItemStack): Component? = null
+
     /** As Nodeworks' own cards: sneaking clears a card that has settings, any other click opens them. */
     final override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
         val stack = player.getItemInHand(hand)
@@ -67,17 +70,15 @@ abstract class AddonCard(properties: Properties) : NodeCard(properties) {
             return stack.has(card.settings) || stack.has(DataComponents.CUSTOM_DATA)
         }
 
-        /** Whether the Card Programmer can copy between the two. Both Crafting Cards are one class. */
+        /** The Card Programmer writes [template]'s settings on [stack], a card of the same class.
+         *  Returns what to tell the player when the card can't take all of them. */
         @JvmStatic
-        fun sameKind(template: ItemStack, stack: ItemStack): Boolean = stack.item !is AddonCard || stack.item === template.item
-
-        /** The Card Programmer writes [template]'s settings on [stack], a card of the same kind. */
-        @JvmStatic
-        fun copySettings(template: ItemStack, stack: ItemStack, channel: Boolean) {
-            val card = stack.item as? AddonCard ?: return
+        fun copySettings(template: ItemStack, stack: ItemStack, channel: Boolean): Component? {
+            val card = stack.item as? AddonCard ?: return null
             stack.copyFrom(card.settings, template)
             // Nodeworks can't tell no channel from white on a card it doesn't know.
             if (channel) TransferCard.setChannelFilter(stack, TransferCard.getChannelFilter(template))
+            return card.dropForeign(stack)
         }
 
         private fun <T : Any> ItemStack.copyFrom(type: DataComponentType<T>, other: ItemStack) {
