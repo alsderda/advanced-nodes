@@ -276,7 +276,15 @@ internal object Ae2AntennaChecks {
         net.run(2)
         check("ae2: a second card on the block can still let it in", grid.insert(lava, 1000, Actionable.SIMULATE) == 1000L && grid.insert(lava, 1000) == 1000L)
         node.setStack(Direction.DOWN, 1, ItemStack.EMPTY)
-        node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        val second = net.origin.east().north()
+        with(TestTanks) { place(net.level, tank).put(0, Fluids.LAVA, 5000) }
+        TestTanks.extend(net.level, tank, second)
+        for (side in listOf(Direction.DOWN, Direction.NORTH)) node.setStack(side, 0, ItemStack(ModItems.STORAGE_CARD))
+        net.run(2)
+        check("ae2: a tank of two blocks is listed once", grid.stored(lava) == 5000L) { grid.stored(lava) }
+        check("ae2: and all of it comes out", grid.extract(lava, 9000, Actionable.SIMULATE) == 5000L && grid.extract(lava, 9000) == 5000L && grid.stored(lava) == 0L) { grid.stored(lava) }
+        for (side in listOf(Direction.DOWN, Direction.NORTH)) node.setStack(side, 0, ItemStack.EMPTY)
+        net.level.removeBlock(second, false)
         net.level.removeBlock(tank, false)
     }
 
