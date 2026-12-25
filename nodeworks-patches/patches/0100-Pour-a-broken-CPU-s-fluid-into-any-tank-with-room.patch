@@ -35,19 +35,26 @@ index 910b3f8aa7c2f8edfd9fd6cce783d1cc00f2d0a9..6827ef0b27421b7c8b9b461c4a61aec8
          }
          blockDestroyed = true
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
-index 190e29a2bf28a0bbd6924e3b5c68a3589bd5ca2b..b0a429e982111b44dca5ad3f09b282558c612c9e 100644
+index 190e29a2bf28a0bbd6924e3b5c68a3589bd5ca2b..95c0a0e5a3c6821b2a4eb69fd84c7240ba99a980 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
-@@ -372,13 +372,15 @@ object NetworkStorageHelper {
+@@ -372,13 +372,21 @@ object NetworkStorageHelper {
          resource: Resource,
          amount: Long,
          channel: ChannelFilter = ChannelFilter.All,
-+        /** Leaves the cards' rules aside, for what would be lost otherwise. */
++        /** Leaves the cards' rules aside, for what would be lost otherwise. Goes where some of it
++         *  is already first, not into a tank kept free for something else. */
 +        anywhere: Boolean = false,
      ): Long {
          var remaining = amount
          val cache = NetworkInventoryCache.existing(snapshot)
-         for (card in getStorageCards(snapshot)) {
+-        for (card in getStorageCards(snapshot)) {
++        var cards = getStorageCards(snapshot)
++        if (anywhere) {
++            val (holding, others) = cards.partition { (open(level, it, resource.type)?.amount(resource.id) ?: 0L) > 0L }
++            cards = holding + others
++        }
++        for (card in cards) {
              if (remaining <= 0L) break
              if (!channel.matches(card.channel)) continue
 -            if ((card.capability as? StorageSideCapability)?.accepts(resource) == false) continue
