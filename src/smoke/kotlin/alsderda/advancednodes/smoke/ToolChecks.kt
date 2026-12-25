@@ -27,6 +27,7 @@ import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.nbt.NbtOps
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
@@ -394,7 +395,13 @@ internal object ToolChecks {
         check("picked up blocks go to the inventory by default", logs() == (0 to 5)) { logs() }
         inventory.clearOrCountMatchingItems({ it.item === LiveNetwork.LOG }, -1, player.inventoryMenu.craftSlots)
 
-        ToolSettings.set(building, ToolSettings.of(building).copy(pickup = true))
+        val held = player.mainHandItem
+        inventory.setSelectedItem(building)
+        ToolMenu(80, inventory, ToolOpenData(building.item, ToolSettings.of(building), "")).apply(player, ToolSettings.of(building).copy(pickup = true))
+        inventory.setSelectedItem(held)
+        val ops = net.level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
+        val saved = ToolSettings.CODEC.encodeStart(ops, ToolSettings.of(building)).flatMap { ToolSettings.CODEC.parse(ops, it) }.result().orElse(null)
+        check("the setting is applied, saved and sent", saved?.pickup == true && saved == ToolSettings.of(building)) { saved }
         check("the tool in the hotbar puts them in storage", pick(ItemStack(LiveNetwork.LOG, 5)) == 0 && logs() == (5 to 0)) { logs() }
         check("items that just dropped wait as usual", pick(ItemStack(LiveNetwork.LOG, 5), 10) == 5 && logs() == (5 to 0)) { logs() }
         pick(ItemStack(Items.DIRT))
