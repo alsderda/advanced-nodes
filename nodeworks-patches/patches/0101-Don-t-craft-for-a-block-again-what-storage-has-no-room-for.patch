@@ -7,8 +7,23 @@ A Storage Meter or Craft Requester whose craft didn't fit into network storage o
 second later, and all of it ended up on the floor until the ingredients ran out. The same happened
 when no Storage Card let the item in. After a craft without room, the next one waits until there is.
 
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index 924c93933bbb23b440c5eae3ec916ccd94ee950a..8242d5fd1f9c0537b9cd9ca7b8ffb16f54e29c8d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -839,6 +839,10 @@ fun interface InsertSimulation {
+      *  earlier insert of this simulation. Null when [dest] can't join the simulation. */
+     fun insert(dest: ItemStorageHandle, stack: ItemStack): Long?
+ 
++    /** Takes up to [count] of the stacks [filter] picks out of [from], which leaves room for later
++     *  inserts of this simulation. 0 when [from] can't join it. */
++    fun take(from: ItemStorageHandle, count: Long, filter: (ItemStack) -> Boolean): Long = 0L
++
+     companion object {
+         val NONE = InsertSimulation { _, _ -> null }
+     }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
-index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..ce63fa577b1a37577df5b32bd760147085112223 100644
+index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..4d751392370f9b2c0e4758ca3fc3957409ba9d9b 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
 @@ -49,6 +49,9 @@ object BlockCraftSubmitter {
@@ -21,35 +36,40 @@ index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..ce63fa577b1a37577df5b32bd7601470
          }
      }
  
-@@ -120,9 +123,13 @@ object BlockCraftSubmitter {
+@@ -120,7 +123,11 @@ object BlockCraftSubmitter {
          if (!snapshot.hasController) return Result.NoNetwork
          if (snapshot.cpus.isEmpty()) return Result.NoCpu
  
+-        val result = CraftingHelper.craft(
 +        val order = Order(net.minecraft.core.GlobalPos.of(level.dimension(), pos), identifier, componentsPatch, outputChannel)
 +        val room = room(level, snapshot, order, count)
-+        if (room.fits <= 0) return Result.Failed(room.problem)
++        if (room.fits <= 0 && room.made == null) return Result.Failed(room.problem)
 +
-         val result = CraftingHelper.craft(
++        fun craft(count: Int) = CraftingHelper.craft(
              identifier = identifier,
--            count = count,
-+            count = minOf(count, room.fits),
+             count = count,
              level = level,
-             snapshot = snapshot,
-             componentsPatch = componentsPatch,
-@@ -130,7 +137,7 @@ object BlockCraftSubmitter {
+@@ -130,8 +137,14 @@ object BlockCraftSubmitter {
              requesterPos = pos,
              cache = NetworkInventoryCache.getOrCreate(level, pos),
              automatic = true,
 -            confirmCount = confirm,
-+            confirmCount = confirm?.let { { minOf(it(), room.fits) } },
++            confirmCount = confirm?.let { { minOf(it(), count) } },
++            refuse = room.made?.let { made ->
++                { plan -> if (CraftRoom.fits(level, snapshot, plan, made, wholeBatches(plan.rootCount, made), outputChannel)) null else room.problem }
++            },
          )
++        var result = craft(if (room.made != null) count else minOf(count, room.fits))
++        // Not all of it fits, but some does.
++        if (result == null && room.made != null && room.fits in 1 until count && CraftingHelper.lastFailReason == room.problem) result = craft(room.fits)
          if (result == null) {
              val reason = CraftingHelper.lastFailReason ?: return if (confirm != null) Result.NotNeeded else Result.Failed("Craft submission failed")
-@@ -139,6 +146,77 @@ object BlockCraftSubmitter {
+             return Result.Failed(reason)
+@@ -139,6 +152,82 @@ object BlockCraftSubmitter {
          // Defensive, every craft() success returns a pending job today, the
          // nullable type is API-level slack.
          val pending = result.pendingJob ?: return Result.Failed("Submission returned no job handle")
-+        lastCrafts[order] = LastCraft(pending, room.forAll, overflowed = lastCrafts[order]?.overflowed == true)
++        lastCrafts[order] = pending
          return Result.Submitted(pending, result.cpu?.blockPos)
      }
 +
@@ -57,30 +77,34 @@ index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..ce63fa577b1a37577df5b32bd7601470
 +
 +    private data class Order(val from: net.minecraft.core.GlobalPos, val identifier: String, val data: DataComponentPatch, val channel: ChannelFilter)
 +
-+    /** The last craft of an order. [hadRoom] when storage had room for all of it as it began. */
-+    private class LastCraft(val pending: CraftingHelper.PendingHandlerJob, val hadRoom: Boolean, var overflowed: Boolean)
++    private val lastCrafts = HashMap<Order, CraftingHelper.PendingHandlerJob>()
 +
-+    private val lastCrafts = HashMap<Order, LastCraft>()
++    /** Orders of which something ended up on the floor. Room is checked for every craft of them from then on. */
++    private val overflowed = HashSet<Order>()
 +
-+    fun clearAll() = lastCrafts.clear()
-+
-+    /** Whether some of what [order] made last ended up on the floor, and storage wasn't seen to
-+     *  have room for all of it since. */
-+    private fun overflowed(order: Order): Boolean {
-+        val last = lastCrafts[order] ?: return false
-+        if (last.pending.isComplete) {
-+            if (last.pending.failReason?.contains(CraftingHelper.STORAGE_FULL) == true) last.overflowed = true
-+            else if (!last.overflowed || (last.pending.success && last.hadRoom)) {
-+                lastCrafts.remove(order)
-+                return false
-+            }
-+        }
-+        return last.overflowed
++    fun clearAll() {
++        lastCrafts.clear()
++        overflowed.clear()
 +    }
 +
-+    /** How many of what is ordered are worth making. [problem] says why there are none, [forAll] that
-+     *  storage has room for everything ordered. */
-+    private class Room(val fits: Int, val problem: String = "", val forAll: Boolean = false)
++    private fun overflowed(order: Order): Boolean {
++        val last = lastCrafts[order]
++        if (last?.isComplete == true) {
++            lastCrafts.remove(order)
++            if (last.failReason?.contains(CraftingHelper.STORAGE_FULL) == true) overflowed.add(order)
++        }
++        return order in overflowed
++    }
++
++    /** How many of what is ordered are worth making. [problem] says why not all of them. With [made], one
++     *  batch, more may fit once the ingredients are gone, see [CraftRoom.fits]. */
++    private class Room(val fits: Int, val problem: String = "", val made: ItemStack? = null)
++
++    /** Whole batches are made, whatever was ordered. */
++    private fun wholeBatches(count: Long, made: ItemStack): Long {
++        val perBatch = made.count.coerceAtLeast(1)
++        return (count + perBatch - 1) / perBatch * perBatch
++    }
 +
 +    private fun room(level: ServerLevel, snapshot: NetworkSnapshot, order: Order, count: Int): Room {
 +        damien.nodeworks.resource.ResourceTypes.of(order.identifier)?.let { return room(level, snapshot, it, order, count) }
@@ -91,16 +115,16 @@ index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..ce63fa577b1a37577df5b32bd7601470
 +        if (batch?.anyData == true) return Room(count)
 +        val made = batch?.made ?: ItemStack(item).also { it.applyComponents(order.data) }
 +        val overflowed = overflowed(order)
-+        // Whole batches are made, whatever was ordered.
 +        val perBatch = made.count.coerceAtLeast(1)
-+        val all = (count.toLong() + perBatch - 1) / perBatch * perBatch
-+        val wanted = made.copyWithCount(if (overflowed) all.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else 1)
++        val all = wholeBatches(count.toLong(), made)
++        val coming = if (overflowed) CraftRoom.coming(level, snapshot, order.identifier) else 0L
++        val wanted = made.copyWithCount(if (overflowed) (all + coming).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else 1)
 +        val room = NetworkStorageHelper.roomFor(level, snapshot, wanted, order.channel)
 +            ?: return Room(0, noStorageFor(made.hoverName.string, order.channel))
-+        // A craft can free the slots it needs by using up ingredients, so only after one didn't.
++        // Checking takes a while with a lot of storage, and hardly any is ever full, so only after a craft didn't fit.
 +        if (!overflowed) return Room(count)
-+        if (room >= all) return Room(count, forAll = true)
-+        return Room((room / perBatch * perBatch).toInt(), "$WAITING_FOR_ROOM for $perBatch × ${made.hoverName.string}.")
++        val fits = ((room - coming).coerceIn(0L, count.toLong()) / perBatch * perBatch).toInt()
++        return Room(fits, "$WAITING_FOR_ROOM for $perBatch × ${made.hoverName.string}.", made)
 +    }
 +
 +    /** What finds no room stays in the CPU, where it takes up the space of the next crafts. */
@@ -112,9 +136,10 @@ index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..ce63fa577b1a37577df5b32bd7601470
 +        }
 +        if (!takers) return Room(0, noStorageFor(resource.name.string, channel))
 +        if (!overflowed(order)) return Room(amount)
-+        val held = cpusOf(level, snapshot).filter { !it.isCrafting && it.scheduler.isIdle }.sumOf { it.getBufferCount(resource.key) }
++        val held = cpusOf(level, snapshot).filter { !it.isCrafting && it.scheduler.isIdle }.sumOf { it.getBufferCount(resource.key) } +
++            CraftRoom.coming(level, snapshot, resource.key)
 +        val room = NetworkStorageHelper.roomFor(level, snapshot, resource, amount + held, channel) - held
-+        return Room(room.coerceIn(0L, amount.toLong()).toInt(), "$WAITING_FOR_ROOM for ${resource.name.string}.", room >= amount)
++        return Room(room.coerceIn(0L, amount.toLong()).toInt(), "$WAITING_FOR_ROOM for ${resource.name.string}.")
 +    }
 +
 +    private fun noStorageFor(name: String, channel: ChannelFilter): String =
@@ -123,11 +148,133 @@ index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..ce63fa577b1a37577df5b32bd7601470
 +
 +    private const val WAITING_FOR_ROOM = "Network storage has no room"
  }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftRoom.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftRoom.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..910e8629c1848aeeacb5f1f3fedaf26f49f6622e
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftRoom.kt
+@@ -0,0 +1,92 @@
++package damien.nodeworks.script
++
++import damien.nodeworks.card.StorageSideCapability
++import damien.nodeworks.network.CardSnapshot
++import damien.nodeworks.network.ChannelFilter
++import damien.nodeworks.network.NetworkSnapshot
++import damien.nodeworks.platform.InsertSimulation
++import damien.nodeworks.platform.ItemStorageHandle
++import damien.nodeworks.platform.PlatformServices
++import damien.nodeworks.resource.ResourceTypes
++import damien.nodeworks.script.cpu.CraftPlan
++import damien.nodeworks.script.cpu.Operation
++import net.minecraft.core.registries.BuiltInRegistries
++import net.minecraft.resources.Identifier
++import net.minecraft.server.level.ServerLevel
++import net.minecraft.world.item.ItemStack
++
++/** Whether network storage will have room for what a craft makes. */
++object CraftRoom {
++
++    /** What the crafts already on the network's CPUs still bring of [itemId]. */
++    fun coming(level: ServerLevel, snapshot: NetworkSnapshot, itemId: String): Long =
++        deliveries(level, snapshot).filter { it.itemId == itemId }.sumOf { it.amount - it.delivered }
++
++    /**
++     * Whether the [amount] of [made] that [plan] brings to [channel] fit, given the slots its
++     * ingredients leave and what other crafts still bring. An ME network can't be asked what
++     * taking something out of it makes room for, so there only the room it has now counts.
++     */
++    fun fits(level: ServerLevel, snapshot: NetworkSnapshot, plan: CraftPlan, made: ItemStack, amount: Long, channel: ChannelFilter): Boolean {
++        val storage = PlatformServices.storage
++        val cards = NetworkStorageHelper.getStorageCards(snapshot).mapNotNull { card ->
++            NetworkStorageHelper.getStorage(level, card)?.let { card to it }
++        }
++        val results = deliveries(level, snapshot).mapNotNull { op ->
++            if (ResourceTypes.of(op.itemId) != null) return@mapNotNull null
++            val stack = if (op.itemId == plan.rootItemId) made else Identifier.tryParse(op.itemId)?.let { ItemStack(BuiltInRegistries.ITEM.getValue(it)) }
++            stack?.let { Result(it, op.amount - op.delivered, op.outputChannel) }
++        } + Result(made, amount, channel)
++        val into = results.map { result -> cards.filter { (card, _) -> takes(level, card, result) }.map { it.second } }
++        // Before the simulation: AE2 opens transactions of its own, which fail inside another.
++        val shared = results.zip(into) { result, storages ->
++            storages.mapNotNull { s -> storage.sharedInventory(s)?.let { it to s } }.distinctBy { it.first }
++                .sumOf { (_, s) -> storage.simulateInsertStack(s, result.stack.copyWithCount(result.amount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())) }
++        }
++        // Taken from where the cache saw it first, as the craft does.
++        val cache = NetworkInventoryCache.existing(snapshot)
++        return storage.simulateInserts { sim ->
++            for (op in plan.ops) if (op is Operation.Pull && ResourceTypes.of(op.itemId) == null) {
++                val seen = cache?.storagesHolding(op.itemId)?.mapTo(HashSet()) { it.capability.adjacentPos }.orEmpty()
++                val (likely, others) = cards.partition { (card, _) -> card.capability.adjacentPos in seen }
++                take(sim, op, (likely + others).map { it.second })
++            }
++            var last = 0L
++            for ((i, result) in results.withIndex()) {
++                last = (result.amount - shared[i]).coerceAtLeast(0L)
++                for (dest in into[i]) while (last > 0L) {
++                    val ask = minOf(last, result.stack.maxStackSize.toLong()).toInt()
++                    val took = sim.insert(dest, result.stack.copyWithCount(ask)) ?: 0L
++                    last -= took
++                    if (took < ask) break
++                }
++            }
++            last == 0L
++        }
++    }
++
++    private class Result(val stack: ItemStack, val amount: Long, val channel: ChannelFilter)
++
++    private fun takes(level: ServerLevel, card: CardSnapshot, result: Result): Boolean = result.channel.matches(card.channel) &&
++        (card.capability as? StorageSideCapability)?.acceptsItem(result.stack, level.registryAccess()) != false
++
++    private fun deliveries(level: ServerLevel, snapshot: NetworkSnapshot): List<Operation.Deliver> =
++        BlockCraftSubmitter.cpusOf(level, snapshot).flatMap(BlockCraftSubmitter::plansOf).flatMap { it.ops }.filterIsInstance<Operation.Deliver>()
++
++    /** What [op] takes, picked as the CPU picks it: plain copies first. */
++    private fun take(sim: InsertSimulation, op: Operation.Pull, storages: List<ItemStorageHandle>) {
++        val exact = !op.metadataAny && (op.componentsHash.isNotEmpty() || op.exactVariant)
++        var left = op.amount
++        for (pass in 0 until if (exact) 1 else 2) for (storage in storages) {
++            if (left <= 0L) return
++            left -= sim.take(storage, left) { stack ->
++                BufferKey.itemId(stack.item) == op.itemId && when {
++                    exact -> BufferKey.componentsHash(stack) == op.componentsHash
++                    pass == 0 -> stack.componentsPatch.size() == 0
++                    op.metadataAny -> op.metadataAnyWorn || !stack.isDamaged
++                    else -> BufferKey.isPlainOrWorn(stack)
++                }
++            }
++        }
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
+index c10bce337ea50067f99db7a4e3b1308b8221e2dc..b2915c3035a41a855cee6980644355f1ab9410ec 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
+@@ -240,6 +240,8 @@ object CraftingHelper {
+         /** For [automatic]: asked before storage is checked, how many to craft after all. With 0
+          *  nothing is crafted, and [lastFailReason] stays null. */
+         confirmCount: (() -> Int)? = null,
++        /** Asked about the finished plan, why it must not start. That becomes [lastFailReason]. */
++        refuse: ((damien.nodeworks.script.cpu.CraftPlan) -> String?)? = null,
+     ): CraftResult? {
+         lastFailReason = null
+         lastBusyFittingCpus = emptyList()
+@@ -289,6 +291,10 @@ object CraftingHelper {
+             lastFailReason = planResult.message ?: "Could not plan craft"
+             return null
+         }
++        refuse?.invoke(plan)?.let {
++            lastFailReason = it
++            return null
++        }
+ 
+         traceLog?.invoke(
+             "[craft] Planned '$identifier' × $amount: ${plan.ops.size} operations on CPU at ${cpu.blockPos}"
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
-index b0a429e982111b44dca5ad3f09b282558c612c9e..b60af9098e54998b6d61b5fbd3bfe0dd18db4cc1 100644
+index 190e29a2bf28a0bbd6924e3b5c68a3589bd5ca2b..982cd9069946507af25136f26f84f79793d78149 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
-@@ -407,6 +407,26 @@ object NetworkStorageHelper {
+@@ -405,6 +405,26 @@ object NetworkStorageHelper {
          return room
      }
  
@@ -154,6 +301,82 @@ index b0a429e982111b44dca5ad3f09b282558c612c9e..b60af9098e54998b6d61b5fbd3bfe0dd
      /** Takes up to [amount] of [resource] out of the network. Returns how much came out. */
      fun extractResource(level: ServerLevel, snapshot: NetworkSnapshot, resource: Resource, amount: Long): Long {
          var remaining = amount
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index cabf6828b3a752dbf9154728bd35efb6adea06d6..343ab5f6c5357a020ade97551d126290581d08bf 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -8,6 +8,7 @@ import damien.nodeworks.resource.FluidResourceType
+ import damien.nodeworks.resource.ResourceTypes
+ import damien.nodeworks.script.CardHandle
+ import damien.nodeworks.script.BlockCraftSubmitter
++import damien.nodeworks.script.CraftRoom
+ import damien.nodeworks.script.CraftTreeBuilder
+ import damien.nodeworks.script.CraftingHelper
+ import damien.nodeworks.script.FilterRule
+@@ -135,6 +136,9 @@ class StockerBuilder(
+     /** Whether the next craft is only as big as the room there is. */
+     private var limited: Boolean = false
+ 
++    /** One batch of the next craft, if that may only start when its ingredients leave the room it needs. */
++    private var needsOwnRoom: net.minecraft.world.item.ItemStack? = null
++
+     /** Runs in a row whose move time ran out before their pulls or drains, see tickOnce. */
+     private var outOfMoveTimeRuns: Int = 0
+ 
+@@ -425,6 +429,7 @@ class StockerBuilder(
+         // A craft can free the slots it needs by using up ingredients, so only after one didn't.
+         limited = false
+         allFits = false
++        needsOwnRoom = null
+         if (!overflowed) return left
+         // Whole batches are made, whatever was asked for.
+         val perBatch = batch.made.count
+@@ -444,14 +449,22 @@ class StockerBuilder(
+         if (batchSize > 0 && room >= whole(batchSize)) return left
+         val fits = room / perBatch * perBatch
+         if (fits == 0L) {
+-            reportNoRoom("Network storage had no room for all that was crafted. Waiting for room for $perBatch × ${item.defaultInstance.hoverName.string}.", always = true)
+-            craftBackoff.waitFor(level.gameTime, MISSING_RETRY_TICKS)
++            if (!batch.anyData) {
++                needsOwnRoom = batch.made
++                return left
++            }
++            waitForRoom(batch.made)
+             return 0
+         }
+         limited = true
+         return minOf(left.toLong(), fits).toInt()
+     }
+ 
++    private fun waitForRoom(made: net.minecraft.world.item.ItemStack) {
++        reportNoRoom("Network storage had no room for all that was crafted. Waiting for room for ${made.count} × ${made.hoverName.string}.", always = true)
++        craftBackoff.waitFor(engine.level.gameTime, MISSING_RETRY_TICKS)
++    }
++
+     /** How much of [stack] the blocks of [cards] take, or null when the rules of every card keep it out. */
+     private fun roomIn(level: net.minecraft.server.level.ServerLevel, cards: List<ResolvedRef.Card>, stack: net.minecraft.world.item.ItemStack): Long? {
+         val room = HashMap<Any, Long>()
+@@ -786,6 +799,12 @@ class StockerBuilder(
+                 callerScheduler = engine.scheduler,
+                 automatic = true,
+                 confirmCount = confirmBatch,
++                refuse = tooBig@{ plan ->
++                    val made = needsOwnRoom ?: return@tooBig null
++                    val amount = (plan.rootCount + made.count - 1) / made.count * made.count
++                    if (CraftRoom.fits(level, snapshot, plan, made, amount, damien.nodeworks.network.ChannelFilter.All)) null
++                    else CraftingHelper.STORAGE_FULL
++                },
+             )
+         } catch (e: Exception) {
+             // A modded recipe that throws while planning. The preset logs it, the backoff
+@@ -801,6 +820,7 @@ class StockerBuilder(
+         if (result == null && pending == null) {
+             if (batch <= 0) return endBusyStretch()
+             val reason = CraftingHelper.lastFailReason
++            if (reason == CraftingHelper.STORAGE_FULL) return waitForRoom(needsOwnRoom ?: return)
+             val busyFitting = CraftingHelper.lastBusyFittingCpus
+             if (reason == CraftingHelper.ALL_CPUS_BUSY && busyFitting.isNotEmpty()) {
+                 // Not a reason to back off: the craft can start the moment one of these
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
 index 7d8b6c6c4450be68d96d725d54088149efe19d7c..488864331103f35340e79924ac51871669bdcd7c 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
@@ -166,3 +389,57 @@ index 7d8b6c6c4450be68d96d725d54088149efe19d7c..488864331103f35340e79924ac518716
          // Drop cached SavedData handles, a restart in the same JVM (integrated server quit+rejoin)
          // must re-resolve them against the freshly loaded level.dataStorage.
          damien.nodeworks.network.NodeConnectionHelper.clearServerCaches()
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index c702bafd10bf323b13cd1697740dfbdfc5318ff4..0eeaa2644c6050809144a3fef363956ddc02ebb8 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -203,7 +203,11 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+ 
+     override fun <T> simulateInserts(block: (InsertSimulation) -> T): T =
+         base.simulateInserts { sim ->
+-            block(InsertSimulation { dest, stack -> if (ae2(dest) != null) null else sim.insert(dest, stack) })
++            block(object : InsertSimulation {
++                override fun insert(dest: ItemStorageHandle, stack: ItemStack) = if (ae2(dest) != null) null else sim.insert(dest, stack)
++                override fun take(from: ItemStorageHandle, count: Long, filter: (ItemStack) -> Boolean) =
++                    if (ae2(from) != null) 0L else sim.take(from, count, filter)
++            })
+         }
+ 
+     override fun countStacksByPredicate(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean): Long {
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 554f5793a67cb0bc906cb88a8b7d43a38c0d2ea6..b559c5c7df5105a85e2b18abb4de7e668ca179e5 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -504,12 +504,26 @@ class NeoForgeStorageService : StorageService {
+      *  the single call [insertInto] makes, so the answer matches the real insert. */
+     override fun <T> simulateInserts(block: (InsertSimulation) -> T): T =
+         Transaction.openRoot().use { tx ->
+-            block(InsertSimulation { dest, stack ->
+-                val routed = (dest as? NeoForgeItemStorageHandle)?.routed ?: return@InsertSimulation null
+-                if (stack.isEmpty) return@InsertSimulation 0L
+-                val resource = ItemResource.of(stack)
+-                if (routesInsert(routed)) routed.insert(resource, stack.count, tx).toLong()
+-                else ResourceHandlerUtil.insertStacking(routed, resource, stack.count, tx).toLong()
++            block(object : InsertSimulation {
++                override fun insert(dest: ItemStorageHandle, stack: ItemStack): Long? {
++                    val routed = (dest as? NeoForgeItemStorageHandle)?.routed ?: return null
++                    if (stack.isEmpty) return 0L
++                    val resource = ItemResource.of(stack)
++                    return if (routesInsert(routed)) routed.insert(resource, stack.count, tx).toLong()
++                    else ResourceHandlerUtil.insertStacking(routed, resource, stack.count, tx).toLong()
++                }
++
++                override fun take(from: ItemStorageHandle, count: Long, filter: (ItemStack) -> Boolean): Long {
++                    val routed = (from as? NeoForgeItemStorageHandle)?.routed ?: return 0L
++                    var left = count
++                    for (slot in 0 until routed.size()) {
++                        if (left <= 0L) break
++                        val resource = routed.getResource(slot)
++                        if (resource.isEmpty || !filter(resource.toStack(1))) continue
++                        left -= routed.extract(slot, resource, minOf(left, Int.MAX_VALUE.toLong()).toInt(), tx)
++                    }
++                    return count - left
++                }
+             })
+         }
+ 

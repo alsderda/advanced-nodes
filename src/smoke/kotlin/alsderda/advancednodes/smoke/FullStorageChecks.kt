@@ -44,7 +44,7 @@ internal object FullStorageChecks {
         val stores = level.getBlockEntity(origin.east()) as NodeBlockEntity
         val cpu = level.getBlockEntity(origin.east(4)) as CraftingCoreBlockEntity
         // The dropped items land next to the CPU instead of leaving the loaded chunks.
-        for (x in 2..6) for (z in -2..2) level.setBlockAndUpdate(origin.offset(x, -3, z), Blocks.STONE.defaultBlockState())
+        for (x in -2..6) for (z in -3..2) level.setBlockAndUpdate(origin.offset(x, -3, z), Blocks.STONE.defaultBlockState())
 
         fun card(craft: CraftMode, channel: ChannelFilter) = net.node.setStack(Direction.UP, 0, TransferChecks.card(
             TransferSettings(TransferMode.STOCK, craft, interval = 5, entries = listOf(TransferSettings.Entry(ItemStackTemplate(PLANKS), WANTED))),
@@ -102,8 +102,73 @@ internal object FullStorageChecks {
             net.run(100)
             check("$name then drops nothing", dropped().sumOf { it.item.count } == lost && net.storage.count(LOG) < logs, ::state)
         }
+        fun fill(logs: Int, planks: Int) {
+            for (slot in 0 until net.storage.containerSize) net.storage.setItem(slot, ItemStack(Items.STICK, 64))
+            net.storage.setItem(0, ItemStack(LOG, logs))
+            if (planks > 0) net.storage.setItem(1, ItemStack(PLANKS, planks))
+        }
+        fun lost() = dropped().sumOf { it.item.count }
+        stores.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+        for ((name, place) in orderers.subList(1, 3)) {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            level.removeBlock(net.freePos, false)
+            level.removeBlock(net.freePos.above(), false)
+            net.runUntil(2000) { cpu.scheduler.isIdle }
+            dropped().forEach { it.discard() }
+            fill(logs = 64, planks = 64)
+            net.run(25)
+            place(ChannelFilter.All)
+            (level.getBlockEntity(net.freePos) as? StockManagerBlockEntity)
+                ?.change(StockSettings(listOf(StockGroup(1, "Wood", stock = 1000, batch = WANTED, items = listOf(CraftTarget.of(ItemStack(PLANKS))!!)))))
+            NodeConnectionHelper.propagateNetworkId(level, origin)
+            // It may remember that it didn't fit before.
+            net.runUntil(1500) { lost() > 0 }
+            val before = lost()
+            var refilled = 0
+            repeat(5) {
+                net.storage.setItem(1, ItemStack(PLANKS, 64 - WANTED))
+                if (net.runUntil(3000) { net.storage.count(PLANKS) == 64 }) refilled++
+                net.run(300)
+            }
+            check("$name keeps filling the room others make and drops nothing more", refilled == 5 && before <= WANTED && lost() == before) { "$refilled refills, $before dropped before, ${state()}" }
+
+            // Two logs in a slot of their own, which are just what the next craft takes.
+            fill(logs = 2, planks = 0)
+            check("$name crafts what fits once its ingredients are gone", net.runUntil(3000) { net.storage.count(PLANKS) == WANTED } && lost() == before, ::state)
+        }
+
+        // Two at once, each with a CPU to itself.
+        level.removeBlock(net.freePos, false)
         level.removeBlock(net.freePos.above(), false)
-        for (x in 2..6) for (z in -2..2) level.removeBlock(origin.offset(x, -3, z), false)
+        net.runUntil(2000) { cpu.scheduler.isIdle }
+        dropped().forEach { it.discard() }
+        val secondCpu = origin.north()
+        SmokeScenarios.place(level, secondCpu.north(), ModBlocks.CRAFTING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, secondCpu, ModBlocks.CRAFTING_CORE.defaultBlockState())
+        fill(logs = 64, planks = 64)
+        // Not in front of a meter's screen, it doesn't connect there.
+        val meters = listOf(net.freePos, origin.above())
+        for (pos in meters) {
+            SmokeScenarios.place(level, pos, ModBlocks.STORAGE_METER.defaultBlockState())
+            (level.getBlockEntity(pos) as StorageMeterBlockEntity).let { it.target = ItemStack(PLANKS); it.threshold = 100 }
+        }
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        // The first craft of a new meter may drop, it can't know yet.
+        net.runUntil(10_000) { lost() > 0 }
+        net.run(1000)
+        // Counted in logs, what dropped despawns in between.
+        val logs = net.storage.count(LOG)
+        var refilled = 0
+        repeat(5) {
+            net.storage.setItem(1, ItemStack(PLANKS, 64 - WANTED))
+            if (net.runUntil(3000) { net.storage.count(PLANKS) == 64 }) refilled++
+            net.run(300)
+        }
+        check("two Storage Meters don't both count on the same room", refilled == 5 && net.storage.count(LOG) == logs - 5 * WANTED / 4) { "$refilled refills, $logs logs before, ${state()}" }
+        for (pos in meters + listOf(secondCpu, secondCpu.north())) level.removeBlock(pos, false)
+
+        level.removeBlock(net.freePos.above(), false)
+        for (x in -2..6) for (z in -3..2) level.removeBlock(origin.offset(x, -3, z), false)
         dropped().forEach { it.discard() }
         stores.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
         net.clear()
