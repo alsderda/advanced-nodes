@@ -70,6 +70,8 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
     private var choosing: Int? = null
     private var choices: List<ItemStackTemplate> = emptyList()
     private val list = ScrollPane(SLOT)
+    /** Whether the last click opened or closed the list. */
+    private var switched = false
     override val panes get() = if (choosing == null) emptyList() else listOf(list)
 
     /** The cell the mouse went down on, null while no button is held. */
@@ -103,6 +105,7 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
 
     private fun choose(cell: Int?) {
         choosing = cell
+        switched = true
         if (cell != null) {
             choices = tool.choices(minecraft.player!!.inventory)
             list.rows = choices.size
@@ -204,6 +207,13 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         val block = hovered?.let(choices::get) ?: return
         tooltipOf(getTooltipFromItem(minecraft, block.create()) +
             if (block in settings.slots.values) listOf(text("tool.choose.used.tip").withStyle(ChatFormatting.GRAY)) else emptyList())
+    }
+
+    override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
+        // The slots and the list share their place, so a double-click would hit both.
+        if (doubleClick && switched) return true
+        switched = false
+        return super.mouseClicked(event, doubleClick)
     }
 
     override fun panelClicked(event: MouseButtonEvent): Boolean {

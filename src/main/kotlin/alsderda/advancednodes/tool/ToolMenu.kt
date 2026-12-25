@@ -28,7 +28,7 @@ data class ToolOpenData(val tool: Item, val settings: ToolSettings, val problem:
 }
 
 /** The settings of the tool in the main hand. */
-class ToolMenu(id: Int, inventory: Inventory, val data: ToolOpenData) : AbstractContainerMenu(AnMenus.TOOL, id) {
+class ToolMenu(id: Int, private val inventory: Inventory, val data: ToolOpenData) : AbstractContainerMenu(AnMenus.TOOL, id) {
 
     /** The one these settings are for, not another that gets into the hand meanwhile. */
     private val tool = inventory.player.mainHandItem
@@ -36,6 +36,12 @@ class ToolMenu(id: Int, inventory: Inventory, val data: ToolOpenData) : Abstract
     /** The client changed something, it sends all settings each time. */
     fun apply(player: Player, settings: ToolSettings) {
         if (stillValid(player)) ToolSettings.set(tool, settings.sane(ToolSettings.of(tool), data.tool as BuildTool, player.registryAccess()))
+    }
+
+    /** The list of the Advanced Building Tool shows the inventory, which Minecraft only keeps up to date through the open menu. */
+    override fun broadcastChanges() {
+        super.broadcastChanges()
+        inventory.player.inventoryMenu.broadcastChanges()
     }
 
     override fun quickMoveStack(player: Player, slot: Int): ItemStack = ItemStack.EMPTY
