@@ -8,8 +8,8 @@
   "type": "mysticalagriculture:enchanter",
   "ingredients": [
     {
-      "ingredient": "minecraft:hopper",
-      "count": 8
+      "ingredient": "minecraft:slime_block",
+      "count": 2
     },
     {
       "ingredient": "mysticalagriculture:experience_essence",

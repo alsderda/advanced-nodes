@@ -586,7 +586,7 @@ internal object ToolChecks {
     @Suppress("UNCHECKED_CAST")
     private fun enchanter(level: ServerLevel, all: List<ResourceKey<Enchantment>>, tool: () -> ItemStack) {
         val essence = BuiltInRegistries.ITEM.getValue(Identifier.parse("mysticalagriculture:experience_essence"))
-        val made = listOf(ItemStack(Items.CHEST, 48), ItemStack(Items.ENDER_EYE, 24), ItemStack(Items.HOPPER, 8)).map { items ->
+        val made = listOf(ItemStack(Items.CHEST, 48), ItemStack(Items.ENDER_EYE, 24), ItemStack(Items.SLIME_BLOCK, 2)).map { items ->
             val input = CraftingInput.of(3, 1, listOf(items, ItemStack(essence, 384), tool()))
             val recipes = level.recipeAccess().recipes.map { it.value() }
                 .filter { BuiltInRegistries.RECIPE_TYPE.getKey(it.type).toString() == "mysticalagriculture:enchanter" }
