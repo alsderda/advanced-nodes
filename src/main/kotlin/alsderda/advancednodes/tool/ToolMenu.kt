@@ -49,7 +49,7 @@ class ToolMenu(id: Int, inventory: Inventory, val data: ToolOpenData) : Abstract
 
     companion object {
         const val INVENTORY_X = 8
-        const val INVENTORY_Y = 148
+        const val INVENTORY_Y = 156
 
         fun open(player: ServerPlayer) {
             val stack = player.mainHandItem

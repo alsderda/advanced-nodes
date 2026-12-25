@@ -21,6 +21,7 @@ import alsderda.advancednodes.tool.CardPanel
 import alsderda.advancednodes.tool.InstantBuilding
 import alsderda.advancednodes.tool.ToolBuilding
 import alsderda.advancednodes.tool.ToolOrders
+import alsderda.advancednodes.tool.ToolPickup
 import alsderda.advancednodes.tool.ToolStatus
 import alsderda.advancednodes.upgrade.UpgradeTarget
 import net.minecraft.core.registries.Registries
@@ -64,6 +65,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
         NeoForge.EVENT_BUS.addListener(::onContainerOpen)
         NeoForge.EVENT_BUS.addListener(::onLogin)
+        NeoForge.EVENT_BUS.addListener(ToolPickup::onPickup)
 
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
             AnClient.register(modBus)

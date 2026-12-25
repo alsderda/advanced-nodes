@@ -35,6 +35,8 @@ data class ToolSettings(
     val orderAt: Int = 0,
     /** A click goes on as a column while the button is held, see [HoldColumn]. */
     val instant: Boolean = false,
+    /** Blocks it places go to storage when the player picks them up, see [ToolPickup]. */
+    val pickup: Boolean = false,
     /** The blocks of the Advanced Building Tool by slot. */
     val slots: Map<Int, ItemStackTemplate> = emptyMap(),
 ) {
@@ -80,9 +82,10 @@ data class ToolSettings(
                 Codec.INT.optionalFieldOf("batch", DEFAULT_BATCH).forGetter(ToolSettings::batch),
                 Codec.INT.optionalFieldOf("order_at", 0).forGetter(ToolSettings::orderAt),
                 Codec.BOOL.optionalFieldOf("instant", false).forGetter(ToolSettings::instant),
+                Codec.BOOL.optionalFieldOf("pickup", false).forGetter(ToolSettings::pickup),
                 SLOT.listOf().optionalFieldOf("slots", emptyList()).forGetter { s -> s.slots.map { it.toPair() } },
-            ).apply(i) { antenna, selected, hidden, order, advanced, batch, orderAt, instant, slots ->
-                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), order, advanced, batch, orderAt, instant, slots.toMap())
+            ).apply(i) { antenna, selected, hidden, order, advanced, batch, orderAt, instant, pickup, slots ->
+                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), order, advanced, batch, orderAt, instant, pickup, slots.toMap())
             }
         }
 

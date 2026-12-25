@@ -27,6 +27,7 @@ import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.nbt.NbtOps
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
@@ -34,6 +35,8 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.EquipmentSlot
+import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.ContainerLevelAccess
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -74,6 +77,7 @@ internal object ToolChecks {
         settings(player)
         freeTool(net, player)
         instant(net, player)
+        pickup(net, player)
 
         player.setShiftKeyDown(false)
         player.containerMenu = player.inventoryMenu
@@ -365,6 +369,76 @@ internal object ToolChecks {
         click(player, first.east(), Direction.EAST)
         check("a new click can fill it again", logs() == listOf(0, 1, 2, 3, 4, 5) && net.storage.count(LiveNetwork.LOG) == 2) { logs() }
         for (x in 0..6) for (y in 0..2) level.removeBlock(row.offset(x, y, 0), false)
+    }
+
+    private fun pickup(net: LiveNetwork, player: ServerPlayer) {
+        val inventory = player.inventory
+        val log = ItemStackTemplate(LiveNetwork.LOG)
+        val antenna = ToolSettings.of(player.mainHandItem).antenna!!
+        val building = ItemStack(AnItems.ADVANCED_BUILDING_TOOL)
+        ToolSettings.set(building, ToolSettings(antenna = antenna, slots = mapOf(0 to log)))
+        inventory.clearContent()
+        inventory.setItem(inventory.selectedSlot, ItemStack(Items.IRON_PICKAXE))
+        inventory.setItem(4, building)
+        net.storage.clearContent()
+        net.recount()
+        /** What is left on the ground. */
+        fun pick(stack: ItemStack, delay: Int = 0): Int {
+            val entity = ItemEntity(net.level, player.x, player.y, player.z, stack)
+            entity.setPickUpDelay(delay)
+            entity.playerTouch(player)
+            return if (entity.isRemoved) 0 else entity.item.count.also { entity.discard() }
+        }
+        fun stored(item: Item) = net.storage.count(item)
+        val logs = { stored(LiveNetwork.LOG) to inventory.countItem(LiveNetwork.LOG) }
+        pick(ItemStack(LiveNetwork.LOG, 5))
+        check("picked up blocks go to the inventory by default", logs() == (0 to 5)) { logs() }
+        inventory.clearOrCountMatchingItems({ it.item === LiveNetwork.LOG }, -1, player.inventoryMenu.craftSlots)
+
+        val held = player.mainHandItem
+        inventory.setSelectedItem(building)
+        ToolMenu(80, inventory, ToolOpenData(building.item, ToolSettings.of(building), "")).apply(player, ToolSettings.of(building).copy(pickup = true))
+        inventory.setSelectedItem(held)
+        val ops = net.level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
+        val saved = ToolSettings.CODEC.encodeStart(ops, ToolSettings.of(building)).flatMap { ToolSettings.CODEC.parse(ops, it) }.result().orElse(null)
+        check("the setting is applied, saved and sent", saved?.pickup == true && saved == ToolSettings.of(building)) { saved }
+        check("the tool in the hotbar puts them in storage", pick(ItemStack(LiveNetwork.LOG, 5)) == 0 && logs() == (5 to 0)) { logs() }
+        check("items that just dropped wait as usual", pick(ItemStack(LiveNetwork.LOG, 5), 10) == 5 && logs() == (5 to 0)) { logs() }
+        pick(ItemStack(Items.DIRT))
+        val named = ItemStack(LiveNetwork.LOG).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("mine")) }
+        pick(named)
+        check("other blocks and renamed ones go to the inventory", inventory.countItem(Items.DIRT) == 1 && logs() == (5 to 1)) { logs() }
+        inventory.clearContent()
+        inventory.setItem(20, building)
+        pick(ItemStack(LiveNetwork.LOG, 2))
+        check("a tool in the backpack does nothing", logs() == (5 to 2)) { logs() }
+        inventory.clearContent()
+        inventory.setItem(Inventory.SLOT_OFFHAND, building)
+        pick(ItemStack(LiveNetwork.LOG, 2))
+        check("one in the offhand works", logs() == (7 to 0)) { logs() }
+
+        val network = ItemStack(AnItems.ADVANCED_NETWORK_TOOL)
+        val (node, advanced) = listOf(false, true).map(NetworkTool::nodeOf)
+        ToolSettings.set(network, ToolSettings(antenna = antenna, pickup = true, hidden = setOf(NetworkTool.idOf(node), NetworkTool.idOf(advanced))))
+        inventory.setItem(8, network)
+        pick(PIPE.withCount(3).create())
+        pick(node.create())
+        pick(advanced.create())
+        check("the network tool stores the blocks that are on", stored(PIPE.item().value()) == 3)
+        check("and the node it turns pipes into, not another that is off", stored(node.item().value()) == 1 &&
+            stored(advanced.item().value()) == 0 && inventory.countItem(advanced.item().value()) == 1)
+
+        for (slot in 0 until net.storage.containerSize) net.storage.setItem(slot, ItemStack(Items.STONE, 64))
+        net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 60))
+        net.recount()
+        check("what storage has no room for goes to the inventory", pick(ItemStack(LiveNetwork.LOG, 10)) == 0 && logs() == (64 to 6)) { logs() }
+        net.storage.clearContent()
+        net.recount()
+        val home = player.position()
+        player.setPos(home.x + 1000, home.y, home.z)
+        pick(ItemStack(LiveNetwork.LOG, 2))
+        check("out of range it all goes to the inventory", logs() == (0 to 8)) { logs() }
+        player.setPos(home)
     }
 
     private fun recipe(level: ServerLevel, items: List<Item>): ItemStack {

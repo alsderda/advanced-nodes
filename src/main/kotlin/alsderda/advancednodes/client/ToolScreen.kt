@@ -35,14 +35,15 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         private const val COLUMNS = 9
         private const val STATUS_Y = 25
         private const val BATCH_Y = 38
-        private const val ORDER_Y = 56
-        private const val INSTANT_Y = 74
-        private const val NODE_Y = 92
+        private const val ORDER_Y = 54
+        private const val INSTANT_Y = 70
+        private const val PICKUP_Y = 86
+        private const val NODE_Y = 102
         /** The Advanced Building Tool turns no pipes into anything. */
-        private fun gridY(menu: ToolMenu) = if (menu.data.tool is FreeTool) 92 else 116
+        private fun gridY(menu: ToolMenu) = if (menu.data.tool is FreeTool) 102 else 126
         private const val STEP = 14
         private const val FIELD_W = 44
-        private const val INSTANT_W = 28
+        private const val TOGGLE_W = 28
         private const val FIELD_X = WIDTH - PAD - STEP - 2 - FIELD_W
         private const val CONNECTED = 0xFF55E055.toInt()
         private const val ON = 0xFF3FBF4F.toInt()
@@ -100,10 +101,8 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
     override fun build() {
         amount(BATCH_Y, settings.batch, 1, "tool.batch.tip") { settings = settings.copy(batch = it) }
         amount(ORDER_Y, settings.orderAt, 0, "tool.order_at.tip") { settings = settings.copy(orderAt = it) }
-        add(ChoiceButton(leftPos + WIDTH - PAD - INSTANT_W, topPos + INSTANT_Y, INSTANT_W, STEP, tr(if (settings.instant) "tool.instant.on" else "tool.instant.off"), settings.instant, CONNECTED) {
-            change(settings.copy(instant = !settings.instant))
-            rebuildWidgets()
-        }) { trLines("tool.instant.tip") }
+        toggle(INSTANT_Y, settings.instant, "tool.instant.tip") { settings.copy(instant = it) }
+        toggle(PICKUP_Y, settings.pickup, "tool.pickup.tip") { settings.copy(pickup = it) }
         if (!free) for ((i, advanced) in listOf(false, true).withIndex()) {
             val node = NetworkTool.nodeOf(advanced).create()
             add(ItemIconButton(leftPos + WIDTH - PAD - 18 * (2 - i), topPos + NODE_Y, 18, node, node.hoverName, settings.advancedNodes == advanced) {
@@ -112,6 +111,12 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
             }) { listOf(node.hoverName.string) + trLines("tool.node.tip") }
         }
     }
+
+    private fun toggle(y: Int, on: Boolean, tip: String, changed: (Boolean) -> ToolSettings) =
+        add(ChoiceButton(leftPos + WIDTH - PAD - TOGGLE_W, topPos + y, TOGGLE_W, STEP, tr(if (on) "tool.on" else "tool.off"), on, CONNECTED) {
+            change(changed(!on))
+            rebuildWidgets()
+        }) { trLines(tip) }
 
     /** A number at the right edge with a button on each side. */
     private fun amount(y: Int, value: Int, min: Int, tip: String, onChange: (Int) -> Unit) {
@@ -140,6 +145,7 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         label(graphics, tr("tool.batch"), PAD, BATCH_Y + 3)
         label(graphics, tr("tool.order_at"), PAD, ORDER_Y + 3)
         label(graphics, tr("tool.instant"), PAD, INSTANT_Y + 3)
+        label(graphics, tr("tool.pickup"), PAD, PICKUP_Y + 3)
         if (!free) label(graphics, tr("tool.node"), PAD, NODE_Y + 5)
 
         val hovered = cellAt(mouseX, mouseY)
