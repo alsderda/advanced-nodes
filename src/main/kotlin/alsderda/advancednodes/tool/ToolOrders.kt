@@ -134,7 +134,8 @@ object ToolOrders {
             val network = r.network
             val same = listOf(network.level, network.pos, r.target, r.count)
             val expired = network.level.gameTime >= r.until
-            if (!expired && (same in busy || CraftingHelper.cpuAvailability(network.level, network.snapshot) == CraftingHelper.CpuAvailability.ALL_BUSY))
+            // Without its controller the network looks as if it had no CPU.
+            if (!expired && (!network.level.isLoaded(network.pos) || same in busy || CraftingHelper.cpuAvailability(network.level, network.snapshot) == CraftingHelper.CpuAvailability.ALL_BUSY))
                 return@removeIf false
             val problem = start(r)
             if (problem === CraftProblems.CPUS_BUSY && !expired) {

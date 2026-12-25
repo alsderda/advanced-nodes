@@ -55,6 +55,9 @@ object CardPanelClient {
 
     fun leftWorld() {
         received = null
+        kind = null
+        openFor = -1
+        pressed = null
     }
 
     private fun view(menu: NodeSideScreenHandler): CardPanel.View? {

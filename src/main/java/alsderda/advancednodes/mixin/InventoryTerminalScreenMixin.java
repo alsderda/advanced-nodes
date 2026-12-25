@@ -143,7 +143,9 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
 
     @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)
     private void advancedNodes$scroll(double mouseX, double mouseY, double scrollX, double scrollY, CallbackInfoReturnable<Boolean> cir) {
-        if (AdvancedTerminalClient.INSTANCE.mouseScrolled(craftX, craftY, advancedNodes$blocked(), mouseX, mouseY, scrollY)) cir.setReturnValue(true);
+        // macOS turns the wheel sideways while Shift is held.
+        double scroll = scrollY != 0 ? scrollY : -scrollX;
+        if (AdvancedTerminalClient.INSTANCE.mouseScrolled(craftX, craftY, advancedNodes$blocked(), mouseX, mouseY, scroll)) cir.setReturnValue(true);
     }
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
