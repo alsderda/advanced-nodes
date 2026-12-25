@@ -1,13 +1,14 @@
 diff --git a/guidebook/items-blocks/placer.md b/guidebook/items-blocks/placer.md
-index 728aafe80ed9fabb6dc88f14526c15307890e34e..0e21e1e421ce19ff91ad0363ae2bd56b71596999 100644
+index 728aafe80ed9fabb6dc88f14526c15307890e34e..a49764cf36cf7b774a952d7367ed21fe198ce352 100644
 --- a/guidebook/items-blocks/placer.md
 +++ b/guidebook/items-blocks/placer.md
-@@ -27,6 +27,9 @@ it down (same shape as a piston or dispenser). Whatever block the Placer
+@@ -27,6 +27,10 @@ it down (same shape as a piston or dispenser). Whatever block the Placer
  spawns lands directly in front of that face. Only block-form items work,
  tools, food, and miscellaneous items will fail the place call.
  
 +> **[Advanced Nodes](../advanced_nodes/index.md):** Doors, beds and tall plants are placed whole. A block
 +> that can't stand there, such as a flower without soil, stays in storage.
++> Nothing is placed where a player or a mob is in the way either.
 +
  ## Block filter
  

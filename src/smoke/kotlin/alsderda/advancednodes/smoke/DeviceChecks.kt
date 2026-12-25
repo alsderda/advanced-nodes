@@ -171,7 +171,44 @@ internal object DeviceChecks {
             check("a Placer empties a powder snow bucket $how", level.getBlockState(at).`is`(Blocks.POWDER_SNOW) && net.storage.count(Items.BUCKET) == 1 && net.storage.count(Items.POWDER_SNOW_BUCKET) == 0) { state }
         }
         clear()
+        level.setBlock(at.below(), Blocks.STONE.defaultBlockState(), 3)
+        net.storage.setItem(0, ItemStack(Items.POPPY))
+        net.storage.setItem(1, ItemStack(Items.COBBLESTONE))
+        ways.getValue("on its own")(Items.COBBLESTONE)
+        check("a Placer goes on past a block that can't stand there", level.getBlockState(at).`is`(Blocks.COBBLESTONE) && net.storage.count(Items.POPPY) == 1) {
+            "${level.getBlockState(at)}, ${net.storage.getItem(0)} and ${net.storage.getItem(1)} in storage"
+        }
+
+        // A claim that forbids a bed, which is two blocks.
+        clear()
+        val near = AABB(at).inflate(4.0)
+        level.getEntitiesOfClass(ItemEntity::class.java, near).forEach(ItemEntity::discard)
+        val forbid = Consumer<BlockEvent.EntityPlaceEvent> { if (it.pos == at) it.isCanceled = true }
+        NeoForge.EVENT_BUS.addListener(BlockEvent.EntityPlaceEvent::class.java, forbid)
+        for ((how, place) in ways) {
+            net.storage.clearContent()
+            net.storage.setItem(0, ItemStack(Items.RED_BED))
+            place(Items.RED_BED)
+            net.run(3)
+            val dropped = level.getEntitiesOfClass(ItemEntity::class.java, near)
+            check("a bed that may not be placed isn't doubled $how", net.storage.count(Items.RED_BED) == 1 && dropped.isEmpty() && level.getBlockState(at).isAir && level.getBlockState(at.south()).isAir) {
+                "${net.storage.count(Items.RED_BED)} in storage, ${dropped.map { it.item }} dropped, ${level.getBlockState(at)} and ${level.getBlockState(at.south())}"
+            }
+            dropped.forEach(ItemEntity::discard)
+        }
+        NeoForge.EVENT_BUS.unregister(forbid)
         level.removeBlock(net.freePos, false)
+
+        val northern = net.origin.north()
+        SmokeScenarios.place(level, northern, ModBlocks.PLACER.defaultBlockState().setValue(PlacerBlock.FACING, Direction.NORTH))
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        ways.getValue("from a script")(Items.RED_BED)
+        check("a Placer that faces north places a bed", level.getBlockState(northern.north()).`is`(Blocks.RED_BED) && level.getBlockState(northern.north(2)).`is`(Blocks.RED_BED) && net.storage.isEmpty) {
+            "${level.getBlockState(northern.north())}, ${level.getBlockState(northern.north(2))}, ${net.storage.getItem(0)} in storage"
+        }
+        for (pos in listOf(northern.north(2), northern.north(), northern)) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2 or 16 or 32)
+        net.storage.clearContent()
+        net.run(3)
     }
 
     /** A User that takes up and pours out what a bucket or a bottle holds. */
@@ -203,6 +240,11 @@ internal object DeviceChecks {
         use(Items.BUCKET, Items.LAVA_BUCKET, front.west(), Blocks.LAVA, { !lava() }, "a User fills a bucket from lava two blocks away")
         use(Items.BUCKET, Items.POWDER_SNOW_BUCKET, front, Blocks.POWDER_SNOW, { level.getBlockState(front).isAir }, "a User fills a bucket with powder snow")
         use(Items.BUCKET, Items.BUCKET, front, Blocks.STONE, { level.getBlockState(front).`is`(Blocks.STONE) }, "a User's bucket does nothing to stone")
+        val source = { level.getFluidState(front).isSource }
+        use(Items.GLASS_BOTTLE, Items.POTION, front, Blocks.WATER, source, "a User fills a bottle from water")
+        for (item in listOf(Items.WATER_BUCKET, Items.LAVA_BUCKET, Items.SNOWBALL)) {
+            use(item, item, front, Blocks.WATER, source, "a User in front of water keeps its $item")
+        }
         for (pos in sides) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)
         level.setBlock(front.below(), Blocks.AIR.defaultBlockState(), 3)
         use(Items.LAVA_BUCKET, Items.BUCKET, null, Blocks.AIR, ::lava, "a User pours out a bucket once")

@@ -9,24 +9,27 @@ out as one half, and flowers stood in the air. It now places as a script's place
 longer hands a powder snow bucket back while its snow stays, and can place lily pads.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
-index 0a1a4f34b0f23d0ebb99d7442c385ed0cc319781..b828f522af6c74115bb0ecb8316fec7d0f4e76b7 100644
+index 0a1a4f34b0f23d0ebb99d7442c385ed0cc319781..74a7800a24b122cb896cfe68f232c465bebf8286 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/PlacerBlockEntity.kt
-@@ -9,6 +9,7 @@ import damien.nodeworks.script.CardHandle
+@@ -8,7 +8,9 @@ import damien.nodeworks.registry.ModBlockEntities
+ import damien.nodeworks.script.CardHandle
  import damien.nodeworks.script.NetworkStorageHelper
  import net.minecraft.core.BlockPos
++import net.minecraft.core.Direction
  import net.minecraft.core.HolderLookup
 +import net.minecraft.core.component.DataComponents
  import net.minecraft.core.registries.BuiltInRegistries
  import net.minecraft.nbt.CompoundTag
  import net.minecraft.network.protocol.Packet
-@@ -16,14 +17,20 @@ import net.minecraft.network.protocol.game.ClientGamePacketListener
+@@ -16,14 +18,21 @@ import net.minecraft.network.protocol.game.ClientGamePacketListener
  import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket
  import net.minecraft.resources.Identifier
  import net.minecraft.server.level.ServerLevel
 +import net.minecraft.world.InteractionHand
  import net.minecraft.world.item.BlockItem
  import net.minecraft.world.item.DyeColor
++import net.minecraft.world.item.Item
  import net.minecraft.world.item.ItemStack
 +import net.minecraft.world.item.Items
 +import net.minecraft.world.item.SolidBucketItem
@@ -41,8 +44,67 @@ index 0a1a4f34b0f23d0ebb99d7442c385ed0cc319781..b828f522af6c74115bb0ecb8316fec7d
  import damien.nodeworks.compat.getBlockPosList
  import damien.nodeworks.compat.getStringOrNull
  import damien.nodeworks.compat.putBlockPosList
-@@ -242,7 +249,7 @@ class PlacerBlockEntity(
-         return false
+@@ -43,6 +52,8 @@ class PlacerBlockEntity(
+          *  device's per-use cooldown so a Placer + User pair driven by the
+          *  same redstone signal stays in lockstep. */
+         const val PLACE_INTERVAL_TICKS = 20
++
++        private const val MAX_TRIES = 8
+     }
+ 
+     private val connections = LinkedHashSet<BlockPos>()
+@@ -219,10 +230,37 @@ class PlacerBlockEntity(
+             else stack.item is BlockItem
+         }
+ 
++        // Past what didn't go there, a few at a time: when a mob is in the way nothing does. Goes on
++        // with the others next time, and starts over once all had their turn.
++        repeat(MAX_TRIES) {
++            val stack = takeNext(level, snapshot) { it.item !in refused && blockItemPred(it) }
++            if (stack == null) {
++                refused.clear()
++                return false
++            }
++            val (card, pulled) = stack
++            if (placeBlockFromStack(level, snapshot, pulled, card, pulled.item as BlockItem)) {
++                refused.clear()
++                return true
++            }
++            refused += pulled.item
++        }
++        return false
++    }
++
++    /** What [tryAutoPlace] couldn't place since it last started over. */
++    @Transient
++    private val refused = HashSet<Item>()
++
++    private fun takeNext(
++        level: ServerLevel,
++        snapshot: damien.nodeworks.network.NetworkSnapshot,
++        wanted: (ItemStack) -> Boolean,
++    ): Pair<damien.nodeworks.network.CardSnapshot, ItemStack>? {
+         for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
+             if (!isChannelMatching(card)) continue
+             val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
+-            val extracted = PlatformServices.storage.extractStacksByPredicate(storage, blockItemPred, 1L)
++            val extracted = PlatformServices.storage.extractStacksByPredicate(storage, wanted, 1L)
+             val stack = extracted.firstOrNull { !it.isEmpty } ?: continue
+             damien.nodeworks.script.NetworkInventoryCache.existing(snapshot)?.onMoved(card, stack, -stack.count.toLong())
+             // Return any over-extract back to storage. Stack count is bounded
+@@ -233,16 +271,12 @@ class PlacerBlockEntity(
+                 NetworkStorageHelper.putBack(level, snapshot, leftover, card, worldPosition)
+                 stack.shrink(stack.count - 1)
+             }
+-            val blockItem = stack.item as? BlockItem ?: run {
+-                NetworkStorageHelper.putBack(level, snapshot, stack, card, worldPosition)
+-                continue
+-            }
+-            if (placeBlockFromStack(level, snapshot, stack, card, blockItem)) return true
++            return card to stack
+         }
+-        return false
++        return null
      }
  
 -    /** Set [blockItem]'s default state at [targetPos], gated by
@@ -50,7 +112,7 @@ index 0a1a4f34b0f23d0ebb99d7442c385ed0cc319781..b828f522af6c74115bb0ecb8316fec7d
       *  [PlatformServices.fakePlayer.tryPlace] for spawn-protection / claim-mod
       *  / EntityPlaceEvent dispatch. The [pulled] stack carries the variant's
       *  components, refunded as-is on rollback so durability / dye / etc.
-@@ -250,16 +257,16 @@ class PlacerBlockEntity(
+@@ -250,16 +284,16 @@ class PlacerBlockEntity(
       *
       *  Two rejection paths can lose the extracted stack if we don't refund:
       *  1. [PlatformServices.fakePlayer.tryPlace] rejects upfront (spawn
@@ -71,7 +133,7 @@ index 0a1a4f34b0f23d0ebb99d7442c385ed0cc319781..b828f522af6c74115bb0ecb8316fec7d
          level: ServerLevel,
          snapshot: damien.nodeworks.network.NetworkSnapshot,
          pulled: ItemStack,
-@@ -267,24 +274,13 @@ class PlacerBlockEntity(
+@@ -267,24 +301,13 @@ class PlacerBlockEntity(
          blockItem: BlockItem,
      ): Boolean {
          val target = targetPos
@@ -99,7 +161,7 @@ index 0a1a4f34b0f23d0ebb99d7442c385ed0cc319781..b828f522af6c74115bb0ecb8316fec7d
              },
              onRollback = {
                  NetworkStorageHelper.putBack(level, snapshot, pulled, from, worldPosition)
-@@ -297,15 +293,41 @@ class PlacerBlockEntity(
+@@ -297,15 +320,45 @@ class PlacerBlockEntity(
              level.getBlockEntity(target)?.let {
                  it.applyComponentsFromItemStack(pulled)
                  it.setChanged()
@@ -127,12 +189,16 @@ index 0a1a4f34b0f23d0ebb99d7442c385ed0cc319781..b828f522af6c74115bb0ecb8316fec7d
 +        val fp = PlatformServices.fakePlayer.get(level, ownerUuid)
 +        val (yaw, pitch, head) = Triple(fp.yRot, fp.xRot, fp.yHeadRot)
 +        // A User of the same owner turns this player too, which way a block faces shouldn't depend on that.
-+        fp.yRot = 0f
-+        fp.xRot = 0f
-+        fp.yHeadRot = 0f
-+        try {
++        fun placeLooking(look: Float): Boolean {
++            fp.yRot = look
++            fp.xRot = 0f
++            fp.yHeadRot = look
 +            val context = BlockPlaceContext(fp, InteractionHand.MAIN_HAND, stack, BlockHitResult(front, facing, worldPosition, false))
 +            return blockItem.place(context).consumesAction()
++        }
++        try {
++            // Looking south, the head of a bed in front of a Placer that faces north would be in the Placer.
++            return placeLooking(0f) || facing == Direction.NORTH && placeLooking(facing.toYRot())
 +        } finally {
 +            fp.yRot = yaw
 +            fp.xRot = pitch
@@ -231,4 +297,59 @@ index eb8efe91d506ee32fa290c72cb7eb410a593022a..e4e7015d09c62e9b7b36085a63c1d8ec
 +                return LuaValue.valueOf(entity.placeBlockFromStack(level, network, pulled, from, blockItem))
              }
          })
+ 
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt
+index 87cf5e6a14992d5ad76b427a7d6a5fd6ce21dacb..4c295936289b2390c573a80b6185cf6718b4f94d 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeFakePlayerService.kt
+@@ -66,22 +66,37 @@ class NeoForgeFakePlayerService : FakePlayerService {
+         val player = get(level, ownerUuid)
+         if (level.server.isUnderSpawnProtection(level, pos, player)) return false
+ 
+-        // Capture the pre-place snapshot so cancellation can restore via the
+-        // BlockSnapshot's stored state. EntityPlaceEvent reads `getCurrentState()`
+-        // off the live level after [mutate] has run, so the snapshot's stored state
+-        // (the OLD state) is what gets restored on cancel.
+-        val snapshot = BlockSnapshot.create(level.dimension(), level, pos)
+-        if (!mutate()) return false
++        // As NeoForge does for a player's placement: every block it changes is recorded, neighbours
++        // hear of it only once nothing objects, and undoing it drops nothing.
++        val changed: List<BlockSnapshot>
++        val placed: Boolean
++        level.captureBlockSnapshots = true
++        try {
++            placed = mutate()
++        } finally {
++            level.captureBlockSnapshots = false
++            changed = level.capturedBlockSnapshots.toList()
++            level.capturedBlockSnapshots.clear()
++        }
++        if (changed.isEmpty()) return placed
+ 
+-        val event = BlockEvent.EntityPlaceEvent(snapshot, placedAgainst, player)
+-        NeoForge.EVENT_BUS.post(event)
+-        if (event.isCanceled) {
+-            // Restore the snapshot's pre-place state and let the caller refund any
+-            // side effects (item extraction, etc.) via [onRollback].
+-            level.setBlock(pos, snapshot.state, Block.UPDATE_ALL)
+-            onRollback()
++        val event = if (changed.size > 1) BlockEvent.EntityMultiPlaceEvent(changed, placedAgainst, player)
++        else BlockEvent.EntityPlaceEvent(changed.single(), placedAgainst, player)
++        if (!placed || changed.any { level.server.isUnderSpawnProtection(level, it.pos, player) } || NeoForge.EVENT_BUS.post(event).isCanceled) {
++            level.restoringBlockSnapshots = true
++            try {
++                for (snapshot in changed.asReversed()) snapshot.restore(snapshot.flags or Block.UPDATE_CLIENTS)
++            } finally {
++                level.restoringBlockSnapshots = false
++            }
++            if (placed) onRollback()
+             return false
+         }
++        for (snapshot in changed) {
++            val now = level.getBlockState(snapshot.pos)
++            now.onPlace(level, snapshot.pos, snapshot.state, false)
++            level.markAndNotifyBlock(snapshot.pos, level.getChunkAt(snapshot.pos), snapshot.state, now, snapshot.flags, 512)
++        }
+         return true
+     }
  
