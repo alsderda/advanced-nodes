@@ -14,8 +14,9 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_building_tool" scale="2" />
 
-Builds with up to 18 blocks of your choice, from any mod, straight from
+Builds with up to 9 blocks of your choice, from any mod, straight from
 [Network Storage](../nodeworks-mechanics/network-storage.md). It orders more before you run out.
+Enchantments add more slots, more reach and fast mining.
 
 It links, places and orders like the <ItemLink id="advanced_nodes:advanced_network_tool" />, but doesn't turn
 pipes into nodes or show cards in node screens.
@@ -36,6 +37,11 @@ With **Instant placing** on, hold right-click to build a straight column from th
 
 With **Pick up to storage** on, the blocks in these slots go to your network's storage when you pick them up. The
 tool can be anywhere in your hotbar or in your offhand.
+
+## Enchantments
+
+**Slot Capacity**, **Tool Reach** and **Pickup** work as on the
+[Advanced Network Tool](advanced_network_tool.md#enchantments).
 
 ## Recipe
 

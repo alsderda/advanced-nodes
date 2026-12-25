@@ -12,17 +12,19 @@ import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 
-/** What the tool's settings start from. [problem] ends the key `tool.problem.*`, empty when its network is in reach. */
-data class ToolOpenData(val tool: Item, val settings: ToolSettings, val problem: String) {
+/** What the tool's settings start from. [problem] ends the key `tool.problem.*`, empty when its network is in reach.
+ *  [slots] is how many blocks fit. */
+data class ToolOpenData(val tool: Item, val settings: ToolSettings, val slots: Int, val problem: String) {
     companion object {
         /** Menu data always travels in a registry-aware buffer, the Nodeworks menu service just doesn't say so. */
         val STREAM_CODEC: StreamCodec<FriendlyByteBuf, ToolOpenData> = StreamCodec.of(
             { buf, d ->
                 Item.STREAM_CODEC.encode(buf as RegistryFriendlyByteBuf, d.tool.builtInRegistryHolder())
                 ToolSettings.STREAM_CODEC.encode(buf, d.settings)
+                buf.writeVarInt(d.slots)
                 buf.writeUtf(d.problem)
             },
-            { buf -> ToolOpenData(Item.STREAM_CODEC.decode(buf as RegistryFriendlyByteBuf).value(), ToolSettings.STREAM_CODEC.decode(buf), buf.readUtf()) },
+            { buf -> ToolOpenData(Item.STREAM_CODEC.decode(buf as RegistryFriendlyByteBuf).value(), ToolSettings.STREAM_CODEC.decode(buf), buf.readVarInt(), buf.readUtf()) },
         )
     }
 }
@@ -35,7 +37,7 @@ class ToolMenu(id: Int, private val inventory: Inventory, val data: ToolOpenData
 
     /** The client changed something, it sends all settings each time. */
     fun apply(player: Player, settings: ToolSettings) {
-        if (stillValid(player)) ToolSettings.set(tool, settings.sane(ToolSettings.of(tool), data.tool as BuildTool, player.registryAccess()))
+        if (stillValid(player)) ToolSettings.set(tool, settings.sane(ToolSettings.of(tool), data.tool as BuildTool, ToolEnchantments.slots(tool), player.registryAccess()))
     }
 
     /** The list of the Advanced Building Tool shows the inventory, which Minecraft only keeps up to date through the open menu. */
@@ -53,7 +55,7 @@ class ToolMenu(id: Int, private val inventory: Inventory, val data: ToolOpenData
             val stack = player.mainHandItem
             val tool = stack.item as? BuildTool ?: return
             if (player.isSpectator || player.containerMenu !== player.inventoryMenu) return
-            val data = ToolOpenData(tool, ToolSettings.of(stack), ToolNetwork.find(player, stack).second)
+            val data = ToolOpenData(tool, ToolSettings.of(stack), ToolEnchantments.slots(stack), ToolNetwork.find(player, stack).second)
             PlatformServices.menu.openExtendedMenu(player, stack.hoverName, data, ToolOpenData.STREAM_CODEC, { id, inv, _ -> ToolMenu(id, inv, data) })
         }
     }

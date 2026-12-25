@@ -184,9 +184,12 @@ object AnItems {
         ADVANCED_TRANSFER_CARD = item("advanced_transfer_card", ::AdvancedTransferCard, Item.Properties().stacksTo(64))
         CRAFTING_CARD = item("crafting_card", { CraftingCard(it, advanced = false) }, Item.Properties().stacksTo(64))
         ADVANCED_CRAFTING_CARD = item("advanced_crafting_card", { CraftingCard(it, advanced = true) }, Item.Properties().stacksTo(64))
-        ADVANCED_NETWORK_TOOL = item("advanced_network_tool", ::NetworkTool, Item.Properties().stacksTo(1).rarity(Rarity.EPIC))
-        ADVANCED_BUILDING_TOOL = item("advanced_building_tool", ::FreeTool, Item.Properties().stacksTo(1).rarity(Rarity.EPIC))
+        ADVANCED_NETWORK_TOOL = item("advanced_network_tool", ::NetworkTool, Item.Properties().stacksTo(1).enchantable(TOOL_ENCHANTABILITY).rarity(Rarity.EPIC))
+        ADVANCED_BUILDING_TOOL = item("advanced_building_tool", ::FreeTool, Item.Properties().stacksTo(1).enchantable(TOOL_ENCHANTABILITY).rarity(Rarity.EPIC))
     }
+
+    /** As high as Netherite. */
+    private const val TOOL_ENCHANTABILITY = 15
 
     private fun item(path: String, factory: (Item.Properties) -> Item, properties: Item.Properties): Item {
         val identifier = id(path)
