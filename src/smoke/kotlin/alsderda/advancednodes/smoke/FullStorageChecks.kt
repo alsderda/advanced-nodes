@@ -14,9 +14,11 @@ import alsderda.advancednodes.stock.StockManagerBlockEntity
 import alsderda.advancednodes.stock.StockSettings
 import damien.nodeworks.block.entity.CraftRequesterBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.card.CardChannel
+import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NodeConnectionHelper
@@ -136,6 +138,39 @@ internal object FullStorageChecks {
             fill(logs = 2, planks = 0)
             check("$name crafts what fits once its ingredients are gone", net.runUntil(3000) { net.storage.count(PLANKS) == WANTED } && lost() == before, ::state)
         }
+
+        // Only a part of the order fits: 16 logs leave a slot for 64 planks.
+        level.removeBlock(net.freePos, false)
+        level.removeBlock(net.freePos.above(), false)
+        net.runUntil(2000) { cpu.scheduler.isIdle }
+        dropped().forEach { it.discard() }
+        fill(logs = 64, planks = 0)
+        SmokeScenarios.place(level, net.freePos, ModBlocks.STORAGE_METER.defaultBlockState())
+        val meter = (level.getBlockEntity(net.freePos) as StorageMeterBlockEntity).also { it.target = ItemStack(PLANKS); it.threshold = WANTED }
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        net.run(1500)
+        val lostBefore = lost()
+        fill(logs = 16, planks = 0)
+        net.storage.setItem(1, ItemStack(LOG, 48))
+        meter.threshold = 128
+        check("an order that only fits in parts goes on", net.runUntil(6000) { net.storage.count(PLANKS) >= 64 } && lost() == lostBefore, ::state)
+        level.removeBlock(net.freePos, false)
+
+        // The data of what this recipe makes is only known once it is made.
+        net.runUntil(6000) { cpu.scheduler.isIdle }
+        dropped().forEach { it.discard() }
+        val sets = level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity
+        fun recipe(any: Boolean) = sets.setItem(0, ItemStack(ModItems.INSTRUCTION_SET).also {
+            InstructionSet.setRecipe(it, listOf("minecraft:oak_log") + List(8) { "" }, "minecraft:oak_planks", outputCount = 4, metadataAny = any)
+        })
+        recipe(any = true)
+        fill(logs = 64, planks = 0)
+        net.run(25)
+        orderers.first().second(ChannelFilter.All)
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        net.run(3000)
+        check("a recipe that takes any data drops no more than one craft", net.storage.count(LOG) >= 62, ::state)
+        recipe(any = false)
 
         // Two at once, each with a CPU to itself.
         level.removeBlock(net.freePos, false)

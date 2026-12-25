@@ -23,7 +23,7 @@ index 924c93933bbb23b440c5eae3ec916ccd94ee950a..8242d5fd1f9c0537b9cd9ca7b8ffb16f
          val NONE = InsertSimulation { _, _ -> null }
      }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
-index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..4d751392370f9b2c0e4758ca3fc3957409ba9d9b 100644
+index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..92f56ccc89c79c4435a60828c88c4236b4fba26d 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
 @@ -49,6 +49,9 @@ object BlockCraftSubmitter {
@@ -49,7 +49,7 @@ index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..4d751392370f9b2c0e4758ca3fc39574
              identifier = identifier,
              count = count,
              level = level,
-@@ -130,8 +137,14 @@ object BlockCraftSubmitter {
+@@ -130,8 +137,18 @@ object BlockCraftSubmitter {
              requesterPos = pos,
              cache = NetworkInventoryCache.getOrCreate(level, pos),
              automatic = true,
@@ -60,12 +60,16 @@ index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..4d751392370f9b2c0e4758ca3fc39574
 +            },
          )
 +        var result = craft(if (room.made != null) count else minOf(count, room.fits))
-+        // Not all of it fits, but some does.
-+        if (result == null && room.made != null && room.fits in 1 until count && CraftingHelper.lastFailReason == room.problem) result = craft(room.fits)
++        if (result == null && room.made != null && CraftingHelper.lastFailReason == room.problem) {
++            // Not all of it fits, but some may, if only in a slot that its ingredients leave.
++            val perBatch = room.made.count
++            val fewer = if (room.fits > 0) room.fits else room.made.maxStackSize / perBatch * perBatch
++            if (fewer in 1 until count) result = craft(fewer)
++        }
          if (result == null) {
              val reason = CraftingHelper.lastFailReason ?: return if (confirm != null) Result.NotNeeded else Result.Failed("Craft submission failed")
              return Result.Failed(reason)
-@@ -139,6 +152,82 @@ object BlockCraftSubmitter {
+@@ -139,6 +156,82 @@ object BlockCraftSubmitter {
          // Defensive, every craft() success returns a pending job today, the
          // nullable type is API-level slack.
          val pending = result.pendingJob ?: return Result.Failed("Submission returned no job handle")
@@ -111,10 +115,10 @@ index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..4d751392370f9b2c0e4758ca3fc39574
 +        val item = net.minecraft.resources.Identifier.tryParse(order.identifier)?.let { BuiltInRegistries.ITEM.getValue(it) } ?: return Room(count)
 +        val cache = NetworkInventoryCache.getOrCreate(level, order.from.pos())
 +        val batch = CraftTreeBuilder.batchOf(order.identifier, order.data, level, snapshot, cache)
-+        // Rules can't be asked about an item whose data nobody knows yet.
-+        if (batch?.anyData == true) return Room(count)
 +        val made = batch?.made ?: ItemStack(item).also { it.applyComponents(order.data) }
 +        val overflowed = overflowed(order)
++        // Rules can't be asked about an item whose data nobody knows yet.
++        if (batch?.anyData == true && !overflowed) return Room(count)
 +        val perBatch = made.count.coerceAtLeast(1)
 +        val all = wholeBatches(count.toLong(), made)
 +        val coming = if (overflowed) CraftRoom.coming(level, snapshot, order.identifier) else 0L
@@ -150,10 +154,10 @@ index 36ebcaf8974ec0be2bc201a0a86fb1cac9664a74..4d751392370f9b2c0e4758ca3fc39574
  }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftRoom.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftRoom.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..910e8629c1848aeeacb5f1f3fedaf26f49f6622e
+index 0000000000000000000000000000000000000000..b76e6b1f48e07f0b0d05ffd82ef106fa1d3d4493
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftRoom.kt
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,97 @@
 +package damien.nodeworks.script
 +
 +import damien.nodeworks.card.StorageSideCapability
@@ -194,10 +198,15 @@ index 0000000000000000000000000000000000000000..910e8629c1848aeeacb5f1f3fedaf26f
 +            stack?.let { Result(it, op.amount - op.delivered, op.outputChannel) }
 +        } + Result(made, amount, channel)
 +        val into = results.map { result -> cards.filter { (card, _) -> takes(level, card, result) }.map { it.second } }
-+        // Before the simulation: AE2 opens transactions of its own, which fail inside another.
++        // Before the simulation: AE2 opens transactions of its own, which fail inside another. They can't
++        // see each other, so everything that comes there is counted as the same item.
 +        val shared = results.zip(into) { result, storages ->
-+            storages.mapNotNull { s -> storage.sharedInventory(s)?.let { it to s } }.distinctBy { it.first }
-+                .sumOf { (_, s) -> storage.simulateInsertStack(s, result.stack.copyWithCount(result.amount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())) }
++            storages.mapNotNull { s -> storage.sharedInventory(s)?.let { it to s } }.distinctBy { it.first }.sumOf { (inventory, s) ->
++                val others = results.zip(into).filter { (other, itsStorages) -> other !== result && itsStorages.any { storage.sharedInventory(it) == inventory } }
++                    .sumOf { it.first.amount }
++                val all = (result.amount + others).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
++                (storage.simulateInsertStack(s, result.stack.copyWithCount(all)) - others).coerceIn(0L, result.amount)
++            }
 +        }
 +        // Taken from where the cache saw it first, as the craft does.
 +        val cache = NetworkInventoryCache.existing(snapshot)
