@@ -84,7 +84,10 @@ internal object InstantPlacing {
         val level = hold.level
         hold.age++
         if (!hold.placed) hold.placed = level.getBlockState(hold.first) !== hold.before
-        if (!hold.placed && hold.age > ANSWER_TICKS) return stop()
+        if (!hold.placed) {
+            if (hold.age > ANSWER_TICKS) stop()
+            return
+        }
 
         val cells = hold.column.grow(player.eyePosition) {
             InstantBuilding.isFree(level, it) && player.isWithinBlockInteractionRange(it, InstantBuilding.EXTRA_REACH) && !player.boundingBox.intersects(AABB(it))
@@ -96,8 +99,9 @@ internal object InstantPlacing {
         }
         val now = hold.missing.filter { (cell, asked) -> hold.age - asked >= RETRY_TICKS && !player.boundingBox.intersects(AABB(cell)) }.keys
         if (now.isEmpty()) return
+        // Some never fit, such as a torch on a torch. Asking for those again shouldn't keep the arm swinging.
+        if (now.any { hold.missing[it] == NOT_ASKED }) player.swing(InteractionHand.MAIN_HAND)
         for (cell in now) hold.missing[cell] = hold.age
         for (some in now.chunked(HoldColumn.MAX_CELLS)) PlatformServices.clientNetworking.sendToServer(InstantPlacePayload(hold.first, some))
-        player.swing(InteractionHand.MAIN_HAND)
     }
 }

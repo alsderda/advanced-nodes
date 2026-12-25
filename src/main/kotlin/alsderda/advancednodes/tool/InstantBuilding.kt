@@ -22,7 +22,7 @@ object InstantBuilding {
 
     private val holds = WeakHashMap<ServerPlayer, Hold>()
 
-    /** The player moves on while the packet is on its way, and the way there starts where they were a tick before. */
+    /** The player moves on while the packet is on its way. */
     const val EXTRA_REACH = 3.0
 
     fun reset() = holds.clear()

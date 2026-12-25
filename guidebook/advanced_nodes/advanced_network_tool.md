@@ -32,8 +32,8 @@ With **Instant placing** on in the settings, hold right-click to build a straigh
 
 - It goes on while the next block is closer to your head. From the ground or a ceiling it stops at head height, from a
   wall it stops in front of you.
-- Keep holding and move to make it longer: fly up for a pillar, or walk backwards off an edge for a bridge.
-- Something in the way ends it. Blocks that ran out are added later, while you hold and they are in reach.
+- Keep holding and move to make it longer: fly up for a pillar, or sneak backwards over an edge for a bridge.
+- It waits at anything in the way. Blocks that ran out are added later, while you hold and they are in reach.
 
 The tool uses what you carry first, then what is in storage. Replaced pipes and empty buckets go to storage.
 

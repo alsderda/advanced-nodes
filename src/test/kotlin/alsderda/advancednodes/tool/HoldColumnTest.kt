@@ -57,8 +57,25 @@ class HoldColumnTest {
     }
 
     @Test
-    fun `something in the way ends it`() {
+    fun `it waits at something in the way`() {
         val feet = Vec3(6.5, 63.0, 0.5)
-        assertEquals(listOf(first.east()), HoldColumn(first, Direction.EAST).at(feet) { it != first.east(2) })
+        val column = HoldColumn(first, Direction.EAST)
+        assertEquals(listOf(first.east()), column.at(feet) { it != first.east(2) })
+        assertEquals((2..5).map { first.east(it) }, column.at(feet))
+    }
+
+    @Test
+    fun `flying up makes a pillar higher, coming down adds nothing`() {
+        val column = HoldColumn(first, Direction.UP)
+        assertEquals(listOf(first.above()), column.at(Vec3(3.5, 64.0, 0.5)))
+        assertEquals((2..4).map { first.above(it) }, column.at(Vec3(3.5, 67.0, 0.5)))
+        assertEquals(none, column.at(Vec3(3.5, 64.0, 0.5)))
+    }
+
+    @Test
+    fun `a pillar under the player waits until they are above the next block`() {
+        val column = HoldColumn(first, Direction.UP)
+        assertEquals(none, column.at(Vec3(0.5, 65.9, 0.5)))
+        assertEquals(listOf(first.above()), column.at(Vec3(0.5, 66.0, 0.5)))
     }
 }
