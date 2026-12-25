@@ -1,0 +1,286 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 21:05:33 +0100
+Subject: [PATCH] Count a tank of several blocks once in the network's totals
+
+The blocks of a multiblock tank share one inventory. With a Storage Card on more than one of them, a
+terminal and a Storage Meter counted the fluid once for each card.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+index d53257091da41459dcd6216bceb2f98e3a744b3c..37fe2022f667a9b94f12ba9fe8190ddea2ba9893 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+@@ -136,7 +136,7 @@ class NetworkInventoryCache(
+         /** Channels of every Storage Card looking at it. */
+         var channels: Set<DyeColor> = emptySet()
+ 
+-        /** What inventory it is. Storages with an equal one show the same items and count once. */
++        /** What inventory its items are in. Storages with an equal one show the same items and count once. */
+         var inventory: Any = key.pos
+ 
+         // What it counts for, see [assignCounting].
+@@ -145,6 +145,10 @@ class NetworkInventoryCache(
+         /** Other storages with the same [inventory]. */
+         var siblings: List<Storage> = emptyList()
+ 
++        /** What its fluids are in, the blocks of a multiblock tank share it. Null if unknown. */
++        var tank: Any? = null
++        var fluidGroup = FluidGroup()
++
+         val items = StorageContents<BufferKey.Key, ItemInfo>({ it.count }, { info, n -> info.copy(count = n) })
+         val fluids = StorageContents<String, FluidInfo>({ it.amount }, { info, n -> info.copy(amount = n) })
+ 
+@@ -159,10 +163,25 @@ class NetworkInventoryCache(
+         var memo: Any? = null
+     }
+ 
++    /** Storages showing the same fluids, or some of them, see [groupFluids]. */
++    private class FluidGroup {
++        /** By priority. */
++        val members = ArrayList<Storage>(1)
++
++        // What it counts for right now, in the network's total and in every channel.
++        val total = HashMap<String, FluidInfo>()
++        val inChannels = HashMap<DyeColor, HashMap<String, Long>>()
++    }
++
+     /** By priority, like the network's Storage Cards. */
+     private var storages: Map<StorageKey, Storage> = emptyMap()
+     private var byPos: Map<BlockPos, Storage> = emptyMap()
+ 
++    private var fluidGroups: Collection<FluidGroup> = emptyList()
++
++    /** How many storages show each [Storage.tank]. */
++    private val tankUsers = HashMap<Any, Int>()
++
+     /** For every item id, the storages holding some variant of it and how many variants. */
+     private val holders = HashMap<String, HashMap<Storage, Int>>()
+ 
+@@ -476,10 +495,11 @@ class NetworkInventoryCache(
+         byPos = HashMap<BlockPos, Storage>().also { for (storage in next.values) it.putIfAbsent(storage.key.pos, storage) }
+         for (storage in gone) forget(storage)
+         assignCounting()
++        groupFluids()
+         return next.values.toList()
+     }
+ 
+-    /** Works out which storages count for the totals: each inventory once for the network and
++    /** Works out which storages' items count for the totals: each inventory once for the network and
+      *  once for every channel, however many cards look at it. */
+     private fun assignCounting() {
+         val byInventory = LinkedHashMap<Any, ArrayList<Storage>>()
+@@ -513,16 +533,88 @@ class NetworkInventoryCache(
+             if (total) addToTotal(key, info.count * sign, info)
+             for (channel in channels) addToChannel(channelItems, channel, key, info.count * sign)
+         }
+-        for ((id, info) in storage.fluids.entries) {
+-            if (total) addFluidToTotal(id, info.amount * sign, info)
+-            for (channel in channels) addToChannel(channelFluids, channel, id, info.amount * sign)
++    }
++
++    /** Puts storages together whose fluids may be the same: faces of one block, and blocks that
++     *  share a tank. The faces of a machine may each show another fluid, so what counts once in a
++     *  group is each fluid, not each storage. */
++    private fun groupFluids() {
++        val groups = LinkedHashSet<FluidGroup>()
++        val byInventory = HashMap<Any, FluidGroup>()
++        for (storage in storages.values) {
++            val tank = storage.tank
++            val group = byInventory[storage.key.pos] ?: tank?.let(byInventory::get) ?: FluidGroup().also(groups::add)
++            val other = tank?.let(byInventory::get)
++            if (other != null && other !== group) {
++                groups.remove(other)
++                group.members.addAll(other.members)
++                for (member in other.members) {
++                    byInventory[member.key.pos] = group
++                    member.tank?.let { byInventory[it] = group }
++                }
++            }
++            group.members.add(storage)
++            byInventory[storage.key.pos] = group
++            if (tank != null) byInventory[tank] = group
++        }
++        val before = fluidGroups
++        fluidGroups = groups
++        for (group in groups) {
++            group.members.sortBy { it.order }
++            for (member in group.members) {
++                member.fluidGroup = group
++                for (id in member.fluids.entries.keys) if (id !in group.total) countFluid(group, id)
++            }
++        }
++        // Only the difference is told, most of it is what it was.
++        val total = HashMap<String, FluidInfo>()
++        val inChannels = HashMap<DyeColor, HashMap<String, Long>>()
++        fun add(group: FluidGroup, sign: Long) {
++            for ((id, info) in group.total) {
++                total[id] = info.copy(amount = (total[id]?.amount ?: 0L) + info.amount * sign)
++            }
++            for ((channel, amounts) in group.inChannels) {
++                val sum = inChannels.getOrPut(channel) { HashMap() }
++                for ((id, amount) in amounts) sum.merge(id, amount * sign, Long::plus)
++            }
++        }
++        for (group in before) add(group, -1L)
++        for (group in groups) add(group, 1L)
++        for ((id, info) in total) if (info.amount != 0L) addFluidToTotal(id, info.amount, info)
++        for ((channel, amounts) in inChannels) {
++            for ((id, amount) in amounts) if (amount != 0L) addToChannel(channelFluids, channel, id, amount)
+         }
+     }
+ 
++    /** Sets what [group] counts for with one fluid: what the first of its storages that shows
++     *  it holds, and the same for every channel. */
++    private fun countFluid(group: FluidGroup, id: String) {
++        val info = group.members.firstNotNullOfOrNull { it.fluids[id] }
++        if (info != null) group.total[id] = info else group.total.remove(id)
++        val seen = HashSet<DyeColor>()
++        for (member in group.members) {
++            val amount = member.fluids[id]?.amount ?: continue
++            for (channel in member.channels) if (seen.add(channel)) group.inChannels.getOrPut(channel) { HashMap() }[id] = amount
++        }
++        for ((channel, amounts) in group.inChannels) if (channel !in seen) amounts.remove(id)
++    }
++
++    /** Some blocks hand out a new handler every time, so storages are only grouped again when
++     *  one is shared. */
++    private fun setTank(storage: Storage, tank: Any?): Boolean {
++        val before = storage.tank
++        if (tank == before) return false
++        storage.tank = tank
++        val left = before?.let { tankUsers.compute(it) { _, users -> if (users == null || users <= 1) null else users - 1 } } ?: 0
++        val now = tank?.let { tankUsers.merge(it, 1, Int::plus) } ?: 0
++        return left > 0 || now > 1
++    }
++
+     private fun forget(storage: Storage) {
+         count(storage, storage.inTotal, storage.inChannels, -1L)
+         for (key in storage.items.entries.keys) removeHolder(key.itemId, storage)
+         readSoon.remove(storage)
++        setTank(storage, null)
+     }
+ 
+     /** Reads one step of [storage], returns the entries still left of it. A storage read in
+@@ -551,12 +643,10 @@ class NetworkInventoryCache(
+         val slots = if (handle != null) service.slotCount(handle) else 0
+         val lag = if (slots < 0) SNAPSHOT_LAG_TICKS else 0
+         // Independent of the items: a hybrid block (casting table, ME network) holds both.
++        val fluids = if (level.isLoaded(storage.key.pos)) NetworkStorageHelper.getFluidStorage(level, storage.card) else null
++        if (setTank(storage, fluids?.let(service::sharedInventory))) groupFluids()
+         storage.fluids.begin(now, lag)
+-        if (level.isLoaded(storage.key.pos)) {
+-            NetworkStorageHelper.getFluidStorage(level, storage.card)?.let { fluids ->
+-                for (info in service.findAllFluidInfo(fluids) { true }) storage.fluids.add(info.fluidId, info)
+-            }
+-        }
++        if (fluids != null) for (info in service.findAllFluidInfo(fluids) { true }) storage.fluids.add(info.fluidId, info)
+         storage.fluids.finish { id, before, after -> fluidChanged(storage, id, before, after) }
+ 
+         storage.items.begin(now, lag)
+@@ -652,9 +742,16 @@ class NetworkInventoryCache(
+     fun onFluidMoved(card: CardSnapshot, fluidId: String, delta: Long) {
+         if (delta == 0L) return
+         try {
+-            forInventory(card) { storage ->
+-                storage.fluids.move(fluidId, delta, level.gameTime, { FluidInfo(fluidId, PlatformServices.storage.fluidName(fluidId).string, 0L) }) { id, before, after ->
+-                    fluidChanged(storage, id, before, after)
++            val key = keyOf(card) ?: return
++            // One not known yet is read whole when it is found.
++            val storage = storages[key] ?: byPos[key.pos] ?: return
++            for (member in storage.fluidGroup.members) {
++                val sure = member.key == key || storage.key == key && member.tank != null && member.tank == storage.tank
++                if (!sure) lookAgain(member)
++                // Another face may show other fluids.
++                if (!sure && member !== storage && member.fluids[fluidId] == null) continue
++                member.fluids.move(fluidId, delta, level.gameTime, { FluidInfo(fluidId, PlatformServices.storage.fluidName(fluidId).string, 0L) }) { id, before, after ->
++                    fluidChanged(member, id, before, after)
+                 }
+             }
+         } catch (e: Exception) {
+@@ -666,27 +763,28 @@ class NetworkInventoryCache(
+      *  inventory. [card] may be any card, one that is no Storage Card counts when a Storage
+      *  Card looks at the same block. */
+     private fun forInventory(card: CardSnapshot, change: (Storage) -> Unit) {
+-        val cap = card.capability
+-        val face = when (cap) {
+-            is StorageSideCapability -> cap.defaultFace
+-            is damien.nodeworks.card.IOSideCapability -> cap.defaultFace
+-            else -> return
+-        }
++        val key = keyOf(card) ?: return
+         // One not known yet is read whole when it is found.
+-        val exact = storages[StorageKey(cap.adjacentPos, face)]
+-        val storage = exact ?: byPos[cap.adjacentPos] ?: return
++        val exact = storages[key]
++        val storage = exact ?: byPos[key.pos] ?: return
+         change(storage)
+-        if (exact == null) lookAgain(storage)
++        if (exact == null && storage.inventory is BlockPos) lookAgain(storage)
+         for (sibling in storage.siblings) {
+             change(sibling)
+-            lookAgain(sibling)
++            if (sibling.inventory is BlockPos) lookAgain(sibling)
+         }
+     }
+ 
++    private fun keyOf(card: CardSnapshot): StorageKey? = when (val cap = card.capability) {
++        is StorageSideCapability -> StorageKey(cap.adjacentPos, cap.defaultFace)
++        is damien.nodeworks.card.IOSideCapability -> StorageKey(cap.adjacentPos, cap.defaultFace)
++        else -> null
++    }
++
+     /** Another face of a block may well not show what just moved, so what was assumed about it
+      *  is checked on the next tick. A big one waits for its turn. */
+     private fun lookAgain(storage: Storage) {
+-        if (storage.inventory is BlockPos && storage.size <= LOOK_AGAIN_SLOTS) readSoon.add(storage)
++        if (storage.size <= LOOK_AGAIN_SLOTS) readSoon.add(storage)
+     }
+ 
+     private fun describe(itemId: String, componentsPatch: DataComponentPatch): ItemInfo {
+@@ -713,9 +811,16 @@ class NetworkInventoryCache(
+     }
+ 
+     private fun fluidChanged(storage: Storage, id: String, before: FluidInfo?, after: FluidInfo?) {
+-        val delta = (after?.amount ?: 0L) - (before?.amount ?: 0L)
+-        if (storage.inTotal) addFluidToTotal(id, delta, after ?: before ?: return)
+-        for (channel in storage.inChannels) addToChannel(channelFluids, channel, id, delta)
++        val group = storage.fluidGroup
++        val total = group.total[id]
++        val inChannels = group.inChannels.mapValues { it.value[id] ?: 0L }
++        countFluid(group, id)
++        val delta = (group.total[id]?.amount ?: 0L) - (total?.amount ?: 0L)
++        if (delta != 0L) addFluidToTotal(id, delta, after ?: before ?: return)
++        for ((channel, amounts) in group.inChannels) {
++            val change = (amounts[id] ?: 0L) - (inChannels[channel] ?: 0L)
++            if (change != 0L) addToChannel(channelFluids, channel, id, change)
++        }
+     }
+ 
+     private fun removeHolder(itemId: String, storage: Storage) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index cabf6828b3a752dbf9154728bd35efb6adea06d6..e5d59776584bbc80598c22709d23db8cc50fb482 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -299,7 +299,7 @@ class StockerBuilder(
+             is CardRef.Channel -> damien.nodeworks.network.ChannelFilter.Color(targetRef.color)
+             else -> damien.nodeworks.network.ChannelFilter.All
+         }
+-        // The cache counts a tank made of several blocks once for each card. Reading tanks is quick.
++        // Reading tanks is quick, no need to wait for the cache.
+         val cache = if (card == null && !fluid) engine.inventoryCache else null
+         fun clampInt(n: Long): Int = n.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+         fun liveStock(): Int = clampInt(
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 554f5793a67cb0bc906cb88a8b7d43a38c0d2ea6..0a9f98e480b4ec325fd06c9cff4ded255afb1488 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -728,7 +728,8 @@ class NeoForgeStorageService : StorageService {
+ 
+     /** Blocks of one multiblock tank usually hand out the same handler. */
+     override fun sharedInventory(storage: FluidStorageHandle): Any? =
+-        (storage as? NeoForgeFluidStorageHandle)?.routed?.let { SameHandler(it) }
++        // One without tanks can be the same object for any number of blocks that have nothing to show.
++        (storage as? NeoForgeFluidStorageHandle)?.routed?.takeIf { it.size() > 0 }?.let { SameHandler(it) }
+ 
+     private class SameHandler(private val handler: Any) {
+         override fun equals(other: Any?): Boolean = other is SameHandler && other.handler === handler

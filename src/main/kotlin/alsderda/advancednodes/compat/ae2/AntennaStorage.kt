@@ -241,11 +241,11 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         listing?.let { if (listedAt == level.gameTime) return it }
         val out = KeyCounter()
         out.addAll(items(level, network))
-        val networks = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        val inventories = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
         for (card in cards(level, network)) {
             val me = NetworkStorageHelper.getFluidStorage(level, card) as? Ae2FluidStorageHandle
             if (me != null) {
-                if (!networks.add(me.me)) continue
+                if (!inventories.add(me.me)) continue
                 // AE2 keeps the count of a whole network, an Interface with a stock of its own only shows that.
                 for (entry in me.grid?.takeIf { it.inventory === me.me }?.cachedInventory ?: me.me.availableStacks) {
                     val key = entry.key
@@ -254,6 +254,8 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
                 continue
             }
             val tank = tank(level, card) ?: continue
+            // The blocks of one large tank usually share it.
+            if (!inventories.add(tank)) continue
             for (i in 0 until tank.size()) {
                 val shown = tank.getResource(i)
                 if (!shown.isEmpty) AEFluidKey.of(shown.toStack(1))?.let { out.add(it, tank.getAmountAsLong(i)) }
