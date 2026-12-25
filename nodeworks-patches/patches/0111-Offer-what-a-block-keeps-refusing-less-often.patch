@@ -14,7 +14,7 @@ card goes on where it stopped in the next tick. So one that is set to run rarely
 at once when it does. Both limits are in the server config.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
-index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..4c6528cc23fc66f6e1937a63490e53c4c26cca18 100644
+index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..a3758186a570b5ffa693348a3be2e9b2a53fb24d 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 @@ -52,9 +52,6 @@ open class NodeBlockEntity(
@@ -97,17 +97,15 @@ index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..4c6528cc23fc66f6e1937a63490e53c4
                  }
              }
              val again = (config.interval shl minOf(transferMisses[slot], MAX_IDLE_BACKOFF_SHIFT))
-@@ -462,6 +471,9 @@ open class NodeBlockEntity(
+@@ -462,6 +471,7 @@ open class NodeBlockEntity(
          val face = config.face?.resolve(side) ?: side.opposite
          val itemTarget = damien.nodeworks.platform.PlatformServices.storage.getItemStorage(level, adjacentPos, face)
          val fluidTarget = damien.nodeworks.platform.PlatformServices.storage.getFluidStorage(level, adjacentPos, face)
 +        if (itemTarget == null) transferPasses[slot]?.drop()
-+        // Only the search for items goes on, fluids had their turn.
-+        val goesOn = transferPasses[slot]?.unfinished == true
          if (itemTarget == null && fluidTarget == null) return false
          var movedAny = false
          val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, worldPosition)
-@@ -494,10 +506,12 @@ open class NodeBlockEntity(
+@@ -494,10 +504,12 @@ open class NodeBlockEntity(
              snapshot, excluded, config.channel,
              damien.nodeworks.script.NetworkTransfer.destinationCards(snapshot, config.channel, excluded),
              snapshot.storageCards.firstOrNull { (it.capability as? StorageSideCapability)?.adjacentPos in excluded },
@@ -122,16 +120,17 @@ index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..4c6528cc23fc66f6e1937a63490e53c4
  
          if (itemTarget != null) {
              val maxItems = damien.nodeworks.card.TransferCard.maxItemsPerRun()
-@@ -510,7 +524,7 @@ open class NodeBlockEntity(
+@@ -510,7 +522,8 @@ open class NodeBlockEntity(
              }
              if (moved > 0L) movedAny = true
          }
 -        if (fluidTarget != null) {
-+        if (fluidTarget != null && !goesOn) {
++        val pass = transferPasses[slot]
++        if (fluidTarget != null && (itemTarget == null || pass == null || pass.othersDue(config.interval))) {
              val movedFluid = when (config.mode) {
                  damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT ->
                      importFluidFromTarget(level, cache, counterpart, fluidTarget, excluded, config, slot, budget, tick)
-@@ -528,7 +542,7 @@ open class NodeBlockEntity(
+@@ -528,7 +541,7 @@ open class NodeBlockEntity(
          val live = HashSet<BlockPos>()
          live.add(worldPosition)
          for (card in snapshot.storageCards) (card.capability as? StorageSideCapability)?.let { live.add(it.adjacentPos) }
@@ -140,7 +139,7 @@ index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..4c6528cc23fc66f6e1937a63490e53c4
      }
  
      /** Storage Cards a move may use, each with its storage, resolved one at a time as
-@@ -588,7 +602,7 @@ open class NodeBlockEntity(
+@@ -588,7 +601,7 @@ open class NodeBlockEntity(
                  val cap = dest.capability as? StorageSideCapability ?: continue
                  val accept: (ItemStack) -> Boolean = { stack -> ruleMatch(stack) && cap.acceptsItem(stack, registries) }
                  val moved = damien.nodeworks.platform.PlatformServices.storage.moveItems(
@@ -149,7 +148,7 @@ index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..4c6528cc23fc66f6e1937a63490e53c4
                  ) { stack, n -> noteMoved(cache, stack, n, dest, intoNetwork = true, counterpart) }
                  remaining -= moved
                  total += moved
-@@ -664,6 +678,10 @@ open class NodeBlockEntity(
+@@ -664,6 +677,10 @@ open class NodeBlockEntity(
      ): Long {
          if (config.rules.isEmpty()) return 0L
          val registries = level.registryAccess()
@@ -160,7 +159,7 @@ index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..4c6528cc23fc66f6e1937a63490e53c4
          val ruleMatch = ruleMatcher(config, registries)
          var remaining = maxItems
          var total = 0L
-@@ -671,8 +689,11 @@ open class NodeBlockEntity(
+@@ -671,8 +688,11 @@ open class NodeBlockEntity(
              for ((card, source) in transferDestinations(level)) {
                  if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
                  val cap = card.capability as? StorageSideCapability ?: continue
@@ -189,10 +188,10 @@ index 8242d5fd1f9c0537b9cd9ca7b8ffb16f54e29c8d..58d21e398029ba6879759199bfb7f398
      }
 diff --git a/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt b/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..6428e81dd2853afe95a442a501531ae463be7660
+index 0000000000000000000000000000000000000000..b3cd5e44d54f43e6fdea6e28d303b0099fbe837f
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,236 @@
 +package damien.nodeworks.platform
 +
 +import damien.nodeworks.script.ServerPolicy
@@ -239,6 +238,18 @@ index 0000000000000000000000000000000000000000..6428e81dd2853afe95a442a501531ae4
 +        searching = 0L
 +        steps = 0
 +        offered = false
++    }
++
++    private var turnPass = -1L
++    private var turnAt = 0L
++
++    /** Whether what a card does besides searching is due: once per pass, and every [interval]
++     *  ticks of a long one. Call after [begin]. */
++    fun othersDue(interval: Int): Boolean {
++        if (turnPass == start && last - turnAt < interval) return false
++        turnPass = start
++        turnAt = last
++        return true
 +    }
 +
 +    /** Gives up on what is left, for a card that can't run now. */
@@ -405,7 +416,10 @@ index 0000000000000000000000000000000000000000..6428e81dd2853afe95a442a501531ae4
 +
 +    companion object {
 +        /** Whether [rule] can match many items, so that it is worth to remember what is refused. */
-+        fun isBroad(rule: String): Boolean = rule.any { it == '*' || it == '#' || it == '/' }
++        fun isBroad(rule: String): Boolean {
++            val plain = rule.substringAfterLast("\$item:").trim()
++            return plain.startsWith('#') || plain.startsWith('/') || '*' in plain.substringBefore('[')
++        }
 +
 +        private const val NO_PASS = -2L
 +        private const val LIST_TICKS = 20L
@@ -435,10 +449,10 @@ index 9a3176548724131882b72e5537f37036eb97dade..9afe60e21ea2b04f5216de0a364bed6b
       *  handlers, presets) has its own counter. The 257th `scheduler:tick(...)`
 diff --git a/common/src/test/kotlin/damien/nodeworks/platform/RefusalsTest.kt b/common/src/test/kotlin/damien/nodeworks/platform/RefusalsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b0b4db8532b19ec405c49c48a51158af77354967
+index 0000000000000000000000000000000000000000..b66b5c5d1c3bca1ae4d33864e17f3506d7a203be
 --- /dev/null
 +++ b/common/src/test/kotlin/damien/nodeworks/platform/RefusalsTest.kt
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,219 @@
 +package damien.nodeworks.platform
 +
 +import org.junit.jupiter.api.Assertions.assertEquals
@@ -628,6 +642,30 @@ index 0000000000000000000000000000000000000000..b0b4db8532b19ec405c49c48a51158af
 +        refusals.stoppedAfter(9)
 +        pass.begin(6)
 +        assertEquals(5, refusals.firstSlot(5, 9))
++    }
++
++    @Test
++    fun `other work is done once per pass and at the interval in a long one`() {
++        fun due(now: Long, unfinished: Boolean): Boolean {
++            pass.begin(now)
++            return pass.othersDue(20).also {
++                if (unfinished) {
++                    pass.spent()
++                    nanos += BUDGET
++                    pass.refused()
++                    pass.spent()
++                }
++            }
++        }
++        assertEquals(listOf(true, false, false), listOf(1L, 2L, 20L).map { due(it, unfinished = true) })
++        assertEquals(listOf(true, false), listOf(21L, 22L).map { due(it, unfinished = it == 21L) })
++        assertTrue(due(23, unfinished = false))
++    }
++
++    @Test
++    fun `only tags, patterns and wildcards match many items`() {
++        for (rule in listOf("*", "minecraft:*", "#c:ores", "/.*_ore/", "\$item:#c:ores", "*_ore")) assertTrue(Refusals.isBroad(rule), rule)
++        for (rule in listOf("minecraft:coal", "mod:path/item", "\$item:minecraft:coal", "minecraft:stick[minecraft:custom_name='#1 * /']")) assertFalse(Refusals.isBroad(rule), rule)
 +    }
 +
 +    private companion object {

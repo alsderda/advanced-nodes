@@ -164,9 +164,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     /** What the rules still have to offer the block, and the pace of the runs that did so far. */
     private var pass = OfferPass()
     private var passPace = TransferRules.Pace.SLOWER
-    /** The line of the first rule that isn't through yet, and how many lines had a turn in this pass. */
+    /** The line of the first rule the pass isn't through with yet. */
     private var openEntry = 0
-    private var reached = 0
     /** Stock: what the block held of a rule when it was last counted in this pass. */
     private val counted = HashMap<Int, Counted>()
     private class Counted(val held: Long, val at: Long)
@@ -349,11 +348,12 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             } else {
                 val goesOn = pass.unfinished
                 pass.begin(tick)
-                val from = if (goesOn) openEntry else nextEntry
+                val others = pass.othersDue(settings.interval)
+                val from = if (goesOn) 0 else nextEntry
+                nextEntry = 0
                 if (!goesOn) {
-                    reached = 0
+                    openEntry = 0
                     counted.clear()
-                    nextEntry = 0
                 }
                 for (i in from until settings.entries.size) {
                     if (i > from && MoveDeadline.expired()) {
@@ -361,9 +361,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                         break
                     }
                     val entry = settings.entries[i]
-                    // The time for searching is used up, but the others can still have their turn.
-                    if (if (entry.isBroad) pass.unfinished else goesOn && i < reached) continue
-                    reached = maxOf(reached, i + 1)
+                    // When the time for searching is used up, the others can still have their turn.
+                    if (if (entry.isBroad) pass.unfinished || i < openEntry else !others) continue
                     val fluids = fluidMatchers[i]
                     if (fluids != null) bringFluid(run, entry, fluids)
                     else bring(run, i, entry, matchers[i], tick)
@@ -414,32 +413,38 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val storage = PlatformServices.storage
         val stock = settings.mode == TransferMode.STOCK
         // Counting a big block takes long, so a search that goes on over many ticks doesn't each time.
-        val known = counted[index]?.takeIf { tick - it.at < RECOUNT_TICKS }
-        val inBlock = known?.held ?: if (stock) storage.countStacksByPredicate(target, matches) else 0L
+        var known = counted[index]?.takeIf { tick - it.at < RECOUNT_TICKS }
+        var inBlock = known?.held ?: if (stock) storage.countStacksByPredicate(target, matches) else 0L
         // A rule doesn't say which of its items to craft, so it only uses storage.
         val order = if (settings.craft != CraftMode.NEVER && entry.item != null) orders.getOrPut(entry.target!!) { Order() } else null
         order?.let { settle(run, it) }
         val always = order != null && settings.craft == CraftMode.ALWAYS
         var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
         if (always) wanted = minOf(wanted, order.made)
-        val takes = if (always && order.made > 0) crafted(run, order, entry.item!!, matches) else if (known == null) matches else {
-            // Someone else may have brought some since.
-            val stillLacks = lazy(LazyThreadSafetyMode.NONE) { storage.countStacksByPredicate(target, matches) <= known.held }
-            val lacked: (ItemStack) -> Boolean = { stack -> matches(stack) && stillLacks.value }
-            lacked
-        }
+        val takes = if (always && order.made > 0) crafted(run, order, entry.item!!, matches) else matches
         var moved = 0L
-        if (wanted > 0L) for (source in sources(run, entry.item)) {
-            if (moved >= wanted || MoveDeadline.expired()) break
+        val sources = if (wanted > 0L) sources(run, entry.item) else emptyList()
+        var at = 0
+        while (at < sources.size && moved < wanted && !MoveDeadline.expired()) {
+            val source = sources[at++]
             val card = source.card
             val cap = card.capability as? StorageSideCapability ?: continue
             val cursor = cursor(index, cap.adjacentPos, cap.defaultFace)
             // A rule may match a great many items the block never takes.
             if (entry.isBroad) (cursor.refusals ?: Refusals(pass).also { cursor.refusals = it }).movingInto(run.block, run.face)
-            moved += storage.moveItems(
-                source.storage ?: continue, target, { true }, wanted - moved, cursor, takes,
+            // Someone else may have brought some since it was counted. One goes, then it is counted again.
+            val most = if (known != null) 1L else wanted - moved
+            val brought = storage.moveItems(
+                source.storage ?: continue, target, { true }, most, cursor, takes,
                 entry.item?.item()?.value(),
             ) { stack, n -> note(run, stack, n, card, intoNetwork = false) }
+            moved += brought
+            if (brought > 0L && known != null) {
+                known = null
+                inBlock = storage.countStacksByPredicate(target, matches) - moved
+                wanted = moved + TransferRules.wanted(settings.mode, entry.amount, inBlock + moved, run.left - moved)
+                at--
+            }
         }
         if (moved > 0L) counted.remove(index) else if (stock && entry.isBroad && known == null) counted[index] = Counted(inBlock, tick)
         run.left -= moved
