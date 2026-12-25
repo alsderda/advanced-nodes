@@ -72,10 +72,10 @@ index 9bd12351b8fe75ddb630ce87ec58f46735ebc1c0..6f4e27d4d83fb0f82f1f73f37f2f250c
      }
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/SavedItems.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/SavedItems.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..c7391da151e7261068ed4c232980d5edb6757837
+index 0000000000000000000000000000000000000000..f99403895aaccb7e8f965756b3fb73ae4d77d132
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/SavedItems.kt
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,72 @@
 +package damien.nodeworks.block.entity
 +
 +import net.minecraft.core.HolderLookup
@@ -140,8 +140,11 @@ index 0000000000000000000000000000000000000000..c7391da151e7261068ed4c232980d5ed
 +            last.registries === registries && last.components == components
 +        ) return last.tag
 +        val ops: RegistryOps<Tag> = registries.createSerializationContext(NbtOps.INSTANCE)
-+        val tag = ItemStackWithSlot.CODEC.encodeStart(ops, ItemStackWithSlot(index, stack)).result().orElse(null) ?: return null
-+        slots[index] = Slot(stack.item, stack.count, components, registries, tag)
++        // From a copy, so what is remembered always fits its tag, even if a mod saves blocks
++        // on another thread while the stack changes.
++        val copy = stack.copy()
++        val tag = ItemStackWithSlot.CODEC.encodeStart(ops, ItemStackWithSlot(index, copy)).result().orElse(null) ?: return null
++        slots[index] = Slot(copy.item, copy.count, copy.componentsPatch, registries, tag)
 +        return tag
 +    }
 +}

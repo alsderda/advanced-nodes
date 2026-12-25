@@ -123,6 +123,8 @@ internal object NodeworksChecks {
             same("a card renamed in place")
             block.getItem(slot).remove(DataComponents.CUSTOM_NAME)
             same("a card with its name taken off in place")
+            block.getItem(slot).grow(2)
+            same("a stack that grew in place")
             block.setItem(slot, ItemStack.EMPTY)
             same("nothing for an empty slot")
             block.setItem(slot, original)
