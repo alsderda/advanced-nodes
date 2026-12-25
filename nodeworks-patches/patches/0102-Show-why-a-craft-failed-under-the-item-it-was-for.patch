@@ -4,35 +4,172 @@ Date: Thu, 24 Dec 2026 21:41:52 +0100
 Subject: [PATCH] Show why a craft failed under the item it was for
 
 
-diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-index 751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6..3958730aab4025c6483ed7dbb59ec324beb9225c 100644
---- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-+++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-@@ -287,17 +287,23 @@ class InventoryTerminalScreen(
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt b/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
+index dcb44e7f013f9d92a960e76ced83dba0e8bb88a2..268748c9383f8659a25e0d66bfb595ce36f3b01e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
+@@ -665,12 +665,30 @@ data class BufferSyncPayload(
+  * is rejected server-side (e.g. CPU buffer won't fit the job). Displayed in the craft
+  * prompt overlay.
+  */
+-data class CraftRequestErrorPayload(val containerId: Int, val message: String) : CustomPacketPayload {
++data class CraftRequestErrorPayload(
++    val containerId: Int,
++    val message: String,
++    /** The order it is about, as in [InvTerminalCraftPayload]. */
++    val itemId: String,
++    val count: Int,
++    val componentsPatch: net.minecraft.core.component.DataComponentPatch,
++) : CustomPacketPayload {
+     companion object {
+         val TYPE: CustomPacketPayload.Type<CraftRequestErrorPayload> = CustomPacketPayload.Type(Identifier.fromNamespaceAndPath("nodeworks", "craft_request_error"))
+         val CODEC: StreamCodec<FriendlyByteBuf, CraftRequestErrorPayload> = CustomPacketPayload.codec(
+-            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.message.take(512), 512) },
+-            { buf -> CraftRequestErrorPayload(buf.readVarInt(), buf.readUtf(512)) }
++            { p, buf ->
++                buf.writeVarInt(p.containerId)
++                buf.writeUtf(p.message.take(512), 512)
++                buf.writeUtf(p.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY)
++                buf.writeVarInt(p.count)
++                net.minecraft.core.component.DataComponentPatch.STREAM_CODEC.encode(buf as net.minecraft.network.RegistryFriendlyByteBuf, p.componentsPatch)
++            },
++            { buf ->
++                CraftRequestErrorPayload(
++                    buf.readVarInt(), buf.readUtf(512), buf.readUtf(damien.nodeworks.resource.ResourceTypes.MAX_KEY), buf.readVarInt(),
++                    net.minecraft.core.component.DataComponentPatch.STREAM_CODEC.decode(buf as net.minecraft.network.RegistryFriendlyByteBuf),
++                )
++            }
+         )
+     }
+     override fun type() = TYPE
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index fec456e873ef85c10ebb59da16db7a02aec63617..0aeed8165627daaf9bbd6c7713f1c1a22aff022a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -2076,7 +2076,7 @@ class InventoryTerminalMenu(
+                 // Total failure, no feasible CPU, missing recipe, etc.
+                 CraftQueueManager.getQueue(player.uuid).remove(entry)
+                 val reason = damien.nodeworks.script.CraftingHelper.lastFailReason
+-                sendCraftError(player, reason ?: "Failed to start craft.")
++                sendCraftError(player, reason ?: "Failed to start craft.", itemId, count, componentsPatch)
+                 needsImmediateSync = true
+                 return
+             }
+@@ -2121,11 +2121,11 @@ class InventoryTerminalMenu(
      }
  
-     /** Called by the client packet handler when the server rejects a craft request.
+     /** Send a craft rejection message to the client for display in the craft prompt. */
+-    private fun sendCraftError(player: Player, message: String) {
++    private fun sendCraftError(player: Player, message: String, itemId: String, count: Int, componentsPatch: net.minecraft.core.component.DataComponentPatch) {
+         val serverPlayer = player as? ServerPlayer ?: return
+         serverPlayer.connection.send(
+             net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket(
+-                damien.nodeworks.network.CraftRequestErrorPayload(containerId, message)
++                damien.nodeworks.network.CraftRequestErrorPayload(containerId, message, itemId, count, componentsPatch)
+             )
+         )
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index 751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6..f8f696b5c3e83649f2e0467eb161a5955c02903a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -161,13 +161,6 @@ class InventoryTerminalScreen(
+     // Craft error returned from the server (e.g. CPU buffer cannot fit the job)
+     private var craftError: String? = null
+ 
+-    /** Remembered details of the last craft attempt, used to re-open the dialog
+-     *  if the server sends a late error after the dialog has already auto-closed. */
+-    private var lastAttemptItemId: String? = null
+-    private var lastAttemptItemName: String = ""
+-    private var lastAttemptCount: Int = 1
+-    private var lastAttemptComponentsPatch: DataComponentPatch = DataComponentPatch.EMPTY
+-
+     /** Absolute ms deadline after which the dialog auto-closes (treating no error
+      *  arriving as success). 0 = no pending close scheduled. */
+     private var craftCloseAfterMs: Long = 0
+@@ -178,6 +171,8 @@ class InventoryTerminalScreen(
+         val name: String,
+         val componentsPatch: DataComponentPatch,
+         val count: Int,
++        /** Why the server refused it, for one that comes back. */
++        val error: String? = null,
+     )
+ 
+     /** Requests still waiting for their turn in the craft dialogue. The dialogue handles one
+@@ -201,7 +196,7 @@ class InventoryTerminalScreen(
+         craftDialogueField?.value = next.count.coerceIn(1, InventoryTerminalMenu.maxCraftCount(craftResource)).toString()
+         craftDialogueField?.visible = true
+         craftDialogueField?.isFocused = true
+-        craftError = null
++        craftError = next.error
+         return true
+     }
+ 
+@@ -268,10 +263,6 @@ class InventoryTerminalScreen(
+         val itemId = craftDialogueItemId ?: return false
+         val count = craftDialogueField?.number ?: return false
+         craftDialogueField?.settle()
+-        lastAttemptItemId = itemId
+-        lastAttemptItemName = craftDialogueItemName
+-        lastAttemptComponentsPatch = craftDialogueComponentsPatch
+-        lastAttemptCount = count
+         PlatformServices.clientNetworking.sendToServer(
+             damien.nodeworks.network.InvTerminalCraftPayload(menu.containerId, itemId, count, craftDialogueComponentsPatch)
+         )
+@@ -286,18 +277,30 @@ class InventoryTerminalScreen(
+         openNextCraftRequest()
+     }
+ 
+-    /** Called by the client packet handler when the server rejects a craft request.
 -     *  Re-opens the dialog if it has already been auto-closed. */
-+     *  Re-opens the dialog of that request if it has already closed, one that opened since then
-+     *  comes back after it. */
-     fun setCraftError(message: String) {
+-    fun setCraftError(message: String) {
 -        craftError = message
-         craftCloseAfterMs = 0  // cancel any pending auto-close
+-        craftCloseAfterMs = 0  // cancel any pending auto-close
 -        if (craftDialogueItemId == null && lastAttemptItemId != null) {
 -            craftDialogueItemId = lastAttemptItemId
-+        val attempt = lastAttemptItemId
-+        if (attempt != null && (craftDialogueItemId != attempt || craftDialogueComponentsPatch != lastAttemptComponentsPatch)) {
-+            craftDialogueItemId?.let {
-+                pendingCraftRequests.addFirst(CraftRequest(it, craftDialogueItemName, craftDialogueComponentsPatch, craftDialogueField?.number ?: 1))
-+            }
-+            craftDialogueItemId = attempt
-             craftDialogueItemName = lastAttemptItemName
-             craftDialogueComponentsPatch = lastAttemptComponentsPatch
-             craftDialogueField?.value = lastAttemptCount.toString()
-             craftDialogueField?.visible = true
-+            craftDialogueField?.isFocused = true
-         }
-+        craftError = message
+-            craftDialogueItemName = lastAttemptItemName
+-            craftDialogueComponentsPatch = lastAttemptComponentsPatch
+-            craftDialogueField?.value = lastAttemptCount.toString()
+-            craftDialogueField?.visible = true
+-        }
++    /** Called by the client packet handler when the server rejects a craft request. Shows the reason
++     *  in the dialog of that request, which may have closed already, or been followed by another. */
++    fun setCraftError(itemId: String, componentsPatch: DataComponentPatch, count: Int, message: String) {
++        if (craftDialogueItemId == itemId && craftDialogueComponentsPatch == componentsPatch) {
++            craftError = message
++            craftCloseAfterMs = 0  // cancel any pending auto-close
++            return
++        }
++        val name = ResourceTypes.of(itemId)?.name ?: ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(itemId)))
++            .also { it.applyComponents(componentsPatch) }.hoverName
++        val refused = CraftRequest(itemId, name.string, componentsPatch, count, message)
++        val open = craftDialogueItemId
++        if (open != null && craftError != null) {
++            // Another one was refused before. Its turn comes after that.
++            val next = pendingCraftRequests.indexOfFirst { it.error == null }
++            pendingCraftRequests.add(if (next < 0) pendingCraftRequests.size else next, refused)
++            return
++        }
++        // One that is ordered already and only about to close doesn't come back.
++        if (open != null && craftCloseAfterMs == 0L) {
++            pendingCraftRequests.addFirst(CraftRequest(open, craftDialogueItemName, craftDialogueComponentsPatch, craftDialogueField?.settle() ?: 1))
++        }
++        pendingCraftRequests.addFirst(refused)
++        openNextCraftRequest()
      }
  
      // Slot drag state (works across crafting grid and player inventory).
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+index 7d8b6c6c4450be68d96d725d54088149efe19d7c..0ad837160d4df744debb5a94f109e99e68b0e4e5 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
+@@ -1079,7 +1079,8 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {
+ 
+         registrar.playToClient(CraftRequestErrorPayload.TYPE, CraftRequestErrorPayload.CODEC) { payload, context ->
+             context.enqueueWork {
+-                damien.nodeworks.screen.InventoryTerminalScreen.liveScreen()?.setCraftError(payload.message)
++                damien.nodeworks.screen.InventoryTerminalScreen.liveScreen()?.takeIf { it.menu.containerId == payload.containerId }
++                    ?.setCraftError(payload.itemId, payload.componentsPatch, payload.count, payload.message)
+             }
+         }
+ 
