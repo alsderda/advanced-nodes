@@ -17,13 +17,18 @@ import appeng.api.parts.PartHelper
 import appeng.api.stacks.AEFluidKey
 import appeng.api.stacks.AEItemKey
 import appeng.blockentity.storage.DriveBlockEntity
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.block.entity.StorageMeterBlockEntity
+import damien.nodeworks.card.InstructionSet
+import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.platform.ScanCursor
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.ScriptEngine
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -97,6 +102,62 @@ internal object Ae2StorageChecks {
         net.target.clearContent()
         with(TestTanks) { fluids(net, node.above(2)) }
         shapelessThroughBus(net, node.above(2))
+        for (i in parts.indices) level.removeBlock(node.above(i), false)
+        net.clear()
+    }
+
+    /** Two Storage Meters, each with a CPU to itself, and a full cell with room for one craft at a time. */
+    fun fullCell(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        val net = LiveNetwork(server, level, origin)
+        net.build()
+        fun block(id: String) = BuiltInRegistries.BLOCK.getValue(Identifier.parse("ae2:$id")).defaultBlockState()
+        val node = origin.south()
+        val parts = listOf(ModBlocks.NODE.defaultBlockState(), block("interface"), block("drive"), block("creative_energy_cell"))
+        parts.forEachIndexed { i, state -> place(level, node.above(i), state) }
+        (level.getBlockEntity(node) as NodeBlockEntity).setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+        (level.getBlockEntity(node.above(2)) as DriveBlockEntity).internalInventory.setItemDirect(0, ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse("ae2:item_storage_cell_1k"))))
+        val cpus = listOf(origin.north(2) to ModBlocks.CRAFTING_STORAGE, origin.north() to ModBlocks.CRAFTING_CORE)
+        for ((pos, block) in cpus) place(level, pos, block.defaultBlockState())
+        val second = ItemStack(ModItems.INSTRUCTION_SET)
+        InstructionSet.setRecipe(second, listOf("minecraft:birch_log") + List(8) { "" }, "minecraft:birch_planks", outputCount = 4)
+        (level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity).setItem(1, second)
+        for (slot in 0 until net.storage.containerSize) net.storage.setItem(slot, ItemStack(Items.STICK, 64))
+        net.storage.setItem(0, ItemStack(LOG, 64))
+        net.storage.setItem(1, ItemStack(Items.BIRCH_LOG, 64))
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        val source = IActionSource.empty()
+        fun me() = level.getCapability(AECapabilities.ME_STORAGE, node.above(), Direction.DOWN)
+        val oak = AEItemKey.of(PLANKS)!!
+        val birch = AEItemKey.of(Items.BIRCH_PLANKS)!!
+        fun has(key: AEItemKey) = me()!!.extract(key, 1_000_000, Actionable.SIMULATE, source).toInt()
+        net.runUntil(400) { me()?.insert(oak, 16, Actionable.SIMULATE, source) == 16L }
+        me()!!.insert(birch, 1000, Actionable.MODULATE, source)
+        me()!!.insert(oak, 100_000, Actionable.MODULATE, source)
+        me()!!.insert(birch, 100_000, Actionable.MODULATE, source)
+        net.run(40)
+        fun logs() = net.storage.count(LOG) + net.storage.count(Items.BIRCH_LOG)
+        fun idle() = BlockCraftSubmitter.cpusOf(level, NetworkDiscovery.discoverNetwork(level, origin)).let { all -> all.size == 2 && all.all { it.scheduler.isIdle } }
+        val meters = listOf(net.freePos to PLANKS, origin.above() to Items.BIRCH_PLANKS)
+        for ((pos, item) in meters) {
+            place(level, pos, ModBlocks.STORAGE_METER.defaultBlockState())
+            (level.getBlockEntity(pos) as StorageMeterBlockEntity).let { it.target = ItemStack(item); it.threshold = has(AEItemKey.of(item)!!) + 8 }
+        }
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        // Both learn that storage is full.
+        net.runUntil(6000) { net.storage.count(LOG) < 64 && net.storage.count(Items.BIRCH_LOG) < 64 && idle() }
+        net.run(200)
+        val rounds = List(3) {
+            me()!!.extract(oak, 8, Actionable.MODULATE, source)
+            val before = has(oak) + has(birch)
+            val logs = logs()
+            net.run(200)
+            net.runUntil(6000, ::idle)
+            net.run(100)
+            // Every log makes four planks, and all of those must have arrived.
+            (logs - logs()) * 4 to has(oak) + has(birch) - before
+        }
+        check("ae2 storage: two Storage Meters don't both count on the same room", rounds.all { (made, arrived) -> made == arrived } && rounds.any { it.first > 0 }) { "made and arrived: $rounds" }
+        for ((pos, _) in meters + cpus) level.removeBlock(pos, false)
         for (i in parts.indices) level.removeBlock(node.above(i), false)
         net.clear()
     }

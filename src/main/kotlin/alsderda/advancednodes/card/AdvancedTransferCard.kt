@@ -571,7 +571,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                     // Nothing is wrong, others are first.
                     order.problem = reason
                     order.wait.start(run.level, run.network, now)
-                } else fail(order, now, reason, result.isMissingIngredients)
+                } else fail(order, now, reason, result.isMissingIngredients || result.isWaitingForRoom)
             }
         }
     }

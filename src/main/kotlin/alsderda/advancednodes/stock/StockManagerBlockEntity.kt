@@ -262,7 +262,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
                     status.wait.start(level, snapshot, now)
                 } else {
                     val known = status.problem?.takeIf { status.reason == result.reason }
-                    fail(status, now, known ?: CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf), result.isMissingIngredients)
+                    fail(status, now, known ?: CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf), result.isMissingIngredients || result.isWaitingForRoom)
                     status.reason = result.reason
                 }
         }

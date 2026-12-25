@@ -1,0 +1,14 @@
+diff --git a/guidebook/items-blocks/craft_requester.md b/guidebook/items-blocks/craft_requester.md
+index 0993f2a9aa12480ff3570e6a1227cabc0c5ad677..bcdfc239198164090448aed542b22b3ab84c01af 100644
+--- a/guidebook/items-blocks/craft_requester.md
++++ b/guidebook/items-blocks/craft_requester.md
+@@ -43,6 +43,9 @@ Pair it with a button for one-shot crafts or a <ItemLink id="storage_meter" />
+ for autostock. The meter cycles its signal on its own as stock dips and
+ recovers.
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** When a craft didn't fit into storage, the Craft Requester waits
++> until there is room before it crafts again.
++
+ The status label at the bottom of the GUI tells you what it's doing. Hover it for
+ details.
+ 

@@ -60,6 +60,8 @@ The number after each line is the patch that makes the change.
 - Potions and other items that only differ in their data are kept apart while crafting. ([0011](../nodeworks-patches/patches/0011-Keep-recipe-variants-that-share-an-item-id-apart.patch))
 - Ordering a plain item uses the recipe for the plain item, not one for a renamed or enchanted copy. ([0045](../nodeworks-patches/patches/0045-Make-a-plain-item-with-a-recipe-for-the-plain-item.patch))
 - Results are put behind any Storage Card that takes them, also when several cards are on one block. ([0065](../nodeworks-patches/patches/0065-Look-for-room-behind-every-Storage-Card-that-takes-a-craft-s-item.patch))
+- After a craft that storage had no room for, Storage Meters and Craft Requesters wait until there is room. They don't
+  craft what no Storage Card takes. ([0101](../nodeworks-patches/patches/0101-Don-t-craft-for-a-block-again-what-storage-has-no-room-for.patch))
 - Craft Requesters and stockers carry on when the CPU that ran their craft was unloaded in the meantime. ([0040](../nodeworks-patches/patches/0040-Don-t-wait-forever-for-a-craft-whose-CPU-loaded-anew.patch))
 - A Craft Requester remembers its craft after a reload. ([0060](../nodeworks-patches/patches/0060-Let-a-Craft-Requester-find-its-craft-again-after-a-reload.patch))
 - A tank made of several blocks counts once in terminals and Storage Meters, however many of its blocks have a

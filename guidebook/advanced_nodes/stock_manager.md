@@ -30,7 +30,8 @@ It needs a network with a <ItemLink id="network_controller" /> and a
 5. Double-click items on the left to add them, or drag them into the group.
 
 When you have less of an item than **Keep**, the Stock Manager crafts one batch after another until
-there is enough. You can end up with a bit more than **Keep**, because it always crafts full batches.
+there is enough. You can end up with a bit more than **Keep**, because it always crafts full batches. When a craft
+didn't fit into storage, it waits until there is room before it crafts that item again.
 
 For fluids, both numbers are in buckets.
 
