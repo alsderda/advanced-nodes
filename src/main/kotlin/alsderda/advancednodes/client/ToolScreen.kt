@@ -214,7 +214,8 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
 
     /** Puts the block of [stack] in [cell]. */
     fun fill(cell: Int, stack: ItemStack) {
-        if (FreeTool.takes(stack.item)) change(settings.withSlot(cell, ItemStackTemplate.fromNonEmptyStack(stack.copyWithCount(1))))
+        val block = ItemStackTemplate.fromNonEmptyStack(stack.copyWithCount(1))
+        if (FreeTool.takes(block, minecraft.player!!.registryAccess())) change(settings.withSlot(cell, block))
     }
 
     /** In the first empty slot, unless it is there already. */

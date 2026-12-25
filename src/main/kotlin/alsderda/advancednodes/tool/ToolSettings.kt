@@ -4,6 +4,7 @@ import alsderda.advancednodes.AdvancedNodes
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import net.minecraft.core.GlobalPos
+import net.minecraft.core.HolderLookup
 import net.minecraft.core.Registry
 import net.minecraft.core.component.DataComponentType
 import net.minecraft.core.registries.BuiltInRegistries
@@ -46,13 +47,13 @@ data class ToolSettings(
         copy(slots = slots.mapKeys { (slot, _) -> if (slot == a) b else if (slot == b) a else slot })
 
     /** What a client sent, brought into range. The link and the selected block aren't its to change this way. */
-    fun sane(now: ToolSettings): ToolSettings = copy(
+    fun sane(now: ToolSettings, registries: HolderLookup.Provider): ToolSettings = copy(
         antenna = now.antenna, selected = now.selected,
         hidden = hidden.filterTo(LinkedHashSet()) { it in NetworkTool.IDS },
         order = order.distinct().filter { it in NetworkTool.IDS },
         batch = batch.coerceIn(1, MAX_AMOUNT),
         orderAt = orderAt.coerceIn(0, MAX_AMOUNT),
-        slots = slots.filter { (i, block) -> i in 0 until SLOTS && FreeTool.takes(block.item().value()) }.mapValues { (_, block) -> block.withCount(1) },
+        slots = slots.filter { (i, block) -> i in 0 until SLOTS && FreeTool.takes(block, registries) }.mapValues { (_, block) -> block.withCount(1) },
     )
 
     companion object {

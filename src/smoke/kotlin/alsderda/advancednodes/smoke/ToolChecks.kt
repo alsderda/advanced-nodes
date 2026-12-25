@@ -39,6 +39,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.context.UseOnContext
+import net.minecraft.world.item.component.ItemContainerContents
 import net.minecraft.world.item.crafting.CraftingInput
 import net.minecraft.world.item.crafting.RecipeType
 import net.minecraft.world.level.GameType
@@ -286,6 +287,18 @@ internal object ToolChecks {
         check("powder snow leaves the tool in the hand", level.getBlockState(floor.above(2)).block === Blocks.POWDER_SNOW && player.mainHandItem === stack) { player.mainHandItem }
         check("and its bucket in storage", net.storage.count(Items.BUCKET) == 1 && player.inventory.getItem(9).isEmpty) { player.inventory.getItem(9) }
         level.removeBlock(floor.above(2), false)
+        player.inventory.setItem(9, ItemStack.EMPTY)
+        val huge = ItemStackTemplate.fromNonEmptyStack(ItemStack(Items.STONE).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("x".repeat(60_000))) })
+        val box = ItemStack(Items.SHULKER_BOX).also { it.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List(27) { player.mainHandItem.copy() })) }
+        val berries = ItemStackTemplate(Items.SWEET_BERRIES)
+        menu.apply(player, settings.copy(slots = settings.slots + mapOf(6 to huge, 7 to pumpkin, 8 to berries, 9 to ItemStackTemplate.fromNonEmptyStack(box))))
+        check("a block with too much data for clients is left out, a full box isn't", ToolSettings.of(stack).slots.keys == setOf(2, 5, 7, 8, 9)) { ToolSettings.of(stack).slots.keys }
+        player.inventory.setItem(9, ItemStack(Items.SWEET_BERRIES, 3))
+        player.foodData.foodLevel = 5
+        ToolBuilding.select(player, berries)
+        val eaten = click(player, floor.above(), Direction.UP)
+        check("food that can't be planted isn't eaten", !eaten.consumesAction() && !player.isUsingItem && player.inventory.getItem(9).count == 3) { eaten }
+        player.foodData.foodLevel = 20
         player.inventory.setItem(9, ItemStack.EMPTY)
         ToolBuilding.select(player, pumpkin)
         player.setItemSlot(EquipmentSlot.HEAD, pumpkin.create())

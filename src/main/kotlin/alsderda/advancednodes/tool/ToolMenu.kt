@@ -40,7 +40,7 @@ class ToolMenu(id: Int, inventory: Inventory, val data: ToolOpenData) : Abstract
 
     /** The client changed something, it sends all settings each time. */
     fun apply(player: Player, settings: ToolSettings) {
-        if (stillValid(player)) ToolSettings.set(tool, settings.sane(ToolSettings.of(tool)))
+        if (stillValid(player)) ToolSettings.set(tool, settings.sane(ToolSettings.of(tool), player.registryAccess()))
     }
 
     override fun quickMoveStack(player: Player, slot: Int): ItemStack = ItemStack.EMPTY
