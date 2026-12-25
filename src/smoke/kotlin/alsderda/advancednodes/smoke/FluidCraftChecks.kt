@@ -26,6 +26,7 @@ import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.ProcessingSet
+import damien.nodeworks.card.StorageCard
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.platform.FluidStacks
@@ -131,8 +132,41 @@ internal object FluidCraftChecks {
         early()
         stockers()
         handler()
+        brokenCpu()
         level.removeBlock(setsPos, false)
         net.clear()
+    }
+
+    /** What a broken CPU holds goes back into the tank it came from, which may take nothing new. */
+    private fun brokenCpu() = with(TestTanks) {
+        val stores = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        tank.empty()
+        for ((what, card) in listOf("takes it" to ItemStack(ModItems.STORAGE_CARD), "keeps it out" to FluidChecks.storageCard("minecraft:cobblestone"))) {
+            stores.setStack(Direction.DOWN, 0, card)
+            net.run(25)
+            tank.put(0, LAVA, 300)
+            cpu.holdUntilRoom(FluidRules.resource(LAVA), 500)
+            net.level.removeBlock(net.origin.east(4), false)
+            check("fluid in a CPU that is broken goes into a tank whose card $what", tank.count(LAVA) == 800) { tank.count(LAVA) }
+            net.placeCpu()
+            net.run(5)
+        }
+        // An empty tank kept free for another fluid, asked first by its priority.
+        val spare = net.origin.east().north()
+        val other = place(net.level, spare)
+        stores.setStack(Direction.DOWN, 0, FluidChecks.storageCard("minecraft:cobblestone"))
+        stores.setStack(Direction.NORTH, 0, FluidChecks.storageCard("\$fluid:minecraft:water").also { StorageCard.setPriority(it, 5) })
+        net.run(25)
+        tank.put(0, LAVA, 300)
+        cpu.holdUntilRoom(FluidRules.resource(LAVA), 500)
+        net.level.removeBlock(net.origin.east(4), false)
+        check("and goes where some of it is already first", tank.count(LAVA) == 800 && other.count(LAVA) == 0) { "${tank.count(LAVA)} and ${other.count(LAVA)}" }
+        net.placeCpu()
+        stores.setStack(Direction.NORTH, 0, ItemStack.EMPTY)
+        net.level.removeBlock(spare, false)
+        net.run(5)
+        stores.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        tank.empty()
     }
 
     private fun handle(vararg names: String) {

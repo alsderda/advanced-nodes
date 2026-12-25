@@ -25,6 +25,8 @@ The number after each line is the patch that makes the change.
 - One slot of a Processing Set holds up to a million buckets. ([0050](../nodeworks-patches/patches/0050-Let-a-slot-of-a-Processing-Set-hold-up-to-a-million-buckets.patch))
 - With Substitutions, an input takes any of the fluids JEI lists for it. With Metadata: Any, it takes every
   variant of a fluid, such as any potion. ([0051](../nodeworks-patches/patches/0051-Let-a-recipe-take-any-fluid-of-a-tag-or-a-fluid-with-any-data.patch))
+- When you break a Crafting CPU, the fluid in it goes back into your network's tanks, also into one whose Storage Card
+  has rules against it if nothing else has room. ([0100](../nodeworks-patches/patches/0100-Pour-a-broken-CPU-s-fluid-into-any-tank-with-room.patch))
 - Finished parts of a big fluid order are handed over while the rest is still being made. ([0052](../nodeworks-patches/patches/0052-Hand-a-crafted-fluid-over-while-the-rest-is-made.patch))
 - Fluids with different data, such as two potions, are told apart. ([0049](../nodeworks-patches/patches/0049-Tell-fluids-with-different-data-apart.patch))
 
