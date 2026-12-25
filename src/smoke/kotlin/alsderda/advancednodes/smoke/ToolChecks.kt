@@ -283,8 +283,8 @@ internal object ToolChecks {
         ToolBuilding.select(player, snow)
         player.inventory.setItem(9, ItemStack(Items.POWDER_SNOW_BUCKET))
         click(player, floor.above(), Direction.UP)
-        check("powder snow leaves its bucket and the tool", level.getBlockState(floor.above(2)).block === Blocks.POWDER_SNOW &&
-            player.mainHandItem === stack && player.inventory.getItem(9).item === Items.BUCKET) { player.mainHandItem to player.inventory.getItem(9) }
+        check("powder snow leaves the tool in the hand", level.getBlockState(floor.above(2)).block === Blocks.POWDER_SNOW && player.mainHandItem === stack) { player.mainHandItem }
+        check("and its bucket in storage", net.storage.count(Items.BUCKET) == 1 && player.inventory.getItem(9).isEmpty) { player.inventory.getItem(9) }
         level.removeBlock(floor.above(2), false)
         player.inventory.setItem(9, ItemStack.EMPTY)
         ToolBuilding.select(player, pumpkin)
