@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -30,8 +31,14 @@ import java.util.function.Consumer
 /** Places the block the player scrolled to, out of the inventory and the network it is linked to, see [ToolBuilding]. */
 abstract class BuildTool(properties: Properties) : Item(properties) {
 
+    /** Whether [block] can go in a slot. */
+    abstract fun takes(block: ItemStackTemplate, registries: HolderLookup.Provider): Boolean
+
+    /** The blocks a click on an empty slot offers. */
+    abstract fun choices(inventory: Inventory): List<ItemStackTemplate>
+
     /** The blocks to scroll through. */
-    abstract fun options(settings: ToolSettings): List<ItemStackTemplate>
+    fun options(settings: ToolSettings): List<ItemStackTemplate> = settings.slots.entries.sortedBy { it.key }.map { it.value }
 
     /** What a sneaking player turns [state] into instead of placing a block against it. */
     open fun replacement(settings: ToolSettings, state: BlockState): ItemStackTemplate? = null
@@ -74,8 +81,9 @@ abstract class BuildTool(properties: Properties) : Item(properties) {
  *  Nodes and gives node screens the [CardPanel]. */
 class NetworkTool(properties: Properties) : BuildTool(properties) {
 
-    override fun options(settings: ToolSettings): List<ItemStackTemplate> =
-        parts(settings).filter { idOf(it) !in settings.hidden }
+    override fun takes(block: ItemStackTemplate, registries: HolderLookup.Provider): Boolean = block.withCount(1) in PARTS
+
+    override fun choices(inventory: Inventory): List<ItemStackTemplate> = PARTS
 
     override fun replacement(settings: ToolSettings, state: BlockState): ItemStackTemplate? =
         if (state.block is PipeBlock) nodeOf(settings.advancedNodes) else null
@@ -96,21 +104,11 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
                 .map { ItemStackTemplate(it.asItem()) }
         }
 
-        val IDS: Set<Identifier> by lazy { PARTS.mapTo(HashSet(), ::idOf) }
-
-        fun idOf(part: ItemStackTemplate): Identifier = BuiltInRegistries.ITEM.getKey(part.item().value())
-
-        /** [PARTS] in the player's order. */
-        fun parts(settings: ToolSettings): List<ItemStackTemplate> {
-            val places = settings.order.withIndex().associate { (i, id) -> id to i }
-            return PARTS.sortedBy { places[idOf(it)] ?: Int.MAX_VALUE }
-        }
-
-        /** With the part at [from] moved to [to], those in between make room. */
-        fun moved(settings: ToolSettings, from: Int, to: Int): ToolSettings {
-            val ids = parts(settings).mapTo(ArrayList(), ::idOf)
-            ids.add(to, ids.removeAt(from))
-            return settings.copy(order = ids)
+        /** What was on in a tool saved before it had slots, in the player's order, as far as it fits. */
+        fun slotsOf(hidden: Set<Identifier>, order: List<Identifier>): Map<Int, ItemStackTemplate> {
+            val places = order.withIndex().associate { (i, id) -> id to i }
+            fun idOf(part: ItemStackTemplate) = BuiltInRegistries.ITEM.getKey(part.item().value())
+            return PARTS.filter { idOf(it) !in hidden }.sortedBy { places[idOf(it)] ?: Int.MAX_VALUE }.take(ToolSettings.SLOTS).withIndex().associate { (i, part) -> i to part }
         }
 
         fun nodeOf(advanced: Boolean): ItemStackTemplate = ItemStackTemplate((if (advanced) AnBlocks.ADVANCED_NODE else ModBlocks.NODE).asItem())
@@ -119,17 +117,21 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
 
 /** The Advanced Building Tool: builds with whatever blocks the player puts in its slots. */
 class FreeTool(properties: Properties) : BuildTool(properties) {
-    override fun options(settings: ToolSettings): List<ItemStackTemplate> = settings.slots.entries.sortedBy { it.key }.map { it.value }
+    override fun takes(block: ItemStackTemplate, registries: HolderLookup.Provider): Boolean = fits(block, registries)
+
+    /** What the player carries. */
+    override fun choices(inventory: Inventory): List<ItemStackTemplate> = ToolBuilding.CARRIED.map(inventory::getItem).filter { !it.isEmpty }
+        .map { ItemStackTemplate.fromNonEmptyStack(it.copyWithCount(1)) }.distinct().filter { fits(it, inventory.player.registryAccess()) }
 
     companion object {
         /** Lily pads and the like only go on water, which a click on a block never hits. */
-        fun takes(item: Item): Boolean = item is BlockItem && item !is PlaceOnWaterBlockItem
+        private fun fits(item: Item): Boolean = item is BlockItem && item !is PlaceOnWaterBlockItem
 
         /** Clients can't read an item with more than 2 MB of data, and the tool holds up to 19 blocks. A full
          *  Shulker Box is far below this. */
         private const val MAX_BYTES = 96 * 1024
 
-        fun takes(block: ItemStackTemplate, registries: HolderLookup.Provider): Boolean = takes(block.item().value()) &&
+        private fun fits(block: ItemStackTemplate, registries: HolderLookup.Provider): Boolean = fits(block.item().value()) &&
             (block.components() == DataComponentPatch.EMPTY || ItemStackTemplate.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), block)
                 .result().map { it.sizeInBytes() <= MAX_BYTES }.orElse(false))
     }

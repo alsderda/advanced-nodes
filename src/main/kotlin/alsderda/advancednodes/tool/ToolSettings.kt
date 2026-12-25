@@ -23,10 +23,6 @@ data class ToolSettings(
     val antenna: GlobalPos? = null,
     /** The block it places. */
     val selected: ItemStackTemplate? = null,
-    /** Blocks of the Advanced Network Tool that scrolling skips. */
-    val hidden: Set<Identifier> = emptySet(),
-    /** The order the player dragged the blocks of the Advanced Network Tool into. Those not in it come after. */
-    val order: List<Identifier> = emptyList(),
     /** Turn pipes into Advanced Nodes instead of Nodes. */
     val advancedNodes: Boolean = false,
     /** How many to order at once. */
@@ -37,7 +33,7 @@ data class ToolSettings(
     val instant: Boolean = false,
     /** Blocks it places go to storage when the player picks them up, see [ToolPickup]. */
     val pickup: Boolean = false,
-    /** The blocks of the Advanced Building Tool by slot. */
+    /** The blocks to scroll through, by slot. */
     val slots: Map<Int, ItemStackTemplate> = emptyMap(),
 ) {
     /** With [block] in [slot], or nothing. A block is only there once, so it moves when it already is. */
@@ -51,13 +47,11 @@ data class ToolSettings(
         copy(slots = slots.mapKeys { (slot, _) -> if (slot == a) b else if (slot == b) a else slot })
 
     /** What a client sent, brought into range. The link and the selected block aren't its to change this way. */
-    fun sane(now: ToolSettings, registries: HolderLookup.Provider): ToolSettings = copy(
+    fun sane(now: ToolSettings, tool: BuildTool, registries: HolderLookup.Provider): ToolSettings = copy(
         antenna = now.antenna, selected = now.selected,
-        hidden = hidden.filterTo(LinkedHashSet()) { it in NetworkTool.IDS },
-        order = order.distinct().filter { it in NetworkTool.IDS },
         batch = batch.coerceIn(1, MAX_AMOUNT),
         orderAt = orderAt.coerceIn(0, MAX_AMOUNT),
-        slots = slots.filter { (i, block) -> i in 0 until SLOTS && FreeTool.takes(block, registries) }.mapValues { (_, block) -> block.withCount(1) },
+        slots = slots.filter { (i, block) -> i in 0 until SLOTS && tool.takes(block, registries) }.mapValues { (_, block) -> block.withCount(1) },
     )
 
     companion object {
@@ -76,8 +70,9 @@ data class ToolSettings(
             i.group(
                 GlobalPos.CODEC.optionalFieldOf("antenna").forGetter { Optional.ofNullable(it.antenna) },
                 ItemStackTemplate.CODEC.optionalFieldOf("selected").forGetter { Optional.ofNullable(it.selected) },
-                Identifier.CODEC.listOf().optionalFieldOf("hidden", emptyList()).forGetter { it.hidden.toList() },
-                Identifier.CODEC.listOf().optionalFieldOf("order", emptyList()).forGetter(ToolSettings::order),
+                // Only read. The Advanced Network Tool used to have every block, less the hidden ones.
+                Identifier.CODEC.listOf().optionalFieldOf("hidden", emptyList()).forGetter { emptyList() },
+                Identifier.CODEC.listOf().optionalFieldOf("order", emptyList()).forGetter { emptyList() },
                 Codec.BOOL.optionalFieldOf("advanced_nodes", false).forGetter(ToolSettings::advancedNodes),
                 Codec.INT.optionalFieldOf("batch", DEFAULT_BATCH).forGetter(ToolSettings::batch),
                 Codec.INT.optionalFieldOf("order_at", 0).forGetter(ToolSettings::orderAt),
@@ -85,7 +80,8 @@ data class ToolSettings(
                 Codec.BOOL.optionalFieldOf("pickup", false).forGetter(ToolSettings::pickup),
                 SLOT.listOf().optionalFieldOf("slots", emptyList()).forGetter { s -> s.slots.map { it.toPair() } },
             ).apply(i) { antenna, selected, hidden, order, advanced, batch, orderAt, instant, pickup, slots ->
-                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), order, advanced, batch, orderAt, instant, pickup, slots.toMap())
+                val blocks = if (hidden.isEmpty() && order.isEmpty()) slots.toMap() else NetworkTool.slotsOf(hidden.toSet(), order)
+                ToolSettings(antenna.getOrNull(), selected.getOrNull(), advanced, batch, orderAt, instant, pickup, blocks)
             }
         }
 

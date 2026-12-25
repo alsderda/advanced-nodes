@@ -24,7 +24,7 @@ put the tool in the antenna's slot for a moment. The antenna's range counts, and
 
 ## Building
 
-- **Shift + scroll** goes through the blocks of Nodeworks and Advanced Nodes.
+- **Shift + scroll** goes through the blocks you chose in the settings.
 - **Right-click** places the selected block. Blocks with a screen open it instead, sneak to place against them.
 - **Sneak + right-click a <ItemLink id="pipe" />** turns it into a Node or Advanced Node.
 
@@ -45,16 +45,23 @@ Press `G` while you hold the tool. You can change the key in the controls.
 - **Request more at:** how many of a block may be left before more are requested, so you can keep building. At 0
   that happens when the last one is gone.
 - **Instant placing:** see above.
-- **Pick up to storage:** the blocks with a green border, and the node chosen under **Turn pipes into**, go to your
+- **Pick up to storage:** the blocks in its slots, and the node chosen under **Turn pipes into**, go to your
   network's storage when you pick them up. The tool can be anywhere in your hotbar or in your offhand, whatever you
   hold. Blocks with other data than the tool places, such as a renamed one, go to your inventory, and so does
   everything while the network is out of reach or its storage is full.
 - **Turn pipes into:** a Node or an Advanced Node.
-- **The blocks:** click one to turn it on or off. Shift + scroll stops at those with a green border and skips
-  those with a red one. Drag a block to another place to change the order.
 
 Crafts need a <ItemLink id="crafting_core" /> and a recipe on the network. A message above the hotbar tells you what
 is requested and when it is done. If all Crafting CPUs are busy, the request waits for one.
+
+## Choosing blocks
+
+A new tool has no blocks yet. Its settings have 18 slots for blocks of Nodeworks and Advanced Nodes:
+
+- Click an empty slot to choose from a list of them, or drag one in from JEI.
+- Click a block to remove it, or drag it to another slot.
+
+**Shift + scroll** goes through them in this order.
 
 ## Cards in node screens
 

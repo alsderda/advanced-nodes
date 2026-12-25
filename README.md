@@ -35,9 +35,9 @@ them, including the ones you add later. You also choose how it shares the work b
 
 ### Build straight from your network
 
-The **Advanced Network Tool** places pipes, nodes and every other network part from your storage, and orders
-more before you run out. While you carry it, node screens also show your network's cards, ready to click in. The **Advanced Building Tool** does the same for up to 18 blocks of your
-choice, from any mod.
+The **Advanced Network Tool** places pipes, nodes and other network parts from your storage, and orders more before
+you run out. You choose up to 18 of them. While you carry it, node screens also show your network's cards, ready to
+click in. The **Advanced Building Tool** builds the same way with up to 18 blocks of your choice, from any mod.
 
 ### Link items from other mods
 

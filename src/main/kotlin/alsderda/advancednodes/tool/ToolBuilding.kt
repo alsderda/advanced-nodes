@@ -111,7 +111,7 @@ object ToolBuilding {
     private val PIPE by lazy { ItemStackTemplate(ModBlocks.PIPE.asItem()) }
 
     /** The slots blocks are used from, not what the player wears. */
-    private val CARRIED = (0 until Inventory.INVENTORY_SIZE) + Inventory.SLOT_OFFHAND
+    val CARRIED = (0 until Inventory.INVENTORY_SIZE) + Inventory.SLOT_OFFHAND
 
     /** How many of [block] the player has with them. */
     fun carried(inventory: Inventory, block: ItemStackTemplate): Long =

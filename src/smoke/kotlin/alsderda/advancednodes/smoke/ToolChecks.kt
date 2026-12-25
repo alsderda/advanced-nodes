@@ -27,7 +27,10 @@ import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.NbtOps
+import net.minecraft.nbt.StringTag
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
@@ -71,6 +74,9 @@ internal object ToolChecks {
         player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(AnItems.ADVANCED_NETWORK_TOOL))
 
         linking(player, level, antenna)
+        check("a new network tool starts empty", !click(player, origin.below(), Direction.UP).consumesAction() &&
+            (AnItems.ADVANCED_NETWORK_TOOL as NetworkTool).options(ToolSettings.of(player.mainHandItem)).isEmpty())
+        ToolSettings.set(player.mainHandItem, ToolSettings.of(player.mainHandItem).copy(slots = mapOf(0 to PIPE, 1 to ItemStackTemplate(ModBlocks.NODE.asItem()))))
         building(net, player)
         ordering(net, player)
         cards(net, player)
@@ -236,22 +242,29 @@ internal object ToolChecks {
         val tool = AnItems.ADVANCED_NETWORK_TOOL as NetworkTool
         val before = ToolSettings.of(player.mainHandItem)
         val menu = ToolMenu(78, player.inventory, ToolOpenData(tool, before, ""))
-        val pipeId = BuiltInRegistries.ITEM.getKey(PIPE.item().value())
-        menu.apply(player, ToolSettings(hidden = setOf(pipeId), batch = -5))
+        val meter = ItemStackTemplate(AnBlocks.ADVANCED_STORAGE_METER.asItem())
+        menu.apply(player, ToolSettings(batch = -5, slots = mapOf(3 to PIPE, 1 to meter, 2 to ItemStackTemplate(Items.STONE), 18 to ItemStackTemplate(ModBlocks.NODE.asItem()))))
         val after = ToolSettings.of(player.mainHandItem)
         check("settings keep the link and stay in range", after.antenna == before.antenna && after.batch == 1)
+        check("the network tool takes parts of a network only, in 18 slots", tool.options(after) == listOf(meter, PIPE)) { after.slots }
         player.setItemInHand(InteractionHand.MAIN_HAND, player.mainHandItem.copy())
         menu.apply(player, ToolSettings(batch = 7))
         check("another tool in the hand keeps its settings", ToolSettings.of(player.mainHandItem) == after && !menu.stillValid(player))
-        check("scrolling skips a hidden block", PIPE !in tool.options(after) && tool.selected(after) != PIPE && tool.selected(after) != null)
-        ToolMenu(78, player.inventory, ToolOpenData(tool, after, "")).apply(player, NetworkTool.moved(after.copy(hidden = emptySet()), 0, 2))
-        val reordered = tool.options(ToolSettings.of(player.mainHandItem))
-        check("scrolling follows the player's order", reordered == NetworkTool.PARTS.toMutableList().also { it.add(2, it.removeAt(0)) }) { reordered.take(4) }
-        val back = NetworkTool.moved(ToolSettings.of(player.mainHandItem), 2, 0)
-        check("a block can be moved back", tool.options(back) == NetworkTool.PARTS)
-        check("a part the order doesn't know comes last", tool.options(back.copy(order = back.order.drop(1))).last() == PIPE)
-        check("the list has parts of both mods and no plain Celestine", NetworkTool.PARTS.any { it.item().value() === AnBlocks.STOCK_MANAGER.asItem() } &&
-            NetworkTool.PARTS.none { it.item().value() === ModBlocks.CELESTINE_ORE.asItem() }) { NetworkTool.PARTS.size }
+        check("the list has parts of both mods and no plain Celestine", tool.choices(player.inventory).any { it.item().value() === AnBlocks.STOCK_MANAGER.asItem() } &&
+            tool.choices(player.inventory).none { it.item().value() === ModBlocks.CELESTINE_ORE.asItem() }) { NetworkTool.PARTS.size }
+
+        val ops = player.registryAccess().createSerializationContext(NbtOps.INSTANCE)
+        val (first, second) = NetworkTool.PARTS.drop(1)
+        fun id(block: ItemStackTemplate) = StringTag.valueOf(BuiltInRegistries.ITEM.getKey(block.item().value()).toString())
+        val old = CompoundTag().also { tag ->
+            tag.put("hidden", ListTag().also { it.add(id(PIPE)) })
+            tag.put("order", ListTag().also { it.add(id(second)); it.add(id(first)) })
+        }
+        val read = ToolSettings.CODEC.parse(ops, old).result().orElse(null)
+        check("a tool from before slots keeps its blocks and their order", read?.slots?.size == minOf(18, NetworkTool.PARTS.size - 1) &&
+            tool.options(read).take(2) == listOf(second, first) && PIPE !in read.slots.values) { read }
+        val emptied = ToolSettings.CODEC.encodeStart(ops, read!!.copy(slots = emptyMap())).flatMap { ToolSettings.CODEC.parse(ops, it) }.result().orElse(null)
+        check("and can be emptied", emptied?.slots?.isEmpty() == true) { emptied }
     }
 
     private fun freeTool(net: LiveNetwork, player: ServerPlayer) {
@@ -263,6 +276,11 @@ internal object ToolChecks {
         val floor = net.origin.offset(3, -1, -2)
         check("an empty building tool places nothing", !click(player, floor, Direction.UP).consumesAction())
         val planks = ItemStackTemplate(LiveNetwork.PLANKS)
+        player.inventory.setItem(9, ItemStack(LiveNetwork.PLANKS, 3))
+        player.inventory.setItem(10, ItemStack(LiveNetwork.PLANKS, 5))
+        player.inventory.setItem(11, ItemStack(Items.STICK))
+        check("its list has the blocks the player carries, each once", tool.choices(player.inventory) == listOf(planks)) { tool.choices(player.inventory) }
+        for (slot in 9..11) player.inventory.setItem(slot, ItemStack.EMPTY)
         val named = ItemStackTemplate.fromNonEmptyStack(ItemStack(Items.BARREL).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("loot")) })
         val menu = ToolMenu(79, player.inventory, ToolOpenData(tool, ToolSettings.of(stack), ""))
         menu.apply(player, ToolSettings(batch = 4, slots = mapOf(5 to planks, 2 to named, 7 to ItemStackTemplate(Items.STICK), 8 to ItemStackTemplate(Items.LILY_PAD), 40 to planks)))
@@ -419,13 +437,13 @@ internal object ToolChecks {
 
         val network = ItemStack(AnItems.ADVANCED_NETWORK_TOOL)
         val (node, advanced) = listOf(false, true).map(NetworkTool::nodeOf)
-        ToolSettings.set(network, ToolSettings(antenna = antenna, pickup = true, hidden = setOf(NetworkTool.idOf(node), NetworkTool.idOf(advanced))))
+        ToolSettings.set(network, ToolSettings(antenna = antenna, pickup = true, slots = mapOf(0 to PIPE)))
         inventory.setItem(8, network)
         pick(PIPE.withCount(3).create())
         pick(node.create())
         pick(advanced.create())
-        check("the network tool stores the blocks that are on", stored(PIPE.item().value()) == 3)
-        check("and the node it turns pipes into, not another that is off", stored(node.item().value()) == 1 &&
+        check("the network tool stores the blocks in its slots", stored(PIPE.item().value()) == 3)
+        check("and the node it turns pipes into, not another without a slot", stored(node.item().value()) == 1 &&
             stored(advanced.item().value()) == 0 && inventory.countItem(advanced.item().value()) == 1)
 
         for (slot in 0 until net.storage.containerSize) net.storage.setItem(slot, ItemStack(Items.STONE, 64))
