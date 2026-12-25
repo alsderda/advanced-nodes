@@ -183,9 +183,10 @@ object ToolBuilding {
 
     private val sounds = ArrayList<Pair<ServerPlayer, ClientboundSoundPacket>>()
 
-    /** At the end of the tick, when clients were sent its blocks. Mods that work out how a sound echoes look at the
-     *  blocks around it from another thread. A block entity that arrives meanwhile can then be added by both threads
-     *  at once, which breaks the chunk's list of them and crashes the client. */
+    /** At the end of the tick, after its blocks were sent. Mods that work out how a sound echoes look at the blocks
+     *  around it from another thread. A block entity that arrives meanwhile can be added by both threads at once,
+     *  which breaks the chunk's list of them and crashes the client. This can't rule that out for blocks of the
+     *  next tick, but those rarely arrive while a new sound is looked at. */
     fun sendSounds() {
         for ((player, sound) in sounds) player.connection.send(sound)
         sounds.clear()
