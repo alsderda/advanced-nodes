@@ -177,6 +177,8 @@ The number after each line is the patch that makes the change.
 - Counting an item reads what is in a slot without copying the stack. ([0028](../nodeworks-patches/patches/0028-Read-what-is-in-a-slot-without-copying-the-stack.patch))
 - Counting an item in an AE2 network looks it up directly. ([0027](../nodeworks-patches/patches/0027-Look-an-item-up-in-AE2-storage-without-hashing-its-components.patch))
 - A Sophisticated Storage controller is read one storage at a time. ([0031](../nodeworks-patches/patches/0031-Read-a-storage-controller-one-storage-at-a-time.patch))
+- Saving the world reuses the saved form of recipe sets and cards until they change. ([0109](../nodeworks-patches/patches/0109-Encode-a-card-s-data-for-saving-only-when-it-changed.patch))
+- A new count on a Storage Meter or Monitor doesn't make the game save the chunk again. ([0110](../nodeworks-patches/patches/0110-Don-t-save-a-chunk-again-for-the-count-a-block-shows.patch))
 - A Processing Handler's recipe list looks up the network once. ([0024](../nodeworks-patches/patches/0024-Look-up-the-network-once-for-a-handler-s-recipe-list.patch))
 
 ## Servers

@@ -50,6 +50,20 @@ internal object MeterChecks {
         net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 4))
         check("it still crafts items", net.runUntil(6000) { net.storage.count(PLANKS) >= 8 && !entity().hasActiveJob && signal() == 0 }, ::state)
 
+        // The count a meter was saved with can be from long ago.
+        entity().autocraftEnabled = false
+        entity().threshold = 40
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(PLANKS, 20))
+        check("it waits with crafting off", net.runUntil(100) { entity().displayCount == 20L && signal() == 15 }, ::state)
+        entity().autocraftEnabled = true
+        net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 32))
+        net.recount()
+        net.reload(pos)
+        check("a loaded meter counts before it crafts", net.runUntil(6000) { net.storage.count(PLANKS) > 0 && !entity().hasActiveJob } && net.storage.count(PLANKS) == 40) {
+            "${net.storage.count(PLANKS)} planks, ${state()}"
+        }
+
         // From here on a tank is the storage.
         net.storage.clearContent()
         val tank = TestTanks.place(level, net.storagePos)
@@ -65,8 +79,20 @@ internal object MeterChecks {
             net.run(80)
             check("a fluid is counted in mB and gives a signal while it is low", entity().displayCount == 2500L && signal() == 15, ::state)
             check("a fluid without a recipe isn't crafted, and the meter says so", !entity().hasActiveJob && entity().errorLines.isNotEmpty(), ::state)
+            val chunk = level.getChunkAt(pos)
+            chunk.tryMarkSaved()
+            tank.put(0, Fluids.WATER, 2600)
+            check("a new count doesn't have its chunk saved", net.runUntil(80) { entity().displayCount == 2600L } && !chunk.isUnsaved, ::state)
             tank.put(0, Fluids.WATER, 3000)
             check("the signal stops once there is enough", net.runUntil(80) { signal() == 0 } && entity().displayCount == 3000L, ::state)
+            // Crafting off, a craft that fails would have the chunk saved as well.
+            meter().settings = meter().settings.copy(autocraft = false)
+            chunk.tryMarkSaved()
+            tank.put(0, Fluids.WATER, 100)
+            check("a signal that starts is saved", net.runUntil(80) { signal() == 15 } && chunk.isUnsaved, ::state)
+            tank.put(0, Fluids.WATER, 3000)
+            net.runUntil(80) { signal() == 0 }
+            meter().settings = meter().settings.copy(autocraft = true)
 
             meter().settings = meter().settings.copy(channel = ChannelFilter.Color(DyeColor.RED).toNbtInt())
             check("another channel's fluid doesn't count", net.runUntil(80) { signal() == 15 } && entity().displayCount == 0L, ::state)
