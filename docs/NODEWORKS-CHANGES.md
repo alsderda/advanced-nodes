@@ -131,6 +131,9 @@ The number after each line is the patch that makes the change.
 
 ## Scripts
 
+- Text in a script stays as you wrote it, such as `"minecraft:string"` or `"Status: OK"`. ([0104](../nodeworks-patches/patches/0104-Leave-strings-alone-when-taking-type-annotations-out-of-a-script.patch))
+- Loops can go over Lua's own iterators, such as `for word in text:gmatch("%a+") do`. ([0105](../nodeworks-patches/patches/0105-Let-scripts-loop-over-Lua-s-own-iterators.patch))
+- `network:find` finds one variant of an item, such as one potion, also behind other variants. ([0106](../nodeworks-patches/patches/0106-Find-the-variant-a-script-asks-for-behind-others-of-the-same-item.patch))
 - The time limit applies to every function in a script. ([0071](../nodeworks-patches/patches/0071-Stop-every-script-function-that-takes-too-long.patch))
 - Messages about functions that took too long are shortened. ([0058](../nodeworks-patches/patches/0058-Keep-a-terminal-usable-after-a-long-handler-timed-out.patch))
 - What a script doesn't take of a Breaker's drops goes into your network. ([0070](../nodeworks-patches/patches/0070-Keep-a-Breaker-s-drops-when-a-script-handles-them.patch))

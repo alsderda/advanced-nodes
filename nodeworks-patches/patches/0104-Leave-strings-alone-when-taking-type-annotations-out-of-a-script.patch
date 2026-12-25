@@ -1,0 +1,145 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 08:12:39 +0100
+Subject: [PATCH] Leave strings alone when taking type annotations out of a
+ script
+
+"minecraft:string" was read as a name with the type string and reached the network as "minecraft", so a
+script couldn't find, move or craft string. Text such as "Status: OK" lost its end too, and calls of a
+script's own methods with a capital letter their name.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index 3bcce1ae0975152f81ccd46acc414a66d7cc95e2..8a8ffc1d8f1887662fc240059eeff0297f447a19 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -875,30 +875,69 @@ class ScriptEngine(
+          * Strips Luau-style type annotations from script text before Lua compilation.
+          * Handles: function params `(x: Type)`, return types `): Type`, local vars `local x: Type =`
+          */
+-        private val typePattern = """(?:[A-Z]\w*|string|number|boolean|any)\??"""
++        private const val TYPE = """(?:[A-Z]\w*|string|number|boolean|any)\b\??"""
++        private const val CONTAINER = """\{[^}]*}"""
+ 
+-        fun stripTypeAnnotations(source: String): String {
+-            var result = source
++        /** A capitalised or type-like name that is called is a method, such as `tool:Run()`. */
++        private const val NOT_CALLED = """(?![ \t]*[("'{])"""
+ 
+-            // Container return-type annotations come BEFORE the scalar strip so the
+-            // brace-delimited form `: { CardHandle }` / `: { [string]: V }` gets caught
+-            // as a whole rather than leaving an unmatched brace behind.
+-            result = result.replace(Regex("""\)\s*:\s*\{[^}]*}""")) { ")" }
++        /** Each match loses everything after its first group. Container return types come before the
++         *  scalars, so the brace-delimited form is caught as a whole. */
++        private val annotations = listOf(
++            """(\))\s*:\s*$CONTAINER""",
++            """\b(\w+)\s*:\s*$TYPE$NOT_CALLED""",
++            """(\))\s*:\s*$TYPE$NOT_CALLED""",
++            """\b(\w+)\s*:\s*$CONTAINER""",
++        ).map(::Regex)
+ 
+-            // Function parameter types: (param:Type) or (param: Type) or (param :Type)
+-            // Matches uppercase types (CardHandle, ItemsHandle) and builtin types (string, number, boolean, any)
+-            result = result.replace(Regex("""\b(\w+)\s*:\s*($typePattern)""")) { match ->
+-                match.groupValues[1]
++        fun stripTypeAnnotations(source: String): String {
++            val result = StringBuilder(source)
++            val code = StringBuilder(blankText(source))
++            for (annotation in annotations) {
++                for (match in annotation.findAll(code.toString()).toList().asReversed()) {
++                    val from = match.groups[1]!!.range.last + 1
++                    result.delete(from, match.range.last + 1)
++                    code.delete(from, match.range.last + 1)
++                }
+             }
++            return result.toString()
++        }
+ 
+-            // Return type annotations: ): TypeName or ): TypeName?
+-            result = result.replace(Regex("""\)\s*:\s*($typePattern)""")) { ")" }
+-
+-            // Container param types: (param: { CardHandle }), keep the param name,
+-            // drop the annotation. Matches the same brace-delimited form as returns.
+-            result = result.replace(Regex("""\b(\w+)\s*:\s*\{[^}]*}""")) { it.groupValues[1] }
++        private val longBracket = Regex("""\[=*\[""")
+ 
+-            return result
++        /** [source] with spaces for its comments and what is in its strings, so that a pattern
++         *  finds only code. Everything else stays at the same index. */
++        internal fun blankText(source: String): String {
++            val out = StringBuilder(source)
++            fun blank(from: Int, to: Int) {
++                for (i in from until to) if (out[i] != '\n') out.setCharAt(i, ' ')
++            }
++            fun find(text: String, from: Int) = source.indexOf(text, from).let { if (it < 0) source.length else it }
++            var at = 0
++            while (at < source.length) {
++                val comment = source.startsWith("--", at)
++                val open = longBracket.matchAt(source, if (comment) at + 2 else at)?.value
++                val quote = source[at]
++                at = when {
++                    open != null -> {
++                        val start = (if (comment) at + 2 else at) + open.length
++                        val end = find(open.replace('[', ']'), start)
++                        blank(start, end)
++                        if (comment) blank(at, start)
++                        minOf(end + open.length, source.length).also { if (comment) blank(end, it) }
++                    }
++                    comment -> find("\n", at).also { blank(at, it) }
++                    quote == '"' || quote == '\'' -> {
++                        var end = at + 1
++                        while (end < source.length && source[end] != quote && source[end] != '\n') end += if (source[end] == '\\') 2 else 1
++                        end = minOf(end, source.length)
++                        blank(at + 1, end)
++                        end + 1
++                    }
++                    else -> at + 1
++                }
++            }
++            return out.toString()
+         }
+ 
+         /**
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/TypeAnnotationTest.kt b/common/src/test/kotlin/damien/nodeworks/script/TypeAnnotationTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b3a3f16acd0a10499e09a72df7f9bfb0d9811bd
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/TypeAnnotationTest.kt
+@@ -0,0 +1,37 @@
++package damien.nodeworks.script
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++
++/** What is left of a script once its type annotations are taken out. */
++class TypeAnnotationTest {
++    private fun left(source: String) = ScriptEngine.stripTypeAnnotations(source)
++
++    private fun untouched(source: String) = assertEquals(source, left(source))
++
++    @Test
++    fun annotationsAreTakenOut() {
++        assertEquals("local a = 1", left("local a: number = 1"))
++        assertEquals("function f(job, items)", left("function f(job: Job, items: InputItems?): boolean"))
++        assertEquals("local f = function(cards) end", left("local f = function(cards: { CardHandle }): { [string]: number } end"))
++        assertEquals("local s = 'a: number'", left("local s: string = 'a: number'"))
++    }
++
++    @Test
++    fun stringsStayAsTheyAre() {
++        untouched("network:find('minecraft:string')")
++        untouched("print(\"Status: OK\", 'it\\'s: Fine', [[Iron: Low]], [==[ ]] a: Type ]==])")
++        untouched("network:craft('some_mod:anything', 2)")
++    }
++
++    @Test
++    fun commentsAndMethodsStayAsTheyAre() {
++        untouched("-- don't: String\nlocal a = 1 --[[ b: Type\n c: Type ]] + 2")
++        untouched("tool:Run() tool:numberOf(2) make(1):Start()")
++    }
++
++    @Test
++    fun unfinishedTextIsNoProblem() {
++        for (text in listOf("print('a: B", "print('a\\", "[[a: B", "--[[ a: B", "--", "[")) untouched(text)
++    }
++}
