@@ -23,7 +23,12 @@ object AnClient {
         modBus.addListener(::onScreens)
         modBus.addListener(::onRenderers)
         modBus.addListener(AnClientNetwork::register)
-        NeoForge.EVENT_BUS.addListener<ClientPlayerNetworkEvent.LoggingOut> { AdvancedTerminalClient.leftWorld() }
+        ToolClient.register(modBus)
+        NeoForge.EVENT_BUS.addListener<ClientPlayerNetworkEvent.LoggingOut> {
+            AdvancedTerminalClient.leftWorld()
+            ToolClient.leftWorld()
+            CardPanelClient.leftWorld()
+        }
     }
 
     private fun onScreens(event: RegisterMenuScreensEvent) {
@@ -31,6 +36,7 @@ object AnClient {
         event.register(AnMenus.ADVANCED_BROADCAST_ANTENNA) { menu, inventory, title -> AdvancedAntennaScreen(menu, inventory, title) }
         event.register(AnMenus.CRAFTING_CARD) { menu, inventory, title -> CraftingCardScreen(menu, inventory, title) }
         event.register(AnMenus.ADVANCED_STORAGE_METER) { menu, inventory, title -> AdvancedMeterScreen(menu, inventory, title) }
+        event.register(AnMenus.TOOL) { menu, inventory, title -> ToolScreen(menu, inventory, title) }
         event.register(AnMenus.ADVANCED_TRANSFER_CARD) { menu, inventory, title -> AdvancedTransferCardScreen(menu, inventory, title) }
     }
 

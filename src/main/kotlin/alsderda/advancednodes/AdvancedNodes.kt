@@ -17,6 +17,9 @@ import alsderda.advancednodes.registry.AnCreativeTab
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.terminal.AdvancedTerminal
+import alsderda.advancednodes.tool.CardPanel
+import alsderda.advancednodes.tool.ToolOrders
+import alsderda.advancednodes.tool.ToolStatus
 import alsderda.advancednodes.upgrade.UpgradeTarget
 import net.minecraft.core.registries.Registries
 import net.minecraft.server.level.ServerPlayer
@@ -88,6 +91,8 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         AdvancedHandlerTracker.reset()
         CardClaims.reset()
         NodeCardEdit.reset()
+        ToolOrders.reset()
+        ToolStatus.reset()
     }
 
     private fun onContainerOpen(event: PlayerContainerEvent.Open) {
@@ -100,6 +105,9 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         tick++
         AdvancedHandlerTracker.tick(tick)
         NodeWarnings.tick(event.server, tick)
+        ToolOrders.tick(event.server)
+        ToolStatus.tick(event.server, tick)
+        CardPanel.tick(event.server, tick)
     }
 
     /** The Upgrade works on a block whose own right-click opens a screen, so it acts

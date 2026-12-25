@@ -547,7 +547,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     override fun mouseReleased(event: MouseButtonEvent): Boolean = suggestions.release() || super.mouseReleased(event)
 
     private fun scrollAmount(line: Shown, mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean =
-        if (FluidRules.isFluid(line.row.text)) line.amount.scrollFluid(mouseX, mouseY, scrollY) else line.amount.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+        if (FluidRules.isFluid(line.row.text)) line.amount.scrollFluid(mouseX, mouseY, scrollX, scrollY) else line.amount.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean =
         suggestions.scroll(mouseX.toInt(), mouseY.toInt(), scrollY) ||

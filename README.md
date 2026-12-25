@@ -33,6 +33,11 @@ runs low, and can order more.
 Give your recipes a label such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of
 them, including the ones you add later. You also choose how it shares the work between your machines.
 
+### Build straight from your network
+
+The **Advanced Network Tool** places pipes, nodes and every other network part from your storage, and orders
+more before you run out. While you carry it, node screens also show your network's cards, ready to click in.
+
 ### Link items from other mods
 
 The **Advanced Broadcast Antenna** can act as an Applied Energistics 2 Wireless Access Point. Items from

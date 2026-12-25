@@ -13,6 +13,9 @@ import alsderda.advancednodes.policy.smallestCpuFirst
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.stock.StockViewer
 import alsderda.advancednodes.terminal.AdvancedTerminal
+import alsderda.advancednodes.tool.CardPanel
+import alsderda.advancednodes.tool.ToolBuilding
+import alsderda.advancednodes.tool.ToolMenu
 import damien.nodeworks.block.entity.NetworkControllerBlockEntity
 import damien.nodeworks.screen.NetworkControllerMenu
 import net.minecraft.core.BlockPos
@@ -28,7 +31,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "10"
+    private const val VERSION = "11"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -36,6 +39,7 @@ object AnNetwork {
         handler(registrar)
         terminal(registrar)
         screens(registrar)
+        tools(registrar)
     }
 
     private fun toClient(registrar: PayloadRegistrar) {
@@ -46,6 +50,8 @@ object AnNetwork {
         registrar.playToClient(TerminalTagsPayload.TYPE, TerminalTagsPayload.CODEC)
         registrar.playToClient(StockViewPayload.TYPE, StockViewPayload.CODEC)
         registrar.playToClient(NodeWarningsPayload.TYPE, NodeWarningsPayload.CODEC)
+        registrar.playToClient(ToolStatusPayload.TYPE, ToolStatusPayload.CODEC)
+        registrar.playToClient(CardPanelPayload.TYPE, CardPanelPayload.CODEC)
     }
 
     /** The Advanced Multi-Processing Handler's settings. */
@@ -97,6 +103,16 @@ object AnNetwork {
             (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings, payload.channel)
         }
         registrar.toServer(SetCpuOrderPayload.TYPE, SetCpuOrderPayload.CODEC) { payload, player -> setCpuOrder(player, payload) }
+    }
+
+    private fun tools(registrar: PayloadRegistrar) {
+        registrar.toServer(OpenToolPayload.TYPE, OpenToolPayload.CODEC) { _, player -> ToolMenu.open(player) }
+        registrar.toServer(SelectBlockPayload.TYPE, SelectBlockPayload.CODEC) { payload, player -> ToolBuilding.select(player, payload.block) }
+        registrar.toServer(SetToolPayload.TYPE, SetToolPayload.CODEC) { payload, player ->
+            (player.containerMenu as? ToolMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings)
+        }
+        registrar.toServer(TakeCardPayload.TYPE, TakeCardPayload.CODEC) { payload, player -> CardPanel.take(player, payload.containerId, payload.card) }
+        registrar.toServer(StoreCardPayload.TYPE, StoreCardPayload.CODEC) { payload, player -> CardPanel.store(player, payload.containerId, payload.one) }
     }
 
     /** Only for a [player] who has the Controller's screen open. */
