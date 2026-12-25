@@ -12,7 +12,7 @@ import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.common.CommonHooks
 import java.util.WeakHashMap
 
-/** Places what a held button builds with instant placing on, on the server. The client picks the blocks, see [HoldPath]. */
+/** Places what a held button builds with instant placing on, on the server. The client picks the blocks, see [HoldColumn]. */
 object InstantBuilding {
     /** A click that placed a block. [point] is where it hit, seen from [first]. */
     private class Hold(val level: ServerLevel, val first: BlockPos, val face: Direction, val point: Vec3) {

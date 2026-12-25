@@ -31,8 +31,8 @@ Press `G` while you hold the tool. You can change the key in the controls.
 **Shift + scroll** goes through these blocks, and **right-click** places the selected one. **Batch size** is how
 many are requested at once, and **Request more at** how many of a block may be left before that happens.
 
-With **Instant placing** on, hold right-click and move to build as fast as you go, without gaps. See the
-<ItemLink id="advanced_nodes:advanced_network_tool" /> for how it picks the place.
+With **Instant placing** on, hold right-click to build a straight column from the face you click. See the
+<ItemLink id="advanced_nodes:advanced_network_tool" /> for where it stops.
 
 ## Recipe
 

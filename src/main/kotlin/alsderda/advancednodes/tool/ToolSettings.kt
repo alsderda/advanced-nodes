@@ -33,7 +33,7 @@ data class ToolSettings(
     val batch: Int = DEFAULT_BATCH,
     /** Order more of any block once no more than this many are left. */
     val orderAt: Int = 0,
-    /** Holding the button places blocks as fast as the player moves, see [HoldPath]. */
+    /** A click goes on as a column while the button is held, see [HoldColumn]. */
     val instant: Boolean = false,
     /** The blocks of the Advanced Building Tool by slot. */
     val slots: Map<Int, ItemStackTemplate> = emptyMap(),
