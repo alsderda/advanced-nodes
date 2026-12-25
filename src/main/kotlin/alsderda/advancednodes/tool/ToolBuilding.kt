@@ -146,11 +146,23 @@ object ToolBuilding {
     /** The one who places a block hears it from their own client, which doesn't know what the tool places. */
     private fun playSound(player: ServerPlayer, level: ServerLevel, pos: BlockPos) {
         val sound = level.getBlockState(pos).getSoundType(level, pos, player)
-        player.connection.send(ClientboundSoundPacket(
+        sounds += player to ClientboundSoundPacket(
             BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound.placeSound), SoundSource.BLOCKS, pos.x + 0.5, pos.y + 0.5, pos.z + 0.5,
             (sound.volume + 1f) / 2f, sound.pitch * 0.8f, level.random.nextLong(),
-        ))
+        )
     }
+
+    private val sounds = ArrayList<Pair<ServerPlayer, ClientboundSoundPacket>>()
+
+    /** At the end of the tick, when clients were sent its blocks. Mods that work out how a sound echoes look at the
+     *  blocks around it from another thread. A block entity that arrives meanwhile can then be added by both threads
+     *  at once, which breaks the chunk's list of them and crashes the client. */
+    fun sendSounds() {
+        for ((player, sound) in sounds) player.connection.send(sound)
+        sounds.clear()
+    }
+
+    fun reset() = sounds.clear()
 
     /** Links [tool] when [clicked] is part of an Advanced Broadcast Antenna. */
     private fun link(player: ServerPlayer, level: ServerLevel, tool: ItemStack, clicked: BlockPos): Boolean {
