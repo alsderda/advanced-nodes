@@ -27,7 +27,8 @@ object CraftingGhosts {
         state = payload
     }
 
-    fun leftWorld() {
+    /** Another terminal, or none. The ids of menus are used again after a while. */
+    fun reset() {
         state = null
     }
 

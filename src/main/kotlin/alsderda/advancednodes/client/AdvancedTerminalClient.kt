@@ -119,12 +119,13 @@ object AdvancedTerminalClient {
      *  another world would end the connection. */
     fun leftWorld() {
         confirmed.clear()
-        CraftingGhosts.leftWorld()
+        CraftingGhosts.reset()
         for (slots in listOf(inputs, outputs)) for (i in slots.indices) if (!slots[i].stack.componentsPatch.isEmpty) slots[i] = GhostSlots.EMPTY
         for (i in optional.indices) if (outputs[i].isEmpty) optional[i] = false
     }
 
     fun applyState(payload: AdvancedTerminalStatePayload) {
+        CraftingGhosts.reset()
         confirmed[payload.containerId] = payload.advanced
         if (confirmed.size > 16) confirmed.keys.filter { it != payload.containerId }.take(confirmed.size - 16).forEach(confirmed::remove)
         val screen = Minecraft.getInstance().screen as? InventoryTerminalScreen ?: return

@@ -312,6 +312,27 @@ internal object TerminalChecks {
         take(ContainerInput.QUICK_MOVE)
         until(20) { false }
         check("and until storage is empty with it", countOf(player, Items.CRAFTING_TABLE) == 2 && planks() + (0 until 9).sumOf { grid.getItem(it).count } == 1) { "${countOf(player, Items.CRAFTING_TABLE)} ${planks()} ${GridGhosts.laidOut(menu)}" }
+        check("the recipe stays when auto-pull ran dry", GridGhosts.laidOut(menu).count { !it.isEmpty } == 4 && result().isEmpty) { GridGhosts.laidOut(menu) }
+        menu.handleCraftGridAction(player, 1)
+        net.storage.clearContent()
+        net.recount()
+        fill("minecraft:crafting_table", table)
+        net.storage.setItem(0, ItemStack(Items.BIRCH_PLANKS, 8))
+        net.recount()
+        take()
+        check("auto-pull refills the grid", menu.carried.count == 1 && ghosts().isEmpty() && result().`is`(Items.CRAFTING_TABLE)) { "${ghosts()} ${result()}" }
+        take()
+        check("the ghosts are back after its last craft", menu.carried.count == 2 && ghosts().size == 4) { "${menu.carried} ${ghosts()}" }
+        net.storage.setItem(0, ItemStack(Items.BIRCH_PLANKS, 64))
+        net.storage.setItem(1, ItemStack(Items.BIRCH_PLANKS, 64))
+        net.recount()
+        menu.carried = ItemStack.EMPTY
+        player.inventory.clearContent()
+        player.inventory.add(ItemStack(ModItems.INSTRUCTION_SET, 2))
+        menu.clicked(InventoryTerminalMenu.CRAFT_OUTPUT_SLOT, InventoryTerminalMenu.CRAFT_ALL_BUTTON, ContainerInput.QUICK_MOVE, player)
+        check("a whole storage is crafted, and leaves the recipe", until(400) { ghosts().size == 4 } && countOf(player, Items.CRAFTING_TABLE) == 32 && net.storage.countItem(Items.BIRCH_PLANKS) == 0) {
+            "${countOf(player, Items.CRAFTING_TABLE)} ${ghosts()}"
+        }
         menu.autoPull = false
         menu.handleCraftGridAction(player, 1)
 
@@ -327,13 +348,43 @@ internal object TerminalChecks {
         menu.handleCraftGridAction(player, 1)
         check("clearing the grid clears the ghosts", GridGhosts.laidOut(menu).all { it.isEmpty })
 
+        // Two ghosts left of a table's four, which take any planks, but the plate they make needs two alike.
+        net.storage.clearContent()
+        net.recount()
+        fill("minecraft:crafting_table", table.map { if (it.isEmpty) it else ItemStack(Items.OAK_PLANKS) })
+        for (slot in listOf(3, 4)) menu.clicked(InventoryTerminalMenu.CRAFT_INPUT_START + slot, 0, ContainerInput.PICKUP, player)
+        net.storage.setItem(0, ItemStack(Items.OAK_PLANKS))
+        net.storage.setItem(1, ItemStack(Items.BIRCH_PLANKS))
+        net.recount()
+        take()
+        check("planks that don't go together stay in storage", menu.carried.isEmpty && ghosts() == listOf(0, 1) && planks() == 1) { ghosts() }
+        net.storage.setItem(0, ItemStack(Items.BIRCH_PLANKS))
+        net.recount()
+        check("the grid shows the planks it will take", GridGhosts.laidOut(menu)[0].`is`(Items.BIRCH_PLANKS)) { GridGhosts.laidOut(menu) }
+        take()
+        check("and makes what it shows", menu.carried.`is`(Items.BIRCH_PRESSURE_PLATE)) { menu.carried }
+        menu.carried = ItemStack.EMPTY
+
+        fill("minecraft:dispenser", List(9) { ItemStack(if (it == 4) Items.BOW else if (it == 7) Items.REDSTONE else Items.COBBLESTONE) })
+        val named = ItemStack(Items.BOW).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("mine")) }
+        listOf(ItemStack(Items.COBBLESTONE, 7), ItemStack(Items.REDSTONE), named).forEachIndexed(net.storage::setItem)
+        net.recount()
+        take()
+        check("a changed bow isn't used", menu.carried.isEmpty && net.storage.countItem(Items.BOW) == 1) { menu.carried }
+        net.storage.setItem(3, ItemStack(Items.BOW).also { it.damageValue = 5 })
+        net.recount()
+        take()
+        check("a worn one is", menu.carried.`is`(Items.DISPENSER) && ItemStack.matches(net.storage.getItem(2), named)) { menu.carried }
+        menu.carried = ItemStack.EMPTY
+        menu.handleCraftGridAction(player, 1)
+
         // The arrows' recipe takes any lingering potion, but each makes other arrows.
         net.storage.clearContent()
+        net.storage.setItem(0, PotionContents.createItemStack(Items.LINGERING_POTION, Potions.SWIFTNESS))
         net.recount()
         val strength = PotionContents.createItemStack(Items.LINGERING_POTION, Potions.STRENGTH)
         fill("minecraft:tipped_arrow", List(9) { if (it == 4) strength else ItemStack(Items.ARROW) })
         check("a ghost keeps its data", ghosts().size == 9 && ItemStack.isSameItemSameComponents(GridGhosts.laidOut(menu)[4], strength)) { GridGhosts.laidOut(menu) }
-        net.storage.setItem(0, PotionContents.createItemStack(Items.LINGERING_POTION, Potions.SWIFTNESS))
         net.storage.setItem(1, ItemStack(Items.ARROW, 8))
         net.recount()
         take()

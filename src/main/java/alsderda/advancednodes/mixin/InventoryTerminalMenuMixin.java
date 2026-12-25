@@ -20,6 +20,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 import java.util.UUID;
@@ -44,9 +45,9 @@ public abstract class InventoryTerminalMenuMixin {
     @WrapMethod(method = "handleCraftGridFill")
     private void advancedNodes$fill(Player player, @Nullable Identifier recipe, List<String> shown, Operation<Void> original) {
         InventoryTerminalMenu menu = (InventoryTerminalMenu) (Object) this;
-        GridGhosts.beforeFill(menu, recipe, shown);
+        List<String> filled = GridGhosts.beforeFill(menu, recipe, shown);
         try {
-            original.call(player, recipe, shown);
+            original.call(player, recipe, filled);
         } finally {
             GridGhosts.afterFill(menu);
         }
@@ -71,6 +72,11 @@ public abstract class InventoryTerminalMenuMixin {
     @Inject(method = "clicked", at = @At("TAIL"))
     private void advancedNodes$afterClick(int slot, int button, ContainerInput type, Player player, CallbackInfo ci) {
         GridGhosts.afterClick((InventoryTerminalMenu) (Object) this);
+    }
+
+    @Inject(method = "craftBatch", at = @At("RETURN"))
+    private void advancedNodes$batchDone(CallbackInfoReturnable<Boolean> cir) {
+        if (!cir.getReturnValueZ()) GridGhosts.batchDone((InventoryTerminalMenu) (Object) this);
     }
 
     @Inject(method = "handleCraftGridAction", at = @At("HEAD"))
