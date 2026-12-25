@@ -28,35 +28,20 @@ data class ToolSettings(
     val advancedNodes: Boolean = false,
     /** How many to order at once. */
     val batch: Int = DEFAULT_BATCH,
-    /** Order more of a block once no more than this many are left, for those where that isn't 0. */
-    val orderAt: Map<ItemStackTemplate, Int> = emptyMap(),
+    /** Order more of any block once no more than this many are left. */
+    val orderAt: Int = 0,
 ) {
-    fun orderAt(block: ItemStackTemplate): Int = orderAt[block] ?: 0
-
-    fun withOrderAt(block: ItemStackTemplate, left: Int): ToolSettings {
-        val at = left.coerceIn(0, MAX_AMOUNT)
-        return copy(orderAt = if (at == 0) orderAt - block else orderAt + (block to at))
-    }
-
     /** What a client sent, brought into range. The link and the selected block aren't its to change this way. */
     fun sane(now: ToolSettings): ToolSettings = copy(
         antenna = now.antenna, selected = now.selected,
         hidden = hidden.filterTo(LinkedHashSet()) { BuiltInRegistries.BLOCK.containsKey(it) },
         batch = batch.coerceIn(1, MAX_AMOUNT),
-        orderAt = orderAt.entries.take(MAX_ENTRIES).associate { it.key to it.value.coerceIn(1, MAX_AMOUNT) },
+        orderAt = orderAt.coerceIn(0, MAX_AMOUNT),
     )
 
     companion object {
         const val DEFAULT_BATCH = 16
         const val MAX_AMOUNT = 9999
-        private const val MAX_ENTRIES = 256
-
-        private val LEVEL: Codec<Pair<ItemStackTemplate, Int>> = RecordCodecBuilder.create { i ->
-            i.group(
-                ItemStackTemplate.CODEC.fieldOf("block").forGetter { it.first },
-                Codec.INT.fieldOf("left").forGetter { it.second },
-            ).apply(i) { block, left -> block to left }
-        }
 
         val CODEC: Codec<ToolSettings> = RecordCodecBuilder.create { i ->
             i.group(
@@ -65,9 +50,9 @@ data class ToolSettings(
                 Identifier.CODEC.listOf().optionalFieldOf("hidden", emptyList()).forGetter { it.hidden.toList() },
                 Codec.BOOL.optionalFieldOf("advanced_nodes", false).forGetter(ToolSettings::advancedNodes),
                 Codec.INT.optionalFieldOf("batch", DEFAULT_BATCH).forGetter(ToolSettings::batch),
-                LEVEL.listOf().optionalFieldOf("order_at", emptyList()).forGetter { s -> s.orderAt.map { it.toPair() } },
+                Codec.INT.optionalFieldOf("order_at", 0).forGetter(ToolSettings::orderAt),
             ).apply(i) { antenna, selected, hidden, advanced, batch, orderAt ->
-                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), advanced, batch, orderAt.toMap())
+                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), advanced, batch, orderAt)
             }
         }
 

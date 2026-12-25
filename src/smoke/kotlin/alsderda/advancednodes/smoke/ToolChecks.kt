@@ -135,7 +135,7 @@ internal object ToolChecks {
         listOf(ItemStack(PIPE.item(), 4), ItemStack(d, 64), ItemStack(g, 32), ItemStack(c, 16)).forEachIndexed { i, s -> net.storage.setItem(i, s) }
         NodeConnectionHelper.propagateNetworkId(level, net.origin)
         net.recount()
-        ToolSettings.set(player.mainHandItem, ToolSettings.of(player.mainHandItem).copy(batch = 8).withOrderAt(PIPE, 2))
+        ToolSettings.set(player.mainHandItem, ToolSettings.of(player.mainHandItem).copy(batch = 8, orderAt = 2))
         val pipes = { net.storage.count(PIPE.item().value()) }
         val row = net.origin.offset(1, -1, -2)
         for (x in 0..5) SmokeScenarios.place(level, row.east(x), Blocks.STONE.defaultBlockState())
@@ -147,7 +147,7 @@ internal object ToolChecks {
         val network = ToolNetwork.find(player, player.mainHandItem).first!!; var ticks = 0
         check("the order ends once it arrived", net.runUntil(6000) { ticks++; !ToolOrders.isCrafting(network, PIPE) }) { ticks }
 
-        ToolSettings.set(player.mainHandItem, ToolSettings.of(player.mainHandItem).withOrderAt(PIPE, 0))
+        ToolSettings.set(player.mainHandItem, ToolSettings.of(player.mainHandItem).copy(orderAt = 0))
         for (slot in 0 until net.storage.containerSize) if (net.storage.getItem(slot).item === PIPE.item().value()) net.storage.setItem(slot, ItemStack.EMPTY)
         net.recount()
         val none = click(player, row.east(2), Direction.UP)

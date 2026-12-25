@@ -35,11 +35,11 @@ The tool uses what you carry first, then what is in storage.
 Press `G` while you hold the tool. You can change the key in the controls.
 
 - **Batch size:** how many of a block are requested at once.
+- **Request more at:** how many of a block may be left before more are requested, so you can keep building. At 0
+  that happens when the last one is gone.
 - **Turn pipes into:** a Node or an Advanced Node.
 - **The blocks:** click one to turn it on or off. Shift + scroll stops at those with a green border and skips
   those with a red one.
-- **Request more at:** how many of a block may be left before more are requested, so you can keep building. At 0
-  that happens when the last one is gone. Scroll over a block to change it, or right-click the block and type it.
 
 Crafts need a <ItemLink id="crafting_core" /> and a recipe on the network. A message above the hotbar tells you what
 is requested and when it is done. If all Crafting CPUs are busy, the request waits for one.

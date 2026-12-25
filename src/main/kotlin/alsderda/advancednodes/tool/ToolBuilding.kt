@@ -65,7 +65,7 @@ object ToolBuilding {
             }
             place(player, level, taken, hit, replacement != null).also { giveBack(player, network, taken) }
         }
-        if (result.consumesAction() && network != null && left(player, network, block) <= settings.orderAt(block))
+        if (result.consumesAction() && network != null && left(player, network, block) <= settings.orderAt)
             ToolOrders.order(player, network, block, settings.batch, ranOut = false)
         return result
     }
