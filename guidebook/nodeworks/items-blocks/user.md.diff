@@ -1,0 +1,15 @@
+diff --git a/guidebook/items-blocks/user.md b/guidebook/items-blocks/user.md
+index 3ef0ed619dd9df86592b7985f9979313409bfce0..ebb2b81afbcc0a8055f663853de5ef2878553b0f 100644
+--- a/guidebook/items-blocks/user.md
++++ b/guidebook/items-blocks/user.md
+@@ -28,6 +28,10 @@ placed it down (same shape as a piston or dispenser). It targets the
+ first non-air block up to two positions in front of itself, so a User
+ above an empty space above a crop still reaches the crop.
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** Buckets and bottles are filled from a liquid in front
++> of the User, and come back full. A full bucket is poured into the open space in front of it and comes
++> back empty.
++
+ ## Item filter
+ 
+ The User's GUI has a slot for the item it should use. The matching item

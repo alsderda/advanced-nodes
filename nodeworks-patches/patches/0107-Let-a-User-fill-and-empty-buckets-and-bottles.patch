@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 08:13:31 +0100
+Subject: [PATCH] Let a User fill and empty buckets and bottles
+
+What an item becomes when it is used on air never reached the User's hand. A full bucket poured out its
+fluid and stayed full, an empty one took a liquid away and stayed empty. A liquid right in front was not
+picked up at all.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
+index 1da5bb8733d55485c01fed75f5bac3716f145e6f..8f1488c9402c3c677fe32076ba3091b1ae0d2d1a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
+@@ -27,6 +27,8 @@ import net.minecraft.world.item.DyeColor
+ import net.minecraft.world.item.ItemStack
+ import net.minecraft.world.item.context.UseOnContext
+ import net.minecraft.world.level.block.Block
++import net.minecraft.world.level.block.BucketPickup
++import net.minecraft.world.level.block.PowderSnowBlock
+ import net.minecraft.world.level.block.entity.BlockEntity
+ import net.minecraft.world.level.block.state.BlockState
+ import net.minecraft.world.level.storage.ValueInput
+@@ -900,7 +902,11 @@ class UserBlockEntity(
+             // (flint+steel, hoes, dyes, buckets) are unaffected.
+             if (stack.item is BlockItem) return false
+             val ctx = UseOnContext(fp, InteractionHand.MAIN_HAND, hit)
+-            return stack.useOn(ctx).consumesAction()
++            if (stack.useOn(ctx).consumesAction()) return true
++            // Buckets and bottles look for a liquid themselves. Only for those: a player's click would
++            // also go on to throw a pearl at the block or pour a bucket next to it, into the User.
++            val pickup = !state.fluidState.isEmpty || state.block is PowderSnowBlock
++            return pickup && state.block is BucketPickup && performUseOnAir(level, fp)
+         }
+         return state.useWithoutItem(level, fp, hit).consumesAction()
+     }
+@@ -926,6 +932,8 @@ class UserBlockEntity(
+         fp: net.minecraft.server.level.ServerPlayer,
+     ): Boolean {
+         val result = fp.getItemInHand(InteractionHand.MAIN_HAND).use(level, fp, InteractionHand.MAIN_HAND)
++        // What the item became, such as an empty bucket. Putting it in the hand is up to the caller.
++        (result as? InteractionResult.Success)?.heldItemTransformedTo()?.let { fp.setItemInHand(InteractionHand.MAIN_HAND, it) }
+         return result.consumesAction()
+     }
+ 

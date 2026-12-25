@@ -34,6 +34,7 @@ import damien.nodeworks.shadow.luaj.vm2.lib.OneArgFunction
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
@@ -41,13 +42,16 @@ import net.minecraft.world.Container
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.DyeColor
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.alchemy.PotionContents
 import net.minecraft.world.item.alchemy.Potions
 import net.minecraft.world.item.component.ItemContainerContents
 import net.minecraft.world.item.context.UseOnContext
+import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.material.Fluids
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
@@ -63,6 +67,8 @@ internal object DeviceChecks {
         val net = LiveNetwork(server, level, origin)
         net.build(cpu = false)
         shulkerBox(net)
+        wholeBlocks(net)
+        buckets(net)
         sharedHand(net)
         breakerDrops(net)
         reloadedHandler(net)
@@ -120,6 +126,88 @@ internal object DeviceChecks {
         }
         node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
 
+        level.removeBlock(net.freePos, false)
+        net.storage.clearContent()
+    }
+
+    /** What a Placer makes of blocks that are more than one block, or need something to stand on. */
+    private fun wholeBlocks(net: LiveNetwork) {
+        val level = net.level
+        SmokeScenarios.place(level, net.freePos, ModBlocks.PLACER.defaultBlockState().setValue(PlacerBlock.FACING, Direction.WEST))
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val placer = level.getBlockEntity(net.freePos) as PlacerBlockEntity
+        val at = placer.targetPos
+        fun clear() {
+            for (pos in listOf(at.above(), at, at.below())) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2)
+            net.storage.clearContent()
+        }
+        val ways = mapOf<String, (Item) -> Unit>(
+            "on its own" to {
+                placer.redstoneMode = PlacerBlockEntity.REDSTONE_LOW
+                net.run(25)
+                placer.redstoneMode = PlacerBlockEntity.REDSTONE_IGNORED
+            },
+            "from a script" to { item ->
+                val engine = ScriptEngine(level, net.nodePos, net.nodePos) { _, _ -> }
+                engine.start(mapOf("main" to "network:get('placer_1'):place('${BuiltInRegistries.ITEM.getKey(item)}')"))
+                engine.stop()
+            },
+        )
+        for ((how, place) in ways) {
+            fun after(item: Item, ground: Block): String {
+                clear()
+                level.setBlock(at.below(), ground.defaultBlockState(), 3)
+                net.storage.setItem(0, ItemStack(item))
+                place(item)
+                return "${level.getBlockState(at)}, ${level.getBlockState(at.above())} above, ${net.storage.getItem(0)} in storage"
+            }
+            var state = after(Items.OAK_DOOR, Blocks.STONE)
+            check("a Placer places a whole door $how", level.getBlockState(at).`is`(Blocks.OAK_DOOR) && level.getBlockState(at.above()).`is`(Blocks.OAK_DOOR) && net.storage.isEmpty) { state }
+            state = after(Items.POPPY, Blocks.STONE)
+            check("a Placer keeps a flower without soil $how", level.getBlockState(at).isAir && net.storage.count(Items.POPPY) == 1) { state }
+            state = after(Items.LILY_PAD, Blocks.WATER)
+            check("a Placer places a lily pad $how", level.getBlockState(at).`is`(Blocks.LILY_PAD) && net.storage.isEmpty) { state }
+            state = after(Items.POWDER_SNOW_BUCKET, Blocks.STONE)
+            check("a Placer empties a powder snow bucket $how", level.getBlockState(at).`is`(Blocks.POWDER_SNOW) && net.storage.count(Items.BUCKET) == 1 && net.storage.count(Items.POWDER_SNOW_BUCKET) == 0) { state }
+        }
+        clear()
+        level.removeBlock(net.freePos, false)
+    }
+
+    /** A User that takes up and pours out what a bucket or a bottle holds. */
+    private fun buckets(net: LiveNetwork) {
+        val level = net.level
+        SmokeScenarios.place(level, net.freePos, ModBlocks.USER.defaultBlockState().setValue(UserBlock.FACING, Direction.WEST))
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val user = level.getBlockEntity(net.freePos) as UserBlockEntity
+        val front = net.freePos.west()
+        val wall = front.west(2)
+        // Keeps a liquid in its place, and out of the way of the ray.
+        val sides = listOf(front, front.west()).flatMap { listOf(it.north(), it.south(), it.below()) }
+        for (pos in sides + wall) level.setBlock(pos, Blocks.GLASS.defaultBlockState(), 3)
+        fun use(from: Item, to: Item, place: BlockPos?, block: Block, left: () -> Boolean, what: String) {
+            for (pos in listOf(front, front.west())) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)
+            if (place != null) level.setBlock(place, block.defaultBlockState(), 3)
+            net.storage.clearContent()
+            net.storage.setItem(0, ItemStack(from))
+            user.filterRule = BuiltInRegistries.ITEM.getKey(from).toString()
+            net.run(25)
+            val used = user.tryUse(level)
+            net.runUntil(60) { !user.isUsing && user.heldStack.isEmpty }
+            check(what, used && left() && net.storage.count(to) == 1 && (from === to || net.storage.count(from) == 0)) {
+                "used $used, ${level.getBlockState(front)} and ${level.getBlockState(front.west())} in front, ${net.storage.getItem(0)} in storage"
+            }
+        }
+        fun lava() = listOf(front, front.west()).any { level.getFluidState(it).let { fluid -> fluid.isSource && fluid.type === Fluids.LAVA } }
+        use(Items.BUCKET, Items.LAVA_BUCKET, front, Blocks.LAVA, { !lava() }, "a User fills a bucket from lava in front of it")
+        use(Items.BUCKET, Items.LAVA_BUCKET, front.west(), Blocks.LAVA, { !lava() }, "a User fills a bucket from lava two blocks away")
+        use(Items.BUCKET, Items.POWDER_SNOW_BUCKET, front, Blocks.POWDER_SNOW, { level.getBlockState(front).isAir }, "a User fills a bucket with powder snow")
+        use(Items.BUCKET, Items.BUCKET, front, Blocks.STONE, { level.getBlockState(front).`is`(Blocks.STONE) }, "a User's bucket does nothing to stone")
+        for (pos in sides) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)
+        level.setBlock(front.below(), Blocks.AIR.defaultBlockState(), 3)
+        use(Items.LAVA_BUCKET, Items.BUCKET, null, Blocks.AIR, ::lava, "a User pours out a bucket once")
+        for (pos in sides + wall + front + front.west()) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)
+        net.run(40)
         level.removeBlock(net.freePos, false)
         net.storage.clearContent()
     }
