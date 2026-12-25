@@ -1,6 +1,7 @@
 package alsderda.advancednodes.tool
 
 import alsderda.advancednodes.antenna.AdvancedAntenna
+import alsderda.advancednodes.network.InstantMissedPayload
 import alsderda.advancednodes.text
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.item.NodeBlockItem
@@ -54,7 +55,10 @@ object ToolBuilding {
         val at = tool.selected(settings)?.let { target(level, player, it.create(), hit) }
         val before = at?.let(level::getBlockState)
         val result = build(player, level, tool, stack, hit) ?: InteractionResult.FAIL
-        if (at != null && result.consumesAction() && level.getBlockState(at) !== before) InstantBuilding.placed(player, level, at, hit)
+        if (at != null) {
+            if (result.consumesAction() && level.getBlockState(at) !== before) InstantBuilding.placed(player, level, at, hit)
+            else player.connection.send(InstantMissedPayload(at))
+        }
         return result
     }
 

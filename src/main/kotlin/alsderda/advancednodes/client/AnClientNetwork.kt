@@ -9,6 +9,7 @@ import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.network.StockViewPayload
 import alsderda.advancednodes.network.TerminalTagsPayload
+import alsderda.advancednodes.network.InstantMissedPayload
 import alsderda.advancednodes.network.ToolStatusPayload
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import damien.nodeworks.screen.ProcessingSetScreen
@@ -26,6 +27,7 @@ object AnClientNetwork {
         event.register(NodeWarningsPayload.TYPE) { payload, _ -> AdvancedNodeClient.warnings = payload }
         event.register(StockViewPayload.TYPE) { payload, _ -> StockPanel.receive(payload) }
         event.register(ToolStatusPayload.TYPE) { payload, _ -> ToolClient.status = payload }
+        event.register(InstantMissedPayload.TYPE) { payload, _ -> InstantPlacing.missed(payload.first) }
         event.register(CardPanelPayload.TYPE) { payload, _ -> CardPanelClient.receive(payload) }
     }
 

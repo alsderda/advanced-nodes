@@ -6,6 +6,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.level.BlockGetter
+import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 import net.neoforged.neoforge.common.CommonHooks
@@ -45,15 +46,18 @@ object InstantBuilding {
             val block = tool.selected(ToolSettings.of(stack)) ?: return
             // Snow and the like would only get thicker.
             if (!isFree(level, cell) || level.getBlockState(cell).block.asItem() === block.item().value()) continue
-            // As a click into tall grass: the block goes right there, and still faces the way the first one does.
+            // As a click into tall grass: the block goes right there. Slabs and logs lie as the first one does.
             val hit = BlockHitResult(Vec3.atLowerCornerOf(cell).add(hold.point), hold.face, cell, false)
+            if (ToolBuilding.target(level, player, block.create(), hit) != cell) continue
             val event = CommonHooks.onRightClickBlock(player, InteractionHand.MAIN_HAND, cell, hit)
             if (event.isCanceled || event.useItem.isFalse) continue
             ToolBuilding.build(player, level, tool, stack, hit) ?: return
         }
     }
 
-    fun isFree(level: BlockGetter, pos: BlockPos): Boolean = level.getBlockState(pos).canBeReplaced()
+    /** Whether a block can go there. All snow says so, but more than one layer only takes more snow. */
+    fun isFree(level: BlockGetter, pos: BlockPos): Boolean =
+        level.getBlockState(pos).let { it.canBeReplaced() && (it.block !is SnowLayerBlock || it.getValue(SnowLayerBlock.LAYERS) == 1) }
 
     /** Nothing is built in mid-air, just as with clicks. */
     private fun hasSupport(level: ServerLevel, pos: BlockPos) = Direction.entries.any { !isFree(level, pos.relative(it)) }

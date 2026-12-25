@@ -45,6 +45,7 @@ import net.minecraft.world.item.crafting.CraftingInput
 import net.minecraft.world.item.crafting.RecipeType
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.world.level.block.entity.BarrelBlockEntity
 import net.minecraft.world.phys.BlockHitResult
 import net.neoforged.neoforge.common.util.FakePlayerFactory
@@ -346,7 +347,16 @@ internal object ToolChecks {
         check("they face the same way", (0..2).all { level.getBlockState(first.east(it)) == level.getBlockState(first) })
         InstantBuilding.place(player, first, listOf(first.east(), first.east(3), first.east(4)))
         check("it stops when none are left", logs() == listOf(0, 1, 2, 3) && net.storage.count(LiveNetwork.LOG) == 0) { logs() }
-        for (x in 0..6) for (y in 0..1) level.removeBlock(row.offset(x, y, 0), false)
+        net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 2))
+        net.recount()
+        SmokeScenarios.place(level, row.east(4), Blocks.STONE.defaultBlockState())
+        SmokeScenarios.place(level, first.east(4), Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 3))
+        InstantBuilding.place(player, first, listOf(first.east(4)))
+        check("deep snow is in the way", level.getBlockState(first.east(4)).block === Blocks.SNOW && level.isEmptyBlock(first.east(4).above()))
+        SmokeScenarios.place(level, first.east(4), Blocks.SNOW.defaultBlockState())
+        InstantBuilding.place(player, first, listOf(first.east(4), first.east(5)))
+        check("blocks that were missing are placed later, thin snow makes room", logs() == listOf(0, 1, 2, 3, 4, 5)) { logs() }
+        for (x in 0..6) for (y in 0..2) level.removeBlock(row.offset(x, y, 0), false)
     }
 
     private fun recipe(level: ServerLevel, items: List<Item>): ItemStack {

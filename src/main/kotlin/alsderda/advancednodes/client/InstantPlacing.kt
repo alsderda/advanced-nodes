@@ -30,19 +30,27 @@ internal object InstantPlacing {
     private class Hold(val level: ClientLevel, val slot: Int, val tool: BuildTool, val first: BlockPos, val before: BlockState, val path: HoldPath) {
         var age = 0
         var placed = false
-        /** When each block was asked for. The server's answer takes a moment, until then the client sees air. */
-        val asked = hashMapOf(first to 0)
-        /** Those the player is standing in. */
-        val blocked = LinkedHashSet<BlockPos>()
+        /** Every block of the path. */
+        val built = hashSetOf(first)
+        /** Those that aren't there yet, in the order of the path, and when the server was last asked for them. */
+        val missing = LinkedHashMap<BlockPos, Int>()
     }
 
     private var hold: Hold? = null
 
-    /** How long a block may take to show up. Without the first one, the click did something else or failed. */
-    private const val ANSWER_TICKS = 20
+    /** How long the first block may take to show up. Without it, the click did something else, such as open a door. */
+    private const val ANSWER_TICKS = 40
+    /** Storage can run out and a cow can stand in the way, so blocks that are missing are asked for again. */
+    private const val RETRY_TICKS = 5
+    private const val NOT_ASKED = -RETRY_TICKS
 
     fun stop() {
         hold = null
+    }
+
+    /** The click placed nothing. Minecraft's next one tries again. */
+    fun missed(first: BlockPos) {
+        if (hold?.first == first) stop()
     }
 
     /** Minecraft uses the item, for a click and then every fourth tick. */
@@ -86,20 +94,19 @@ internal object InstantPlacing {
         if (!hold.placed) hold.placed = level.getBlockState(hold.first) !== hold.before
         if (!hold.placed && hold.age > ANSWER_TICKS) return stop()
 
-        val view = Without(level, hold.asked.keys)
+        val view = Without(level, hold.built)
         val cells = hold.path.advance(player.position(), player.eyePosition, player.lookAngle, player.blockInteractionRange()) { from, to ->
             view.clip(ClipContext(from, to, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player)).takeIf { it.type == HitResult.Type.BLOCK }
         }
-        val wanted = LinkedHashSet(hold.blocked)
-        cells.filterTo(wanted) { it !in hold.asked }
-        // Storage may have been empty the first time.
-        hold.path.target?.let { if (hold.age - (hold.asked[it] ?: hold.age) > ANSWER_TICKS) wanted += it }
-        wanted.removeIf { !InstantBuilding.isFree(level, it) || !player.isWithinBlockInteractionRange(it, InstantBuilding.EXTRA_REACH) }
-        hold.blocked.clear()
-        wanted.filterTo(hold.blocked) { player.boundingBox.intersects(AABB(it)) }
-        for (cell in wanted) hold.asked[cell] = hold.age
-        val now = wanted.filter { it !in hold.blocked }
+        hold.built += cells
+        for (cell in cells) hold.missing.putIfAbsent(cell, NOT_ASKED)
+        val block = hold.tool.selected(ToolSettings.of(player.mainHandItem))?.item()?.value()
+        hold.missing.keys.removeIf {
+            !InstantBuilding.isFree(level, it) || level.getBlockState(it).block.asItem() === block || !player.isWithinBlockInteractionRange(it, InstantBuilding.EXTRA_REACH)
+        }
+        val now = hold.missing.filter { (cell, asked) -> hold.age - asked >= RETRY_TICKS && !player.boundingBox.intersects(AABB(cell)) }.keys
         if (now.isEmpty()) return
+        for (cell in now) hold.missing[cell] = hold.age
         for (some in now.chunked(HoldPath.MAX_CELLS)) PlatformServices.clientNetworking.sendToServer(InstantPlacePayload(hold.first, some))
         player.swing(InteractionHand.MAIN_HAND)
     }

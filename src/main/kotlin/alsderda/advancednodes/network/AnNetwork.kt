@@ -52,6 +52,7 @@ object AnNetwork {
         registrar.playToClient(StockViewPayload.TYPE, StockViewPayload.CODEC)
         registrar.playToClient(NodeWarningsPayload.TYPE, NodeWarningsPayload.CODEC)
         registrar.playToClient(ToolStatusPayload.TYPE, ToolStatusPayload.CODEC)
+        registrar.playToClient(InstantMissedPayload.TYPE, InstantMissedPayload.CODEC)
         registrar.playToClient(CardPanelPayload.TYPE, CardPanelPayload.CODEC)
     }
 

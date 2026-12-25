@@ -26,14 +26,14 @@ class HoldPath(private val first: BlockPos, private val face: Direction, private
     private var last: BlockPos? = first
     private var away = 0
 
-    /** The block the crosshair is on in the layer. */
-    var target: BlockPos? = first
-        private set
-
     init {
         // The side of a floor or bridge the player stands on is where it goes on, not where a wall starts.
-        if (face.axis.isHorizontal && first.y + 1 <= start.y + EPSILON) layOut()
+        val above = start.y - (first.y + 1)
+        if (face.axis.isHorizontal && above >= -EPSILON && above < 1 && isOver(first.relative(face.opposite), start)) layOut()
     }
+
+    /** Whether a player at [feet] is above or below [block], with some room to hang over its edge. */
+    private fun isOver(block: BlockPos, feet: Vec3) = abs(feet.x - block.x - 0.5) <= OVERHANG && abs(feet.z - block.z - 0.5) <= OVERHANG
 
     private fun layOut() {
         axis = Direction.Axis.Y
@@ -46,15 +46,14 @@ class HoldPath(private val first: BlockPos, private val face: Direction, private
         val moved = (feet.x - start.x) * face.stepX + (feet.y - start.y) * face.stepY + (feet.z - start.z) * face.stepZ
         if (!settled) {
             if (pulled == 0 && face.axis.isHorizontal && eye.y > first.y + 1 && moved >= PULL) layOut()
-            else if (pulled > 0 || moved >= 1) {
+            // Someone who jumps while they build a floor doesn't mean a pillar.
+            else if (pulled > 0 || moved >= 1 && (face.axis.isHorizontal || isOver(first, feet))) {
                 val from = pulled
                 pulled = maxOf(pulled, minOf(floor(moved).toInt(), from + MAX_CELLS))
-                target = first.relative(face, pulled)
                 return (from + 1..pulled).map { first.relative(face, it) }
             }
         }
         val cell = aim(eye, look, reach, clip)?.let { if (axis != face.axis) extended(it, eye, look, moved) else it }
-        target = cell
         if (cell == null) {
             if (++away > AWAY_TICKS) last = null
             return emptyList()
@@ -99,6 +98,7 @@ class HoldPath(private val first: BlockPos, private val face: Direction, private
         const val MAX_CELLS = 32
         private const val EPSILON = 1.0E-4
         private const val PULL = 0.5
+        private const val OVERHANG = 0.85
         /** How long something may be in the way before the path starts anew behind it. */
         private const val AWAY_TICKS = 5
 

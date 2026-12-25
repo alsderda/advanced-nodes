@@ -90,6 +90,24 @@ class HoldPathTest {
     }
 
     @Test
+    fun `jumping beside the first block doesn't stack another on it`() {
+        val feet = Vec3(-1.5, 64.0, 0.5)
+        val path = HoldPath(first, Direction.UP, feet)
+        val look = Vec3(1.0, -0.8, 0.0)
+        assertTrue(listOf(0.4, 0.8, 1.1, 1.25, 0.6, 0.0).flatMap { path.at(feet.add(0.0, it, 0.0), look) }.all { it.y == 64 })
+        assertTrue(path.at(feet.add(-2.0, 0.0, 0.0), look).isNotEmpty())
+    }
+
+    @Test
+    fun `a wall below the feet stays a wall`() {
+        val feet = Vec3(0.5, 66.0, -2.0)
+        val path = HoldPath(first, Direction.NORTH, feet)
+        val look = Vec3(0.0, -1.0, 0.97)
+        assertEquals(listOf(first.above()), path.at(feet.add(0.0, 1.0, 0.0), look))
+        assertEquals(listOf(first.above().east()), path.at(feet.add(1.0, 1.0, 0.0), look))
+    }
+
+    @Test
     fun `something in the way is built against, but only in the layer`() {
         val feet = Vec3(0.5, 66.0, 0.5)
         val path = HoldPath(first, Direction.UP, feet)

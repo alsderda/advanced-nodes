@@ -60,6 +60,16 @@ data class InstantPlacePayload(val first: BlockPos, val cells: List<BlockPos>) :
     override fun type() = TYPE
 }
 
+/** S2C: the click that should have placed [first] with instant placing on didn't. */
+data class InstantMissedPayload(val first: BlockPos) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<InstantMissedPayload> = type("tool_instant_missed")
+        val CODEC: StreamCodec<FriendlyByteBuf, InstantMissedPayload> =
+            StreamCodec.composite(BlockPos.STREAM_CODEC, InstantMissedPayload::first, ::InstantMissedPayload)
+    }
+    override fun type() = TYPE
+}
+
 /** S2C: how many of [block] the network of the held tool has. */
 data class ToolStatusPayload(val block: ItemStackTemplate, val connected: Boolean, val stored: Long, val crafting: Boolean) : CustomPacketPayload {
     companion object {
