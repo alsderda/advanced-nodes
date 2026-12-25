@@ -7,7 +7,7 @@ What an item becomes when it is used on air never reached the User's hand. A buc
 filled there was gone. A liquid right in front was not picked up at all.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
-index 1da5bb8733d55485c01fed75f5bac3716f145e6f..27f7baa4967182d4f3575e3f17b645f4377a7ebd 100644
+index 1da5bb8733d55485c01fed75f5bac3716f145e6f..a733e28e88da290a6d48cbd2e8e2f5f5b0704b10 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
 @@ -23,12 +23,17 @@ import net.minecraft.world.InteractionHand
@@ -28,7 +28,7 @@ index 1da5bb8733d55485c01fed75f5bac3716f145e6f..27f7baa4967182d4f3575e3f17b645f4
  import net.minecraft.world.level.storage.ValueInput
  import net.minecraft.world.level.storage.ValueOutput
  import net.minecraft.world.phys.AABB
-@@ -900,7 +905,12 @@ class UserBlockEntity(
+@@ -900,11 +905,30 @@ class UserBlockEntity(
              // (flint+steel, hoes, dyes, buckets) are unaffected.
              if (stack.item is BlockItem) return false
              val ctx = UseOnContext(fp, InteractionHand.MAIN_HAND, hit)
@@ -36,13 +36,31 @@ index 1da5bb8733d55485c01fed75f5bac3716f145e6f..27f7baa4967182d4f3575e3f17b645f4
 +            if (stack.useOn(ctx).consumesAction()) return true
 +            // Empty buckets and bottles look for a liquid themselves. Only for those: a player's click
 +            // would also go on to throw a pearl, or to pour a full bucket into the same liquid.
-+            val pickup = !state.fluidState.isEmpty || state.block is PowderSnowBlock
 +            val empty = stack.item === Items.GLASS_BOTTLE || (stack.item as? BucketItem)?.content === Fluids.EMPTY
-+            return empty && pickup && state.block is BucketPickup && performUseOnAir(level, fp)
++            val source = (if (empty) sourceInReach(level) else null) ?: return false
++            if (source != target.pos) PlatformServices.fakePlayer.fireRightClickBlock(
++                level, source, target.hitFace, hitVecOnFace(source, target.hitFace), ownerUuid,
++            )?.let { return it.consumesAction() }
++            return performUseOnAir(level, fp)
          }
          return state.useWithoutItem(level, fp, hit).consumesAction()
      }
-@@ -926,6 +936,8 @@ class UserBlockEntity(
+ 
++    /** Where a bucket would take something up, straight ahead and with nothing but liquid before it. */
++    private fun sourceInReach(level: ServerLevel): BlockPos? {
++        for (step in 1..REACH) {
++            val pos = worldPosition.relative(facing, step)
++            val state = level.getBlockState(pos)
++            if (state.block is BucketPickup && (state.fluidState.isSource || state.block is PowderSnowBlock)) return pos
++            if (!state.isAir && state.fluidState.isEmpty) return null
++        }
++        return null
++    }
++
+     /** Centre-of-face hit position so items that read the exact Vec3 (some
+      *  custom blocks do for hitbox sub-regions) land on the intended side. */
+     private fun hitVecOnFace(pos: BlockPos, face: Direction): Vec3 {
+@@ -926,6 +950,8 @@ class UserBlockEntity(
          fp: net.minecraft.server.level.ServerPlayer,
      ): Boolean {
          val result = fp.getItemInHand(InteractionHand.MAIN_HAND).use(level, fp, InteractionHand.MAIN_HAND)

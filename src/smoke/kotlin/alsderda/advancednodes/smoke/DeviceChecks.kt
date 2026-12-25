@@ -39,7 +39,9 @@ import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
+import net.minecraft.world.Difficulty
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.entity.boss.wither.WitherBoss
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.Item
@@ -51,6 +53,8 @@ import net.minecraft.world.item.component.ItemContainerContents
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.WitherSkullBlock
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity
 import net.minecraft.world.level.material.Fluids
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
@@ -179,7 +183,24 @@ internal object DeviceChecks {
             "${level.getBlockState(at)}, ${net.storage.getItem(0)} and ${net.storage.getItem(1)} in storage"
         }
 
-        // A claim that forbids a bed, which is two blocks.
+        // A furnace gives its output out but takes nothing back.
+        clear()
+        val furnace = AbstractFurnaceBlockEntity::class.java
+        SmokeScenarios.place(level, net.storagePos, Blocks.FURNACE.defaultBlockState())
+        net.run(2)
+        fun output() = furnace.cast(level.getBlockEntity(net.storagePos)).getItem(2)
+        furnace.cast(level.getBlockEntity(net.storagePos)).setItem(2, ItemStack(Items.POPPY, 10))
+        for ((how, place) in ways) {
+            place(Items.POPPY)
+            check("what a Placer can't place stays in a furnace $how", output().count == 10 && level.getBlockState(at).isAir) { "${output()}, ${level.getBlockState(at)}" }
+        }
+        level.setBlock(at.below(), Blocks.DIRT.defaultBlockState(), 3)
+        ways.getValue("from a script")(Items.POPPY)
+        check("what it can place is taken from there", output().count == 9 && level.getBlockState(at).`is`(Blocks.POPPY)) { "${output()}, ${level.getBlockState(at)}" }
+        SmokeScenarios.place(level, net.storagePos, Blocks.BARREL.defaultBlockState())
+        net.run(2)
+
+        // A claim that forbids a bed, which is two blocks, or the last skull of a wither.
         clear()
         val near = AABB(at).inflate(4.0)
         level.getEntitiesOfClass(ItemEntity::class.java, near).forEach(ItemEntity::discard)
@@ -196,12 +217,28 @@ internal object DeviceChecks {
             }
             dropped.forEach(ItemEntity::discard)
         }
+        val difficulty = level.difficulty
+        level.server.setDifficulty(Difficulty.NORMAL, true)
+        val body = listOf(at.below(), at.below(2), at.below().north(), at.below().south())
+        val skulls = listOf(at.north(), at.south())
+        for (pos in body) level.setBlock(pos, Blocks.SOUL_SAND.defaultBlockState(), 2)
+        for (pos in skulls) level.setBlock(pos, Blocks.WITHER_SKELETON_SKULL.defaultBlockState(), 2)
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.WITHER_SKELETON_SKULL))
+        val ready = WitherSkullBlock.canSpawnMob(level, at, net.storage.getItem(0))
+        ways.getValue("from a script")(Items.WITHER_SKELETON_SKULL)
+        val withers = level.getEntitiesOfClass(WitherBoss::class.java, near)
+        check("a refused skull makes no wither", ready && withers.isEmpty() && net.storage.count(Items.WITHER_SKELETON_SKULL) == 1) { "ready $ready, ${withers.size} withers, ${net.storage.getItem(0)}" }
+        withers.forEach(WitherBoss::discard)
+        for (pos in body + skulls) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2)
+        level.server.setDifficulty(difficulty, true)
         NeoForge.EVENT_BUS.unregister(forbid)
         level.removeBlock(net.freePos, false)
 
         val northern = net.origin.north()
         SmokeScenarios.place(level, northern, ModBlocks.PLACER.defaultBlockState().setValue(PlacerBlock.FACING, Direction.NORTH))
         NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.storage.setItem(0, ItemStack(Items.RED_BED))
         ways.getValue("from a script")(Items.RED_BED)
         check("a Placer that faces north places a bed", level.getBlockState(northern.north()).`is`(Blocks.RED_BED) && level.getBlockState(northern.north(2)).`is`(Blocks.RED_BED) && net.storage.isEmpty) {
             "${level.getBlockState(northern.north())}, ${level.getBlockState(northern.north(2))}, ${net.storage.getItem(0)} in storage"
@@ -245,6 +282,10 @@ internal object DeviceChecks {
         for (item in listOf(Items.WATER_BUCKET, Items.LAVA_BUCKET, Items.SNOWBALL)) {
             use(item, item, front, Blocks.WATER, source, "a User in front of water keeps its $item")
         }
+        // Behind flowing water, further away than a User reaches.
+        level.setBlock(wall, Blocks.WATER.defaultBlockState(), 2)
+        use(Items.BUCKET, Items.BUCKET, null, Blocks.AIR, { level.getFluidState(wall).isSource }, "a User's bucket leaves a source it can't reach")
+        level.setBlock(wall, Blocks.GLASS.defaultBlockState(), 3)
         for (pos in sides) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3)
         level.setBlock(front.below(), Blocks.AIR.defaultBlockState(), 3)
         use(Items.LAVA_BUCKET, Items.BUCKET, null, Blocks.AIR, ::lava, "a User pours out a bucket once")
