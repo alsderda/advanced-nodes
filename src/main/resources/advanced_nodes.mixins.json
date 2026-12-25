@@ -7,6 +7,7 @@
 		"AntennaSegmentBlockMixin",
 		"BlockHandlerRegistryAccessor",
 		"BlockHandlerRegistryMixin",
+		"BlockMixin",
 		"BlockProcessingHandlerMixin",
 		"BroadcastAntennaBlockEntityMixin",
 		"BroadcastAntennaBlockMixin",
@@ -47,13 +48,14 @@
 		"RecipeHandlerRuleMixin",
 		"SchedulerImplAccessor",
 		"ScriptEngineMixin",
+		"ServerPlayerGameModeMixin",
 		"StepSlotAccessor",
 		"StorageMeterBlockEntityMixin",
 		"StorageMeterBlockMixin",
 		"WipeConfigRecipeMixin"
 	],
 	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "StockManagerScreenMixin", "InventoryRepoMixin",
-    "ItemAtlasMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "CardPreviewAccessor", "DiagnosticScreenAccessor", "NetworkControllerScreenMixin", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin"],
+    "ItemAtlasMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "CardPreviewAccessor", "DiagnosticScreenAccessor", "NetworkControllerScreenMixin", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin", "MultiPlayerGameModeMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	},

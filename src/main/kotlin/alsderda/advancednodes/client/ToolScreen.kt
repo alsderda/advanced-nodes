@@ -25,6 +25,7 @@ import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.network.chat.Component
+import net.minecraft.util.Mth
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
@@ -59,7 +60,7 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
 
         private const val LIST_Y = 25
 
-        private fun heightOf(menu: ToolMenu) = gridY(menu) + ToolSettings.SLOTS / COLUMNS * SLOT + PAD + 1
+        private fun heightOf(menu: ToolMenu) = gridY(menu) + Mth.positiveCeilDiv(menu.data.slots, COLUMNS) * SLOT + PAD + 1
     }
 
     private var settings = menu.data.settings
@@ -79,7 +80,7 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
     /** Whether the mouse has left [pressed] since, which makes it a drag and not a click. */
     private var dragging = false
 
-    private fun cells() = 0 until ToolSettings.SLOTS
+    private fun cells() = 0 until menu.data.slots
 
     private fun send() {
         if (settings == sent) return

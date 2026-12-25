@@ -55,7 +55,7 @@ class RecipeFilesTest {
         }
         val ids = HashSet<String>()
         val idPattern = Regex("\"advanced_nodes:([a-z0-9_]+)\"")
-        recipeDir.listFiles()!!.forEach { f -> idPattern.findAll(f.readText()).forEach { ids += it.groupValues[1] } }
+        recipeDir.listFiles()!!.filter { it.isFile }.forEach { f -> idPattern.findAll(f.readText()).forEach { ids += it.groupValues[1] } }
         for (id in ids) {
             assertTrue(File(itemDefs, "$id.json").isFile) { "no item definition for $id" }
             assertTrue(lang.has("item.advanced_nodes.$id") || lang.has("block.advanced_nodes.$id")) { "no name for $id" }

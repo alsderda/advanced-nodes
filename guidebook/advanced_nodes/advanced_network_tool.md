@@ -56,12 +56,26 @@ is requested and when it is done. If all Crafting CPUs are busy, the request wai
 
 ## Choosing blocks
 
-A new tool has no blocks yet. Its settings have 18 slots for blocks of Nodeworks and Advanced Nodes:
+A new tool has no blocks yet. Its settings have 9 slots for blocks of Nodeworks and Advanced Nodes:
 
 - Click an empty slot to choose from a list of them, or drag one in from JEI.
 - Click a block to remove it, or drag it to another slot.
 
-**Shift + scroll** goes through them in this order.
+**Shift + scroll** goes through them in this order. The Slot Capacity enchantment adds more slots.
+
+## Enchantments
+
+Both this tool and the <ItemLink id="advanced_nodes:advanced_building_tool" /> can have all three at once. You get them
+from an enchanting table, on the tool or on a book, or from the Enchanter of Mystical Agriculture.
+
+- **Slot Capacity:** 3 more slots per level. Without the enchantment, the blocks in those slots are gone too.
+- **Tool Reach:** 1 more block of reach per level while you hold the tool, for everything you click or mine.
+- **Pickup:** mines the blocks in the tool's slots at about four per second, however hard they are, and they drop
+  as with Silk Touch and the right tool. Here it also mines the node chosen under **Turn pipes into**. With
+  **Pick up to storage** on they go straight to your network.
+
+Slot Capacity and Tool Reach go up to level V in an enchanting table, and to level VI in an anvil: use a level V book
+on a tool or book with level V. With Apothic Enchanting installed they go up to level IX.
 
 ## Cards in node screens
 

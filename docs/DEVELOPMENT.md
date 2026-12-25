@@ -13,7 +13,8 @@ rm -rf run/smoke/world
 
 The checks are in `src/smoke`, a small mod only the smoke server loads. The server stops by itself
 and prints `SMOKE RESULT: <n> passed, 0 failed`. Add `-Pae2` to include the AE2 checks. The build
-needs git, and downloads Nodeworks the first time.
+needs git, and downloads Nodeworks the first time. With the jars of Apothic Enchanting or Mystical Agriculture (and the
+mods they need) in `run/smoke/mods`, the tools' enchantments are checked with those too.
 
 Two of the checks build random networks and look for lost items and fluids and for wrong counts. They use the
 same 1,000 networks every time, so they never fail by chance. To hunt for bugs in new ones:

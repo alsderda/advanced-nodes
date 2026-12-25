@@ -47,17 +47,16 @@ data class ToolSettings(
         copy(slots = slots.mapKeys { (slot, _) -> if (slot == a) b else if (slot == b) a else slot })
 
     /** What a client sent, brought into range. The link and the selected block aren't its to change this way. */
-    fun sane(now: ToolSettings, tool: BuildTool, registries: HolderLookup.Provider): ToolSettings = copy(
+    fun sane(now: ToolSettings, tool: BuildTool, capacity: Int, registries: HolderLookup.Provider): ToolSettings = copy(
         antenna = now.antenna, selected = now.selected,
         batch = batch.coerceIn(1, MAX_AMOUNT),
         orderAt = orderAt.coerceIn(0, MAX_AMOUNT),
-        slots = slots.filter { (i, block) -> i in 0 until SLOTS && tool.takes(block, registries) }.mapValues { (_, block) -> block.withCount(1) },
+        slots = slots.filter { (i, block) -> i in 0 until capacity && tool.takes(block, registries) }.mapValues { (_, block) -> block.withCount(1) },
     )
 
     companion object {
         const val DEFAULT_BATCH = 16
         const val MAX_AMOUNT = 9999
-        const val SLOTS = 18
 
         private val SLOT: Codec<Pair<Int, ItemStackTemplate>> = RecordCodecBuilder.create { i ->
             i.group(
@@ -99,7 +98,12 @@ data class ToolSettings(
             )
         }
 
-        fun of(stack: ItemStack): ToolSettings = stack.get(COMPONENT) ?: DEFAULT
+        /** Without the blocks that have no slot, which are gone for good once the settings change. */
+        fun of(stack: ItemStack): ToolSettings {
+            val settings = stack.get(COMPONENT) ?: return DEFAULT
+            val capacity = ToolEnchantments.slots(stack)
+            return if (settings.slots.keys.all { it < capacity }) settings else settings.copy(slots = settings.slots.filterKeys { it < capacity })
+        }
 
         fun set(stack: ItemStack, settings: ToolSettings) {
             if (settings == DEFAULT) stack.remove(COMPONENT) else stack.set(COMPONENT, settings)

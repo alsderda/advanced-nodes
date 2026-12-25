@@ -10,6 +10,7 @@ import alsderda.advancednodes.tool.FreeTool
 import alsderda.advancednodes.tool.InstantBuilding
 import alsderda.advancednodes.tool.NetworkTool
 import alsderda.advancednodes.tool.ToolBuilding
+import alsderda.advancednodes.tool.ToolEnchantments
 import alsderda.advancednodes.tool.ToolMenu
 import alsderda.advancednodes.tool.ToolNetwork
 import alsderda.advancednodes.tool.ToolOpenData
@@ -27,34 +28,49 @@ import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.core.registries.Registries
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.NbtOps
 import net.minecraft.nbt.StringTag
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceKey
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.tags.EnchantmentTags
+import net.minecraft.util.Mth
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.EquipmentSlot
+import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.player.Inventory
+import net.minecraft.world.inventory.AnvilMenu
 import net.minecraft.world.inventory.ContainerLevelAccess
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
-import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.item.component.ItemContainerContents
+import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.item.crafting.CraftingInput
+import net.minecraft.world.item.crafting.Recipe
 import net.minecraft.world.item.crafting.RecipeType
+import net.minecraft.world.item.enchantment.Enchantment
+import net.minecraft.world.item.enchantment.EnchantmentHelper
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.SnowLayerBlock
+import net.minecraft.world.level.block.DoublePlantBlock
+import net.minecraft.world.level.block.VineBlock
 import net.minecraft.world.level.block.entity.BarrelBlockEntity
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.neoforged.neoforge.common.util.FakePlayerFactory
+import net.neoforged.fml.ModList
 
 /** The Advanced Network Tool and the Advanced Building Tool: linking, building, ordering and the card panel. */
 internal object ToolChecks {
@@ -84,6 +100,7 @@ internal object ToolChecks {
         freeTool(net, player)
         instant(net, player)
         pickup(net, player)
+        enchantments(net, player)
 
         player.setShiftKeyDown(false)
         player.containerMenu = player.inventoryMenu
@@ -241,12 +258,12 @@ internal object ToolChecks {
     private fun settings(player: ServerPlayer) {
         val tool = AnItems.ADVANCED_NETWORK_TOOL as NetworkTool
         val before = ToolSettings.of(player.mainHandItem)
-        val menu = ToolMenu(78, player.inventory, ToolOpenData(tool, before, ""))
+        val menu = ToolMenu(78, player.inventory, ToolOpenData(tool, before, ToolEnchantments.BASE_SLOTS, ""))
         val meter = ItemStackTemplate(AnBlocks.ADVANCED_STORAGE_METER.asItem())
-        menu.apply(player, ToolSettings(batch = -5, slots = mapOf(3 to PIPE, 1 to meter, 2 to ItemStackTemplate(Items.STONE), 18 to ItemStackTemplate(ModBlocks.NODE.asItem()))))
+        menu.apply(player, ToolSettings(batch = -5, slots = mapOf(3 to PIPE, 1 to meter, 2 to ItemStackTemplate(Items.STONE), 9 to ItemStackTemplate(ModBlocks.NODE.asItem()))))
         val after = ToolSettings.of(player.mainHandItem)
         check("settings keep the link and stay in range", after.antenna == before.antenna && after.batch == 1)
-        check("the network tool takes parts of a network only, in 18 slots", tool.options(after) == listOf(meter, PIPE)) { after.slots }
+        check("the network tool takes parts of a network only, in 9 slots", tool.options(after) == listOf(meter, PIPE)) { after.slots }
         player.setItemInHand(InteractionHand.MAIN_HAND, player.mainHandItem.copy())
         menu.apply(player, ToolSettings(batch = 7))
         check("another tool in the hand keeps its settings", ToolSettings.of(player.mainHandItem) == after && !menu.stillValid(player))
@@ -261,7 +278,7 @@ internal object ToolChecks {
             tag.put("order", ListTag().also { it.add(id(second)); it.add(id(first)) })
         }
         val read = ToolSettings.CODEC.parse(ops, old).result().orElse(null)
-        check("a tool from before slots keeps its blocks and their order", read?.slots?.size == minOf(18, NetworkTool.PARTS.size - 1) &&
+        check("a tool from before slots keeps its blocks and their order", read?.slots?.size == minOf(9, NetworkTool.PARTS.size - 1) &&
             tool.options(read).take(2) == listOf(second, first) && PIPE !in read.slots.values) { read }
         val emptied = ToolSettings.CODEC.encodeStart(ops, read!!.copy(slots = emptyMap())).flatMap { ToolSettings.CODEC.parse(ops, it) }.result().orElse(null)
         check("and can be emptied", emptied?.slots?.isEmpty() == true) { emptied }
@@ -282,7 +299,7 @@ internal object ToolChecks {
         check("its list has the blocks the player carries, each once", tool.choices(player.inventory) == listOf(planks)) { tool.choices(player.inventory) }
         for (slot in 9..11) player.inventory.setItem(slot, ItemStack.EMPTY)
         val named = ItemStackTemplate.fromNonEmptyStack(ItemStack(Items.BARREL).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("loot")) })
-        val menu = ToolMenu(79, player.inventory, ToolOpenData(tool, ToolSettings.of(stack), ""))
+        val menu = ToolMenu(79, player.inventory, ToolOpenData(tool, ToolSettings.of(stack), ToolEnchantments.BASE_SLOTS, ""))
         menu.apply(player, ToolSettings(batch = 4, slots = mapOf(5 to planks, 2 to named, 7 to ItemStackTemplate(Items.STICK), 8 to ItemStackTemplate(Items.LILY_PAD), 40 to planks)))
         val settings = ToolSettings.of(stack)
         check("its slots take blocks only", settings.slots == mapOf(5 to planks, 2 to named) && settings.antenna != null) { settings }
@@ -314,10 +331,10 @@ internal object ToolChecks {
         level.removeBlock(floor.above(2), false)
         player.inventory.setItem(9, ItemStack.EMPTY)
         val huge = ItemStackTemplate.fromNonEmptyStack(ItemStack(Items.STONE).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("x".repeat(60_000))) })
-        val box = ItemStack(Items.SHULKER_BOX).also { it.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List(27) { player.mainHandItem.copy() })) }
+        val box = ItemStack(Items.SHULKER_BOX).also { it.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List(27) { named.create() })) }
         val berries = ItemStackTemplate(Items.SWEET_BERRIES)
-        menu.apply(player, settings.copy(slots = settings.slots + mapOf(6 to huge, 7 to pumpkin, 8 to berries, 9 to ItemStackTemplate.fromNonEmptyStack(box))))
-        check("a block with too much data for clients is left out, a full box isn't", ToolSettings.of(stack).slots.keys == setOf(2, 5, 7, 8, 9)) { ToolSettings.of(stack).slots.keys }
+        menu.apply(player, settings.copy(slots = settings.slots + mapOf(6 to huge, 7 to pumpkin, 8 to berries, 0 to ItemStackTemplate.fromNonEmptyStack(box))))
+        check("a block with too much data for clients is left out, a full box isn't", ToolSettings.of(stack).slots.keys == setOf(0, 2, 5, 7, 8)) { ToolSettings.of(stack).slots.keys }
         player.inventory.setItem(9, ItemStack(Items.SWEET_BERRIES, 3))
         player.foodData.foodLevel = 5
         ToolBuilding.select(player, berries)
@@ -415,7 +432,7 @@ internal object ToolChecks {
 
         val held = player.mainHandItem
         inventory.setSelectedItem(building)
-        ToolMenu(80, inventory, ToolOpenData(building.item, ToolSettings.of(building), "")).apply(player, ToolSettings.of(building).copy(pickup = true))
+        ToolMenu(80, inventory, ToolOpenData(building.item, ToolSettings.of(building), ToolEnchantments.BASE_SLOTS, "")).apply(player, ToolSettings.of(building).copy(pickup = true))
         inventory.setSelectedItem(held)
         val ops = net.level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val saved = ToolSettings.CODEC.encodeStart(ops, ToolSettings.of(building)).flatMap { ToolSettings.CODEC.parse(ops, it) }.result().orElse(null)
@@ -457,6 +474,127 @@ internal object ToolChecks {
         pick(ItemStack(LiveNetwork.LOG, 2))
         check("out of range it all goes to the inventory", logs() == (0 to 8)) { logs() }
         player.setPos(home)
+    }
+
+    private fun enchantments(net: LiveNetwork, player: ServerPlayer) {
+        val level = net.level
+        val registry = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
+        fun tool(vararg levels: Pair<ResourceKey<Enchantment>, Int>, item: Item = AnItems.ADVANCED_BUILDING_TOOL) =
+            ItemStack(item).also { for ((key, lvl) in levels) it.enchant(registry.getOrThrow(key), lvl) }
+        fun template(item: Item) = ItemStackTemplate(item)
+
+        val all = listOf(ToolEnchantments.SLOT_CAPACITY, ToolEnchantments.TOOL_REACH, ToolEnchantments.PICKUP)
+        check("the enchantments go on both tools and nothing else", all.all { key ->
+            val enchantment = registry.getOrThrow(key).value()
+            enchantment.canEnchant(tool()) && enchantment.canEnchant(tool(item = AnItems.ADVANCED_NETWORK_TOOL)) && !enchantment.canEnchant(ItemStack(Items.IRON_PICKAXE))
+        })
+        // The most an enchanting table reaches: 30 for the bookshelves, 1 + 2 * 3 for the item, and 15% luck on top.
+        val offered = EnchantmentHelper.getAvailableEnchantmentResults(43, tool(), registry.getOrThrow(EnchantmentTags.IN_ENCHANTING_TABLE).stream())
+        check("an enchanting table offers all three, up to level V", offered.map { it.enchantment().unwrapKey().get() to it.level() }.toSet() ==
+            setOf(ToolEnchantments.SLOT_CAPACITY to 5, ToolEnchantments.TOOL_REACH to 5, ToolEnchantments.PICKUP to 1)) { offered }
+
+        val anvil = AnvilMenu(82, player.inventory, ContainerLevelAccess.create(level, player.blockPosition()))
+        fun combined(lvl: Int): Set<Int> {
+            val enchanted = tool(ToolEnchantments.SLOT_CAPACITY to lvl, ToolEnchantments.TOOL_REACH to lvl)
+            anvil.getSlot(0).set(enchanted)
+            anvil.getSlot(1).set(ItemStack(Items.ENCHANTED_BOOK).also { EnchantmentHelper.setEnchantments(it, EnchantmentHelper.getEnchantmentsForCrafting(enchanted)) })
+            anvil.createResult()
+            return listOf(ToolEnchantments.SLOT_CAPACITY, ToolEnchantments.TOOL_REACH).map { ToolEnchantments.level(anvil.getSlot(2).item, it) }.toSet()
+        }
+        if (!ModList.get().isLoaded("apothic_enchanting"))
+            check("an anvil makes level VI of a tool and a book with level V, and no more", listOf(4, 5, 6).map(::combined) == listOf(setOf(5), setOf(6), setOf(6))) { listOf(4, 5, 6).map(::combined) }
+        else check("with Apothic Enchanting an anvil goes on to level IX", listOf(5, 8, 9).map(::combined) == listOf(setOf(6), setOf(9), setOf(9))) { listOf(5, 8, 9).map(::combined) }
+        for (slot in 0..1) anvil.getSlot(slot).set(ItemStack.EMPTY)
+
+        if (ModList.get().isLoaded("mysticalagriculture")) enchanter(level, all, ::tool)
+
+        val capacity = tool(ToolEnchantments.SLOT_CAPACITY to 5)
+        check("each level of Slot Capacity adds three slots", listOf(0, 1, 5, 9, 200).map { ToolEnchantments.slots(tool(ToolEnchantments.SLOT_CAPACITY to it)) } == listOf(9, 12, 24, 36, 36))
+        val blocks = listOf(Items.STONE, Items.DIRT, Items.OAK_PLANKS).map(::template)
+        player.setItemInHand(InteractionHand.MAIN_HAND, capacity)
+        ToolMenu(81, player.inventory, ToolOpenData(capacity.item, ToolSettings.of(capacity), 24, "")).apply(player, ToolSettings(slots = mapOf(8 to blocks[0], 23 to blocks[1], 24 to blocks[2])))
+        check("they can be filled", ToolSettings.of(capacity).slots.keys == setOf(8, 23)) { ToolSettings.of(capacity) }
+        capacity.remove(DataComponents.ENCHANTMENTS)
+        check("without it only the first nine are left", ToolSettings.of(capacity).slots.keys == setOf(8))
+        ToolSettings.set(capacity, ToolSettings.of(capacity).copy(batch = 3))
+        capacity.enchant(registry.getOrThrow(ToolEnchantments.SLOT_CAPACITY), 5)
+        check("and the others are gone for good", ToolSettings.of(capacity).slots.keys == setOf(8))
+
+        var reach = 0.0
+        EnchantmentHelper.forEachModifier(tool(ToolEnchantments.TOOL_REACH to 4), EquipmentSlot.MAINHAND) { attribute, modifier ->
+            if (attribute == Attributes.BLOCK_INTERACTION_RANGE) reach += modifier.amount()
+        }
+        check("each level of Tool Reach adds a block", reach == 4.0) { reach }
+
+        val at = net.origin.offset(3, 6, -2)
+        val area = AABB(at).inflate(3.0)
+        player.setPos(at.x + 0.5, at.y.toDouble(), at.z - 1.5)
+        fun drops() = level.getEntitiesOfClass(ItemEntity::class.java, area)
+        /** The time in ticks [state] takes, and what it drops. */
+        fun mine(state: BlockState, held: ItemStack): Pair<Int, Map<Item, Int>> {
+            player.setItemInHand(InteractionHand.MAIN_HAND, held)
+            drops().forEach { it.discard() }
+            level.removeBlock(at, false)
+            SmokeScenarios.place(level, at, state)
+            val ticks = Mth.ceil(1 / state.getDestroyProgress(player, level, at))
+            player.gameMode.destroyBlock(at)
+            return ticks to drops().groupBy { it.item.item }.mapValues { (_, all) -> all.sumOf { it.item.count } }
+        }
+        val listed = listOf(Blocks.STONE, Blocks.OBSIDIAN, Blocks.GLASS, Blocks.DIAMOND_ORE, Blocks.GRASS_BLOCK, Blocks.BOOKSHELF, Blocks.BLUE_ICE)
+        val picking = tool(ToolEnchantments.PICKUP to 1, ToolEnchantments.SLOT_CAPACITY to 9)
+        val more = listOf(Items.VINE, Items.ICE, Items.TALL_GRASS, Items.BEDROCK, Items.TORCH, Items.OAK_LEAVES)
+        ToolSettings.set(picking, ToolSettings(slots = (listed.map { it.asItem() } + more).withIndex().associate { (i, item) -> i to template(item) }))
+        for (block in listed) {
+            val (ticks, dropped) = mine(block.defaultBlockState(), picking)
+            check("Pickup mines ${block.descriptionId} in two ticks and drops it", ticks == 2 && dropped == mapOf(block.asItem() to 1)) { ticks to dropped }
+        }
+        check("wall torches count as torches", mine(Blocks.WALL_TORCH.defaultBlockState(), picking).second == mapOf(Items.TORCH to 1))
+        val leaves = mine(Blocks.OAK_LEAVES.defaultBlockState(), picking)
+        check("leaves drop themselves", leaves == (2 to mapOf(Items.OAK_LEAVES to 1))) { leaves }
+        val vine = mine(Blocks.VINE.defaultBlockState().setValue(VineBlock.UP, true), picking)
+        check("so do vines, which need shears", vine.second == mapOf(Items.VINE to 1)) { vine }
+        SmokeScenarios.place(level, at.below(), Blocks.STONE.defaultBlockState())
+        check("ice leaves no water", mine(Blocks.ICE.defaultBlockState(), picking).second == mapOf(Items.ICE to 1) && level.isEmptyBlock(at)) { level.getBlockState(at) }
+        SmokeScenarios.place(level, at.below(), Blocks.DIRT.defaultBlockState())
+        drops().forEach { it.discard() }
+        DoublePlantBlock.placeAt(level, Blocks.TALL_GRASS.defaultBlockState(), at, 3)
+        player.gameMode.destroyBlock(at)
+        val grass = drops().associate { it.item.item to it.item.count }
+        check("tall grass drops what shears get of it", grass == mapOf(Items.SHORT_GRASS to 2)) { grass }
+        level.removeBlock(at.below(), false)
+        check("bedrock stays", Blocks.BEDROCK.defaultBlockState().let { SmokeScenarios.place(level, at, it); it.getDestroyProgress(player, level, at) } == 0f)
+        val dirt = mine(Blocks.IRON_ORE.defaultBlockState(), picking)
+        check("other blocks take as long as ever and need a tool", dirt.first > 100 && dirt.second.isEmpty()) { dirt }
+        val plain = tool().also { ToolSettings.set(it, ToolSettings.of(picking)) }
+        val without = mine(Blocks.STONE.defaultBlockState(), plain)
+        check("so does everything without the enchantment", without.first > 100 && without.second.isEmpty()) { without }
+
+        val network = tool(ToolEnchantments.PICKUP to 1, item = AnItems.ADVANCED_NETWORK_TOOL)
+        val node = mine(ModBlocks.NODE.defaultBlockState(), network)
+        check("the network tool picks up the node it turns pipes into", node == (2 to mapOf(ModBlocks.NODE.asItem() to 1))) { node }
+        ToolSettings.set(network, ToolSettings(slots = mapOf(0 to template(AnBlocks.ADVANCED_BROADCAST_ANTENNA.asItem()))))
+        level.removeBlock(at, false)
+        SmokeScenarios.place(level, at, AnBlocks.ADVANCED_BROADCAST_ANTENNA.defaultBlockState())
+        AnBlocks.ADVANCED_BROADCAST_ANTENNA.setPlacedBy(level, at, level.getBlockState(at), null, ItemStack(AnBlocks.ADVANCED_BROADCAST_ANTENNA))
+        val top = level.getBlockState(at.above(2)).getDestroyProgress(player, level, at.above(2))
+        check("and an antenna by its upper parts", top in 0.7f..<1f) { top }
+        level.destroyBlock(at, false)
+        drops().forEach { it.discard() }
+    }
+
+    /** The recipes of Mystical Agriculture's Enchanter, with enough of everything for the highest level. */
+    @Suppress("UNCHECKED_CAST")
+    private fun enchanter(level: ServerLevel, all: List<ResourceKey<Enchantment>>, tool: () -> ItemStack) {
+        val essence = BuiltInRegistries.ITEM.getValue(Identifier.parse("mysticalagriculture:experience_essence"))
+        val made = listOf(ItemStack(Items.CHEST, 48), ItemStack(Items.ENDER_EYE, 24), ItemStack(Items.HOPPER, 8)).map { items ->
+            val input = CraftingInput.of(3, 1, listOf(items, ItemStack(essence, 384), tool()))
+            val recipes = level.recipeAccess().recipes.map { it.value() }
+                .filter { BuiltInRegistries.RECIPE_TYPE.getKey(it.type).toString() == "mysticalagriculture:enchanter" }
+                .filter { (it as Recipe<CraftingInput>).matches(input, level) }
+            (recipes.singleOrNull() as Recipe<CraftingInput>?)?.assemble(input) ?: ItemStack.EMPTY
+        }
+        val levels = made.zip(all).map { (stack, key) -> ToolEnchantments.level(stack, key) }
+        check("Mystical Agriculture's Enchanter makes all three", levels == listOf(6, 6, 1)) { levels }
     }
 
     private fun recipe(level: ServerLevel, items: List<Item>): ItemStack {

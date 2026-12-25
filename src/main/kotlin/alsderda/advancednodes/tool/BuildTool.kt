@@ -58,6 +58,10 @@ abstract class BuildTool(properties: Properties) : Item(properties) {
         return ToolBuilding.use(context.player as? ServerPlayer ?: return InteractionResult.PASS, level, this, context)
     }
 
+    /** For the blocks that drop nothing without the right tool. */
+    override fun isCorrectToolForDrops(stack: ItemStack, state: BlockState): Boolean =
+        super.isCorrectToolForDrops(stack, state) || ToolMining.picks(stack, state)
+
     /** Scrolling changes the settings, which is no reason to lower and raise the hand. */
     override fun shouldCauseReequipAnimation(oldStack: ItemStack, newStack: ItemStack, slotChanged: Boolean): Boolean =
         slotChanged || oldStack.item !== newStack.item
@@ -108,7 +112,7 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
         fun slotsOf(hidden: Set<Identifier>, order: List<Identifier>): Map<Int, ItemStackTemplate> {
             val places = order.withIndex().associate { (i, id) -> id to i }
             fun idOf(part: ItemStackTemplate) = BuiltInRegistries.ITEM.getKey(part.item().value())
-            return PARTS.filter { idOf(it) !in hidden }.sortedBy { places[idOf(it)] ?: Int.MAX_VALUE }.take(ToolSettings.SLOTS).withIndex().associate { (i, part) -> i to part }
+            return PARTS.filter { idOf(it) !in hidden }.sortedBy { places[idOf(it)] ?: Int.MAX_VALUE }.take(ToolEnchantments.BASE_SLOTS).withIndex().associate { (i, part) -> i to part }
         }
 
         fun nodeOf(advanced: Boolean): ItemStackTemplate = ItemStackTemplate((if (advanced) AnBlocks.ADVANCED_NODE else ModBlocks.NODE).asItem())
@@ -127,9 +131,9 @@ class FreeTool(properties: Properties) : BuildTool(properties) {
         /** Lily pads and the like only go on water, which a click on a block never hits. */
         private fun fits(item: Item): Boolean = item is BlockItem && item !is PlaceOnWaterBlockItem
 
-        /** Clients can't read an item with more than 2 MB of data, and the tool holds up to 19 blocks. A full
+        /** Clients can't read an item with more than 2 MB of data, and the tool holds up to 37 blocks. A full
          *  Shulker Box is far below this. */
-        private const val MAX_BYTES = 96 * 1024
+        private const val MAX_BYTES = 54 * 1024
 
         private fun fits(block: ItemStackTemplate, registries: HolderLookup.Provider): Boolean = fits(block.item().value()) &&
             (block.components() == DataComponentPatch.EMPTY || ItemStackTemplate.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), block)

@@ -20,6 +20,7 @@ import alsderda.advancednodes.terminal.AdvancedTerminal
 import alsderda.advancednodes.tool.CardPanel
 import alsderda.advancednodes.tool.InstantBuilding
 import alsderda.advancednodes.tool.ToolBuilding
+import alsderda.advancednodes.tool.ToolMining
 import alsderda.advancednodes.tool.ToolOrders
 import alsderda.advancednodes.tool.ToolPickup
 import alsderda.advancednodes.tool.ToolStatus
@@ -29,6 +30,7 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.item.context.UseOnContext
 import net.neoforged.api.distmarker.Dist
+import net.neoforged.bus.api.EventPriority
 import net.neoforged.bus.api.IEventBus
 import net.neoforged.fml.ModContainer
 import net.neoforged.fml.common.Mod
@@ -66,6 +68,8 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NeoForge.EVENT_BUS.addListener(::onContainerOpen)
         NeoForge.EVENT_BUS.addListener(::onLogin)
         NeoForge.EVENT_BUS.addListener(ToolPickup::onPickup)
+        // First, so that other mods can still slow it down.
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ToolMining::onBreakSpeed)
 
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
             AnClient.register(modBus)
