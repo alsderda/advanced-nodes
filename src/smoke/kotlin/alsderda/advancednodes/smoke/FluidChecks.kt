@@ -13,6 +13,7 @@ import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.script.NetworkInventoryCache
@@ -48,7 +49,7 @@ internal object TestTanks {
     private val tanks = HashMap<BlockPos, Tank>()
 
     /** One that can be closed, as the sides of a machine are. */
-    class Tank(capacity: Int = CAPACITY) : FluidStacksResourceHandler(2, capacity) {
+    class Tank(capacity: Int = CAPACITY, compartments: Int = 2) : FluidStacksResourceHandler(compartments, capacity) {
         var takes = true
         var gives = true
         /** After the first time, it only takes this much more, whatever it said then. */
@@ -230,6 +231,10 @@ internal object FluidChecks {
         cache.onFluidMoved(storage.copy(capability = hidden), "minecraft:water", -1000)
         net.run(2)
         check("a move the other faces don't show is put right at once", count("water") == 5000L, ::state)
+        fun shared() = PlatformServices.storage.getFluidStorage(level, block, Direction.UP)?.let { PlatformServices.storage.sharedInventory(it) }
+        val whole = shared()
+        sides[block to Direction.UP] = TestTanks.Tank(compartments = 0)
+        check("a handler without tanks says nothing about which blocks share one", whole != null && shared() == null)
 
         sides.remove(block to Direction.UP)
         sides.remove(block to Direction.SOUTH)

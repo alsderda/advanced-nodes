@@ -270,3 +270,17 @@ index cabf6828b3a752dbf9154728bd35efb6adea06d6..e5d59776584bbc80598c22709d23db8c
          val cache = if (card == null && !fluid) engine.inventoryCache else null
          fun clampInt(n: Long): Int = n.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
          fun liveStock(): Int = clampInt(
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 554f5793a67cb0bc906cb88a8b7d43a38c0d2ea6..0a9f98e480b4ec325fd06c9cff4ded255afb1488 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -728,7 +728,8 @@ class NeoForgeStorageService : StorageService {
+ 
+     /** Blocks of one multiblock tank usually hand out the same handler. */
+     override fun sharedInventory(storage: FluidStorageHandle): Any? =
+-        (storage as? NeoForgeFluidStorageHandle)?.routed?.let { SameHandler(it) }
++        // One without tanks can be the same object for any number of blocks that have nothing to show.
++        (storage as? NeoForgeFluidStorageHandle)?.routed?.takeIf { it.size() > 0 }?.let { SameHandler(it) }
+ 
+     private class SameHandler(private val handler: Any) {
+         override fun equals(other: Any?): Boolean = other is SameHandler && other.handler === handler
