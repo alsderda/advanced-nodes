@@ -119,6 +119,18 @@ internal object ToolChecks {
         player.setShiftKeyDown(false)
         for (slot in 1 until 36) player.inventory.setItem(slot, ItemStack.EMPTY)
 
+        val side = floor.above(3)
+        SmokeScenarios.place(level, side, ModBlocks.PIPE.defaultBlockState())
+        ToolBuilding.select(player, ItemStackTemplate(ModBlocks.NODE.asItem()))
+        player.inventory.setItem(7, ItemStack(ModBlocks.NODE.asItem(), 2))
+        click(player, side, Direction.EAST)
+        check("without sneaking a Node goes next to a pipe", level.getBlockState(side).block === ModBlocks.PIPE &&
+            level.getBlockState(side.east()).block === ModBlocks.NODE && player.inventory.getItem(7).count == 1 && !player.isShiftKeyDown)
+        player.inventory.setItem(7, ItemStack.EMPTY)
+        level.removeBlock(side.east(), false)
+        level.removeBlock(side, false)
+        ToolBuilding.select(player, PIPE)
+
         // The stone is in the way.
         val blocked = click(player, floor.above(2), Direction.DOWN)
         check("a block that doesn't fit goes back", !blocked.consumesAction() && net.storage.count(PIPE.item().value()) == 2 &&
@@ -179,6 +191,13 @@ internal object ToolChecks {
         // The one CPU can't take the second order until the first is done.
         repeat(2) { CardPanel.take(player, 77, IO_CARD) }
         check("those that have to be crafted follow by themselves", net.runUntil(12000) { (3..4).all { node.getStack(Direction.SOUTH, it).item === ModItems.IO_CARD } } &&
+            net.storage.count(ModItems.IO_CARD) == 0)
+
+        for (slot in 5 until 8) node.setStack(Direction.SOUTH, slot, ItemStack(ModItems.IO_CARD))
+        repeat(3) { CardPanel.take(player, 77, IO_CARD) }
+        val into = ToolOrders.Destination(level, node.blockPos, Direction.SOUTH)
+        check("no more are crafted than fit", ToolOrders.onTheWay(into) == 1) { ToolOrders.onTheWay(into) }
+        check("and that one goes in", net.runUntil(6000) { ToolOrders.onTheWay(into) == 0 } && node.getStack(Direction.SOUTH, 8).item === ModItems.IO_CARD &&
             net.storage.count(ModItems.IO_CARD) == 0)
 
         menu.setCarried(named.copyWithCount(3))

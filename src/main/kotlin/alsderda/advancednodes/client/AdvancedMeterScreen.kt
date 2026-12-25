@@ -202,7 +202,7 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean =
-        (settings.isFluid && amount.scrollFluid(mouseX, mouseY, scrollY)) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+        (settings.isFluid && amount.scrollFluid(mouseX, mouseY, scrollX, scrollY)) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
 
     /** An amount left empty or too large shows the one that counts. */
     override fun setFocused(focused: GuiEventListener?) {

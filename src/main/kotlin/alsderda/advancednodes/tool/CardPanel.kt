@@ -9,6 +9,7 @@ import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.NodeCard
 import damien.nodeworks.screen.NodeSideScreenHandler
 import net.minecraft.ChatFormatting
+import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.RegistryFriendlyByteBuf
@@ -131,11 +132,15 @@ object CardPanel {
         val kind = card.item().value() as? NodeCard ?: return
         if (!NodeCardRules.fits(node, ItemStack(kind))) return
         val into = ToolOrders.Destination(player.level(), node.blockPos, menu.activeSide)
-        val slot = space(into, card) ?: return ToolBuilding.tell(player, text("tool.side_full").withStyle(ChatFormatting.RED))
+        fun full() = ToolBuilding.tell(player, text("tool.side_full").withStyle(ChatFormatting.RED))
+        val slot = space(into, card) ?: return full()
         val taken = network.take(card)
         when {
             taken != null -> insert(into, slot, taken)
-            card.components() == DataComponentPatch.EMPTY -> ToolOrders.orderCard(player, network, card, into)
+            card.components() != DataComponentPatch.EMPTY -> {}
+            // Those being made need their slots.
+            ToolOrders.onTheWay(into) >= freeSlots(node, into.side).size -> full()
+            else -> ToolOrders.orderCard(player, network, card, into)
         }
         update(player, menu)
     }
@@ -156,8 +161,11 @@ object CardPanel {
     fun space(into: ToolOrders.Destination, card: ItemStackTemplate): Int? {
         val node = nodeAt(into) ?: return null
         if (!NodeCardRules.fits(node, card.create()) || node.faceRole(into.side) == NodeBlockEntity.FaceRole.PIPE) return null
-        return (0 until NodeBlockEntity.SLOTS_PER_SIDE).firstOrNull { node.getStack(into.side, it).isEmpty }
+        return freeSlots(node, into.side).firstOrNull()
     }
+
+    private fun freeSlots(node: NodeBlockEntity, side: Direction): List<Int> =
+        (0 until NodeBlockEntity.SLOTS_PER_SIDE).filter { node.getStack(side, it).isEmpty }
 
     fun insert(into: ToolOrders.Destination, slot: Int, card: ItemStack) {
         nodeAt(into)?.setStack(into.side, slot, card)

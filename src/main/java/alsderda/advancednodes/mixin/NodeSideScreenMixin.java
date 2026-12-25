@@ -55,8 +55,7 @@ public abstract class NodeSideScreenMixin extends AbstractContainerScreen<NodeSi
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        CardPanelClient.INSTANCE.released();
-        return super.mouseReleased(event);
+        return CardPanelClient.INSTANCE.released(event.button()) || super.mouseReleased(event);
     }
 
     @Override

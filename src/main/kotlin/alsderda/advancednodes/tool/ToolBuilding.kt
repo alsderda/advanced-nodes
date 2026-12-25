@@ -3,6 +3,7 @@ package alsderda.advancednodes.tool
 import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.text
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
+import damien.nodeworks.item.NodeBlockItem
 import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.GlobalPos
@@ -14,6 +15,7 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.context.BlockPlaceContext
@@ -52,9 +54,11 @@ object ToolBuilding {
 
         val inventory = player.inventory
         val (network, unreachable) = ToolNetwork.find(player, stack)
-        val slot = (0 until inventory.containerSize).firstOrNull { matches(inventory.getItem(it), block) }
+        val slot = CARRIED.firstOrNull { matches(inventory.getItem(it), block) }
         val result = if (slot != null) {
-            place(player, level, inventory.getItem(slot), hit, replacement != null).also { inventory.setChanged() }
+            place(player, level, inventory.removeItem(slot, 1), hit, replacement != null) { left ->
+                if (inventory.getItem(slot).isEmpty) inventory.setItem(slot, left) else inventory.placeItemBackInInventory(left)
+            }
         } else {
             val name = block.create().hoverName
             if (network == null) return problem(player, text("tool.none_left", name).append(" ").append(text("tool.problem.$unreachable")))
@@ -63,39 +67,62 @@ object ToolBuilding {
                 ToolOrders.order(player, network, block, settings.batch, ranOut = true)
                 return InteractionResult.FAIL
             }
-            place(player, level, taken, hit, replacement != null).also { giveBack(player, network, taken) }
+            place(player, level, taken, hit, replacement != null) { left ->
+                if (matches(left, block)) giveBack(player, network, left) else inventory.placeItemBackInInventory(left)
+            }
         }
         if (result.consumesAction() && network != null && left(player, network, block) <= settings.orderAt)
             ToolOrders.order(player, network, block, settings.batch, ranOut = false)
         return result
     }
 
+    /** The slots blocks are used from, not what the player wears. */
+    private val CARRIED = (0 until Inventory.INVENTORY_SIZE) + Inventory.SLOT_OFFHAND
+
+    /** How many of [block] the player has with them. */
+    fun carried(inventory: Inventory, block: ItemStackTemplate): Long =
+        CARRIED.sumOf { i -> inventory.getItem(i).let { if (matches(it, block)) it.count.toLong() else 0L } }
+
     fun matches(stack: ItemStack, block: ItemStackTemplate): Boolean =
         !stack.isEmpty && stack.item === block.item().value() && stack.componentsPatch == block.components()
 
     /** In the inventory and the network's storage together. */
     private fun left(player: ServerPlayer, network: ToolNetwork, block: ItemStackTemplate): Long =
-        (0 until player.inventory.containerSize).sumOf { i -> player.inventory.getItem(i).let { if (matches(it, block)) it.count.toLong() else 0L } } +
-            network.stored(block)
+        carried(player.inventory, block) + network.stored(block)
 
     private fun giveBack(player: ServerPlayer, network: ToolNetwork, taken: ItemStack) {
-        if (taken.isEmpty) return
         val rest = taken.copyWithCount(taken.count - network.store(taken))
         if (!rest.isEmpty) player.inventory.placeItemBackInInventory(rest)
     }
 
-    /** Uses [stack] as if the player held it. [replace] swaps the clicked block for it, as a Node's item does with a pipe. */
-    private fun place(player: ServerPlayer, level: ServerLevel, stack: ItemStack, hit: BlockHitResult, replace: Boolean): InteractionResult {
+    /** Uses [stack], and hands what is left of it to [giveBack]. [replace] swaps the clicked block for it, as a
+     *  Node's item does with a pipe. */
+    private fun place(
+        player: ServerPlayer, level: ServerLevel, stack: ItemStack, hit: BlockHitResult, replace: Boolean, giveBack: (ItemStack) -> Unit = {},
+    ): InteractionResult {
         val context = UseOnContext(level, player, InteractionHand.MAIN_HAND, stack, hit)
-        // Nodes only replace a pipe for a player who isn't sneaking.
-        if (replace) {
-            player.setShiftKeyDown(false)
-            return try { stack.useOn(context) } finally { player.setShiftKeyDown(true) }
-        }
         val at = BlockPlaceContext(context).clickedPos
         val before = level.getBlockState(at)
-        val result = stack.useOn(context)
-        if (result.consumesAction() && level.getBlockState(at) !== before) playSound(player, level, at)
+        val inventory = player.inventory
+        val slot = inventory.selectedSlot
+        val tool = inventory.selectedItem
+        val sneaking = player.isShiftKeyDown
+        var result: InteractionResult = InteractionResult.FAIL
+        // Some items put something else in the hand, such as the bucket powder snow was in, so the tool can't be there.
+        inventory.setSelectedItem(stack)
+        // Nodes replace a pipe for a player who isn't sneaking.
+        if (replace) player.setShiftKeyDown(false) else if (stack.item is NodeBlockItem) player.setShiftKeyDown(true)
+        try {
+            result = stack.useOn(context)
+        } finally {
+            player.setShiftKeyDown(sneaking)
+            val left = if (result.consumesAction()) inventory.getItem(slot) else stack
+            inventory.setItem(slot, tool)
+            if (!left.isEmpty) giveBack(left)
+        }
+        // NeoForge tells the client what was in the hand when something prevents placing.
+        if (!result.consumesAction()) player.connection.send(inventory.createInventoryUpdatePacket(slot))
+        else if (!replace && level.getBlockState(at) !== before) playSound(player, level, at)
         return result
     }
 
@@ -130,6 +157,4 @@ object ToolBuilding {
         ToolSettings.set(stack, settings.copy(selected = block))
         ToolStatus.update(player)
     }
-
-
 }

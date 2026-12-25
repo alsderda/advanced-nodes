@@ -178,8 +178,14 @@ object CardPanelClient {
 
     private fun hint(key: String) = text(key).withStyle(ChatFormatting.DARK_AQUA)
 
+    /** The button that was pressed on the panel, until it is let go. */
+    private var pressed: Int? = null
+
     /** True when the panel was under the mouse. */
-    fun clicked(menu: NodeSideScreenHandler, left: Int, top: Int, mouseX: Double, mouseY: Double, button: Int): Boolean {
+    fun clicked(menu: NodeSideScreenHandler, left: Int, top: Int, mouseX: Double, mouseY: Double, button: Int): Boolean =
+        press(menu, left, top, mouseX, mouseY, button).also { pressed = if (it) button else null }
+
+    private fun press(menu: NodeSideScreenHandler, left: Int, top: Int, mouseX: Double, mouseY: Double, button: Int): Boolean {
         val view = view(menu) ?: return false
         val area = area(menu, left, top) ?: return false
         val mx = mouseX.toInt()
@@ -215,7 +221,12 @@ object CardPanelClient {
 
     fun dragged(mouseY: Double): Boolean = list.dragged(mouseY.toInt())
 
-    fun released() = list.released()
+    /** True when the press was the panel's. To the screen the panel is outside its window, where letting go drops
+     *  what is on the cursor. */
+    fun released(button: Int): Boolean {
+        list.released()
+        return (pressed == button).also { if (it) pressed = null }
+    }
 
     fun scrolled(menu: NodeSideScreenHandler, mouseX: Double, mouseY: Double, by: Double): Boolean =
         view(menu)?.let(::versions) != null && list.scrolled(mouseX.toInt(), mouseY.toInt(), by)

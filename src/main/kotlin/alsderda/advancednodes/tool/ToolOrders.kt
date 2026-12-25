@@ -23,7 +23,7 @@ import java.util.UUID
  *  them, just nobody is told. */
 object ToolOrders {
     /** Where in a node a card goes once it is made. */
-    class Destination(val level: ServerLevel, val node: BlockPos, val side: Direction)
+    data class Destination(val level: ServerLevel, val node: BlockPos, val side: Direction)
 
     private class Pending(val player: UUID, val network: ToolNetwork, val target: CraftTarget, val order: CraftOrder, val into: Destination?) {
         /** Since when a finished card is waited for. */
@@ -47,6 +47,8 @@ object ToolOrders {
     private const val START_TICKS = 20
     /** Ten minutes. */
     private const val WAIT_TICKS = 12_000L
+    /** Per player. */
+    private const val MAX_WAITING = 64
 
     fun reset() {
         pending.clear()
@@ -73,6 +75,9 @@ object ToolOrders {
         submit(player, network, target, batch, null, ranOut)
     }
 
+    /** How many cards are being made for that side of a node. */
+    fun onTheWay(into: Destination): Int = pending.count { it.into == into } + waiting.count { it.into == into }
+
     /** Orders one [card] for a node. */
     fun orderCard(player: ServerPlayer, network: ToolNetwork, card: ItemStackTemplate, into: Destination) =
         submit(player, network, CraftTarget(card), 1, into, true)
@@ -92,7 +97,7 @@ object ToolOrders {
             val problem = start(request)
             when {
                 problem == null -> return ToolBuilding.tell(player, requested(if (ranOut) "tool.requested" else "tool.requested_early", pending.last()))
-                problem === CraftProblems.CPUS_BUSY -> {
+                problem === CraftProblems.CPUS_BUSY && waiting.count { it.player == player.uuid } < MAX_WAITING -> {
                     waiting += request
                     return ToolBuilding.tell(player, text("tool.waiting", count, target.name()).withStyle(ChatFormatting.YELLOW))
                 }

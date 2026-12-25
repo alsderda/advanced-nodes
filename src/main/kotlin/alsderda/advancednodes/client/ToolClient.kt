@@ -157,7 +157,7 @@ object ToolClient {
         val name = Component.empty().append(block.create().hoverName)
         if (player.hasInfiniteMaterials()) return name
         val status = status?.takeIf { it.block == block } ?: return name
-        val carried = (0 until player.inventory.containerSize).sumOf { i -> player.inventory.getItem(i).let { if (ToolBuilding.matches(it, block)) it.count.toLong() else 0L } }
+        val carried = ToolBuilding.carried(player.inventory, block)
         val count = carried + status.stored
         name.append("  ").append(Component.literal(NumberFormat.getIntegerInstance().format(count)).withStyle(if (count == 0L) ChatFormatting.RED else ChatFormatting.GRAY))
         if (status.crafting) name.append("  ").append(text("tool.crafting").withStyle(ChatFormatting.AQUA))

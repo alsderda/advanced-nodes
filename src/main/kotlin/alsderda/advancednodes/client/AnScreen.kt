@@ -198,9 +198,10 @@ internal fun ScrollableCountField.stepFluid(up: Boolean) {
 }
 
 /** Its own scrolling is made for items. */
-internal fun ScrollableCountField.scrollFluid(mouseX: Double, mouseY: Double, scrollY: Double): Boolean {
+internal fun ScrollableCountField.scrollFluid(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
     if (!isMouseOver(mouseX, mouseY)) return false
-    stepFluid(scrollY > 0)
+    // macOS turns the wheel sideways while Shift is held.
+    stepFluid((if (scrollY != 0.0) scrollY else -scrollX) > 0)
     return true
 }
 
