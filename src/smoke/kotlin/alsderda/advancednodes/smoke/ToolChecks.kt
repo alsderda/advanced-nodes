@@ -111,11 +111,13 @@ internal object ToolChecks {
         player.setShiftKeyDown(true)
         click(player, floor.above(2), Direction.UP)
         check("sneaking on a pipe turns it into a Node", level.getBlockState(floor.above(2)).block === ModBlocks.NODE && level.isEmptyBlock(floor.above(3)))
-        check("the pipe comes back", player.inventory.countItem(ModBlocks.PIPE.asItem()) == 1 && player.isShiftKeyDown)
+        check("the pipe goes to storage", net.storage.count(PIPE.item().value()) == 3 && player.inventory.countItem(ModBlocks.PIPE.asItem()) == 0 && player.isShiftKeyDown)
         ToolSettings.set(player.mainHandItem, ToolSettings.of(player.mainHandItem).copy(advancedNodes = true))
         player.inventory.setItem(6, ItemStack(AnBlocks.ADVANCED_NODE))
+        player.inventory.setItem(8, ItemStack(ModBlocks.PIPE.asItem(), 5))
         click(player, floor.above(), Direction.UP)
         check("or into an Advanced Node", level.getBlockState(floor.above()).block === AnBlocks.ADVANCED_NODE)
+        check("and carried pipes stay as many", net.storage.count(PIPE.item().value()) == 4 && player.inventory.countItem(ModBlocks.PIPE.asItem()) == 5)
         player.setShiftKeyDown(false)
         for (slot in 1 until 36) player.inventory.setItem(slot, ItemStack.EMPTY)
 
@@ -133,7 +135,7 @@ internal object ToolChecks {
 
         // The stone is in the way.
         val blocked = click(player, floor.above(2), Direction.DOWN)
-        check("a block that doesn't fit goes back", !blocked.consumesAction() && net.storage.count(PIPE.item().value()) == 2 &&
+        check("a block that doesn't fit goes back", !blocked.consumesAction() && net.storage.count(PIPE.item().value()) == 4 &&
             player.inventory.countItem(ModBlocks.PIPE.asItem()) == 0) { blocked }
     }
 

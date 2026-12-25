@@ -28,7 +28,7 @@ put the tool in the antenna's slot for a moment. The antenna's range counts, and
 - **Right-click** places the selected block. Blocks with a screen open it instead, sneak to place against them.
 - **Sneak + right-click a <ItemLink id="pipe" />** turns it into a Node or Advanced Node.
 
-The tool uses what you carry first, then what is in storage.
+The tool uses what you carry first, then what is in storage. Replaced pipes and empty buckets go to storage.
 
 ## Settings
 

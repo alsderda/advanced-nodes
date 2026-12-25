@@ -4,6 +4,7 @@ import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.text
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.item.NodeBlockItem
+import damien.nodeworks.registry.ModBlocks
 import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.GlobalPos
@@ -54,10 +55,15 @@ object ToolBuilding {
 
         val inventory = player.inventory
         val (network, unreachable) = ToolNetwork.find(player, stack)
+        val pipes = carried(inventory, PIPE)
         val slot = CARRIED.firstOrNull { matches(inventory.getItem(it), block) }
         val result = if (slot != null) {
             place(player, level, inventory.removeItem(slot, 1), hit, replacement != null) { left ->
-                if (inventory.getItem(slot).isEmpty) inventory.setItem(slot, left) else inventory.placeItemBackInInventory(left)
+                when {
+                    !matches(left, block) -> giveBack(player, network, left)
+                    inventory.getItem(slot).isEmpty -> inventory.setItem(slot, left)
+                    else -> inventory.placeItemBackInInventory(left)
+                }
             }
         } else {
             val name = block.create().hoverName
@@ -67,14 +73,17 @@ object ToolBuilding {
                 ToolOrders.order(player, network, block, settings.batch, ranOut = true)
                 return InteractionResult.FAIL
             }
-            place(player, level, taken, hit, replacement != null) { left ->
-                if (matches(left, block)) giveBack(player, network, left) else inventory.placeItemBackInInventory(left)
-            }
+            place(player, level, taken, hit, replacement != null) { left -> giveBack(player, network, left) }
         }
+        // The Node's item hands the pipe it replaced to the player.
+        if (replacement != null && network != null && carried(inventory, PIPE) > pipes)
+            giveBack(player, network, inventory.removeItem(CARRIED.first { matches(inventory.getItem(it), PIPE) }, 1))
         if (result.consumesAction() && network != null && left(player, network, block) <= settings.orderAt)
             ToolOrders.order(player, network, block, settings.batch, ranOut = false)
         return result
     }
+
+    private val PIPE by lazy { ItemStackTemplate(ModBlocks.PIPE.asItem()) }
 
     /** The slots blocks are used from, not what the player wears. */
     private val CARRIED = (0 until Inventory.INVENTORY_SIZE) + Inventory.SLOT_OFFHAND
@@ -90,8 +99,9 @@ object ToolBuilding {
     private fun left(player: ServerPlayer, network: ToolNetwork, block: ItemStackTemplate): Long =
         carried(player.inventory, block) + network.stored(block)
 
-    private fun giveBack(player: ServerPlayer, network: ToolNetwork, taken: ItemStack) {
-        val rest = taken.copyWithCount(taken.count - network.store(taken))
+    /** To storage, and to the inventory what doesn't fit there. */
+    private fun giveBack(player: ServerPlayer, network: ToolNetwork?, items: ItemStack) {
+        val rest = items.copyWithCount(items.count - (network?.store(items) ?: 0))
         if (!rest.isEmpty) player.inventory.placeItemBackInInventory(rest)
     }
 
