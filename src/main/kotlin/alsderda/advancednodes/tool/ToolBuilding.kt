@@ -42,7 +42,7 @@ object ToolBuilding {
         // NeoForge records blocks that change while an item is used, as placed by it. The block's own
         // item does that below, and what a craft changes in a CPU isn't placed by anyone.
         level.captureBlockSnapshots = false
-        InstantBuilding.clicked(player)
+        val goOn = InstantBuilding.clicked(player)
         val stack = context.itemInHand
         val pos = context.clickedPos
         if (player.isShiftKeyDown && link(player, level, stack, pos)) return InteractionResult.SUCCESS_SERVER
@@ -57,7 +57,7 @@ object ToolBuilding {
         val result = build(player, level, tool, stack, hit) ?: InteractionResult.FAIL
         if (at != null) {
             if (result.consumesAction() && level.getBlockState(at) !== before) InstantBuilding.placed(player, level, at, hit)
-            else player.connection.send(InstantMissedPayload(at))
+            else if (!goOn(at)) player.connection.send(InstantMissedPayload(at))
         }
         return result
     }

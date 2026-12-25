@@ -15,7 +15,10 @@ import java.util.WeakHashMap
 /** Places what a held button builds with instant placing on, on the server. The client picks the blocks, see [HoldPath]. */
 object InstantBuilding {
     /** A click that placed a block. [point] is where it hit, seen from [first]. */
-    private class Hold(val level: ServerLevel, val first: BlockPos, val face: Direction, val point: Vec3)
+    private class Hold(val level: ServerLevel, val first: BlockPos, val face: Direction, val point: Vec3) {
+        /** Sand may have fallen before the client saw it, and would be asked for again until the hole is full. */
+        val placed = hashSetOf(first)
+    }
 
     private val holds = WeakHashMap<ServerPlayer, Hold>()
 
@@ -24,8 +27,15 @@ object InstantBuilding {
 
     fun reset() = holds.clear()
 
-    internal fun clicked(player: ServerPlayer) {
-        holds.remove(player)
+    /** A new click ends the last hold. The result goes on with that one after all if it placed the block at a position,
+     *  and says whether it did: a quick second click can come before the client saw that block. */
+    internal fun clicked(player: ServerPlayer): (BlockPos) -> Boolean {
+        val last = holds.remove(player)
+        return { at ->
+            val same = last != null && last.level === player.level() && last.first == at && !isFree(last.level, at)
+            if (same) holds[player] = last
+            same
+        }
     }
 
     internal fun placed(player: ServerPlayer, level: ServerLevel, first: BlockPos, hit: BlockHitResult) {
@@ -41,7 +51,7 @@ object InstantBuilding {
         if (!ToolSettings.of(stack).instant || player.isSpectator || !player.isAlive) return
         player.resetLastActionTime()
         for (cell in cells) {
-            if (!player.isWithinBlockInteractionRange(cell, EXTRA_REACH) || !level.isLoaded(cell) || level.isOutsideBuildHeight(cell)) continue
+            if (cell in hold.placed || !player.isWithinBlockInteractionRange(cell, EXTRA_REACH) || !level.isLoaded(cell) || level.isOutsideBuildHeight(cell)) continue
             if (!level.mayInteract(player, cell) || !hasSupport(level, cell)) continue
             val block = tool.selected(ToolSettings.of(stack)) ?: return
             // Snow and the like would only get thicker.
@@ -51,7 +61,8 @@ object InstantBuilding {
             if (ToolBuilding.target(level, player, block.create(), hit) != cell) continue
             val event = CommonHooks.onRightClickBlock(player, InteractionHand.MAIN_HAND, cell, hit)
             if (event.isCanceled || event.useItem.isFalse) continue
-            ToolBuilding.build(player, level, tool, stack, hit) ?: return
+            val result = ToolBuilding.build(player, level, tool, stack, hit) ?: return
+            if (result.consumesAction()) hold.placed += cell
         }
     }
 

@@ -117,6 +117,14 @@ class HoldPathTest {
     }
 
     @Test
+    fun `the path goes on behind something in the way`() {
+        val feet = Vec3(0.5, 66.0, 0.5)
+        val path = HoldPath(first, Direction.UP, feet)
+        for (i in 1..20) assertEquals(emptyList<BlockPos>(), path.at(feet.add(i * 0.1, 0.0, 0.0)) { _, to -> BlockHitResult(to, Direction.UP, first.east().above(), false) })
+        assertEquals((1..3).map { first.east(it) }, path.at(feet.add(3.0, 0.0, 0.0)))
+    }
+
+    @Test
     fun `out of reach nothing is placed`() {
         val path = HoldPath(first, Direction.UP, Vec3(0.5, 70.0, 0.5))
         assertEquals(emptyList<BlockPos>(), path.at(Vec3(0.5, 70.0, 5.5), Vec3(0.0, -1.0, 0.5)))

@@ -33,7 +33,9 @@ you go, without gaps. The first block decides where they go:
 
 - They stay in its layer and follow your crosshair, over empty air too. Click the ground for a floor, a wall for a wall,
   or the side of the floor you stand on for a bridge.
-- Blocks that ran out or had something in the way are added later, while they are in reach.
+- Blocks that ran out or had something in the way are added later, while they are in reach. If a bridge has ended,
+  aim at its end again to go on.
+- It builds in free places only, so half slabs that are already there don't become full blocks.
 - Move straight away from the block you clicked for a line. Jump or fly up above it for a pillar.
 
 The tool uses what you carry first, then what is in storage. Replaced pipes and empty buckets go to storage.

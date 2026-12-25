@@ -22,9 +22,8 @@ class HoldPath(private val first: BlockPos, private val face: Direction, private
     private var settled = false
     /** How many blocks were pulled away from the face. */
     private var pulled = 0
-    /** Where the crosshair was last, null once it was away for a while. */
-    private var last: BlockPos? = first
-    private var away = 0
+    /** Where the crosshair was last in the layer. It goes on from there after something was in the way. */
+    private var last = first
 
     init {
         // The side of a floor or bridge the player stands on is where it goes on, not where a wall starts.
@@ -54,16 +53,9 @@ class HoldPath(private val first: BlockPos, private val face: Direction, private
             }
         }
         val cell = aim(eye, look, reach, clip)?.let { if (axis != face.axis) extended(it, eye, look, moved) else it }
-        if (cell == null) {
-            if (++away > AWAY_TICKS) last = null
-            return emptyList()
-        }
-        away = 0
-        val from = last
-        last = cell
-        if (cell == from) return emptyList()
+        if (cell == null || cell == last) return emptyList()
         settled = true
-        return if (from == null) listOf(cell) else between(from, cell)
+        return between(last, cell).also { last = cell }
     }
 
     /** The block of the layer where the crosshair leaves it on the far side, or where something in it stops it. */
@@ -99,8 +91,6 @@ class HoldPath(private val first: BlockPos, private val face: Direction, private
         private const val EPSILON = 1.0E-4
         private const val PULL = 0.5
         private const val OVERHANG = 0.85
-        /** How long something may be in the way before the path starts anew behind it. */
-        private const val AWAY_TICKS = 5
 
         /** The way from [from], without it, to [to], where each block shares a side with the one before. */
         fun between(from: BlockPos, to: BlockPos): List<BlockPos> {

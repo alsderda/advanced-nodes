@@ -340,6 +340,7 @@ internal object ToolChecks {
         set(true)
         click(player, row, Direction.UP)
         InstantBuilding.place(player, first.above(), listOf(first.east()))
+        check("a second click on a block the client hasn't seen yet places nothing", !click(player, row, Direction.UP).consumesAction() && logs() == listOf(0))
         check("instant placing needs the click it goes on from", logs() == listOf(0)) { logs() }
         InstantBuilding.place(player, first, listOf(first.east(), first.east(2), first.east(4), first.east(40)))
         check("it builds over air, but not in mid-air or out of reach", logs() == listOf(0, 1, 2) && level.isEmptyBlock(first.east(40))) { logs() }
@@ -356,6 +357,13 @@ internal object ToolChecks {
         SmokeScenarios.place(level, first.east(4), Blocks.SNOW.defaultBlockState())
         InstantBuilding.place(player, first, listOf(first.east(4), first.east(5)))
         check("blocks that were missing are placed later, thin snow makes room", logs() == listOf(0, 1, 2, 3, 4, 5)) { logs() }
+        net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 3))
+        net.recount()
+        level.removeBlock(first.east(2), false)
+        InstantBuilding.place(player, first, listOf(first.east(2)))
+        check("one hold fills a place once, or falling sand would fill the hole below", level.isEmptyBlock(first.east(2)) && net.storage.count(LiveNetwork.LOG) == 3)
+        click(player, first.east(), Direction.EAST)
+        check("a new click can fill it again", logs() == listOf(0, 1, 2, 3, 4, 5) && net.storage.count(LiveNetwork.LOG) == 2) { logs() }
         for (x in 0..6) for (y in 0..2) level.removeBlock(row.offset(x, y, 0), false)
     }
 
