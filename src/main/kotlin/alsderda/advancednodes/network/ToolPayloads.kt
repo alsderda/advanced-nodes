@@ -2,7 +2,7 @@ package alsderda.advancednodes.network
 
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.tool.CardPanel
-import alsderda.advancednodes.tool.HoldPath
+import alsderda.advancednodes.tool.HoldColumn
 import alsderda.advancednodes.tool.ToolSettings
 import net.minecraft.core.BlockPos
 import net.minecraft.network.FriendlyByteBuf
@@ -47,13 +47,13 @@ data class SelectBlockPayload(val block: ItemStackTemplate) : CustomPacketPayloa
     override fun type() = TYPE
 }
 
-/** C2S: the click that placed [first] is still held and reached [cells], see [HoldPath]. */
+/** C2S: the click that placed [first] is still held and reached [cells], see [HoldColumn]. */
 data class InstantPlacePayload(val first: BlockPos, val cells: List<BlockPos>) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<InstantPlacePayload> = type("tool_instant")
         val CODEC: StreamCodec<FriendlyByteBuf, InstantPlacePayload> = StreamCodec.composite(
             BlockPos.STREAM_CODEC, InstantPlacePayload::first,
-            BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list(HoldPath.MAX_CELLS)), InstantPlacePayload::cells,
+            BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list(HoldColumn.MAX_CELLS)), InstantPlacePayload::cells,
             ::InstantPlacePayload,
         )
     }

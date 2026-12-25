@@ -400,7 +400,7 @@
   "gui.advanced_nodes.tool.instant": "Instant placing",
   "gui.advanced_nodes.tool.instant.on": "On",
   "gui.advanced_nodes.tool.instant.off": "Off",
-  "gui.advanced_nodes.tool.instant.tip": "Instant placing\nHold right-click and move to place blocks as fast as you go, without gaps.\nThey stay in one layer, or in a line when you move straight away from the block you clicked.",
+  "gui.advanced_nodes.tool.instant.tip": "Instant placing\nHold right-click to build a straight column from the face you click.\nIt stops at head height, or when it reaches you.",
   "gui.advanced_nodes.tool.node": "Turn pipes into",
   "gui.advanced_nodes.tool.node.tip": "Sneak + right-click a Vacuum Pipe to turn it into this.",
   "gui.advanced_nodes.tool.order_at": "Request more at",
