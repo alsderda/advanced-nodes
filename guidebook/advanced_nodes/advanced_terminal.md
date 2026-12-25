@@ -42,9 +42,11 @@ if you have none of its items.
 
 A red background means that your network doesn't have the item. Once it has all of them, for example because you
 ordered them with Ctrl and **+**, the result gets its full color. Click it to craft: the missing items are then taken
-straight from storage. The recipe stays, so you can craft it again. Crafting never takes
-enchanted, renamed or otherwise changed items for a see-through one. Put one in the grid yourself if you want to
-use it.
+straight from storage. The recipe stays, so you can craft it again. What is left over, such as empty
+buckets, goes to storage.
+
+Crafting never takes enchanted, renamed or otherwise changed items for a see-through one. Put one in the grid
+yourself if you want to use it.
 
 Click a see-through item to remove it, or put an item of your own in its place.
 
@@ -61,7 +63,7 @@ You need a blank [Advanced Processing Set](./advanced_processing_set.md), and an
 5. Click the checkmark.
 
 A recipe can have up to 27 inputs and nine outputs. If the network already has the same recipe,
-it isn't saved again.
+it isn't saved again. With and without Substitutions counts as two recipes.
 
 ### Filling the slots yourself
 
@@ -79,7 +81,8 @@ The slots only show what the recipe needs, so your items aren't used up.
 
 ## Substitutions and Metadata
 
-These two buttons are on both tabs and apply to the recipe you save next. They work as on a
+These two buttons are on both tabs and apply to the recipe you save next. If the network already has the same recipe
+with other settings, saving changes them there. Only a processing recipe with other Substitutions is saved as a new one. They work as on a
 [recipe set](../items-blocks/recipe_sets.md) itself:
 
 - **Substitutions**: when on, the recipe takes any item of a tag, such as any planks. On the **Processing** tab

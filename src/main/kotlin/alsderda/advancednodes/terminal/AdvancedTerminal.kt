@@ -132,11 +132,21 @@ object AdvancedTerminal {
             crafter.instructionSets.any { it.recipe == ids && it.outputItemId == outputId && it.outputComponents == output.componentsPatch &&
                 it.ingredients.zip(grid).all { (a, b) -> ItemStack.isSameItemSameComponents(a, b) } }
         }
-        if (duplicate) return tell(player, "duplicate", output.hoverName)
+        val all = NetworkWalk.members(level, menu.entryPoint(player) ?: return).filterIsInstance<InstructionStorageBlockEntity>()
+        if (duplicate) {
+            val changed = all.flatMap { storage -> List(InstructionStorageBlockEntity.TOTAL_SLOTS) { storage to it } }.filter { (storage, slot) ->
+                val set = storage.getItem(slot)
+                InstructionSet.getRecipe(set) == ids && ItemStack.isSameItemSameComponents(InstructionSet.getOutputStack(set), output) &&
+                    InstructionSet.getRecipeStacks(set).zip(grid).all { (a, b) -> ItemStack.isSameItemSameComponents(a, b) } &&
+                    RecipeSettings(InstructionSet.getSubstitutions(set), InstructionSet.getMetadataAny(set)) != settings
+            }
+            for ((storage, slot) in changed) storage.setItem(slot, storage.getItem(slot).copy().also {
+                InstructionSet.setRecipe(it, ids, outputId, output.count, settings.substitutions, output, grid, settings.metadataAny)
+            })
+            return if (changed.isEmpty()) tell(player, "duplicate", output.hoverName) else tell(player, "changed_settings", output.hoverName, ok = true)
+        }
 
-        val storages = NetworkWalk.members(level, menu.entryPoint(player) ?: return)
-            .filterIsInstance<InstructionStorageBlockEntity>()
-            .filter { AnBlockEntities.isAdvancedInstructionStorage(it.type) }
+        val storages = all.filter { AnBlockEntities.isAdvancedInstructionStorage(it.type) }
         val free = EncodeRules.firstFree(storages.map { s -> List(InstructionStorageBlockEntity.TOTAL_SLOTS) { s.getItem(it).isEmpty } })
             ?: return tell(player, "no_instruction_storage")
 
@@ -187,13 +197,24 @@ object AdvancedTerminal {
         )
         AdvancedProcessingSet.setRecipeTag(draft, rawTag)
         val recipeId = ProcessingSet.computeRecipeId(draft, registries)
+        val all = NetworkWalk.members(level, menu.entryPoint(player) ?: return).filterIsInstance<ProcessingStorageBlockEntity>()
         if (snapshot.processingApis.any { storage -> storage.apis.any { it.name == recipeId } }) {
-            return tell(player, "duplicate", made)
+            // Substitutions make another recipe of it, Metadata doesn't.
+            val changed = all.flatMap { storage -> List(ProcessingStorageBlockEntity.TOTAL_SLOTS) { storage to it } }.filter { (storage, slot) ->
+                val set = storage.getItem(slot)
+                ProcessingSet.hasOutputs(set) && ProcessingSet.isMetadataAny(set) != settings.metadataAny && ProcessingSet.computeRecipeId(set, registries) == recipeId
+            }
+            for ((storage, slot) in changed) storage.setItem(slot, storage.getItem(slot).copy().also {
+                ProcessingSet.setRecipe(
+                    it, ProcessingSet.getCardName(it), ProcessingSet.getInputs(it, registries), ProcessingSet.getOutputs(it, registries),
+                    ProcessingSet.getTimeout(it), ProcessingSet.isFuzzy(it), ProcessingSet.isSerial(it),
+                    ProcessingSet.getInputPositions(it), ProcessingSet.getOutputPositions(it), registries, settings.metadataAny,
+                )
+            })
+            return if (changed.isEmpty()) tell(player, "duplicate", made) else tell(player, "changed_settings", made, ok = true)
         }
 
-        val storages = NetworkWalk.members(level, menu.entryPoint(player) ?: return)
-            .filterIsInstance<ProcessingStorageBlockEntity>()
-            .filter { AdvancedStorage.of(it) != null }
+        val storages = all.filter { AdvancedStorage.of(it) != null }
         val free = EncodeRules.firstFree(storages.map { s -> List(ProcessingStorageBlockEntity.TOTAL_SLOTS) { s.getItem(it).isEmpty } })
             ?: return tell(player, "no_processing_storage")
 

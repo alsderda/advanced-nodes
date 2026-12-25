@@ -285,6 +285,10 @@ internal object TerminalChecks {
         val saved = sets.getItem(0)
         check("a recipe with ghosts is saved whole", InstructionSet.getOutput(saved) == "minecraft:crafting_table" && InstructionSet.getRecipe(saved).count { it == "minecraft:oak_planks" } == 4) { InstructionSet.getRecipe(saved) }
         check("the settings are saved along", !InstructionSet.getSubstitutions(saved) && InstructionSet.getMetadataAny(saved))
+        AdvancedTerminal.encodeCrafting(player, 75)
+        check("saving it again changes the settings of the stored set", sets.getItem(1).isEmpty && countOf(player, ModItems.INSTRUCTION_SET) == 3 && sets.getItem(0).let {
+            InstructionSet.getSubstitutions(it) && !InstructionSet.getMetadataAny(it) && InstructionSet.getRecipe(it) == InstructionSet.getRecipe(saved) && InstructionSet.getOutput(it) == "minecraft:crafting_table"
+        }) { sets.getItem(0) }
         until(20) { false }
         check("ghosts wait for their items", ghosts().size == 3 && result().isEmpty)
         menu.handleCraftRequest(player, "minecraft:oak_planks", 4)
@@ -424,6 +428,19 @@ internal object TerminalChecks {
         net.storage.clearContent()
         net.recount()
 
+        fill("minecraft:cake", listOf(Items.MILK_BUCKET, Items.MILK_BUCKET, Items.MILK_BUCKET, Items.SUGAR, Items.EGG, Items.SUGAR, Items.WHEAT, Items.WHEAT, Items.WHEAT).map(::ItemStack))
+        for (i in 0 until 3) net.storage.setItem(i, ItemStack(Items.MILK_BUCKET))
+        listOf(ItemStack(Items.SUGAR, 2), ItemStack(Items.EGG), ItemStack(Items.WHEAT, 3)).forEachIndexed { i, stack -> net.storage.setItem(3 + i, stack) }
+        net.recount()
+        take()
+        check("a cake's buckets go to storage, and its recipe stays", menu.carried.`is`(Items.CAKE) && net.storage.countItem(Items.BUCKET) == 3 && ghosts().size == 9 && grid.isEmpty) {
+            "${menu.carried} ${net.storage.countItem(Items.BUCKET)} ${ghosts()}"
+        }
+        menu.carried = ItemStack.EMPTY
+        net.storage.clearContent()
+        net.recount()
+        menu.handleCraftGridAction(player, 1)
+
         fill("minecraft:dispenser", List(9) { ItemStack(if (it == 4) Items.BOW else if (it == 7) Items.REDSTONE else Items.COBBLESTONE) })
         val named = ItemStack(Items.BOW).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("mine")) }
         listOf(ItemStack(Items.COBBLESTONE, 7), ItemStack(Items.REDSTONE), named).forEachIndexed(net.storage::setItem)
@@ -465,6 +482,11 @@ internal object TerminalChecks {
         val set = (level.getBlockEntity(net.freePos.above()) as ProcessingStorageBlockEntity).getItem(0)
         check("a processing recipe keeps its settings and tags, but no tag its item isn't in", ProcessingSet.isFuzzy(set) && ProcessingSet.isMetadataAny(set) &&
             ProcessingSet.getInputs(set, registries).map { it.tag } == listOf("minecraft:planks", null)) { ProcessingSet.getInputs(set, registries) }
+
+        AdvancedTerminal.encodeProcessing(player, 75, sent.inputs, sent.outputs, sent.optional, "", RecipeSettings(substitutions = true))
+        check("saving a processing recipe again changes its Metadata", (level.getBlockEntity(net.freePos.above()) as ProcessingStorageBlockEntity).let { storage ->
+            storage.getItem(1).isEmpty && storage.getItem(0).let { !ProcessingSet.isMetadataAny(it) && ProcessingSet.computeRecipeId(it, registries) == ProcessingSet.computeRecipeId(set, registries) }
+        })
 
         grid.clearContent()
         player.containerMenu = player.inventoryMenu

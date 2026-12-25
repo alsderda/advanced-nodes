@@ -4,6 +4,7 @@ import alsderda.advancednodes.mixin.InventoryTerminalMenuAccessor
 import alsderda.advancednodes.network.GridGhostsPayload
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.screen.InventoryTerminalMenu
+import damien.nodeworks.script.NetworkStorageHelper
 import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
@@ -273,8 +274,29 @@ object GridGhosts {
 
     private fun restore(menu: InventoryTerminalMenu, grid: Grid) {
         val kept = grid.kept ?: return
+        putLeftoversAway(menu, kept)
         for (slot in 0 until SLOTS) grid.ghosts[slot] = if (menu.craftingContainer.getItem(slot).isEmpty) kept[slot] else null
         menu.slotsChanged(menu.craftingContainer)
+    }
+
+    /** What a craft left in place of an ingredient, such as a cake's buckets, would keep the recipe from coming back. */
+    private fun putLeftoversAway(menu: InventoryTerminalMenu, kept: List<Ghost?>) {
+        val access = menu as InventoryTerminalMenuAccessor
+        val level = access.advancedNodesLevel() ?: return
+        val snapshot = access.advancedNodesSnapshot() ?: return
+        access.advancedNodesSuppress(true)
+        try {
+            for (slot in 0 until SLOTS) {
+                val stack = menu.craftingContainer.getItem(slot)
+                if (stack.isEmpty || kept[slot]?.items?.contains(idOf(stack)) != false) continue
+                stack.shrink(NetworkStorageHelper.insertItemStack(level, snapshot, stack, access.advancedNodesCache(), channel = menu.channel))
+                menu.craftingContainer.setItem(slot, ItemStack.EMPTY)
+                if (!stack.isEmpty) menu.playerInventory.placeItemBackInInventory(stack)
+                access.advancedNodesSyncNow(true)
+            }
+        } finally {
+            access.advancedNodesSuppress(false)
+        }
     }
 
     /** [stacks] is what the grid shows: the items a craft would take now, or the recipe as it was filled in
