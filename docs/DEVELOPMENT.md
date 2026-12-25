@@ -15,6 +15,14 @@ The checks are in `src/smoke`, a small mod only the smoke server loads. The serv
 and prints `SMOKE RESULT: <n> passed, 0 failed`. Add `-Pae2` to include the AE2 checks. The build
 needs git, and downloads Nodeworks the first time.
 
+Two of the checks build random networks and look for lost items and fluids and for wrong counts. They use the
+same 1,000 networks every time, so they never fail by chance. To hunt for bugs in new ones:
+
+```sh
+./gradlew runSmokeServer -Prandom=600    # only these two, for 600 seconds
+./gradlew runSmokeServer -Pseed=1234     # only the network with the seed a failure names
+```
+
 A server never loads screens or the JEI plugin, so changes to those are only checked by
 `runClientCheck`. It opens a window for a moment, prints `Client check: passed` and stops by itself.
 A Mixin that hits several calls says how many with `require`, or a missed one goes unnoticed.

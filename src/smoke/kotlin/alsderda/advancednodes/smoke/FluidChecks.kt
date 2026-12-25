@@ -70,6 +70,11 @@ internal object TestTanks {
 
     fun at(pos: BlockPos) = tanks.getOrPut(pos.immutable()) { Tank() }
 
+    /** The tank of a block placed at [pos]. */
+    fun set(pos: BlockPos, tank: Tank) {
+        tanks[pos.immutable()] = tank
+    }
+
     fun place(level: ServerLevel, pos: BlockPos, block: Block = Blocks.SPONGE, capacity: Int = CAPACITY): Tank {
         tanks[pos.immutable()] = Tank(capacity)
         SmokeScenarios.place(level, pos, block.defaultBlockState())

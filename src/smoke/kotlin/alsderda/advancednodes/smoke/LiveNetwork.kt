@@ -146,6 +146,8 @@ internal class LiveNetwork(private val server: MinecraftServer, val level: Serve
     private fun tick() {
         // An empty server stops ticking after a minute.
         EMPTY_TICKS.setInt(server, 0)
+        // All checks run in one tick, which the watchdog would stop after a minute.
+        NEXT_TICK.setLong(server, net.minecraft.util.Util.getNanos())
         TICK.invoke(server, BooleanSupplier { true })
         TASKS.invoke(server)
         while (level.chunkSource.pollTask()) Unit
@@ -174,6 +176,7 @@ internal class LiveNetwork(private val server: MinecraftServer, val level: Serve
         /** The scenarios run before the server's own loop starts, so they tick it themselves. */
         private val TICK = MinecraftServer::class.java.getDeclaredMethod("tickServer", BooleanSupplier::class.java).apply { isAccessible = true }
         private val EMPTY_TICKS = MinecraftServer::class.java.getDeclaredField("emptyTicks").apply { isAccessible = true }
+        private val NEXT_TICK = MinecraftServer::class.java.getDeclaredField("nextTickTimeNanos").apply { isAccessible = true }
         private val TASKS = net.minecraft.util.thread.BlockableEventLoop::class.java.getDeclaredMethod("runAllTasks").apply { isAccessible = true }
 
         fun Container.count(item: Item) = countItem(item)
