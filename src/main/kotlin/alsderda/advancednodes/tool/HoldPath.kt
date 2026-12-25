@@ -43,8 +43,8 @@ class HoldPath(private val first: BlockPos, private val face: Direction, private
     /** The blocks to place since the last call, nearest to the last one first. [clip] finds what is in the way
      *  between two points, apart from the blocks this path placed. */
     fun advance(feet: Vec3, eye: Vec3, look: Vec3, reach: Double, clip: (Vec3, Vec3) -> BlockHitResult?): List<BlockPos> {
+        val moved = (feet.x - start.x) * face.stepX + (feet.y - start.y) * face.stepY + (feet.z - start.z) * face.stepZ
         if (!settled) {
-            val moved = (feet.x - start.x) * face.stepX + (feet.y - start.y) * face.stepY + (feet.z - start.z) * face.stepZ
             if (pulled == 0 && face.axis.isHorizontal && eye.y > first.y + 1 && moved >= PULL) layOut()
             else if (pulled > 0 || moved >= 1) {
                 val from = pulled
@@ -53,7 +53,7 @@ class HoldPath(private val first: BlockPos, private val face: Direction, private
                 return (from + 1..pulled).map { first.relative(face, it) }
             }
         }
-        val cell = aim(eye, look, reach, clip)
+        val cell = aim(eye, look, reach, clip)?.let { if (axis != face.axis) extended(it, eye, look, moved) else it }
         target = cell
         if (cell == null) {
             if (++away > AWAY_TICKS) last = null
@@ -79,6 +79,19 @@ class HoldPath(private val first: BlockPos, private val face: Direction, private
         if (far > reach && floor(end.get(axis)).toInt() != layer) return null
         // On the edge of the layer rounding could go either way.
         return BlockPos.containing(end).let { it.relative(axis, layer - it.get(axis)) }
+    }
+
+    /** Who walks backwards off an edge and looks down sees the end of their bridge, and the crosshair leaves the
+     *  layer inside of it. A click would add to that end. That counts here as well, up to one for each block they
+     *  [moved], or it would come closer to someone who stands still. */
+    private fun extended(cell: BlockPos, eye: Vec3, look: Vec3, moved: Double): BlockPos {
+        val layer = first.get(axis)
+        val slope = look.get(axis)
+        val near = maxOf(((if (slope > 0) layer else layer + 1) - eye.get(axis)) / slope, 0.0)
+        fun along(pos: BlockPos) = (pos.get(face.axis) - first.get(face.axis)) * face.axisDirection.step
+        val at = along(cell)
+        val most = minOf(along(BlockPos.containing(eye.add(look.scale(near)))), floor(moved + 0.5).toInt())
+        return if (most > at) cell.relative(face, most - at) else cell
     }
 
     companion object {

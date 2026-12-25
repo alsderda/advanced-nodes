@@ -62,6 +62,15 @@ class HoldPathTest {
     }
 
     @Test
+    fun `sneaking backwards off an edge keeps the bridge under the player`() {
+        val feet = Vec3(0.5, 65.0, 0.7)
+        val path = HoldPath(first, Direction.NORTH, feet)
+        // As far as sneaking lets them hang over the end.
+        val look = Vec3(0.0, -1.0, 0.15)
+        for (i in 1..5) assertEquals(listOf(first.north(i)), path.at(feet.add(0.0, 0.0, -i.toDouble()), look))
+    }
+
+    @Test
     fun `a pipe on the ground follows a player who walks back`() {
         val feet = Vec3(0.5, 64.0, -2.0)
         val path = HoldPath(first, Direction.NORTH, feet)
