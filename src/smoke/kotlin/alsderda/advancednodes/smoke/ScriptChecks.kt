@@ -81,6 +81,7 @@ internal object ScriptChecks {
         longTimeout(net)
         busyMachine(net)
         labels(net)
+        plainLua(net)
         net.clear()
     }
 
@@ -122,6 +123,23 @@ internal object ScriptChecks {
             check("$call keeps it out of a card for items without data", net.storage.isEmpty && net.target.holds(Potions.STRENGTH) == 1) { state(out) }
         }
         store(net, ItemStack(ModItems.STORAGE_CARD))
+    }
+
+    /** Text and loops that need no knowledge of the network. */
+    private fun plainLua(net: LiveNetwork) {
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.STRING, 5))
+        net.storage.setItem(1, potion(Potions.HEALING))
+        net.storage.setItem(2, potion(Potions.STRENGTH))
+        val found = script(net, "print(network:find('minecraft:string').count, 'Status: OK')")
+        check("a script finds string", found.any { "5" in it && "Status: OK" in it }) { found }
+        val words = script(net, "for word in ('a b'):gmatch('%a+') do print(word) end\nfor _, c in next, network:channels() do print('channel ' .. c) end\nfor k, v in { x = 1 } do print(k, v) end")
+        check("a script loops over an iterator and a table", words.any { "\"a\"" in it } && words.any { "\"b\"" in it } && words.any { "\"x\"" in it } && words.any { "channel white" in it }) { words }
+        for (pool in listOf("network", "network:channel('white')")) {
+            val variant = script(net, "print($pool:find('$STRENGTH').count)")
+            check("$pool finds a potion behind another one", variant.last() == "\"1\"") { variant }
+        }
+        net.storage.clearContent()
     }
 
     /** Each of two items would fit, but not both. */

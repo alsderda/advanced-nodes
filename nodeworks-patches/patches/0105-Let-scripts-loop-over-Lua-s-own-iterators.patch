@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 08:13:08 +0100
+Subject: [PATCH] Let scripts loop over Lua's own iterators
+
+A loop without pairs or ipairs got pairs put around whatever it goes over, also around an iterator such as
+text:gmatch("%a+"), which stopped the script. A script now tells the two apart while it runs. Text that
+reads like a loop stays as it is.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index 720a4caffeb200c946620c8e8cff692d9be0a35d..001d464f44a6f77ab1944e0b7a58df8cb24e8108 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -451,6 +451,9 @@ class ScriptEngine(
+             }
+         })
+ 
++        g.set(EACH, each(g.get("pairs")))
++        g.set(EACH_ITEM, each(g.get("ipairs")))
++
+         // Initialize scheduler with the current server tick
+         scheduler.initialize(PlatformServices.modState.tickCount)
+ 
+@@ -868,6 +871,15 @@ class ScriptEngine(
+     }
+ 
+     companion object {
++        /** Globals a script's loops call: only running it tells whether it goes over a table or an iterator. */
++        internal const val EACH = "__each"
++        internal const val EACH_ITEM = "__eachItem"
++
++        /** `pairs` or `ipairs`, except that an iterator stays what it is. */
++        internal fun each(pairs: LuaValue): LuaFunction = object : VarArgFunction() {
++            override fun invoke(args: Varargs): Varargs = if (args.arg1().isfunction()) args else pairs.invoke(args)
++        }
++
+         /** Most entries `:sets()` returns, a bound on one call's work and table size. */
+         private const val MAX_LISTED_SETS = 512
+ 
+@@ -941,15 +953,12 @@ class ScriptEngine(
+         }
+ 
+         /**
+-         * Rewrite `for ... in EXPR do` to `for ... in ipairs(EXPR) do` or `pairs(EXPR)`
+-         * when EXPR isn't already wrapped. Iterator choice comes from [LuaApiDocs],
+-         * array-returning calls (`{ X }`) wrap in `ipairs`, map-returning calls
+-         * (`{ [K]: V }`) wrap in `pairs`, and anything we can't resolve defaults to
+-         * `pairs` since it iterates any table safely.
++         * Rewrite `for ... in EXPR do` to `for ... in __eachItem(EXPR) do` or `__each(EXPR)`,
++         * see [EACH], when EXPR isn't already wrapped. The choice comes from [LuaApiDocs]:
++         * array-returning calls (`{ X }`) go in order like `ipairs`, everything else like
++         * `pairs`. Both take Lua's own iterators too, such as `text:gmatch("%a+")`.
+          *
+-         * Intentionally conservative: if the expression already starts with `ipairs(` /
+-         * `pairs(`, or parses to something other than a function/method call, we leave
+-         * it alone, users writing custom iterators keep full control.
++         * If the expression already starts with `ipairs(` / `pairs(`, we leave it alone.
+          */
+         fun wrapForLoopIterators(source: String): String {
+             // First pass: infer container kind for bare-variable for-loops. Covers two
+@@ -980,10 +989,10 @@ class ScriptEngine(
+             }
+ 
+             val forPattern = Regex("""\bfor\s+(\w+(?:\s*,\s*\w+)?)\s+in\s+(.+?)\s+do\b""")
+-            return forPattern.replace(source) { match ->
+-                val binding = match.groupValues[1]
+-                val expr = match.groupValues[2].trim()
+-                if (expr.startsWith("ipairs(") || expr.startsWith("pairs(")) return@replace match.value
++            val out = StringBuilder(source)
++            for (match in forPattern.findAll(blankText(source)).toList().asReversed()) {
++                val expr = match.groupValues[2]
++                if (expr.startsWith("ipairs(") || expr.startsWith("pairs(")) continue
+ 
+                 // Bare variable referring to a tracked container: pick the right wrapper
+                 // based on what the original call returned. Falls through to the call
+@@ -995,14 +1004,13 @@ class ScriptEngine(
+                     methodName?.let { LuaApiDocs.methodReturnType(it)?.container }
+                 }
+                 val iter = when (container) {
+-                    LuaApiDocs.Container.ARRAY -> "ipairs"
+-                    LuaApiDocs.Container.MAP -> "pairs"
+-                    // Unknown / scalar / nothing parsed, default to `pairs` because it
+-                    // iterates any table shape without needing contiguous integer keys.
+-                    else -> "pairs"
++                    LuaApiDocs.Container.ARRAY -> EACH_ITEM
++                    else -> EACH
+                 }
+-                "for $binding in $iter($expr) do"
++                val at = match.groups[2]!!.range
++                out.insert(at.last + 1, ")").insert(at.first, "$iter(")
+             }
++            return out.toString()
+         }
+     }
+ 
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/LoopTest.kt b/common/src/test/kotlin/damien/nodeworks/script/LoopTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..1443527428c9db747cd1e06d6458e6ec31abf81f
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/LoopTest.kt
+@@ -0,0 +1,42 @@
++package damien.nodeworks.script
++
++import org.luaj.vm2.lib.jse.JsePlatform
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++
++/** Loops over what a script's `in` can be given without `pairs`. */
++class LoopTest {
++    private fun run(source: String): String {
++        val globals = JsePlatform.standardGlobals()
++        globals.set(ScriptEngine.EACH, ScriptEngine.each(globals.get("pairs")))
++        globals.set(ScriptEngine.EACH_ITEM, ScriptEngine.each(globals.get("ipairs")))
++        return globals.load("local out = ''\n" + ScriptEngine.wrapForLoopIterators(source) + "\nreturn out").call().tojstring()
++    }
++
++    @Test
++    fun iteratorsWork() {
++        assertEquals("a-b-", run("for word in string.gmatch('a b', '%a+') do out = out .. word .. '-' end"))
++        assertEquals("a-b-", run("local s = 'a b'\nfor word in s:gmatch('%a+') do out = out .. word .. '-' end"))
++        assertEquals("x1", run("local t = { x = 1 }\nfor k, v in next, t do out = out .. k .. v end"))
++        assertEquals("123", run("local i = 0\nlocal function count() i = i + 1 if i < 4 then return i end end\nfor n in count do out = out .. n end"))
++    }
++
++    @Test
++    fun iteratorsAroundAListWork() {
++        val list = "local network = { channels = function() return { 'a', 'b' } end }\n"
++        assertEquals("ab", run(list + "for i, c in network:channels() do out = out .. c end"))
++        assertEquals("ab", run(list + "for i, c in next, network:channels() do out = out .. c end"))
++    }
++
++    @Test
++    fun tablesWork() {
++        assertEquals("x1", run("local t = { x = 1 }\nfor k, v in t do out = out .. k .. v end"))
++        assertEquals("1a2b", run("for i, v in ipairs({ 'a', 'b' }) do out = out .. i .. v end"))
++        assertEquals("a do b", run("for k in { ['a do b'] = 1 } do out = out .. k end"))
++    }
++
++    @Test
++    fun textStaysAsItIs() {
++        assertEquals("wait for iron in chests do it", run("out = 'wait for iron in chests do it'"))
++    }
++}
