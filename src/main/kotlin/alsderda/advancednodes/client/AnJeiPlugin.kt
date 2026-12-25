@@ -14,6 +14,7 @@ import mezz.jei.api.registration.IGuiHandlerRegistration
 import mezz.jei.api.registration.ISubtypeRegistration
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.resources.Identifier
+import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import damien.nodeworks.platform.FluidStacks
 import net.neoforged.neoforge.fluids.FluidStack
@@ -27,7 +28,7 @@ class AnJeiPlugin : IModPlugin {
      *  that is set up, and leaves the mod's name off its tooltip. */
     override fun registerItemSubtypes(registration: ISubtypeRegistration) {
         val same = ISubtypeInterpreter<ItemStack> { _, _ -> null }
-        for (item in listOf(AnItems.CRAFTING_CARD, AnItems.ADVANCED_CRAFTING_CARD, AnItems.ADVANCED_TRANSFER_CARD, AnItems.ADVANCED_PROCESSING_SET, AnItems.ADVANCED_NETWORK_TOOL)) {
+        for (item in listOf(AnItems.CRAFTING_CARD, AnItems.ADVANCED_CRAFTING_CARD, AnItems.ADVANCED_TRANSFER_CARD, AnItems.ADVANCED_PROCESSING_SET, AnItems.ADVANCED_NETWORK_TOOL, AnItems.ADVANCED_BUILDING_TOOL)) {
             registration.registerSubtypeInterpreter(item, same)
         }
     }
@@ -48,6 +49,7 @@ class AnJeiPlugin : IModPlugin {
         registration.addGhostIngredientHandler(InventoryTerminalScreen::class.java, ProcessingTabDrop)
         registration.addGhostIngredientHandler(AdvancedTransferCardScreen::class.java, TransferCardDrop)
         registration.addGhostIngredientHandler(AdvancedMeterScreen::class.java, MeterDrop)
+        registration.addGhostIngredientHandler(ToolScreen::class.java, ToolDrop)
     }
 }
 
@@ -98,6 +100,21 @@ private object MeterDrop : IGhostIngredientHandler<AdvancedMeterScreen> {
                 if (ingredient is FluidStack && !ingredient.isEmpty) gui.watch(FluidStacks.idOf(ingredient))
             }
         })
+    }
+
+    override fun onComplete() = Unit
+}
+
+/** Blocks dragged from JEI into the Advanced Building Tool's slots. */
+private object ToolDrop : IGhostIngredientHandler<ToolScreen> {
+    override fun <I : Any> getTargetsTyped(gui: ToolScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
+        if ((ingredient.ingredient as? ItemStack)?.item !is BlockItem) return emptyList()
+        return gui.dropAreas().mapIndexed { cell, area ->
+            object : IGhostIngredientHandler.Target<I> {
+                override fun getArea() = area
+                override fun accept(ingredient: I) = gui.fill(cell, ingredient as ItemStack)
+            }
+        }
     }
 
     override fun onComplete() = Unit

@@ -107,3 +107,8 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
         fun nodeOf(advanced: Boolean): ItemStackTemplate = ItemStackTemplate((if (advanced) AnBlocks.ADVANCED_NODE else ModBlocks.NODE).asItem())
     }
 }
+
+/** The Advanced Building Tool: builds with whatever blocks the player puts in its slots. */
+class FreeTool(properties: Properties) : BuildTool(properties) {
+    override fun options(settings: ToolSettings): List<ItemStackTemplate> = settings.slots.entries.sortedBy { it.key }.map { it.value }
+}

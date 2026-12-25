@@ -1,0 +1,4 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": { "layer0": "advanced_nodes:item/advanced_building_tool" }
+}

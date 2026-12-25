@@ -11,6 +11,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.ByteBufCodecs
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.resources.Identifier
+import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import java.util.Optional
@@ -32,7 +33,19 @@ data class ToolSettings(
     val batch: Int = DEFAULT_BATCH,
     /** Order more of any block once no more than this many are left. */
     val orderAt: Int = 0,
+    /** The blocks of the Advanced Building Tool by slot. */
+    val slots: Map<Int, ItemStackTemplate> = emptyMap(),
 ) {
+    /** With [block] in [slot], or nothing. A block is only there once, so it moves when it already is. */
+    fun withSlot(slot: Int, block: ItemStackTemplate?): ToolSettings {
+        val kept = slots.filter { (i, b) -> i != slot && b != block }
+        return copy(slots = if (block == null) kept else kept + (slot to block))
+    }
+
+    /** With what is in two slots swapped. */
+    fun withSwapped(a: Int, b: Int): ToolSettings =
+        copy(slots = slots.mapKeys { (slot, _) -> if (slot == a) b else if (slot == b) a else slot })
+
     /** What a client sent, brought into range. The link and the selected block aren't its to change this way. */
     fun sane(now: ToolSettings): ToolSettings = copy(
         antenna = now.antenna, selected = now.selected,
@@ -40,11 +53,20 @@ data class ToolSettings(
         order = order.distinct().filter { it in NetworkTool.IDS },
         batch = batch.coerceIn(1, MAX_AMOUNT),
         orderAt = orderAt.coerceIn(0, MAX_AMOUNT),
+        slots = slots.filter { (i, block) -> i in 0 until SLOTS && block.item().value() is BlockItem }.mapValues { (_, block) -> block.withCount(1) },
     )
 
     companion object {
         const val DEFAULT_BATCH = 16
         const val MAX_AMOUNT = 9999
+        const val SLOTS = 18
+
+        private val SLOT: Codec<Pair<Int, ItemStackTemplate>> = RecordCodecBuilder.create { i ->
+            i.group(
+                Codec.INT.fieldOf("slot").forGetter { it.first },
+                ItemStackTemplate.CODEC.fieldOf("block").forGetter { it.second },
+            ).apply(i) { slot, block -> slot to block }
+        }
 
         val CODEC: Codec<ToolSettings> = RecordCodecBuilder.create { i ->
             i.group(
@@ -55,8 +77,9 @@ data class ToolSettings(
                 Codec.BOOL.optionalFieldOf("advanced_nodes", false).forGetter(ToolSettings::advancedNodes),
                 Codec.INT.optionalFieldOf("batch", DEFAULT_BATCH).forGetter(ToolSettings::batch),
                 Codec.INT.optionalFieldOf("order_at", 0).forGetter(ToolSettings::orderAt),
-            ).apply(i) { antenna, selected, hidden, order, advanced, batch, orderAt ->
-                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), order, advanced, batch, orderAt)
+                SLOT.listOf().optionalFieldOf("slots", emptyList()).forGetter { s -> s.slots.map { it.toPair() } },
+            ).apply(i) { antenna, selected, hidden, order, advanced, batch, orderAt, slots ->
+                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), order, advanced, batch, orderAt, slots.toMap())
             }
         }
 

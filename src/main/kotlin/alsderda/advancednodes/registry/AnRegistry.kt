@@ -21,6 +21,7 @@ import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import alsderda.advancednodes.stock.StockManagerBlock
 import alsderda.advancednodes.stock.StockManagerBlockEntity
+import alsderda.advancednodes.tool.FreeTool
 import alsderda.advancednodes.tool.NetworkTool
 import alsderda.advancednodes.tool.ToolMenu
 import alsderda.advancednodes.tool.ToolOpenData
@@ -164,6 +165,8 @@ object AnItems {
         private set
     lateinit var ADVANCED_NETWORK_TOOL: Item
         private set
+    lateinit var ADVANCED_BUILDING_TOOL: Item
+        private set
 
     fun isAdvancedSet(item: Item): Boolean = ::ADVANCED_PROCESSING_SET.isInitialized && item === ADVANCED_PROCESSING_SET
     fun isAdvancedWirelessTerminal(item: Item): Boolean = ::ADVANCED_WIRELESS_TERMINAL.isInitialized && item === ADVANCED_WIRELESS_TERMINAL
@@ -182,6 +185,7 @@ object AnItems {
         CRAFTING_CARD = item("crafting_card", { CraftingCard(it, advanced = false) }, Item.Properties().stacksTo(64))
         ADVANCED_CRAFTING_CARD = item("advanced_crafting_card", { CraftingCard(it, advanced = true) }, Item.Properties().stacksTo(64))
         ADVANCED_NETWORK_TOOL = item("advanced_network_tool", ::NetworkTool, Item.Properties().stacksTo(1).rarity(Rarity.EPIC))
+        ADVANCED_BUILDING_TOOL = item("advanced_building_tool", ::FreeTool, Item.Properties().stacksTo(1).rarity(Rarity.EPIC))
     }
 
     private fun item(path: String, factory: (Item.Properties) -> Item, properties: Item.Properties): Item {
@@ -306,6 +310,7 @@ object AnCreativeTab {
                     output.accept(AnBlocks.ADVANCED_BROADCAST_ANTENNA)
                     output.accept(AnBlocks.ADVANCED_STORAGE_METER)
                     output.accept(AnItems.ADVANCED_NETWORK_TOOL)
+                    output.accept(AnItems.ADVANCED_BUILDING_TOOL)
                     output.accept(AnItems.CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_TRANSFER_CARD)

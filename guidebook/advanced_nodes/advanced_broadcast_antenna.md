@@ -5,7 +5,7 @@ navigation:
   title: Advanced Broadcast Antenna
 categories:
   - advanced_nodes_devices
-description: links the Advanced Network Tool, and items with AE2 compatibility, to your network
+description: links the building tools, and items with AE2 compatibility, to your network
 item_ids:
 - advanced_nodes:advanced_broadcast_antenna
 ---
@@ -20,7 +20,8 @@ Logistics Networks wrench, can be linked to it and then use your Nodeworks netwo
 
 This requires AE2 to be installed, but no AE2 blocks or power.
 
-The <ItemLink id="advanced_nodes:advanced_network_tool" /> links to it too, with or without AE2.
+The <ItemLink id="advanced_nodes:advanced_network_tool" /> and
+<ItemLink id="advanced_nodes:advanced_building_tool" /> link to it too, with or without AE2.
 
 ## Linking an item
 
