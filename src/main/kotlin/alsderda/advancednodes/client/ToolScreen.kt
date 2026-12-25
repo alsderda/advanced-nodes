@@ -42,8 +42,9 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         /** The name and the settings of the block being edited, under the grid. */
         private const val BELOW = 48
         private const val CONNECTED = 0xFF55E055.toInt()
-        private const val EDITING = 0xFF5B6CFF.toInt()
-        private const val OFF = 0xB0101014.toInt()
+        private const val ON = 0xFF3FBF4F.toInt()
+        private const val OFF = 0xFFD03A3A.toInt()
+        private const val EDITING = 0x50FFFFFF
         private const val HOVER = 0x60FFFFFF
         private const val LEVEL = 0xFFFFD766.toInt()
 
@@ -95,7 +96,6 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
                 rebuildWidgets()
             }) { listOf(node.hoverName.string) + trLines("tool.node.tip") }
         }
-        add(ToggleButton(leftPos + WIDTH - PAD - 48, topPos + belowY, tr("tool.shown"), isShown(editing)) { toggle(editing) }) { trLines("tool.shown.tip") }
         amount(belowY + 20, settings.orderAt(editing), 0, "tool.order_at.tip") { settings = settings.withOrderAt(editing, it) }
     }
 
@@ -138,14 +138,15 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         for ((i, block) in blocks.withIndex()) {
             val x = cellX(i)
             val y = cellY(i)
-            if (!isShown(block)) graphics.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, OFF)
+            if (block == editing) graphics.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, EDITING)
+            // Leaves a gap to the next one, or red and green would share an edge.
+            frame(graphics, x, y, if (isShown(block)) ON else OFF)
             drawLevel(graphics, block, x, y)
             if (i == hovered) graphics.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, HOVER)
-            if (block == editing) frame(graphics, x, y)
         }
         if (hovered != null) tooltip(listOf(blocks[hovered].create().hoverName.string) + trLines("tool.block.tip"))
 
-        label(graphics, fit(editing.create().hoverName.string, WIDTH - 2 * PAD - 52), PAD, belowY + 4, WHITE)
+        label(graphics, fit(editing.create().hoverName.string, WIDTH - 2 * PAD), PAD, belowY + 4, WHITE)
         label(graphics, tr("tool.order_at"), PAD, belowY + 23)
     }
 
@@ -161,16 +162,18 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         graphics.pose().popMatrix()
     }
 
-    private fun frame(graphics: GuiGraphicsExtractor, x: Int, y: Int) {
-        graphics.fill(x, y, x + SLOT, y + 1, EDITING)
-        graphics.fill(x, y + SLOT - 1, x + SLOT, y + SLOT, EDITING)
-        graphics.fill(x, y, x + 1, y + SLOT, EDITING)
-        graphics.fill(x + SLOT - 1, y, x + SLOT, y + SLOT, EDITING)
+    private fun frame(graphics: GuiGraphicsExtractor, x: Int, y: Int, color: Int) {
+        val right = x + SLOT - 1
+        val bottom = y + SLOT - 1
+        graphics.fill(x, y, right, y + 1, color)
+        graphics.fill(x, bottom - 1, right, bottom, color)
+        graphics.fill(x, y + 1, x + 1, bottom - 1, color)
+        graphics.fill(right - 1, y + 1, right, bottom - 1, color)
     }
 
     override fun panelClicked(event: MouseButtonEvent): Boolean {
         val cell = cellAt(event.mouseX.toInt(), event.mouseY.toInt()) ?: return false
-        if (event.buttonNum == 1) toggle(blocks[cell])
+        if (event.buttonNum == 0) toggle(blocks[cell])
         editing = blocks[cell]
         click()
         rebuildWidgets()
