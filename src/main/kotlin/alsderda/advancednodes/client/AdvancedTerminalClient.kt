@@ -9,6 +9,7 @@ import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.tag.RecipeTags
 import alsderda.advancednodes.terminal.EncodeRules
+import alsderda.advancednodes.terminal.RecipeSettings
 import alsderda.advancednodes.text
 import alsderda.advancednodes.tr
 import alsderda.advancednodes.trLines
@@ -48,7 +49,8 @@ import org.lwjgl.glfw.GLFW
  * The Advanced Terminal's additions to Nodeworks' Inventory Terminal screen, driven by
  * `InventoryTerminalScreenMixin`. Right of the crafting area: a **Crafting** and a
  * **Processing** tab that switch the crafting area, and **Save**, which puts the recipe in
- * Advanced storage on the network. The Processing tab adds the recipe tag and a clear button.
+ * Advanced storage on the network. Next to them what the recipe takes: **Substitutions** and
+ * **Metadata**. The Processing tab adds the recipe tag, and its own meaning to Nodeworks' clear button.
  *
  * The Processing tab lays out up to 27 inputs and nine outputs as ghost slots, three rows of
  * them on screen at a time and scrolled together as in the Processing Set editor: click
@@ -79,6 +81,12 @@ object AdvancedTerminalClient {
         private set
     var processing: Boolean = false
         private set
+    private var craftingSettings = RecipeSettings.CRAFTING
+    private var processingSettings = RecipeSettings.PROCESSING
+    /** Of the open tab. */
+    private var settings: RecipeSettings
+        get() = if (processing) processingSettings else craftingSettings
+        set(value) = if (processing) processingSettings = value else craftingSettings = value
 
     /** Not one of the screen's widgets: it lies over the last row of the grid, which Nodeworks
      *  draws and clicks before its widgets' turn, so it is drawn last and clicked first here. */
@@ -93,6 +101,8 @@ object AdvancedTerminalClient {
     /** The two button columns, right of the output slot. */
     private const val SIDE_X = 3 * 18 + 16 + 18 + 4
     private const val SIDE2_X = SIDE_X + BTN + 1
+    /** Nodeworks' own buttons, left of the grid. The first one clears it. */
+    private const val LEFT_X = -18
     private const val VISIBLE_ROWS = 3
     private const val VISIBLE_INPUTS = VISIBLE_ROWS * EncodeRules.COLUMNS
     /** Left of the real grid's output slot, to leave room for the bar. */
@@ -109,6 +119,7 @@ object AdvancedTerminalClient {
      *  another world would end the connection. */
     fun leftWorld() {
         confirmed.clear()
+        CraftingGhosts.leftWorld()
         for (slots in listOf(inputs, outputs)) for (i in slots.indices) if (!slots[i].stack.componentsPatch.isEmpty) slots[i] = GhostSlots.EMPTY
         for (i in optional.indices) if (outputs[i].isEmpty) optional[i] = false
     }
@@ -156,9 +167,15 @@ object AdvancedTerminalClient {
             setProcessing(menu, true)
         }
         out += SlicedButton.create(x, craftY + 37, BTN, BTN, "", Icons.CHECKMARK) { _ -> save(menu) }
+        out += SettingButton(craftX + SIDE2_X, craftY + 1, BTN, text("terminal.substitutions"), { if (settings.substitutions) Icons.SUBSTITUTIONS_ON else Icons.SUBSTITUTIONS_OFF }) {
+            settings = settings.copy(substitutions = !settings.substitutions)
+        }
+        out += SettingButton(craftX + SIDE2_X, craftY + 19, BTN, text("terminal.metadata"), { if (settings.metadataAny) Icons.FILTER_ANY_NBT else Icons.FILTER_NBT }) {
+            settings = settings.copy(metadataAny = !settings.metadataAny)
+        }
         if (processing) {
-            out += ItemIconButton(craftX + SIDE2_X, craftY + 1, BTN, ItemStack(Items.NAME_TAG), text("terminal.recipe_tag"), selected = false) { toggleTagBox(menu) }
-            out += SlicedButton.create(craftX + SIDE2_X, craftY + 19, BTN, BTN, "", Icons.CRAFTING_GRID_CLEAR) { _ -> clear() }
+            out += ItemIconButton(craftX + SIDE2_X, craftY + 37, BTN, ItemStack(Items.NAME_TAG), text("terminal.recipe_tag"), selected = false) { toggleTagBox(menu) }
+            out += SlicedButton.create(craftX + LEFT_X, craftY + 1, BTN, BTN, "", Icons.CRAFTING_GRID_CLEAR) { _ -> clear() }
             val box = EditBox(font, craftX, craftY - 16, 3 * 18 + 16 + 18, 14, text("terminal.recipe_tag")).also {
                 it.setMaxLength(RecipeTags.MAX_LENGTH)
                 it.setBordered(true)
@@ -177,6 +194,13 @@ object AdvancedTerminalClient {
         buttons = out
         return out
     }
+
+    /** Whether Nodeworks' button at [x], [y] makes way for the Processing tab's own clear button. */
+    fun replaces(craftX: Int, craftY: Int, x: Int, y: Int): Boolean = hidesGrid() && x == craftX + LEFT_X && y == craftY + 1
+
+    /** Whether the mouse is over the Processing tab's clear button, which Nodeworks would call its own. */
+    fun overClear(craftX: Int, craftY: Int, collapsed: Boolean, mx: Int, my: Int): Boolean =
+        !collapsed && hidesGrid() && mx in craftX + LEFT_X until craftX + LEFT_X + BTN && my in craftY + 1 until craftY + 1 + BTN
 
     /** Whether the buttons can be clicked, not while the craft dialogue lies over them. */
     fun buttonsActive(on: Boolean) = buttons.forEach { it.active = on }
@@ -250,12 +274,12 @@ object AdvancedTerminalClient {
 
     private fun save(menu: InventoryTerminalMenu) {
         if (!processing) {
-            PlatformServices.clientNetworking.sendToServer(EncodeCraftingPayload(menu.containerId))
+            PlatformServices.clientNetworking.sendToServer(EncodeCraftingPayload(menu.containerId, settings))
             return
         }
         closeTagBox()
         PlatformServices.clientNetworking.sendToServer(
-            EncodeProcessingPayload(menu.containerId, inputs.toList(), outputs.toList(), optional.copyOf(), recipeTag)
+            EncodeProcessingPayload(menu.containerId, inputs.toList(), outputs.toList(), optional.copyOf(), recipeTag, settings)
         )
     }
 
@@ -265,12 +289,13 @@ object AdvancedTerminalClient {
     private fun outputPos(craftX: Int, craftY: Int, i: Int) = intArrayOf(craftX + OUTPUT_X, craftY + i * 18)
 
     fun drawBackground(menu: InventoryTerminalMenu, graphics: GuiGraphicsExtractor, font: Font, craftX: Int, craftY: Int, collapsed: Boolean) {
-        if (collapsed || !processing || buildFor != true) return
+        if (collapsed || buildFor != true) return
+        if (!processing) return CraftingGhosts.draw(menu, graphics, font, craftX, craftY)
         NineSlice.PANEL_INSET.draw(graphics, craftX - 2, craftY - 2, 3 * 18 + 16 + 18 + 4, 3 * 18 + 4)
         for (cell in 0 until VISIBLE_INPUTS) {
             val (x, y) = inputPos(craftX, craftY, cell).toList()
             NineSlice.SLOT.draw(graphics, x, y, 18, 18)
-            drawGhost(graphics, font, inputs[inputAt(cell)], x, y)
+            drawGhost(graphics, font, asUsed(inputs[inputAt(cell)]), x, y)
         }
         for (cell in 0 until VISIBLE_ROWS) {
             val (x, y) = outputPos(craftX, craftY, cell).toList()
@@ -312,6 +337,9 @@ object AdvancedTerminalClient {
         if (!ghost.isEmpty) IngredientIcons.drawWithCount(graphics, font, ghost, x + 1, y + 1, ::compact)
     }
 
+    /** Without substitutions a recipe only takes the item it shows, not the others of its tag. */
+    private fun asUsed(input: RecipeIngredient) = if (settings.substitutions) input else input.copy(tag = null)
+
     private fun compact(n: Int): String = if (n >= 1000) "${n / 1000}k" else n.toString()
 
     /** Which ghost slot the mouse is over, scrolling counted in: inputs from 0, outputs from 100, -1 none. */
@@ -352,7 +380,7 @@ object AdvancedTerminalClient {
         graphics.renderItemDecorations(font, carried, mouseX - 8, mouseY - 8)
     }
 
-    fun drawTooltips(graphics: GuiGraphicsExtractor, font: Font, craftX: Int, craftY: Int, collapsed: Boolean, mouseX: Int, mouseY: Int) {
+    fun drawTooltips(menu: InventoryTerminalMenu, graphics: GuiGraphicsExtractor, font: Font, craftX: Int, craftY: Int, collapsed: Boolean, mouseX: Int, mouseY: Int) {
         if (jeiDrag || collapsed || buildFor != true || overTagField(mouseX, mouseY)) return
         fun over(x: Int, y: Int) = mouseX in x until x + BTN && mouseY in y until y + BTN
         val col1 = craftX + SIDE_X
@@ -365,21 +393,27 @@ object AdvancedTerminalClient {
             over(col1, craftY + 37) ->
                 if (processing) trLines("terminal.save_processing.tip")
                 else trLines("terminal.save_crafting.tip")
-            processing && over(col2, craftY + 1) -> if (recipeTag.isEmpty()) trLines("terminal.no_recipe_tag.tip") else trLines("terminal.recipe_tag.tip", recipeTag)
-            processing && over(col2, craftY + 19) -> trLines("terminal.clear")
+            over(col2, craftY + 1) -> if (settings.substitutions) trLines("terminal.substitutions.on.tip") else trLines("terminal.substitutions.off.tip")
+            over(col2, craftY + 19) -> if (settings.metadataAny) trLines("terminal.metadata.any.tip") else trLines("terminal.metadata.exact.tip")
+            processing && over(col2, craftY + 37) -> if (recipeTag.isEmpty()) trLines("terminal.no_recipe_tag.tip") else trLines("terminal.recipe_tag.tip", recipeTag)
+            processing && over(craftX + LEFT_X, craftY + 1) -> trLines("terminal.clear")
             else -> null
         }
         if (lines != null) {
             graphics.renderComponentTooltip(font, lines.map { Component.literal(it) }.mapIndexed { i, c -> if (i == 0) c else c.withStyle(ChatFormatting.GRAY) }, mouseX, mouseY)
             return
         }
-        if (!processing) return
+        if (!processing) {
+            CraftingGhosts.tooltip(menu, craftX, craftY, mouseX, mouseY)?.let { graphics.renderComponentTooltip(font, it, mouseX, mouseY) }
+            return
+        }
         val slot = slotAt(craftX, craftY, mouseX, mouseY)
         if (slot < 0) return
-        val ghost = if (slot >= 100) outputs[slot - 100] else inputs[slot]
+        val ghost = if (slot >= 100) outputs[slot - 100] else asUsed(inputs[slot])
         val tip = ArrayList<Component>()
         if (!ghost.isEmpty) tip += IngredientIcons.line(ghost)
         tip += text(if (slot >= 100) "terminal.output" else "terminal.input").withStyle(ChatFormatting.GRAY)
+        ghost.tagKey?.let { tip += text("terminal.any_of_tag", it).withStyle(ChatFormatting.GOLD) }
         if (slot >= 100 && optional[slot - 100]) tip += text("terminal.chance_output").withStyle(ChatFormatting.GOLD)
         tip += text("terminal.slot.fill").withStyle(ChatFormatting.DARK_GRAY)
         tip += text("terminal.slot.fluid").withStyle(ChatFormatting.DARK_GRAY)
@@ -427,7 +461,7 @@ object AdvancedTerminalClient {
     }
 
     private fun overTagButton(craftX: Int, craftY: Int, mx: Int, my: Int) =
-        mx in craftX + SIDE2_X until craftX + SIDE2_X + BTN && my in craftY + 1 until craftY + 1 + BTN
+        mx in craftX + SIDE2_X until craftX + SIDE2_X + BTN && my in craftY + 37 until craftY + 37 + BTN
 
     fun mouseDragged(craftY: Int, event: MouseButtonEvent): Boolean {
         if (draggingBar) scrollTo(craftY, event.mouseY.toInt())

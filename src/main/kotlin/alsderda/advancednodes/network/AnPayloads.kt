@@ -14,6 +14,7 @@ import alsderda.advancednodes.stock.StockRules
 import alsderda.advancednodes.stock.StockView
 import alsderda.advancednodes.tag.RecipeTags
 import alsderda.advancednodes.terminal.EncodeRules
+import alsderda.advancednodes.terminal.RecipeSettings
 import damien.nodeworks.network.SetCardNamePayload
 import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.BlockPos
@@ -171,13 +172,48 @@ data class TerminalTagsPayload(val containerId: Int, val tags: List<String>) : C
     override fun type() = TYPE
 }
 
+/** C2S: the [recipe] JEI is about to fill the crafting grid of the open Advanced Terminal with, and the nine [stacks] it shows. */
+data class AnnounceRecipePayload(val containerId: Int, val recipe: Identifier, val stacks: List<ItemStack>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<AnnounceRecipePayload> = type("terminal_announce_recipe")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, AnnounceRecipePayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeIdentifier(p.recipe); GRID.encode(buf, p.stacks) },
+            { buf -> AnnounceRecipePayload(buf.readVarInt(), buf.readIdentifier(), GRID.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: the ghosts in the crafting grid of the Advanced Terminal menu [containerId], by slot, and what the grid makes with them.
+ *  [missing] has a bit for each slot whose item the network doesn't have either. */
+data class GridGhostsPayload(val containerId: Int, val ghosts: List<ItemStack>, val missing: Int, val result: ItemStack) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<GridGhostsPayload> = type("terminal_grid_ghosts")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, GridGhostsPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); GRID.encode(buf, p.ghosts); buf.writeVarInt(p.missing); ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, p.result) },
+            { buf -> GridGhostsPayload(buf.readVarInt(), GRID.decode(buf), buf.readVarInt(), ItemStack.OPTIONAL_STREAM_CODEC.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** The stacks of a crafting grid, at most nine. */
+private val GRID: StreamCodec<RegistryFriendlyByteBuf, List<ItemStack>> = ItemStack.OPTIONAL_STREAM_CODEC.apply(ByteBufCodecs.list(9))
+
+private fun writeSettings(buf: FriendlyByteBuf, settings: RecipeSettings) {
+    buf.writeBoolean(settings.substitutions)
+    buf.writeBoolean(settings.metadataAny)
+}
+
+private fun readSettings(buf: FriendlyByteBuf) = RecipeSettings(buf.readBoolean(), buf.readBoolean())
+
 /** C2S: save the crafting grid of the open Advanced Terminal as an Instruction Set. */
-data class EncodeCraftingPayload(val containerId: Int) : CustomPacketPayload {
+data class EncodeCraftingPayload(val containerId: Int, val settings: RecipeSettings) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<EncodeCraftingPayload> = type("terminal_encode_crafting")
         val CODEC: StreamCodec<FriendlyByteBuf, EncodeCraftingPayload> = CustomPacketPayload.codec(
-            { p, buf -> buf.writeVarInt(p.containerId) },
-            { buf -> EncodeCraftingPayload(buf.readVarInt()) },
+            { p, buf -> buf.writeVarInt(p.containerId); writeSettings(buf, p.settings) },
+            { buf -> EncodeCraftingPayload(buf.readVarInt(), readSettings(buf)) },
         )
     }
     override fun type() = TYPE
@@ -192,6 +228,7 @@ data class EncodeProcessingPayload(
     /** Which outputs the machine only sometimes makes, by slot. */
     val optional: BooleanArray,
     val recipeTag: String,
+    val settings: RecipeSettings,
 ) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<EncodeProcessingPayload> = type("terminal_encode_processing")
@@ -201,6 +238,7 @@ data class EncodeProcessingPayload(
             for (slot in slots) {
                 RecipeIngredient.writeKind(buf, slot)
                 buf.writeVarInt(if (slot.isEmpty) 0 else slot.count)
+                buf.writeNullable(slot.tag, FriendlyByteBuf::writeUtf)
             }
         }
 
@@ -208,7 +246,7 @@ data class EncodeProcessingPayload(
             val n = buf.readVarInt()
             if (n < 0 || n > max) throw IllegalArgumentException("too many slots: $n")
             return List(n) {
-                val slot = RecipeIngredient.readKind(buf).copy(count = buf.readVarInt())
+                val slot = RecipeIngredient.readKind(buf).copy(count = buf.readVarInt(), tag = buf.readNullable(FriendlyByteBuf::readUtf))
                 if (slot.count > 0) slot else RecipeIngredient(ItemStack.EMPTY, 0)
             }
         }
@@ -222,6 +260,7 @@ data class EncodeProcessingPayload(
                 p.optional.forEachIndexed { i, on -> if (on) mask = mask or (1 shl i) }
                 buf.writeVarInt(mask)
                 buf.writeUtf(p.recipeTag.take(MAX_TAG_WIRE), MAX_TAG_WIRE)
+                writeSettings(buf, p.settings)
             },
             { buf ->
                 EncodeProcessingPayload(
@@ -230,6 +269,7 @@ data class EncodeProcessingPayload(
                     readSlots(buf, EncodeRules.OUTPUTS),
                     buf.readVarInt().let { mask -> BooleanArray(EncodeRules.OUTPUTS) { mask and (1 shl it) != 0 } },
                     buf.readUtf(MAX_TAG_WIRE),
+                    readSettings(buf),
                 )
             },
         )

@@ -2,18 +2,31 @@ package alsderda.advancednodes.mixin;
 
 import alsderda.advancednodes.stock.StockManagerBlockEntity;
 import alsderda.advancednodes.stock.StockViewer;
+import alsderda.advancednodes.terminal.GridGhosts;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import damien.nodeworks.network.ChannelFilter;
 import damien.nodeworks.screen.InvTerminalChannelPrefs;
 import damien.nodeworks.screen.InventoryTerminalMenu;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.ItemStack;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.List;
 import java.util.UUID;
 
 /** A Stock Manager's grid shows the block's own channel. The one a player chose for the network's
- *  terminals neither applies there nor changes with it. */
+ *  terminals neither applies there nor changes with it. An Advanced Terminal's crafting grid shows
+ *  what a recipe misses, see {@link GridGhosts}. */
 @Mixin(value = InventoryTerminalMenu.class, remap = false)
 public abstract class InventoryTerminalMenuMixin {
 
@@ -26,5 +39,42 @@ public abstract class InventoryTerminalMenuMixin {
     @WrapOperation(method = "applyRequestedChannel", at = @At(value = "INVOKE", target = "Ldamien/nodeworks/screen/InvTerminalChannelPrefs;set(Ljava/util/UUID;Ljava/util/UUID;Ldamien/nodeworks/network/ChannelFilter;)V"))
     private void advancedNodes$keepTerminals(InvTerminalChannelPrefs prefs, UUID player, UUID network, ChannelFilter channel, Operation<Void> original) {
         if (StockViewer.managerOf((InventoryTerminalMenu) (Object) this) == null) original.call(prefs, player, network, channel);
+    }
+
+    @WrapMethod(method = "handleCraftGridFill")
+    private void advancedNodes$fill(Player player, @Nullable Identifier recipe, List<String> shown, Operation<Void> original) {
+        InventoryTerminalMenu menu = (InventoryTerminalMenu) (Object) this;
+        GridGhosts.beforeFill(menu, recipe, shown);
+        try {
+            original.call(player, recipe, shown);
+        } finally {
+            GridGhosts.afterFill(menu);
+        }
+    }
+
+    @ModifyArg(method = "slotsChanged", index = 1, require = 2, at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/ResultContainer;setItem(ILnet/minecraft/world/item/ItemStack;)V"))
+    private ItemStack advancedNodes$noOtherRecipe(ItemStack result) {
+        return GridGhosts.waiting((InventoryTerminalMenu) (Object) this) ? ItemStack.EMPTY : result;
+    }
+
+    @Inject(method = "slotsChanged", at = @At("TAIL"))
+    private void advancedNodes$gridChanged(Container container, CallbackInfo ci) {
+        InventoryTerminalMenu menu = (InventoryTerminalMenu) (Object) this;
+        if (container == menu.getCraftingContainer()) GridGhosts.gridChanged(menu);
+    }
+
+    @Inject(method = "clicked", at = @At("HEAD"))
+    private void advancedNodes$beforeClick(int slot, int button, ContainerInput type, Player player, CallbackInfo ci) {
+        GridGhosts.beforeClick((InventoryTerminalMenu) (Object) this, slot, type);
+    }
+
+    @Inject(method = "clicked", at = @At("TAIL"))
+    private void advancedNodes$afterClick(int slot, int button, ContainerInput type, Player player, CallbackInfo ci) {
+        GridGhosts.afterClick((InventoryTerminalMenu) (Object) this);
+    }
+
+    @Inject(method = "handleCraftGridAction", at = @At("HEAD"))
+    private void advancedNodes$cleared(Player player, int action, CallbackInfo ci) {
+        if (action == 1) GridGhosts.clear((InventoryTerminalMenu) (Object) this);
     }
 }

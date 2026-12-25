@@ -44,7 +44,7 @@ object GhostSlots {
         val merged = ArrayList<RecipeIngredient>()
         for (entry in entries) {
             if (entry.isEmpty) continue
-            val i = merged.indexOfFirst { same(it, entry) }
+            val i = merged.indexOfFirst { same(it, entry) && it.tag == entry.tag }
             if (i < 0) merged += entry else merged[i] = drop(merged[i], entry)
         }
         return merged.take(max)

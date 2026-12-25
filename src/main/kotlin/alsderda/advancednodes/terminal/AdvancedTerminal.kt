@@ -24,6 +24,7 @@ import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket
+import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.inventory.AbstractContainerMenu
@@ -37,13 +38,15 @@ import java.util.WeakHashMap
 /**
  * The Advanced Terminal and Advanced Wireless Terminal: Nodeworks' Inventory Terminal and
  * Handheld Inventory Terminal under Advanced Nodes' ids. They open Nodeworks' own menu and
- * screen. Advanced Nodes adds two things on top, both run here on the server:
+ * screen. Advanced Nodes adds these on top, run here on the server:
  *
  * - **Save crafting recipe**: the recipe in the crafting grid goes onto a blank Instruction
  *   Set (from the player, else from network storage), which is put in the first free slot
  *   of an Advanced Instruction Storage on the terminal's network.
  * - **Processing tab**: inputs, outputs and a recipe tag the player laid out go onto a
  *   blank Advanced Processing Set, which is put in an Advanced Processing Storage.
+ *
+ * - **Ghosts**: what a recipe from JEI misses in the crafting grid, see [GridGhosts].
  *
  * Nothing is consumed when the recipe can't be stored, and a recipe already on the network
  * is not written twice.
@@ -67,7 +70,10 @@ object AdvancedTerminal {
     fun menuOpened(player: ServerPlayer, menu: AbstractContainerMenu) {
         if (menu !is InventoryTerminalMenu) return
         val advanced = isAdvanced(player, menu)
-        if (advanced) advancedMenus[menu] = true
+        if (advanced) {
+            advancedMenus[menu] = true
+            GridGhosts.menuOpened(menu)
+        }
         player.connection.send(ClientboundCustomPayloadPacket(AdvancedTerminalStatePayload(menu.containerId, advanced)))
     }
 
@@ -78,7 +84,7 @@ object AdvancedTerminal {
     }
 
     /** Nodeworks keeps a placed terminal's menu open however far its player goes. */
-    private fun inReach(player: ServerPlayer, menu: InventoryTerminalMenu): Boolean {
+    internal fun inReach(player: ServerPlayer, menu: InventoryTerminalMenu): Boolean {
         val source = (menu as InventoryTerminalMenuAccessor).advancedNodesSource() as? NodeBackedSource ?: return true
         return player.level().dimension() == source.dimension && player.isWithinBlockInteractionRange(source.entryPoint, 4.0) &&
             AnBlocks.isAdvancedTerminal(player.level().getBlockState(source.entryPoint).block)
@@ -100,21 +106,26 @@ object AdvancedTerminal {
 
     private val craftingCheck = RecipeManager.createCheck<CraftingInput, CraftingRecipe>(RecipeType.CRAFTING)
 
-    fun encodeCrafting(player: ServerPlayer, containerId: Int) {
+    /** What the nine stacks of [grid] make, empty when no recipe matches. */
+    internal fun craft(grid: List<ItemStack>, level: ServerLevel): ItemStack {
+        val input = CraftingInput.of(3, 3, grid)
+        return craftingCheck.getRecipeFor(input, level).map { it.value().assemble(input) }.orElse(ItemStack.EMPTY)
+    }
+
+    /** The recipe in JEI the player is about to fill the crafting grid with, as it is shown there. */
+    fun announceRecipe(player: ServerPlayer, containerId: Int, recipe: Identifier, stacks: List<ItemStack>) {
+        GridGhosts.announce(openMenu(player, containerId) ?: return, recipe, stacks)
+    }
+
+    fun encodeCrafting(player: ServerPlayer, containerId: Int, settings: RecipeSettings = RecipeSettings.CRAFTING) {
         val menu = openMenu(player, containerId) ?: return
-        val laid = List(9) { menu.craftingContainer.getItem(it).copyWithCount(1).takeIf { s -> !s.isEmpty } ?: ItemStack.EMPTY }
+        val laid = GridGhosts.laidOut(menu)
         (EncodeRules.checkCrafting(laid.map { it.isEmpty }) as? EncodeRules.Check.Refused)?.let { return tell(player, it.reason) }
         if (!inReach(player, menu)) return tell(player, "too_far")
         val (level, snapshot) = network(player, menu) ?: return tell(player, "no_network")
-        val input = menu.craftingContainer.asCraftInput()
-        val recipe = craftingCheck.getRecipeFor(input, level).orElse(null)
-            ?: return tell(player, "no_recipe")
-        val output = recipe.value().assemble(input)
+        val output = craft(laid, level)
         if (output.isEmpty) return tell(player, "no_recipe")
-        val grid = NeededData.of(laid, output) { trial ->
-            val changed = CraftingInput.of(3, 3, trial)
-            craftingCheck.getRecipeFor(changed, level).map { it.value().assemble(changed) }.orElse(ItemStack.EMPTY)
-        }
+        val grid = NeededData.of(laid, output) { craft(it, level) }
         val ids = InstructionSet.idsOf(grid)
         val outputId = BuiltInRegistries.ITEM.getKey(output.item).toString()
         val duplicate = snapshot.crafters.any { crafter ->
@@ -132,8 +143,8 @@ object AdvancedTerminal {
         val blank = BlankItems.take(player, level, snapshot, ModItems.INSTRUCTION_SET)
             ?: return tell(player, "no_instruction_set")
         InstructionSet.setRecipe(
-            blank, ids, outputId, output.count, allowSubstitutions = true,
-            outputStack = output, ingredientStacks = grid,
+            blank, ids, outputId, output.count, allowSubstitutions = settings.substitutions,
+            outputStack = output, ingredientStacks = grid, metadataAny = settings.metadataAny,
         )
         val (storageIndex, slot) = free
         storages[storageIndex].setItem(slot, blank)
@@ -149,7 +160,7 @@ object AdvancedTerminal {
         return RecipeTagSuggestions.onNetwork(player, level, snapshot)
     }
 
-    fun encodeProcessing(player: ServerPlayer, containerId: Int, inputs: List<RecipeIngredient>, outputs: List<RecipeIngredient>, optional: BooleanArray, rawTag: String) {
+    fun encodeProcessing(player: ServerPlayer, containerId: Int, inputs: List<RecipeIngredient>, outputs: List<RecipeIngredient>, optional: BooleanArray, rawTag: String, settings: RecipeSettings = RecipeSettings.PROCESSING) {
         val menu = openMenu(player, containerId) ?: return
         val inCounts = inputs.map { if (it.isEmpty) 0 else it.count }
         val outCounts = outputs.map { if (it.isEmpty) 0 else it.count }
@@ -161,7 +172,7 @@ object AdvancedTerminal {
 
         val inIngredients = ArrayList<RecipeIngredient>()
         val inPositions = ArrayList<Int>()
-        inputs.forEachIndexed { i, s -> if (!s.isEmpty) { inIngredients += s; inPositions += i } }
+        inputs.forEachIndexed { i, s -> if (!s.isEmpty) { inIngredients += s.copy(tag = s.tag?.takeIf(s::isIn)); inPositions += i } }
         val outIngredients = ArrayList<RecipeIngredient>()
         val outPositions = ArrayList<Int>()
         outputs.forEachIndexed { i, s -> if (!s.isEmpty) { outIngredients += s.copy(optional = optional[i]); outPositions += i } }
@@ -170,9 +181,9 @@ object AdvancedTerminal {
         // Built on a scratch copy first, so its recipe id can be checked before anything moves.
         val draft = ItemStack(AnItems.ADVANCED_PROCESSING_SET)
         ProcessingSet.setRecipe(
-            draft, made.string, inIngredients, outIngredients, 0,
+            draft, made.string, inIngredients, outIngredients, 0, fuzzy = settings.substitutions,
             inputPositions = inPositions.toIntArray(), outputPositions = outPositions.toIntArray(),
-            registryAccess = registries,
+            registryAccess = registries, metadataAny = settings.metadataAny,
         )
         AdvancedProcessingSet.setRecipeTag(draft, rawTag)
         val recipeId = ProcessingSet.computeRecipeId(draft, registries)

@@ -32,7 +32,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "11"
+    private const val VERSION = "12"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -49,6 +49,7 @@ object AnNetwork {
         registrar.playToClient(RecipeTagsPayload.TYPE, RecipeTagsPayload.CODEC)
         registrar.playToClient(AdvancedTerminalStatePayload.TYPE, AdvancedTerminalStatePayload.CODEC)
         registrar.playToClient(TerminalTagsPayload.TYPE, TerminalTagsPayload.CODEC)
+        registrar.playToClient(GridGhostsPayload.TYPE, GridGhostsPayload.CODEC)
         registrar.playToClient(StockViewPayload.TYPE, StockViewPayload.CODEC)
         registrar.playToClient(NodeWarningsPayload.TYPE, NodeWarningsPayload.CODEC)
         registrar.playToClient(ToolStatusPayload.TYPE, ToolStatusPayload.CODEC)
@@ -76,11 +77,14 @@ object AnNetwork {
         registrar.toServer(RequestTerminalTagsPayload.TYPE, RequestTerminalTagsPayload.CODEC) { payload, player ->
             AdvancedTerminal.knownTags(player, payload.containerId)?.let { player.connection.send(TerminalTagsPayload(payload.containerId, it)) }
         }
+        registrar.toServer(AnnounceRecipePayload.TYPE, AnnounceRecipePayload.CODEC) { payload, player ->
+            AdvancedTerminal.announceRecipe(player, payload.containerId, payload.recipe, payload.stacks)
+        }
         registrar.toServer(EncodeCraftingPayload.TYPE, EncodeCraftingPayload.CODEC) { payload, player ->
-            AdvancedTerminal.encodeCrafting(player, payload.containerId)
+            AdvancedTerminal.encodeCrafting(player, payload.containerId, payload.settings)
         }
         registrar.toServer(EncodeProcessingPayload.TYPE, EncodeProcessingPayload.CODEC) { payload, player ->
-            AdvancedTerminal.encodeProcessing(player, payload.containerId, payload.inputs, payload.outputs, payload.optional, payload.recipeTag)
+            AdvancedTerminal.encodeProcessing(player, payload.containerId, payload.inputs, payload.outputs, payload.optional, payload.recipeTag, payload.settings)
         }
     }
 
