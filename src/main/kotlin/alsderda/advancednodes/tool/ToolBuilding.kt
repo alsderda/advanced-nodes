@@ -17,6 +17,7 @@ import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Inventory
+import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.context.BlockPlaceContext
@@ -111,7 +112,8 @@ object ToolBuilding {
         player: ServerPlayer, level: ServerLevel, stack: ItemStack, hit: BlockHitResult, replace: Boolean, giveBack: (ItemStack) -> Unit = {},
     ): InteractionResult {
         val context = UseOnContext(level, player, InteractionHand.MAIN_HAND, stack, hit)
-        val at = BlockPlaceContext(context).clickedPos
+        val target = BlockPlaceContext(context)
+        val at = ((stack.item as? BlockItem)?.updatePlacementContext(target) ?: target).clickedPos
         val before = level.getBlockState(at)
         val inventory = player.inventory
         val slot = inventory.selectedSlot
@@ -124,6 +126,11 @@ object ToolBuilding {
         if (replace) player.setShiftKeyDown(false) else if (stack.item is NodeBlockItem) player.setShiftKeyDown(true)
         try {
             result = stack.useOn(context)
+            // Food that can't be planted here is eaten instead.
+            if (player.isUsingItem) {
+                player.stopUsingItem()
+                result = InteractionResult.FAIL
+            }
         } finally {
             player.setShiftKeyDown(sneaking)
             val left = if (result.consumesAction()) inventory.getItem(slot) else stack

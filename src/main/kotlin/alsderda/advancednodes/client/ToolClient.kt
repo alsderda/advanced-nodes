@@ -43,6 +43,8 @@ object ToolClient {
     /** The block just scrolled to, until the server had time to say the same. */
     private var chosen: ItemStackTemplate? = null
     private var chosenFor = 0
+    /** The hotbar slot of the tool it was chosen on. */
+    private var chosenIn = -1
 
     private var showFor = 0
     private var wasHolding = false
@@ -76,7 +78,7 @@ object ToolClient {
     }
 
     private fun selected(tool: BuildTool, settings: ToolSettings): ItemStackTemplate? =
-        tool.selected(chosen?.let { settings.copy(selected = it) } ?: settings)
+        tool.selected(chosen?.takeIf { Minecraft.getInstance().player?.inventory?.selectedSlot == chosenIn }?.let { settings.copy(selected = it) } ?: settings)
 
     private fun tick() {
         val held = held()
@@ -85,7 +87,7 @@ object ToolClient {
         if (showFor > 0) showFor--
         if (held != null && !wasHolding) showFor = SHOW_TICKS
         if (held != null && Minecraft.getInstance().player!!.isShiftKeyDown) showFor = maxOf(showFor, FADE_TICKS + 1)
-        if (held == null) chosen = null
+        if (held == null || Minecraft.getInstance().player!!.inventory.selectedSlot != chosenIn) chosen = null
         wasHolding = held != null
     }
 
@@ -101,6 +103,7 @@ object ToolClient {
         val next = options[Math.floorMod(options.indexOf(selected(tool, settings)) - Integer.signum(steps), options.size)]
         chosen = next
         chosenFor = ECHO_TICKS
+        chosenIn = minecraft.player!!.inventory.selectedSlot
         showFor = SHOW_TICKS
         PlatformServices.clientNetworking.sendToServer(SelectBlockPayload(next))
         return true

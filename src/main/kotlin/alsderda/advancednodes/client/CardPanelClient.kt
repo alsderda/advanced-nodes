@@ -77,6 +77,12 @@ object CardPanelClient {
 
     fun area(menu: NodeSideScreenHandler, left: Int, top: Int): Rect2i? = if (view(menu) == null) null else Rect2i(left + WINDOW_W + GAP, top, WIDTH, HEIGHT)
 
+    /** Where the node window starts on a screen of [width], further left when the panel needs the room. */
+    fun windowLeft(menu: NodeSideScreenHandler, width: Int): Int {
+        val centered = (width - WINDOW_W) / 2
+        return if (view(menu) == null) centered else minOf(centered, width - WINDOW_W - GAP - WIDTH).coerceAtLeast(0)
+    }
+
     private fun Rect2i.kindAt(kinds: List<List<CardPanel.Entry>>, mx: Int, my: Int): List<CardPanel.Entry>? =
         kinds.withIndex().firstOrNull { (i, _) -> mx in kindX(i) until kindX(i) + SLOT && my in kindY(i) until kindY(i) + SLOT }?.value
 
@@ -193,7 +199,7 @@ object CardPanelClient {
         if (!area.contains(mx, my)) return false
         if (view.problem.isNotEmpty()) return true
         if (!menu.carried.isEmpty) {
-            if (menu.carried.item is NodeCard) PlatformServices.clientNetworking.sendToServer(StoreCardPayload(menu.containerId, button == 1))
+            store(menu, button)
             return true
         }
         val versions = versions(view)
@@ -221,11 +227,22 @@ object CardPanelClient {
 
     fun dragged(mouseY: Double): Boolean = list.dragged(mouseY.toInt())
 
-    /** True when the press was the panel's. To the screen the panel is outside its window, where letting go drops
-     *  what is on the cursor. */
-    fun released(button: Int): Boolean {
+    private fun store(menu: NodeSideScreenHandler, button: Int) {
+        if (menu.carried.item is NodeCard) PlatformServices.clientNetworking.sendToServer(StoreCardPayload(menu.containerId, button == 1))
+    }
+
+    /** True when it was the panel's, which also takes cards dragged to it. To the screen the panel is outside its
+     *  window, where letting go drops what is on the cursor. */
+    fun released(menu: NodeSideScreenHandler, left: Int, top: Int, mouseX: Double, mouseY: Double, button: Int): Boolean {
         list.released()
-        return (pressed == button).also { if (it) pressed = null }
+        if (pressed == button) {
+            pressed = null
+            return true
+        }
+        val view = view(menu) ?: return false
+        if (menu.carried.isEmpty || area(menu, left, top)?.contains(mouseX.toInt(), mouseY.toInt()) != true) return false
+        if (view.problem.isEmpty()) store(menu, button)
+        return true
     }
 
     fun scrolled(menu: NodeSideScreenHandler, mouseX: Double, mouseY: Double, by: Double): Boolean =

@@ -87,6 +87,8 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
                 .map { ItemStackTemplate(it.asItem()) }
         }
 
+        val IDS: Set<Identifier> by lazy { PARTS.mapTo(HashSet(), ::idOf) }
+
         fun idOf(part: ItemStackTemplate): Identifier = BuiltInRegistries.ITEM.getKey(part.item().value())
 
         /** [PARTS] in the player's order. */

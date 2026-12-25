@@ -228,8 +228,11 @@ internal object ToolChecks {
         menu.apply(player, ToolSettings(hidden = setOf(pipeId), batch = -5))
         val after = ToolSettings.of(player.mainHandItem)
         check("settings keep the link and stay in range", after.antenna == before.antenna && after.batch == 1)
+        player.setItemInHand(InteractionHand.MAIN_HAND, player.mainHandItem.copy())
+        menu.apply(player, ToolSettings(batch = 7))
+        check("another tool in the hand keeps its settings", ToolSettings.of(player.mainHandItem) == after && !menu.stillValid(player))
         check("scrolling skips a hidden block", PIPE !in tool.options(after) && tool.selected(after) != PIPE && tool.selected(after) != null)
-        menu.apply(player, NetworkTool.moved(after.copy(hidden = emptySet()), 0, 2))
+        ToolMenu(78, player.inventory, ToolOpenData(tool, after, "")).apply(player, NetworkTool.moved(after.copy(hidden = emptySet()), 0, 2))
         val reordered = tool.options(ToolSettings.of(player.mainHandItem))
         check("scrolling follows the player's order", reordered == NetworkTool.PARTS.toMutableList().also { it.add(2, it.removeAt(0)) }) { reordered.take(4) }
         val back = NetworkTool.moved(ToolSettings.of(player.mainHandItem), 2, 0)

@@ -128,12 +128,17 @@ object ToolOrders {
 
     /** Starts what waited for a CPU, in the order it was asked for. */
     private fun startWaiting(server: MinecraftServer) {
-        val busy = HashSet<BlockPos>()
+        // One that needs a big CPU doesn't hold up those a small one can make, just more of the same.
+        val busy = HashSet<List<Any>>()
         waiting.removeIf { r ->
-            if (r.network.pos in busy) return@removeIf false
+            val network = r.network
+            val same = listOf(network.level, network.pos, r.target, r.count)
+            val expired = network.level.gameTime >= r.until
+            if (!expired && (same in busy || CraftingHelper.cpuAvailability(network.level, network.snapshot) == CraftingHelper.CpuAvailability.ALL_BUSY))
+                return@removeIf false
             val problem = start(r)
-            if (problem === CraftProblems.CPUS_BUSY && r.network.level.gameTime < r.until) {
-                busy += r.network.pos
+            if (problem === CraftProblems.CPUS_BUSY && !expired) {
+                busy += same
                 return@removeIf false
             }
             server.playerList.getPlayer(r.player)?.let {

@@ -26,6 +26,11 @@ public abstract class NodeSideScreenMixin extends AbstractContainerScreen<NodeSi
         super(menu, inventory, title, 176, 166);
     }
 
+    @Inject(method = "extractBackground", at = @At("HEAD"))
+    private void advancedNodes$makeRoom(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+        leftPos = CardPanelClient.INSTANCE.windowLeft(menu, width);
+    }
+
     @Inject(method = "extractBackground", at = @At("TAIL"))
     private void advancedNodes$cardPanel(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
         CardPanelClient.INSTANCE.draw(graphics, menu, leftPos, topPos, mouseX, mouseY);
@@ -55,7 +60,13 @@ public abstract class NodeSideScreenMixin extends AbstractContainerScreen<NodeSi
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        return CardPanelClient.INSTANCE.released(event.button()) || super.mouseReleased(event);
+        // Dragging over slots shares the stack out between them, wherever it ends.
+        boolean sharing = isQuickCrafting && !quickCraftSlots.isEmpty();
+        if (!sharing && CardPanelClient.INSTANCE.released(menu, leftPos, topPos, event.x(), event.y(), event.button())) {
+            isQuickCrafting = false;
+            return true;
+        }
+        return super.mouseReleased(event);
     }
 
     @Override

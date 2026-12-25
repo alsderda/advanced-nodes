@@ -30,15 +30,17 @@ data class ToolOpenData(val tool: Item, val settings: ToolSettings, val problem:
 /** The settings of the tool in the main hand. */
 class ToolMenu(id: Int, inventory: Inventory, val data: ToolOpenData) : AbstractContainerMenu(AnMenus.TOOL, id) {
 
+    /** The one these settings are for, not another that gets into the hand meanwhile. */
+    private val tool = inventory.player.mainHandItem
+
     /** The client changed something, it sends all settings each time. */
     fun apply(player: Player, settings: ToolSettings) {
-        val stack = player.mainHandItem
-        if (stillValid(player)) ToolSettings.set(stack, settings.sane(ToolSettings.of(stack)))
+        if (stillValid(player)) ToolSettings.set(tool, settings.sane(ToolSettings.of(tool)))
     }
 
     override fun quickMoveStack(player: Player, slot: Int): ItemStack = ItemStack.EMPTY
 
-    override fun stillValid(player: Player): Boolean = player.mainHandItem.item === data.tool
+    override fun stillValid(player: Player): Boolean = player.mainHandItem === tool && tool.item === data.tool
 
     companion object {
         fun open(player: ServerPlayer) {

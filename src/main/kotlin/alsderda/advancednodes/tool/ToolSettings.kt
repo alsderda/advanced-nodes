@@ -36,8 +36,8 @@ data class ToolSettings(
     /** What a client sent, brought into range. The link and the selected block aren't its to change this way. */
     fun sane(now: ToolSettings): ToolSettings = copy(
         antenna = now.antenna, selected = now.selected,
-        hidden = hidden.filterTo(LinkedHashSet()) { BuiltInRegistries.BLOCK.containsKey(it) },
-        order = order.distinct().filter { BuiltInRegistries.BLOCK.containsKey(it) },
+        hidden = hidden.filterTo(LinkedHashSet()) { it in NetworkTool.IDS },
+        order = order.distinct().filter { it in NetworkTool.IDS },
         batch = batch.coerceIn(1, MAX_AMOUNT),
         orderAt = orderAt.coerceIn(0, MAX_AMOUNT),
     )
