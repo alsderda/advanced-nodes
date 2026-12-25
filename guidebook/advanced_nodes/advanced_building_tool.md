@@ -25,6 +25,7 @@ pipes into nodes or show cards in node screens.
 Press `G` while you hold the tool. You can change the key in the controls.
 
 - Click a slot with a block, Shift-click a block in your inventory, or drag one from JEI. You keep the block.
+  Lily pads and other blocks that float on water don't fit.
 - Click a slot with nothing on the cursor to clear it, or drag its block to another slot.
 
 **Shift + scroll** goes through these blocks, and **right-click** places the selected one. **Batch size** is how

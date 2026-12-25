@@ -11,7 +11,6 @@ import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.ByteBufCodecs
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.resources.Identifier
-import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import java.util.Optional
@@ -53,7 +52,7 @@ data class ToolSettings(
         order = order.distinct().filter { it in NetworkTool.IDS },
         batch = batch.coerceIn(1, MAX_AMOUNT),
         orderAt = orderAt.coerceIn(0, MAX_AMOUNT),
-        slots = slots.filter { (i, block) -> i in 0 until SLOTS && block.item().value() is BlockItem }.mapValues { (_, block) -> block.withCount(1) },
+        slots = slots.filter { (i, block) -> i in 0 until SLOTS && FreeTool.takes(block.item().value()) }.mapValues { (_, block) -> block.withCount(1) },
     )
 
     companion object {

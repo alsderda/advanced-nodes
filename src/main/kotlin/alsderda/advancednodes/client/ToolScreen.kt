@@ -20,7 +20,6 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.player.Inventory
-import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 
@@ -215,7 +214,7 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
 
     /** Puts the block of [stack] in [cell]. */
     fun fill(cell: Int, stack: ItemStack) {
-        if (stack.item is BlockItem) change(settings.withSlot(cell, ItemStackTemplate.fromNonEmptyStack(stack.copyWithCount(1))))
+        if (FreeTool.takes(stack.item)) change(settings.withSlot(cell, ItemStackTemplate.fromNonEmptyStack(stack.copyWithCount(1))))
     }
 
     /** In the first empty slot, unless it is there already. */

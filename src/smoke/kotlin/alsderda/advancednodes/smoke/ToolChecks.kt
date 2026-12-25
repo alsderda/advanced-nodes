@@ -32,6 +32,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.inventory.ContainerLevelAccess
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -256,7 +257,7 @@ internal object ToolChecks {
         val planks = ItemStackTemplate(LiveNetwork.PLANKS)
         val named = ItemStackTemplate.fromNonEmptyStack(ItemStack(Items.BARREL).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("loot")) })
         val menu = ToolMenu(79, player.inventory, ToolOpenData(tool, ToolSettings.of(stack), ""))
-        menu.apply(player, ToolSettings(batch = 4, slots = mapOf(5 to planks, 2 to named, 7 to ItemStackTemplate(Items.STICK), 40 to planks)))
+        menu.apply(player, ToolSettings(batch = 4, slots = mapOf(5 to planks, 2 to named, 7 to ItemStackTemplate(Items.STICK), 8 to ItemStackTemplate(Items.LILY_PAD), 40 to planks)))
         val settings = ToolSettings.of(stack)
         check("its slots take blocks only", settings.slots == mapOf(5 to planks, 2 to named) && settings.antenna != null) { settings }
         check("scrolling follows the slots", tool.options(settings) == listOf(named, planks))
@@ -276,6 +277,23 @@ internal object ToolChecks {
         click(player, floor.east(), Direction.UP)
         check("placing the last one orders more", level.getBlockState(floor.east().above()).block === Blocks.OAK_PLANKS &&
             net.runUntil(6000) { net.storage.count(LiveNetwork.PLANKS) == 4 })
+        val snow = ItemStackTemplate(Items.POWDER_SNOW_BUCKET)
+        val pumpkin = ItemStackTemplate(Items.CARVED_PUMPKIN)
+        menu.apply(player, settings.copy(slots = settings.slots + mapOf(6 to snow, 7 to pumpkin)))
+        ToolBuilding.select(player, snow)
+        player.inventory.setItem(9, ItemStack(Items.POWDER_SNOW_BUCKET))
+        click(player, floor.above(), Direction.UP)
+        check("powder snow leaves its bucket and the tool", level.getBlockState(floor.above(2)).block === Blocks.POWDER_SNOW &&
+            player.mainHandItem === stack && player.inventory.getItem(9).item === Items.BUCKET) { player.mainHandItem to player.inventory.getItem(9) }
+        level.removeBlock(floor.above(2), false)
+        player.inventory.setItem(9, ItemStack.EMPTY)
+        ToolBuilding.select(player, pumpkin)
+        player.setItemSlot(EquipmentSlot.HEAD, pumpkin.create())
+        val worn = click(player, floor.above(), Direction.UP)
+        check("a worn block stays on", !worn.consumesAction() && player.getItemBySlot(EquipmentSlot.HEAD).item === Items.CARVED_PUMPKIN)
+        player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY)
+        ToolBuilding.select(player, planks)
+
         val pipe = floor.east(2).above()
         SmokeScenarios.place(level, pipe, ModBlocks.PIPE.defaultBlockState())
         player.setShiftKeyDown(true)

@@ -2,6 +2,7 @@ package alsderda.advancednodes.client
 
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.registry.AnItems
+import alsderda.advancednodes.tool.FreeTool
 import damien.nodeworks.screen.InventoryTerminalScreen
 import damien.nodeworks.screen.NodeSideScreen
 import mezz.jei.api.IModPlugin
@@ -14,7 +15,6 @@ import mezz.jei.api.registration.IGuiHandlerRegistration
 import mezz.jei.api.registration.ISubtypeRegistration
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.resources.Identifier
-import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import damien.nodeworks.platform.FluidStacks
 import net.neoforged.neoforge.fluids.FluidStack
@@ -108,7 +108,7 @@ private object MeterDrop : IGhostIngredientHandler<AdvancedMeterScreen> {
 /** Blocks dragged from JEI into the Advanced Building Tool's slots. */
 private object ToolDrop : IGhostIngredientHandler<ToolScreen> {
     override fun <I : Any> getTargetsTyped(gui: ToolScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
-        if ((ingredient.ingredient as? ItemStack)?.item !is BlockItem) return emptyList()
+        if ((ingredient.ingredient as? ItemStack)?.let { FreeTool.takes(it.item) } != true) return emptyList()
         return gui.dropAreas().mapIndexed { cell, area ->
             object : IGhostIngredientHandler.Target<I> {
                 override fun getArea() = area

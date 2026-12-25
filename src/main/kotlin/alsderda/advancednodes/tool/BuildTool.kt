@@ -17,6 +17,7 @@ import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
+import net.minecraft.world.item.PlaceOnWaterBlockItem
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.TooltipDisplay
 import net.minecraft.world.item.context.UseOnContext
@@ -111,4 +112,9 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
 /** The Advanced Building Tool: builds with whatever blocks the player puts in its slots. */
 class FreeTool(properties: Properties) : BuildTool(properties) {
     override fun options(settings: ToolSettings): List<ItemStackTemplate> = settings.slots.entries.sortedBy { it.key }.map { it.value }
+
+    companion object {
+        /** Lily pads and the like only go on water, which a click on a block never hits. */
+        fun takes(item: Item): Boolean = item is BlockItem && item !is PlaceOnWaterBlockItem
+    }
 }
