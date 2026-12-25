@@ -9,8 +9,11 @@ import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.StorageCard
+import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkStorageHelper
@@ -28,6 +31,7 @@ import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.LayeredCauldronBlock
 import net.minecraft.world.level.material.Fluid
 import net.minecraft.world.level.material.Fluids
 import net.neoforged.neoforge.capabilities.Capabilities
@@ -179,6 +183,62 @@ internal object FluidChecks {
         check("what was just taken out can always go back", insert("minecraft:water", giveBack = true) == 1000L && stored.count(WATER) + other.count(WATER) == 1000, ::state)
         start(ItemStack(ModItems.STORAGE_CARD), ItemStack(ModItems.STORAGE_CARD))
         tank.empty()
+    }
+
+    /** One block with a Storage Card on two of its faces. Every face may have its own handler. */
+    private fun TestTanks.twoFaces(net: LiveNetwork, firstNode: NodeBlockEntity) {
+        val level = net.level
+        val block = net.origin.east().below()
+        val corner = net.origin.east().south()
+        val nodes = listOf(corner, corner.below())
+        for (pos in nodes) SmokeScenarios.place(level, pos, ModBlocks.NODE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        firstNode.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        firstNode.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        val other = level.getBlockEntity(corner.below()) as NodeBlockEntity
+        other.setStack(Direction.NORTH, 0, ItemStack(ModItems.STORAGE_CARD).also { CardChannel.set(it, DyeColor.RED) })
+        val cache = NetworkInventoryCache.getOrCreate(level, net.nodePos)
+        fun count(fluid: String) = cache.fluidAmount("minecraft:$fluid")
+        fun state() = "water ${count("water")}, white ${cache.channelFluidCounts(DyeColor.WHITE)}, red ${cache.channelFluidCounts(DyeColor.RED)}, lava ${count("lava")}"
+        fun read() {
+            net.run(25)
+            net.recount()
+        }
+
+        SmokeScenarios.place(level, block, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3))
+        read()
+        check("a cauldron with Storage Cards on two faces counts once, and on every channel", count("water") == 1000L &&
+            cache.channelFluidCounts(DyeColor.WHITE)["minecraft:water"] == 1000L && cache.channelFluidCounts(DyeColor.RED)["minecraft:water"] == 1000L, ::state)
+
+        place(level, block)
+        val top = TestTanks.Tank()
+        val south = TestTanks.Tank()
+        sides[block to Direction.UP] = top
+        sides[block to Direction.SOUTH] = south
+        top.put(0, WATER, 6000)
+        south.put(0, LAVA, 3000)
+        read()
+        check("each fluid counts of a machine that shows another one on every face", count("water") == 6000L && count("lava") == 3000L, ::state)
+        val storage = NetworkDiscovery.discoverNetwork(level, net.nodePos).storageCards.first {
+            it.capability.adjacentPos == block && (it.capability as StorageSideCapability).defaultFace == Direction.UP
+        }
+        top.put(0, WATER, 5000)
+        cache.onFluidMoved(storage, "minecraft:water", -1000)
+        check("what moves through one face goes once", count("water") == 5000L && count("lava") == 3000L, ::state)
+        // Through a face without a Storage Card, whose tank nobody shows.
+        val hidden = (storage.capability as StorageSideCapability).copy(defaultFace = Direction.WEST)
+        cache.onFluidMoved(storage.copy(capability = hidden), "minecraft:water", -1000)
+        net.run(2)
+        check("a move the other faces don't show is put right at once", count("water") == 5000L, ::state)
+
+        sides.remove(block to Direction.UP)
+        sides.remove(block to Direction.SOUTH)
+        level.removeBlock(block, false)
+        firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        firstNode.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+        for (pos in nodes.reversed()) level.removeBlock(pos, false)
+        read()
+        check("a block that is gone counts no more", count("lava") == 0L, ::state)
     }
 
     /** Tanks as large as they can be, which hold more than fits in 32 bits together. */
@@ -368,6 +428,7 @@ internal object FluidChecks {
         firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         (level.getBlockEntity(second) as Container).clearContent()
         level.removeBlock(second, false)
+        twoFaces(net, firstNode)
 
         // A block with items and one with fluids, on one card's list.
         SmokeScenarios.place(level, net.storagePos, Blocks.BARREL.defaultBlockState())
