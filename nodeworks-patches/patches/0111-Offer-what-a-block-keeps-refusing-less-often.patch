@@ -14,7 +14,7 @@ card goes on where it stopped in the next tick. So one that is set to run rarely
 at once when it does. Both limits are in the server config.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
-index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..f5da03bb956a409c7c231dfd5abe491f2bf57b69 100644
+index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..4c6528cc23fc66f6e1937a63490e53c4c26cca18 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 @@ -52,9 +52,6 @@ open class NodeBlockEntity(
@@ -27,25 +27,44 @@ index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..f5da03bb956a409c7c231dfd5abe491f
          /** An idle Transfer Card waits up to four times its interval between runs. */
          private const val MAX_IDLE_BACKOFF_SHIFT = 2
  
-@@ -372,6 +369,9 @@ open class NodeBlockEntity(
-      *  position for the round robin source scan. */
-     private val transferScanCursors = HashMap<Pair<Int, BlockPos>, damien.nodeworks.platform.ScanCursor>()
+@@ -308,7 +305,9 @@ open class NodeBlockEntity(
+         val interval: Int,
+         val channel: damien.nodeworks.network.ChannelFilter,
+         val face: damien.nodeworks.screen.widget.RelDir?,
+-    )
++    ) {
++        val broad = rules.any(damien.nodeworks.platform.Refusals::isBroad)
++    }
  
+     private val transferConfigs = arrayOfNulls<TransferConfig>(TOTAL_SLOTS)
+ 
+@@ -370,10 +369,14 @@ open class NodeBlockEntity(
+      *  its first slots every time. For an ME source the cursor holds the item type the
+      *  last run stopped on. Keyed by the Storage Card's position, or by this Node's own
+      *  position for the round robin source scan. */
+-    private val transferScanCursors = HashMap<Pair<Int, BlockPos>, damien.nodeworks.platform.ScanCursor>()
++    private val transferScanCursors = HashMap<Triple<Int, BlockPos, Direction?>, damien.nodeworks.platform.ScanCursor>()
++
 +    /** What each exporting card still has to offer. */
 +    private val transferPasses = arrayOfNulls<damien.nodeworks.platform.OfferPass>(TOTAL_SLOTS)
-+
-     private fun scanCursor(slot: Int, pos: BlockPos): damien.nodeworks.platform.ScanCursor =
-         transferScanCursors.getOrPut(slot to pos) { damien.nodeworks.platform.ScanCursor() }
  
-@@ -381,6 +381,7 @@ open class NodeBlockEntity(
+-    private fun scanCursor(slot: Int, pos: BlockPos): damien.nodeworks.platform.ScanCursor =
+-        transferScanCursors.getOrPut(slot to pos) { damien.nodeworks.platform.ScanCursor() }
++    /** With the [face], a block can show other slots on each side. */
++    private fun scanCursor(slot: Int, pos: BlockPos, face: Direction? = null): damien.nodeworks.platform.ScanCursor =
++        transferScanCursors.getOrPut(Triple(slot, pos, face)) { damien.nodeworks.platform.ScanCursor() }
+ 
+     private fun refreshTransferFlag() {
+         var any = false
+@@ -381,6 +384,7 @@ open class NodeBlockEntity(
              val stack = items[slot]
              if (stack.item is damien.nodeworks.card.TransferCard) {
                  any = true
-+                if (damien.nodeworks.card.TransferCard.getMode(stack) != damien.nodeworks.card.TransferCard.Companion.Mode.EXPORT) transferPasses[slot]?.drop()
++                transferPasses[slot]?.drop()
                  transferConfigs[slot] = TransferConfig(
                      damien.nodeworks.card.TransferCard.getMode(stack),
                      damien.nodeworks.card.TransferCard.getFilterRules(stack).filter { it.isNotBlank() },
-@@ -393,6 +394,7 @@ open class NodeBlockEntity(
+@@ -393,13 +397,14 @@ open class NodeBlockEntity(
                  // A slot that lost its Transfer Card starts fresh if one is put back.
                  transferConfigs[slot] = null
                  transferCursors[slot] = null
@@ -53,7 +72,15 @@ index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..f5da03bb956a409c7c231dfd5abe491f
                  transferFluidIndex[slot] = 0
                  transferCountdown[slot] = 0
                  transferMisses[slot] = 0
-@@ -427,10 +429,14 @@ open class NodeBlockEntity(
+             }
+         }
+         hasTransferCards = any
+-        transferScanCursors.keys.removeIf { (slot, _) -> transferConfigs[slot] == null }
++        transferScanCursors.keys.removeIf { (slot, _, _) -> transferConfigs[slot] == null }
+         java.util.Arrays.fill(transferViews, null)
+         val serverLevel = level as? net.minecraft.server.level.ServerLevel ?: return
+         // The cards are part of what a network walk reports.
+@@ -427,10 +432,14 @@ open class NodeBlockEntity(
                  transferCountdown[slot] = 0
                  val side = sideForSlot(slot)
                  if (faceRole(side) == FaceRole.DEVICE) {
@@ -70,15 +97,17 @@ index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..f5da03bb956a409c7c231dfd5abe491f
                  }
              }
              val again = (config.interval shl minOf(transferMisses[slot], MAX_IDLE_BACKOFF_SHIFT))
-@@ -462,6 +468,7 @@ open class NodeBlockEntity(
+@@ -462,6 +471,9 @@ open class NodeBlockEntity(
          val face = config.face?.resolve(side) ?: side.opposite
          val itemTarget = damien.nodeworks.platform.PlatformServices.storage.getItemStorage(level, adjacentPos, face)
          val fluidTarget = damien.nodeworks.platform.PlatformServices.storage.getFluidStorage(level, adjacentPos, face)
 +        if (itemTarget == null) transferPasses[slot]?.drop()
++        // Only the search for items goes on, fluids had their turn.
++        val goesOn = transferPasses[slot]?.unfinished == true
          if (itemTarget == null && fluidTarget == null) return false
          var movedAny = false
          val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, worldPosition)
-@@ -494,10 +501,12 @@ open class NodeBlockEntity(
+@@ -494,10 +506,12 @@ open class NodeBlockEntity(
              snapshot, excluded, config.channel,
              damien.nodeworks.script.NetworkTransfer.destinationCards(snapshot, config.channel, excluded),
              snapshot.storageCards.firstOrNull { (it.capability as? StorageSideCapability)?.adjacentPos in excluded },
@@ -93,16 +122,34 @@ index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..f5da03bb956a409c7c231dfd5abe491f
  
          if (itemTarget != null) {
              val maxItems = damien.nodeworks.card.TransferCard.maxItemsPerRun()
-@@ -588,7 +597,7 @@ open class NodeBlockEntity(
+@@ -510,7 +524,7 @@ open class NodeBlockEntity(
+             }
+             if (moved > 0L) movedAny = true
+         }
+-        if (fluidTarget != null) {
++        if (fluidTarget != null && !goesOn) {
+             val movedFluid = when (config.mode) {
+                 damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT ->
+                     importFluidFromTarget(level, cache, counterpart, fluidTarget, excluded, config, slot, budget, tick)
+@@ -528,7 +542,7 @@ open class NodeBlockEntity(
+         val live = HashSet<BlockPos>()
+         live.add(worldPosition)
+         for (card in snapshot.storageCards) (card.capability as? StorageSideCapability)?.let { live.add(it.adjacentPos) }
+-        transferScanCursors.keys.removeIf { (s, pos) -> s == slot && pos !in live }
++        transferScanCursors.keys.removeIf { (s, pos, _) -> s == slot && pos !in live }
+     }
+ 
+     /** Storage Cards a move may use, each with its storage, resolved one at a time as
+@@ -588,7 +602,7 @@ open class NodeBlockEntity(
                  val cap = dest.capability as? StorageSideCapability ?: continue
                  val accept: (ItemStack) -> Boolean = { stack -> ruleMatch(stack) && cap.acceptsItem(stack, registries) }
                  val moved = damien.nodeworks.platform.PlatformServices.storage.moveItems(
 -                    source, storage, { true }, remaining, scanCursor(slot, cap.adjacentPos), accept,
-+                    source, storage, { true }, remaining, scanCursor(slot, cap.adjacentPos).also { it.refusals = null }, accept,
++                    source, storage, { true }, remaining, scanCursor(slot, cap.adjacentPos, cap.defaultFace).also { it.refusals = null }, accept,
                  ) { stack, n -> noteMoved(cache, stack, n, dest, intoNetwork = true, counterpart) }
                  remaining -= moved
                  total += moved
-@@ -664,6 +673,10 @@ open class NodeBlockEntity(
+@@ -664,6 +678,10 @@ open class NodeBlockEntity(
      ): Long {
          if (config.rules.isEmpty()) return 0L
          val registries = level.registryAccess()
@@ -113,13 +160,13 @@ index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..f5da03bb956a409c7c231dfd5abe491f
          val ruleMatch = ruleMatcher(config, registries)
          var remaining = maxItems
          var total = 0L
-@@ -671,8 +684,11 @@ open class NodeBlockEntity(
+@@ -671,8 +689,11 @@ open class NodeBlockEntity(
              for ((card, source) in transferDestinations(level)) {
                  if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
                  val cap = card.capability as? StorageSideCapability ?: continue
-+                val cursor = scanCursor(slot, cap.adjacentPos)
-+                val refusals = cursor.refusals ?: damien.nodeworks.platform.Refusals(pass).also { cursor.refusals = it }
-+                refusals.movingInto(into, config.face)
++                val cursor = scanCursor(slot, cap.adjacentPos, cap.defaultFace)
++                if (config.broad) (cursor.refusals ?: damien.nodeworks.platform.Refusals(pass).also { cursor.refusals = it }).movingInto(into, config.face)
++                else cursor.refusals = null
                  val moved = damien.nodeworks.platform.PlatformServices.storage.moveItems(
 -                    source, dest, { true }, remaining, scanCursor(slot, cap.adjacentPos), ruleMatch,
 +                    source, dest, { true }, remaining, cursor, ruleMatch,
@@ -142,10 +189,10 @@ index 8242d5fd1f9c0537b9cd9ca7b8ffb16f54e29c8d..58d21e398029ba6879759199bfb7f398
      }
 diff --git a/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt b/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..956bd645332af06077549321c313f6b9d1f1ca4f
+index 0000000000000000000000000000000000000000..6428e81dd2853afe95a442a501531ae463be7660
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
-@@ -0,0 +1,216 @@
+@@ -0,0 +1,221 @@
 +package damien.nodeworks.platform
 +
 +import damien.nodeworks.script.ServerPolicy
@@ -311,6 +358,8 @@ index 0000000000000000000000000000000000000000..956bd645332af06077549321c313f6b9
 +        if (scanned != pass.start) {
 +            if (pass.unfinished) return
 +            scanned = pass.start
++            // The move deadline can end a pass early, the types it didn't get to are first then.
++            if (next in 1 until types.size) firstType = (firstType + next) % types.size
 +            next = 0
 +            if (listedAt < 0L || pass.last - listedAt !in 0L until LIST_TICKS) {
 +                val from = types.getOrNull(firstType)
@@ -334,11 +383,11 @@ index 0000000000000000000000000000000000000000..956bd645332af06077549321c313f6b9
 +        firstType = index
 +    }
 +
-+    /** The slot the pass began at, [from] for a new one. */
-+    fun firstSlot(from: Int): Int {
++    /** The slot the pass began at. A new one begins at [from], or where the last one was cut short. */
++    fun firstSlot(from: Int, slots: Int): Int {
 +        if (scanned != pass.start) {
++            firstSlot = if (scanned != NO_PASS && next in 1 until slots) (firstSlot + next) % slots else from
 +            scanned = pass.start
-+            firstSlot = from
 +            next = 0
 +        }
 +        return firstSlot
@@ -354,12 +403,15 @@ index 0000000000000000000000000000000000000000..956bd645332af06077549321c313f6b9
 +    /** Whether to stop after [slots] slots and go on next tick. */
 +    fun mustStop(slots: Int): Boolean = pass.spent().also { if (it) next = slots }
 +
-+    private companion object {
-+        const val NO_PASS = -2L
-+        const val LIST_TICKS = 20L
-+        const val SPREAD_STEPS = 1024
-+        const val HASH_MIX = -0x61c88647
-+        const val MIN_PRUNE_SIZE = 1024
++    companion object {
++        /** Whether [rule] can match many items, so that it is worth to remember what is refused. */
++        fun isBroad(rule: String): Boolean = rule.any { it == '*' || it == '#' || it == '/' }
++
++        private const val NO_PASS = -2L
++        private const val LIST_TICKS = 20L
++        private const val SPREAD_STEPS = 1024
++        private const val HASH_MIX = -0x61c88647
++        private const val MIN_PRUNE_SIZE = 1024
 +    }
 +}
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
@@ -383,10 +435,10 @@ index 9a3176548724131882b72e5537f37036eb97dade..9afe60e21ea2b04f5216de0a364bed6b
       *  handlers, presets) has its own counter. The 257th `scheduler:tick(...)`
 diff --git a/common/src/test/kotlin/damien/nodeworks/platform/RefusalsTest.kt b/common/src/test/kotlin/damien/nodeworks/platform/RefusalsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..a484b5c49d8bdccee6a019f49e20fa1aeb3aa7cd
+index 0000000000000000000000000000000000000000..b0b4db8532b19ec405c49c48a51158af77354967
 --- /dev/null
 +++ b/common/src/test/kotlin/damien/nodeworks/platform/RefusalsTest.kt
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,195 @@
 +package damien.nodeworks.platform
 +
 +import org.junit.jupiter.api.Assertions.assertEquals
@@ -547,6 +599,37 @@ index 0000000000000000000000000000000000000000..a484b5c49d8bdccee6a019f49e20fa1a
 +        assertEquals(2, lists)
 +    }
 +
++    @Test
++    fun `a pass that was cut short goes on with what it didn't get to`() {
++        val types = List(4) { "type $it" }
++        fun run(now: Long, visits: Int): List<Any> {
++            val seen = ArrayList<Any>()
++            pass.begin(now)
++            refusals.eachType({ types }, { false }) { type ->
++                seen += type
++                // Uses up the time, and is then given up on.
++                if (seen.size == visits) {
++                    nanos += BUDGET
++                    refusals.refused(type, now)
++                }
++                true
++            }
++            pass.drop()
++            return seen
++        }
++        assertEquals(types.take(2), run(1, 2))
++        assertEquals(types.drop(2), run(2, 2))
++        assertEquals(types.take(2), run(3, 2))
++
++        assertEquals(5, refusals.also { it.movingInto(Any(), null); pass.begin(4) }.firstSlot(5, 9))
++        refusals.stoppedAfter(3)
++        pass.begin(5)
++        assertEquals(8, refusals.firstSlot(5, 9))
++        refusals.stoppedAfter(9)
++        pass.begin(6)
++        assertEquals(5, refusals.firstSlot(5, 9))
++    }
++
 +    private companion object {
 +        const val BUDGET = 100_000L
 +    }
@@ -675,7 +758,7 @@ index 0eeaa2644c6050809144a3fef363956ddc02ebb8..bb59006d988bd57026eacbd82c0e212a
              // dest is slow to ask and a call only gets through part of a big network.
              if (cursor != null) {
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-index 69abb0365323686b4d0aa9f39fe8333f1dbe6c53..9ba950d56e2a55ee8ec129ee56cd5147749df264 100644
+index 69abb0365323686b4d0aa9f39fe8333f1dbe6c53..2abd8b5d4dca00f8b5481f133ebe5603cfd1feb7 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 @@ -53,11 +53,16 @@ class NeoForgeStorageService : StorageService {
@@ -683,7 +766,7 @@ index 69abb0365323686b4d0aa9f39fe8333f1dbe6c53..9ba950d56e2a55ee8ec129ee56cd5147
          // Each slot is visited at most once per call, starting where the last call stopped.
          val start = cursor?.slot?.takeIf { it in 0 until slots } ?: 0
 +        val refusals = cursor?.refusals
-+        val first = refusals?.firstSlot(start) ?: start
++        val first = refusals?.firstSlot(start, slots) ?: start
 +        val now = PlatformServices.modState.tickCount
  
 -        for (i in 0 until slots) {
