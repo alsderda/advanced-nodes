@@ -33,14 +33,9 @@ class ToolMenu(id: Int, inventory: Inventory, val data: ToolOpenData) : Abstract
     /** The one these settings are for, not another that gets into the hand meanwhile. */
     private val tool = inventory.player.mainHandItem
 
-    init {
-        // To pick blocks from, the Advanced Network Tool has a fixed list.
-        if (data.tool is FreeTool) addStandardInventorySlots(inventory, INVENTORY_X, INVENTORY_Y)
-    }
-
     /** The client changed something, it sends all settings each time. */
     fun apply(player: Player, settings: ToolSettings) {
-        if (stillValid(player)) ToolSettings.set(tool, settings.sane(ToolSettings.of(tool), player.registryAccess()))
+        if (stillValid(player)) ToolSettings.set(tool, settings.sane(ToolSettings.of(tool), data.tool as BuildTool, player.registryAccess()))
     }
 
     override fun quickMoveStack(player: Player, slot: Int): ItemStack = ItemStack.EMPTY
@@ -48,9 +43,6 @@ class ToolMenu(id: Int, inventory: Inventory, val data: ToolOpenData) : Abstract
     override fun stillValid(player: Player): Boolean = player.mainHandItem === tool && tool.item === data.tool
 
     companion object {
-        const val INVENTORY_X = 8
-        const val INVENTORY_Y = 156
-
         fun open(player: ServerPlayer) {
             val stack = player.mainHandItem
             val tool = stack.item as? BuildTool ?: return
