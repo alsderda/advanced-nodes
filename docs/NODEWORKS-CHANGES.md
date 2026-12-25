@@ -114,6 +114,11 @@ The number after each line is the patch that makes the change.
 
 - A Storage Meter switches off while it can't reach a Controller. ([0061](../nodeworks-patches/patches/0061-Switch-a-Storage-Meter-off-while-it-reaches-no-controller.patch))
 - Monitors at the same coordinates in different dimensions are told apart. ([0059](../nodeworks-patches/patches/0059-Keep-a-Monitor-going-while-another-dimension-is-loaded.patch))
+- A User fills buckets and bottles from a liquid in front of it, and gets back an empty bucket when it pours
+  one out. ([0107](../nodeworks-patches/patches/0107-Let-a-User-fill-and-empty-buckets-and-bottles.patch))
+- A Placer places doors, beds and tall plants whole, and keeps what can't stand in front of it, such as a
+  flower without soil. With redstone, blocks face the way they do from a script. An emptied powder snow
+  bucket comes back as a bucket. ([0108](../nodeworks-patches/patches/0108-Place-both-halves-of-a-door-with-a-Placer-and-nothing-that-can-t-stand.patch))
 - The Grapple Beam's hook disappears when its player logs out or changes dimension. ([0080](../nodeworks-patches/patches/0080-Remove-a-Grapple-Beam-hook-whose-player-is-gone.patch))
 
 ## Screens and settings

@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 08:13:31 +0100
+Subject: [PATCH] Let a User fill and empty buckets and bottles
+
+What an item becomes when it is used on air never reached the User's hand. A bucket that was poured out or
+filled there was gone. A liquid right in front was not picked up at all.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
+index 1da5bb8733d55485c01fed75f5bac3716f145e6f..a733e28e88da290a6d48cbd2e8e2f5f5b0704b10 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
+@@ -23,12 +23,17 @@ import net.minecraft.world.InteractionHand
+ import net.minecraft.world.InteractionResult
+ import net.minecraft.world.entity.LivingEntity
+ import net.minecraft.world.item.BlockItem
++import net.minecraft.world.item.BucketItem
+ import net.minecraft.world.item.DyeColor
+ import net.minecraft.world.item.ItemStack
++import net.minecraft.world.item.Items
+ import net.minecraft.world.item.context.UseOnContext
+ import net.minecraft.world.level.block.Block
++import net.minecraft.world.level.block.BucketPickup
++import net.minecraft.world.level.block.PowderSnowBlock
+ import net.minecraft.world.level.block.entity.BlockEntity
+ import net.minecraft.world.level.block.state.BlockState
++import net.minecraft.world.level.material.Fluids
+ import net.minecraft.world.level.storage.ValueInput
+ import net.minecraft.world.level.storage.ValueOutput
+ import net.minecraft.world.phys.AABB
+@@ -900,11 +905,30 @@ class UserBlockEntity(
+             // (flint+steel, hoes, dyes, buckets) are unaffected.
+             if (stack.item is BlockItem) return false
+             val ctx = UseOnContext(fp, InteractionHand.MAIN_HAND, hit)
+-            return stack.useOn(ctx).consumesAction()
++            if (stack.useOn(ctx).consumesAction()) return true
++            // Empty buckets and bottles look for a liquid themselves. Only for those: a player's click
++            // would also go on to throw a pearl, or to pour a full bucket into the same liquid.
++            val empty = stack.item === Items.GLASS_BOTTLE || (stack.item as? BucketItem)?.content === Fluids.EMPTY
++            val source = (if (empty) sourceInReach(level) else null) ?: return false
++            if (source != target.pos) PlatformServices.fakePlayer.fireRightClickBlock(
++                level, source, target.hitFace, hitVecOnFace(source, target.hitFace), ownerUuid,
++            )?.let { return it.consumesAction() }
++            return performUseOnAir(level, fp)
+         }
+         return state.useWithoutItem(level, fp, hit).consumesAction()
+     }
+ 
++    /** Where a bucket would take something up, straight ahead and with nothing but liquid before it. */
++    private fun sourceInReach(level: ServerLevel): BlockPos? {
++        for (step in 1..REACH) {
++            val pos = worldPosition.relative(facing, step)
++            val state = level.getBlockState(pos)
++            if (state.block is BucketPickup && (state.fluidState.isSource || state.block is PowderSnowBlock)) return pos
++            if (!state.isAir && state.fluidState.isEmpty) return null
++        }
++        return null
++    }
++
+     /** Centre-of-face hit position so items that read the exact Vec3 (some
+      *  custom blocks do for hitbox sub-regions) land on the intended side. */
+     private fun hitVecOnFace(pos: BlockPos, face: Direction): Vec3 {
+@@ -926,6 +950,8 @@ class UserBlockEntity(
+         fp: net.minecraft.server.level.ServerPlayer,
+     ): Boolean {
+         val result = fp.getItemInHand(InteractionHand.MAIN_HAND).use(level, fp, InteractionHand.MAIN_HAND)
++        // What the item became, such as an empty bucket. Putting it in the hand is up to the caller.
++        (result as? InteractionResult.Success)?.heldItemTransformedTo()?.let { fp.setItemInHand(InteractionHand.MAIN_HAND, it) }
+         return result.consumesAction()
+     }
+ 

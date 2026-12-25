@@ -1,0 +1,14 @@
+diff --git a/guidebook/lua-api/placer-handle.md b/guidebook/lua-api/placer-handle.md
+index 1eafb4d22675d452f66160382eeca4700e63362a..2f2440c80be9a7e30784c159649013042846df32 100644
+--- a/guidebook/lua-api/placer-handle.md
++++ b/guidebook/lua-api/placer-handle.md
+@@ -49,6 +49,9 @@ Returns `false` (and places nothing) when:
+ - the target position is non-air
+ - the item isn't a placeable block (e.g. `minecraft:diamond`, `minecraft:stick`)
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** Also when the block can't stand there, such as a flower
++> without soil, or a mob is in the way.
++
+ <LuaCode>
+ ```lua
+ local placer = network:get("bridge_builder")

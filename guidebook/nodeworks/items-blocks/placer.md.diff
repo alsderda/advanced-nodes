@@ -1,0 +1,16 @@
+diff --git a/guidebook/items-blocks/placer.md b/guidebook/items-blocks/placer.md
+index 728aafe80ed9fabb6dc88f14526c15307890e34e..e9cb2c8622cc9cae156a18dbf1fc2850ddeb41b3 100644
+--- a/guidebook/items-blocks/placer.md
++++ b/guidebook/items-blocks/placer.md
+@@ -27,6 +27,11 @@ it down (same shape as a piston or dispenser). Whatever block the Placer
+ spawns lands directly in front of that face. Only block-form items work,
+ tools, food, and miscellaneous items will fail the place call.
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** Doors, beds and tall plants are placed whole. A block
++> that can't stand there, such as a flower without soil, stays in storage.
++> Nothing is placed where a player or a mob is in the way either. With redstone, logs, stairs and other
++> blocks with a direction face the way they do from a script, and a torch can hang on the Placer.
++
+ ## Block filter
+ 
+ The Placer's GUI has a slot for the block it should place. The matching
