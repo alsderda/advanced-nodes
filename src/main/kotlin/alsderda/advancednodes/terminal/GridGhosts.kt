@@ -2,12 +2,14 @@ package alsderda.advancednodes.terminal
 
 import alsderda.advancednodes.mixin.InventoryTerminalMenuAccessor
 import alsderda.advancednodes.network.GridGhostsPayload
+import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.screen.InventoryTerminalMenu
 import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket
 import net.minecraft.resources.Identifier
+import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.ItemStack
@@ -28,6 +30,8 @@ import java.util.WeakHashMap
 object GridGhosts {
     private const val SLOTS = 9
     private const val CHECK_TICKS = 5
+    /** Each costs a search through all recipes. */
+    private const val MAX_KINDS = 8
 
     /** [items] are the ids the recipe takes in this slot, [ingredient] is null when JEI shows something the recipe itself doesn't list. */
     private class Ghost(val shown: ItemStack, val items: List<String>, val ingredient: Ingredient?)
@@ -47,6 +51,8 @@ object GridGhosts {
         var kept: List<Ghost?>? = null
         /** A click on the result is being handled, the grid changes several times until it is done. */
         var crafting = false
+        /** What the last [Plan] was made from: nothing changes until one of these does. */
+        var seen: List<Any?>? = null
         var next: Next? = null
         /** The old items are still on their way out of the grid, a slot that holds one can be a ghost afterwards. */
         var filling = false
@@ -118,7 +124,8 @@ object GridGhosts {
     @JvmStatic
     fun waiting(menu: InventoryTerminalMenu): Boolean {
         val grid = gridOf(menu) ?: return false
-        return grid.ghosts.indices.any { grid.ghosts[it] != null && menu.craftingContainer.getItem(it).isEmpty }
+        // An ingredient auto-pull couldn't refill counts too, a batch would go on without a rocket's star.
+        return grid.ghosts.indices.any { (grid.ghosts[it] ?: grid.kept?.get(it)) != null && menu.craftingContainer.getItem(it).isEmpty }
     }
 
     /** Whatever got into a ghost's slot takes its place. */
@@ -159,17 +166,34 @@ object GridGhosts {
         menu.slotsChanged(menu.craftingContainer)
     }
 
-    /** The recipe in the grid, whether its items are there or not. As the player sees it, see [plan]. */
-    fun laidOut(menu: InventoryTerminalMenu): List<ItemStack> = gridOf(menu)?.let { plan(menu, it).stacks } ?: laid(menu, null)
+    /** Items were moved into or out of the grid by hand, other than by a click on one of its slots. */
+    @JvmStatic
+    fun rearranged(menu: InventoryTerminalMenu) {
+        gridOf(menu)?.kept = null
+    }
 
-    private fun laid(menu: InventoryTerminalMenu, grid: Grid?): List<ItemStack> = List(SLOTS) { slot ->
-        val stack = menu.craftingContainer.getItem(slot).takeIf { !it.isEmpty } ?: grid?.ghosts?.get(slot)?.shown
+    /** The recipe in the grid, whether its items are there or not, exactly as the player was last shown it. */
+    fun laidOut(menu: InventoryTerminalMenu): List<ItemStack> {
+        val ghosts = gridOf(menu)?.sent?.ghosts
+        return laid(menu) { ghosts?.get(it) }
+    }
+
+    private fun laid(menu: InventoryTerminalMenu, ghost: (Int) -> ItemStack?): List<ItemStack> = List(SLOTS) { slot ->
+        val stack = menu.craftingContainer.getItem(slot).takeIf { !it.isEmpty } ?: ghost(slot)
         stack?.copyWithCount(1) ?: ItemStack.EMPTY
     }
 
     fun tick(tick: Long) {
         if (tick % CHECK_TICKS != 0L) return
-        for ((menu, grid) in grids.entries.toList()) if (menu.playerInventory.player.containerMenu === menu && grid.ghosts.any { it != null }) send(menu, grid)
+        // Not over a copy: closed menus can go between counting and copying them, which toList doesn't survive.
+        for ((menu, grid) in grids) if (menu.playerInventory.player.containerMenu === menu && grid.ghosts.any { it != null } && grid.seen != stock(menu)) send(menu, grid)
+    }
+
+    /** Changes whenever what the network has for the ghosts may have changed. */
+    private fun stock(menu: InventoryTerminalMenu): List<Any?> {
+        val access = menu as InventoryTerminalMenuAccessor
+        val cache = access.advancedNodesCache()
+        return listOf(cache, cache?.version, menu.channel, access.advancedNodesSnapshot() == null)
     }
 
     /** Puts what is missing into the grid when the network has all of it, for the craft the player just clicked. */
@@ -180,12 +204,15 @@ object GridGhosts {
         if (!AdvancedTerminal.inReach(player, menu)) return
         val plan = plan(menu, grid)
         val result = plan.result
+        // Something else than the player saw when they clicked. They see it now, and can click again.
+        if (!ItemStack.matches(result, grid.sent.result)) return send(menu, grid)
         if (plan.missing != 0 || result.isEmpty) return
         val carried = menu.carried
         val fits = carried.isEmpty || ItemStack.isSameItemSameComponents(carried, result) && carried.count + result.count <= carried.maxStackSize
         if (type == ContainerInput.PICKUP && !fits) return
 
         val access = menu as InventoryTerminalMenuAccessor
+        if (type == ContainerInput.QUICK_MOVE && !access.advancedNodesFits(result)) return
         val level = access.advancedNodesLevel() ?: return
         val snapshot = access.advancedNodesSnapshot() ?: return
         val recipe = List(SLOTS) { slot ->
@@ -195,15 +222,29 @@ object GridGhosts {
             }
         }
         access.advancedNodesSyncNow(true)
+        // Every change of the grid would sync the menu, which can switch its channel halfway.
+        access.advancedNodesSuppress(true)
+        try {
+            if (!take(menu, plan, grid, level, snapshot)) return
+            grid.kept = recipe
+        } finally {
+            access.advancedNodesSuppress(false)
+            menu.slotsChanged(menu.craftingContainer)
+        }
+    }
+
+    /** False when something was gone. */
+    private fun take(menu: InventoryTerminalMenu, plan: Plan, grid: Grid, level: ServerLevel, snapshot: NetworkSnapshot): Boolean {
+        val access = menu as InventoryTerminalMenuAccessor
         for (slot in 0 until SLOTS) {
             if (grid.ghosts[slot] == null) continue
             val stack = plan.stacks[slot]
             // Straight into the grid one by one: when the storage changed since the network last looked, or a
             // storage fails, what was taken so far is safe there and the rest is still a ghost.
-            val taken = access.advancedNodesExtract(level, snapshot, access.advancedNodesCache(), idOf(stack), 1L, stack.componentsPatch, true).firstOrNull() ?: return
+            val taken = access.advancedNodesExtract(level, snapshot, access.advancedNodesCache(), idOf(stack), 1L, stack.componentsPatch, true).firstOrNull() ?: return false
             menu.craftingContainer.setItem(slot, taken)
         }
-        grid.kept = recipe
+        return true
     }
 
     /** Whether the grid still holds the kept recipe, refilled by auto-pull. */
@@ -241,7 +282,7 @@ object GridGhosts {
     private class Plan(val stacks: List<ItemStack>, val missing: Int, val result: ItemStack)
 
     private fun plan(menu: InventoryTerminalMenu, grid: Grid): Plan {
-        val laid = laid(menu, grid)
+        val laid = laid(menu) { grid.ghosts[it]?.shown }
         if (!waiting(menu)) return Plan(laid, 0, ItemStack.EMPTY)
         val level = (menu.playerInventory.player as ServerPlayer).level()
         val picks = picks(menu, grid)
@@ -252,12 +293,21 @@ object GridGhosts {
         val result = AdvancedTerminal.craft(used, level)
         if (!result.isEmpty) return Plan(used, 0, result)
         // Such as a pressure plate of two kinds of planks: each is in stock, but they don't go together.
+        val kinds = grid.ghosts.filterNotNull().flatMap { it.items }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+        val cache = (menu as InventoryTerminalMenuAccessor).advancedNodesCache()
+        for (kind in kinds.filter { cache != null && menu.advancedNodesCount(cache, it) > 1 }.take(MAX_KINDS)) {
+            val alike = picks(menu, grid, kind)
+            if (alike.indices.any { grid.ghosts[it] != null && alike[it] == null }) continue
+            val stacks = laid.mapIndexed { slot, stack -> alike[slot] ?: stack }
+            val made = AdvancedTerminal.craft(stacks, level)
+            if (!made.isEmpty) return Plan(stacks, 0, made)
+        }
         return Plan(laid, mask { !ItemStack.isSameItemSameComponents(picks[it]!!, laid[it]) }, AdvancedTerminal.craft(laid, level))
     }
 
     /** What the network has for each ghost, null for one it has nothing for. As with Metadata: Exact only plain or worn
-     *  copies, nobody wants their enchanted bow in a dispenser. */
-    private fun picks(menu: InventoryTerminalMenu, grid: Grid): List<ItemStack?> {
+     *  copies, nobody wants their enchanted bow in a dispenser. [first] goes before other items a slot takes. */
+    private fun picks(menu: InventoryTerminalMenu, grid: Grid, first: String? = null): List<ItemStack?> {
         val access = menu as InventoryTerminalMenuAccessor
         val level = access.advancedNodesLevel()
         val snapshot = access.advancedNodesSnapshot()
@@ -277,7 +327,7 @@ object GridGhosts {
             // A recipe that shows data, such as a potion's, makes something else from the same item without it.
             if (!ghost.shown.componentsPatch.isEmpty) return@map use(Pick(shown, ghost.shown.componentsPatch))
             val stocked = ghost.items.filter { counts.getOrPut(it) { access.advancedNodesCount(cache, it) } > 0 }
-            stocked.sortedWith(compareByDescending<String> { it == shown }.thenByDescending { counts[it] }).firstNotNullOfOrNull { id ->
+            stocked.sortedWith(compareByDescending<String> { it == first }.thenByDescending { it == shown }.thenByDescending { counts[it] }).firstNotNullOfOrNull { id ->
                 use(Pick(id, DataComponentPatch.EMPTY)) ?: cache.variantsOf(id).asSequence().map { Pick(id, it.componentsPatch) }
                     .filter { pick -> pick.data.forget { it == DataComponents.DAMAGE }.isEmpty && ghost.ingredient?.test(stackOf(pick)) != false }
                     .firstNotNullOfOrNull(::use)
@@ -289,6 +339,7 @@ object GridGhosts {
 
     private fun send(menu: InventoryTerminalMenu, grid: Grid) {
         val player = menu.playerInventory.player as? ServerPlayer ?: return
+        grid.seen = stock(menu)
         val plan = plan(menu, grid)
         val ghosts = List(SLOTS) { if (grid.ghosts[it] == null) ItemStack.EMPTY else plan.stacks[it] }
         val before = grid.sent

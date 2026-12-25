@@ -19,6 +19,7 @@ import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.InventorySyncPayload
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.platform.StorageService
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.resource.FluidResourceType
@@ -358,12 +359,70 @@ internal object TerminalChecks {
         net.recount()
         take()
         check("planks that don't go together stay in storage", menu.carried.isEmpty && ghosts() == listOf(0, 1) && planks() == 1) { ghosts() }
-        net.storage.setItem(0, ItemStack(Items.BIRCH_PLANKS))
+        net.storage.setItem(1, ItemStack(Items.BIRCH_PLANKS, 2))
         net.recount()
+        AdvancedTerminal.encodeCrafting(player, 75, RecipeSettings(substitutions = false))
+        check("a recipe is saved with the planks on screen, not those that just came in", (0 until sets.containerSize).any { InstructionSet.getOutput(sets.getItem(it)) == "minecraft:oak_pressure_plate" })
+        take()
+        check("a result that just changed isn't crafted unseen", menu.carried.isEmpty && ghosts().size == 2) { menu.carried }
         check("the grid shows the planks it will take", GridGhosts.laidOut(menu)[0].`is`(Items.BIRCH_PLANKS)) { GridGhosts.laidOut(menu) }
         take()
-        check("and makes what it shows", menu.carried.`is`(Items.BIRCH_PRESSURE_PLATE)) { menu.carried }
+        check("and makes what it shows", menu.carried.`is`(Items.BIRCH_PRESSURE_PLATE) && planks() == 1) { menu.carried }
         menu.carried = ItemStack.EMPTY
+
+        menu.handleCraftGridAction(player, 1)
+        menu.autoPull = true
+        net.storage.clearContent()
+        net.recount()
+        fill("minecraft:crafting_table", table)
+        net.storage.setItem(0, ItemStack(Items.BIRCH_PLANKS, 4))
+        net.recount()
+        player.inventory.clearContent()
+        val room = player.inventory.nonEquipmentItems.indices.filter { player.inventory.getItem(it).isEmpty }
+        for (slot in room) player.inventory.setItem(slot, ItemStack(Items.DIRT, 64))
+        take(ContainerInput.QUICK_MOVE)
+        check("a shift-click without room takes nothing from storage", ghosts().size == 4 && net.storage.countItem(Items.BIRCH_PLANKS) == 4) { ghosts() }
+        for (slot in room) player.inventory.setItem(slot, ItemStack.EMPTY)
+
+        // The second item fails on its way out of storage.
+        val services = damien.nodeworks.platform.PlatformServices
+        val real = services.storage
+        var calls = 0
+        services.storage = java.lang.reflect.Proxy.newProxyInstance(StorageService::class.java.classLoader, arrayOf(StorageService::class.java)) { _, method, args ->
+            if (method.name == "extractStacksByPredicate" && ++calls == 2) throw IllegalStateException("broken storage")
+            try {
+                method.invoke(real, *(args ?: emptyArray()))
+            } catch (e: java.lang.reflect.InvocationTargetException) {
+                throw e.targetException
+            }
+        } as StorageService
+        val failed = try { runCatching { take() }.isFailure } finally { services.storage = real }
+        check("a storage that fails halfway loses nothing", failed && (0 until 9).sumOf { grid.getItem(it).count } == 1 && ghosts().size == 3 && net.storage.countItem(Items.BIRCH_PLANKS) == 3) {
+            "$failed ${ghosts()} ${net.storage.countItem(Items.BIRCH_PLANKS)}"
+        }
+        net.recount()
+        take()
+        check("and can be crafted afterwards", menu.carried.`is`(Items.CRAFTING_TABLE)) { menu.carried }
+        menu.carried = ItemStack.EMPTY
+
+        // One star, and paper and gunpowder for many: rockets without a star are the same item.
+        net.storage.clearContent()
+        net.recount()
+        player.inventory.clearContent()
+        player.inventory.add(ItemStack(ModItems.INSTRUCTION_SET, 4))
+        fill("minecraft:firework_rocket", listOf(ItemStack(Items.PAPER), ItemStack(Items.GUNPOWDER)))
+        menu.carried = ItemStack(Items.FIREWORK_STAR)
+        menu.clicked(InventoryTerminalMenu.CRAFT_INPUT_START + 2, 0, ContainerInput.PICKUP, player)
+        net.storage.setItem(0, ItemStack(Items.PAPER, 20))
+        net.storage.setItem(1, ItemStack(Items.GUNPOWDER, 20))
+        net.recount()
+        until(10) { false }
+        take(ContainerInput.QUICK_MOVE)
+        check("a batch ends when an ingredient runs out", countOf(player, Items.FIREWORK_ROCKET) == 3 && ghosts() == listOf(2)) { "${countOf(player, Items.FIREWORK_ROCKET)} ${ghosts()}" }
+        menu.autoPull = false
+        menu.handleCraftGridAction(player, 1)
+        net.storage.clearContent()
+        net.recount()
 
         fill("minecraft:dispenser", List(9) { ItemStack(if (it == 4) Items.BOW else if (it == 7) Items.REDSTONE else Items.COBBLESTONE) })
         val named = ItemStack(Items.BOW).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("mine")) }

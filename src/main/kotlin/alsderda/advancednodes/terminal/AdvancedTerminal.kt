@@ -175,7 +175,7 @@ object AdvancedTerminal {
         inputs.forEachIndexed { i, s -> if (!s.isEmpty) { inIngredients += s.copy(tag = s.tag?.takeIf(s::isIn)); inPositions += i } }
         val outIngredients = ArrayList<RecipeIngredient>()
         val outPositions = ArrayList<Int>()
-        outputs.forEachIndexed { i, s -> if (!s.isEmpty) { outIngredients += s.copy(optional = optional[i]); outPositions += i } }
+        outputs.forEachIndexed { i, s -> if (!s.isEmpty) { outIngredients += s.copy(tag = null, optional = optional[i]); outPositions += i } }
         val made = outIngredients.first { !it.optional }.let { it.resource?.name ?: it.stack.hoverName }
 
         // Built on a scratch copy first, so its recipe id can be checked before anything moves.

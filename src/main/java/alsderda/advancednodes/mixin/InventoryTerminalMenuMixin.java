@@ -45,9 +45,8 @@ public abstract class InventoryTerminalMenuMixin {
     @WrapMethod(method = "handleCraftGridFill")
     private void advancedNodes$fill(Player player, @Nullable Identifier recipe, List<String> shown, Operation<Void> original) {
         InventoryTerminalMenu menu = (InventoryTerminalMenu) (Object) this;
-        List<String> filled = GridGhosts.beforeFill(menu, recipe, shown);
         try {
-            original.call(player, recipe, filled);
+            original.call(player, recipe, GridGhosts.beforeFill(menu, recipe, shown));
         } finally {
             GridGhosts.afterFill(menu);
         }
@@ -64,14 +63,20 @@ public abstract class InventoryTerminalMenuMixin {
         if (container == menu.getCraftingContainer()) GridGhosts.gridChanged(menu);
     }
 
-    @Inject(method = "clicked", at = @At("HEAD"))
-    private void advancedNodes$beforeClick(int slot, int button, ContainerInput type, Player player, CallbackInfo ci) {
-        GridGhosts.beforeClick((InventoryTerminalMenu) (Object) this, slot, type);
+    @WrapMethod(method = "clicked")
+    private void advancedNodes$click(int slot, int button, ContainerInput type, Player player, Operation<Void> original) {
+        InventoryTerminalMenu menu = (InventoryTerminalMenu) (Object) this;
+        try {
+            GridGhosts.beforeClick(menu, slot, type);
+            original.call(slot, button, type, player);
+        } finally {
+            GridGhosts.afterClick(menu);
+        }
     }
 
-    @Inject(method = "clicked", at = @At("TAIL"))
-    private void advancedNodes$afterClick(int slot, int button, ContainerInput type, Player player, CallbackInfo ci) {
-        GridGhosts.afterClick((InventoryTerminalMenu) (Object) this);
+    @Inject(method = {"handleCollect", "handleDistribute"}, at = @At("HEAD"), require = 2)
+    private void advancedNodes$rearranged(CallbackInfo ci) {
+        GridGhosts.rearranged((InventoryTerminalMenu) (Object) this);
     }
 
     @Inject(method = "craftBatch", at = @At("RETURN"))

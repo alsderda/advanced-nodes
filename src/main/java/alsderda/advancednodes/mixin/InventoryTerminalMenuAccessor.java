@@ -38,6 +38,14 @@ public interface InventoryTerminalMenuAccessor {
     @Accessor("needsImmediateSync")
     void advancedNodesSyncNow(boolean now);
 
+    /** While on, changes of the slots are neither synced nor looked at. */
+    @Accessor("suppressSlotsChanged")
+    void advancedNodesSuppress(boolean on);
+
+    /** Whether the player's inventory has room for all of a stack. */
+    @Invoker("canFitFully")
+    boolean advancedNodesFits(ItemStack stack);
+
     @Invoker("resolveRecipeIngredients")
     List<Ingredient> advancedNodesIngredients(@Nullable Identifier recipe);
 

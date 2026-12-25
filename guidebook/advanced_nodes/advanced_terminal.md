@@ -42,8 +42,9 @@ if you have none of its items.
 
 A red background means that your network doesn't have the item. Once it has all of them, for example because you
 ordered them with Ctrl and **+**, the result gets its full color. Click it to craft: the missing items are then taken
-straight from storage. The recipe stays, so you can craft it again. Enchanted, renamed or otherwise changed items
-aren't used, put one in the grid yourself if you want to.
+straight from storage. The recipe stays, so you can craft it again. Crafting never takes
+enchanted, renamed or otherwise changed items for a see-through one. Put one in the grid yourself if you want to
+use it.
 
 Click a see-through item to remove it, or put an item of your own in its place.
 
