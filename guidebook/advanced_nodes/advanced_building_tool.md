@@ -34,6 +34,9 @@ many are requested at once, and **Request more at** how many of a block may be l
 With **Instant placing** on, hold right-click to build a straight column from the face you click. See the
 <ItemLink id="advanced_nodes:advanced_network_tool" /> for where it stops.
 
+With **Pick up to storage** on, the blocks in these slots go to your network's storage when you pick them up. The
+tool can be anywhere in your hotbar or in your offhand.
+
 ## Recipe
 
 <Recipe id="advanced_nodes:advanced_building_tool" />

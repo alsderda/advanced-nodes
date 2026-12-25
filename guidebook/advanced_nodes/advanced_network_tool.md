@@ -45,6 +45,10 @@ Press `G` while you hold the tool. You can change the key in the controls.
 - **Request more at:** how many of a block may be left before more are requested, so you can keep building. At 0
   that happens when the last one is gone.
 - **Instant placing:** see above.
+- **Pick up to storage:** the blocks with a green border go to your network's storage when you pick them up. The
+  tool can be anywhere in your hotbar or in your offhand, whatever you hold. Blocks with other data than the tool
+  places, such as a renamed one, go to your inventory, and so does everything while the network is out of reach
+  or its storage is full.
 - **Turn pipes into:** a Node or an Advanced Node.
 - **The blocks:** click one to turn it on or off. Shift + scroll stops at those with a green border and skips
   those with a red one. Drag a block to another place to change the order.
