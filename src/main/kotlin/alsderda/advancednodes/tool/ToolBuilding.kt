@@ -17,11 +17,13 @@ import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Inventory
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.context.BlockPlaceContext
 import net.minecraft.world.item.context.UseOnContext
+import net.minecraft.world.level.Level
 import net.minecraft.world.phys.BlockHitResult
 
 /** What right-clicking a block with a [BuildTool] does, on the server. */
@@ -33,24 +35,39 @@ object ToolBuilding {
         CardPanel.tell(player, message)
     }
 
-    private fun problem(player: ServerPlayer, message: net.minecraft.network.chat.MutableComponent): InteractionResult {
-        tell(player, message.withStyle(ChatFormatting.RED))
-        return InteractionResult.FAIL
-    }
+    private fun problem(player: ServerPlayer, message: net.minecraft.network.chat.MutableComponent) = tell(player, message.withStyle(ChatFormatting.RED))
 
     fun use(player: ServerPlayer, level: ServerLevel, tool: BuildTool, context: UseOnContext): InteractionResult {
         // NeoForge records blocks that change while an item is used, as placed by it. The block's own
         // item does that below, and what a craft changes in a CPU isn't placed by anyone.
         level.captureBlockSnapshots = false
+        InstantBuilding.clicked(player)
         val stack = context.itemInHand
         val pos = context.clickedPos
         if (player.isShiftKeyDown && link(player, level, stack, pos)) return InteractionResult.SUCCESS_SERVER
 
         val settings = ToolSettings.of(stack)
-        val replacement = if (player.isShiftKeyDown) tool.replacement(settings, level.getBlockState(pos)) else null
-        val block = replacement ?: tool.selected(settings)
-            ?: return problem(player, text("tool.no_blocks", Component.keybind(BuildTool.SETTINGS_KEY)))
         val hit = BlockHitResult(context.clickLocation, context.clickedFace, pos, context.isInside)
+        val replacement = if (player.isShiftKeyDown) tool.replacement(settings, level.getBlockState(pos)) else null
+        if (!settings.instant || replacement != null) return build(player, level, tool, stack, hit, replacement) ?: InteractionResult.FAIL
+
+        val at = tool.selected(settings)?.let { target(level, player, it.create(), hit) }
+        val before = at?.let(level::getBlockState)
+        val result = build(player, level, tool, stack, hit) ?: InteractionResult.FAIL
+        if (at != null && result.consumesAction() && level.getBlockState(at) !== before) InstantBuilding.placed(player, level, at, hit)
+        return result
+    }
+
+    /** Places the selected block at [hit], or swaps the clicked block for [replacement]. Null when there is none to place. */
+    internal fun build(
+        player: ServerPlayer, level: ServerLevel, tool: BuildTool, stack: ItemStack, hit: BlockHitResult, replacement: ItemStackTemplate? = null,
+    ): InteractionResult? {
+        val settings = ToolSettings.of(stack)
+        val block = replacement ?: tool.selected(settings)
+        if (block == null) {
+            problem(player, text("tool.no_blocks", Component.keybind(BuildTool.SETTINGS_KEY)))
+            return null
+        }
 
         if (player.hasInfiniteMaterials()) return place(player, level, block.create(), hit, replacement != null)
 
@@ -68,11 +85,14 @@ object ToolBuilding {
             }
         } else {
             val name = block.create().hoverName
-            if (network == null) return problem(player, text("tool.none_left", name).append(" ").append(text("tool.problem.$unreachable")))
+            if (network == null) {
+                problem(player, text("tool.none_left", name).append(" ").append(text("tool.problem.$unreachable")))
+                return null
+            }
             val taken = network.take(block)
             if (taken == null) {
                 ToolOrders.order(player, network, block, settings.batch, ranOut = true)
-                return InteractionResult.FAIL
+                return null
             }
             place(player, level, taken, hit, replacement != null) { left -> giveBack(player, network, left) }
         }
@@ -106,14 +126,19 @@ object ToolBuilding {
         if (!rest.isEmpty) player.inventory.placeItemBackInInventory(rest)
     }
 
+    /** Where a click at [hit] puts the block [stack]. */
+    fun target(level: Level, player: Player, stack: ItemStack, hit: BlockHitResult): BlockPos {
+        val target = BlockPlaceContext(level, player, InteractionHand.MAIN_HAND, stack, hit)
+        return ((stack.item as? BlockItem)?.updatePlacementContext(target) ?: target).clickedPos
+    }
+
     /** Uses [stack], and hands what is left of it to [giveBack]. [replace] swaps the clicked block for it, as a
      *  Node's item does with a pipe. */
     private fun place(
         player: ServerPlayer, level: ServerLevel, stack: ItemStack, hit: BlockHitResult, replace: Boolean, giveBack: (ItemStack) -> Unit = {},
     ): InteractionResult {
         val context = UseOnContext(level, player, InteractionHand.MAIN_HAND, stack, hit)
-        val target = BlockPlaceContext(context)
-        val at = ((stack.item as? BlockItem)?.updatePlacementContext(target) ?: target).clickedPos
+        val at = target(level, player, stack, hit)
         val before = level.getBlockState(at)
         val inventory = player.inventory
         val slot = inventory.selectedSlot
