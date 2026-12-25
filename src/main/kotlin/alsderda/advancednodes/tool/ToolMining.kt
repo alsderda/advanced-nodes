@@ -59,8 +59,9 @@ object ToolMining {
         val silkTouch = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.SILK_TOUCH)
         fun silk(item: Item) = ItemStack(item).also { it.enchant(silkTouch, 1) }
         val best = silk(TOOLS.maxBy { ItemStack(it).getDestroySpeed(state) })
+        fun drops(with: ItemStack) = Block.getDrops(state, level, pos, blockEntity, breaker, with)
+        if (drops(best).any { it.item === state.block.asItem() }) return best
         // Vines, for one, are mined with an axe, but only shears get them.
-        val drops = Block.getDrops(state, level, pos, blockEntity, breaker, best)
-        return if (drops.any { it.item === state.block.asItem() }) best else silk(Items.SHEARS)
+        return silk(Items.SHEARS).takeIf { drops(it).isNotEmpty() } ?: best
     }
 }

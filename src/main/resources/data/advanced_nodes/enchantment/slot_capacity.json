@@ -4,13 +4,13 @@
     "translate": "enchantment.advanced_nodes.slot_capacity"
   },
   "max_cost": {
-    "base": 55,
-    "per_level_above_first": 8
+    "base": 50,
+    "per_level_above_first": 9
   },
   "max_level": 6,
   "min_cost": {
-    "base": 5,
-    "per_level_above_first": 8
+    "base": 0,
+    "per_level_above_first": 9
   },
   "slots": [
     "mainhand"

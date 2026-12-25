@@ -95,6 +95,8 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
     override fun places(settings: ToolSettings): List<ItemStackTemplate> = options(settings) + nodeOf(settings.advancedNodes)
 
     companion object {
+        val NAMESPACES = setOf("nodeworks", AdvancedNodes.MOD_ID)
+
         /** Every block that is a part of a network, the pipe first. */
         val PARTS: List<ItemStackTemplate> by lazy {
             // Celestine that grows is found, not built with. A Covered Pipe is nothing without the block that covers it.
@@ -102,7 +104,7 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
                 ModBlocks.CELESTINE_ORE, ModBlocks.BUDDING_CELESTINE, ModBlocks.CELESTINE_CLUSTER, ModBlocks.LARGE_CELESTINE_BUD,
                 ModBlocks.MEDIUM_CELESTINE_BUD, ModBlocks.SMALL_CELESTINE_BUD, ModBlocks.COVERED_PIPE,
             )
-            BuiltInRegistries.BLOCK.filter { BuiltInRegistries.BLOCK.getKey(it).namespace in setOf("nodeworks", AdvancedNodes.MOD_ID) }
+            BuiltInRegistries.BLOCK.filter { BuiltInRegistries.BLOCK.getKey(it).namespace in NAMESPACES }
                 .filter { it !in left && it.asItem() is BlockItem }
                 .sortedBy { it !== ModBlocks.PIPE }
                 .map { ItemStackTemplate(it.asItem()) }

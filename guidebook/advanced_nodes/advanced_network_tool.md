@@ -70,12 +70,15 @@ from an enchanting table, on the tool or on a book, or from the Enchanter of Mys
 
 - **Slot Capacity:** 3 more slots per level. Without the enchantment, the blocks in those slots are gone too.
 - **Tool Reach:** 1 more block of reach per level while you hold the tool, for everything you click or mine.
+  Nodeworks and Advanced Nodes blocks more than 8 blocks away don't open their screen, a click places against them.
 - **Pickup:** mines the blocks in the tool's slots at about four per second, however hard they are, and they drop
   as with Silk Touch and the right tool. Here it also mines the node chosen under **Turn pipes into**. With
   **Pick up to storage** on they go straight to your network.
 
 Slot Capacity and Tool Reach go up to level V in an enchanting table, and to level VI in an anvil: use a level V book
 on a tool or book with level V. With Apothic Enchanting installed they go up to level IX.
+
+The Enchanter only takes tools without other enchantments, so make the others on books and add them in an anvil.
 
 ## Cards in node screens
 

@@ -15,6 +15,7 @@ import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundSource
+import net.minecraft.util.TriState
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Inventory
@@ -26,6 +27,7 @@ import net.minecraft.world.item.context.BlockPlaceContext
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
 import net.minecraft.world.phys.BlockHitResult
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
 
 /** What right-clicking a block with a [BuildTool] does, on the server. */
 object ToolBuilding {
@@ -37,6 +39,18 @@ object ToolBuilding {
     }
 
     private fun problem(player: ServerPlayer, message: net.minecraft.network.chat.MutableComponent) = tell(player, message.withStyle(ChatFormatting.RED))
+
+    /** Nodeworks closes most of its screens once the player is more than this many blocks away. */
+    private const val SCREEN_RANGE = 8.0
+
+    /** With Tool Reach, a click on a part of a network can come from too far away for its screen, so it places instead. */
+    fun onRightClickBlock(event: PlayerInteractEvent.RightClickBlock) {
+        if (event.itemStack.item !is BuildTool) return
+        val pos = AdvancedAntenna.base(event.level, event.pos)
+        if (BuiltInRegistries.BLOCK.getKey(event.level.getBlockState(pos).block).namespace !in NetworkTool.NAMESPACES) return
+        val player = event.entity
+        if (!player.blockPosition().closerThan(pos, SCREEN_RANGE) || !player.position().closerThan(pos.center, SCREEN_RANGE)) event.useBlock = TriState.FALSE
+    }
 
     fun use(player: ServerPlayer, level: ServerLevel, tool: BuildTool, context: UseOnContext): InteractionResult {
         // NeoForge records blocks that change while an item is used, as placed by it. The block's own

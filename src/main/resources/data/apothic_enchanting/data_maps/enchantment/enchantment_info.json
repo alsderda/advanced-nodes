@@ -1,10 +1,12 @@
 {
   "values": {
     "advanced_nodes:slot_capacity": {
-      "max_level": 9
+      "max_level": 9,
+      "level_cap": 9
     },
     "advanced_nodes:tool_reach": {
-      "max_level": 9
+      "max_level": 9,
+      "level_cap": 9
     }
   }
 }

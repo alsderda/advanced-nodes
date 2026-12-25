@@ -26,6 +26,7 @@ import damien.nodeworks.screen.NodeSideScreenHandler
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
+import net.minecraft.core.Holder
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.registries.Registries
@@ -493,6 +494,10 @@ internal object ToolChecks {
         check("an enchanting table offers all three, up to level V", offered.map { it.enchantment().unwrapKey().get() to it.level() }.toSet() ==
             setOf(ToolEnchantments.SLOT_CAPACITY to 5, ToolEnchantments.TOOL_REACH to 5, ToolEnchantments.PICKUP to 1)) { offered }
 
+        // A book is worth less than the tool: 30 + 1, and 15% luck.
+        val book = EnchantmentHelper.getAvailableEnchantmentResults(36, ItemStack(Items.BOOK), all.take(2).map<_, Holder<Enchantment>>(registry::getOrThrow).stream())
+        check("a book can get level V too", book.map { it.level() } == listOf(5, 5)) { book }
+
         val anvil = AnvilMenu(82, player.inventory, ContainerLevelAccess.create(level, player.blockPosition()))
         fun combined(lvl: Int): Set<Int> {
             val enchanted = tool(ToolEnchantments.SLOT_CAPACITY to lvl, ToolEnchantments.TOOL_REACH to lvl)
@@ -579,6 +584,20 @@ internal object ToolChecks {
         val top = level.getBlockState(at.above(2)).getDestroyProgress(player, level, at.above(2))
         check("and an antenna by its upper parts", top in 0.7f..<1f) { top }
         level.destroyBlock(at, false)
+
+        val planks = tool().also { ToolSettings.set(it, ToolSettings(slots = mapOf(0 to template(Items.OAK_PLANKS)))) }
+        fun placesFrom(distance: Double): Boolean {
+            level.removeBlock(at, false)
+            SmokeScenarios.place(level, at, AnBlocks.STOCK_MANAGER.defaultBlockState())
+            level.removeBlock(at.above(), false)
+            player.setItemInHand(InteractionHand.MAIN_HAND, planks)
+            player.inventory.setItem(9, ItemStack(Items.OAK_PLANKS))
+            player.setPos(at.x + 0.5, at.y.toDouble(), at.z + 0.5 - distance)
+            player.gameMode.useItemOn(player, level, planks, InteractionHand.MAIN_HAND, BlockHitResult(at.center.relative(Direction.UP, 0.5), Direction.UP, at, false))
+            return level.getBlockState(at.above()).block === Blocks.OAK_PLANKS
+        }
+        check("a click on a block whose screen is out of range places", listOf(3.0, 10.0).map(::placesFrom) == listOf(false, true))
+        for (pos in listOf(at.above(), at)) level.removeBlock(pos, false)
         drops().forEach { it.discard() }
     }
 

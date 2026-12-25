@@ -68,6 +68,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NeoForge.EVENT_BUS.addListener(::onContainerOpen)
         NeoForge.EVENT_BUS.addListener(::onLogin)
         NeoForge.EVENT_BUS.addListener(ToolPickup::onPickup)
+        NeoForge.EVENT_BUS.addListener(ToolBuilding::onRightClickBlock)
         // First, so that other mods can still slow it down.
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ToolMining::onBreakSpeed)
 
