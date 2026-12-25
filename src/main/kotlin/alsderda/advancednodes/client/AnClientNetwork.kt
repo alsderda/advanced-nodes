@@ -3,11 +3,13 @@ package alsderda.advancednodes.client
 import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
+import alsderda.advancednodes.network.CardPanelPayload
 import alsderda.advancednodes.network.NodeWarningsPayload
 import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.network.StockViewPayload
 import alsderda.advancednodes.network.TerminalTagsPayload
+import alsderda.advancednodes.network.ToolStatusPayload
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import damien.nodeworks.screen.ProcessingSetScreen
 import net.minecraft.client.Minecraft
@@ -23,6 +25,8 @@ object AnClientNetwork {
         event.register(TerminalTagsPayload.TYPE) { payload, _ -> AdvancedTerminalClient.showTags(payload) }
         event.register(NodeWarningsPayload.TYPE) { payload, _ -> AdvancedNodeClient.warnings = payload }
         event.register(StockViewPayload.TYPE) { payload, _ -> StockPanel.receive(payload) }
+        event.register(ToolStatusPayload.TYPE) { payload, _ -> ToolClient.status = payload }
+        event.register(CardPanelPayload.TYPE) { payload, _ -> CardPanelClient.receive(payload) }
     }
 
     private fun showTags(payload: RecipeTagsPayload) {

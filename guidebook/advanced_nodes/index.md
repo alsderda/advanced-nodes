@@ -28,6 +28,10 @@ starts with **Advanced Nodes**.
 
 <CategoryIndexDescriptions category="advanced_nodes_devices" />
 
+## Tools <ItemImage scale="0.5" id="advanced_nodes:advanced_network_tool" />
+
+<CategoryIndexDescriptions category="advanced_nodes_tools" />
+
 ## Upgrading <ItemImage scale="0.5" id="advanced_nodes:advanced_upgrade" />
 
 <CategoryIndexDescriptions category="advanced_nodes_upgrade" />

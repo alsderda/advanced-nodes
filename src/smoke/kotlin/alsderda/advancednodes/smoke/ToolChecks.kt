@@ -1,0 +1,227 @@
+package alsderda.advancednodes.smoke
+
+import alsderda.advancednodes.antenna.AntennaLinks
+import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.registry.AnItems
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
+import alsderda.advancednodes.smoke.SmokeScenarios.check
+import alsderda.advancednodes.tool.CardPanel
+import alsderda.advancednodes.tool.NetworkTool
+import alsderda.advancednodes.tool.ToolBuilding
+import alsderda.advancednodes.tool.ToolMenu
+import alsderda.advancednodes.tool.ToolNetwork
+import alsderda.advancednodes.tool.ToolOpenData
+import alsderda.advancednodes.tool.ToolOrders
+import alsderda.advancednodes.tool.ToolSettings
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
+import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.card.InstructionSet
+import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.NodeSideScreenHandler
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.core.GlobalPos
+import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
+import net.minecraft.world.inventory.ContainerLevelAccess
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.ItemStackTemplate
+import net.minecraft.world.item.Items
+import net.minecraft.world.item.context.UseOnContext
+import net.minecraft.world.item.crafting.CraftingInput
+import net.minecraft.world.item.crafting.RecipeType
+import net.minecraft.world.level.GameType
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.phys.BlockHitResult
+import net.neoforged.neoforge.common.util.FakePlayerFactory
+
+/** The Advanced Network Tool: linking, building, ordering and the card panel. */
+internal object ToolChecks {
+    private val PIPE = ItemStackTemplate(ModBlocks.PIPE.asItem())
+    private val IO_CARD = ItemStackTemplate(ModItems.IO_CARD)
+
+    fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        val net = LiveNetwork(server, level, origin)
+        net.build()
+        val antenna = net.freePos
+        SmokeScenarios.place(level, antenna, AnBlocks.ADVANCED_BROADCAST_ANTENNA.defaultBlockState())
+        AnBlocks.ADVANCED_BROADCAST_ANTENNA.setPlacedBy(level, antenna, level.getBlockState(antenna), null, ItemStack(AnBlocks.ADVANCED_BROADCAST_ANTENNA))
+        val player = FakePlayerFactory.getMinecraft(level)
+        player.setGameMode(GameType.SURVIVAL)
+        player.inventory.clearContent()
+        player.setPos(origin.x + 2.5, origin.y + 1.0, origin.z - 3.0)
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(AnItems.ADVANCED_NETWORK_TOOL))
+
+        linking(player, level, antenna)
+        building(net, player)
+        ordering(net, player)
+        cards(net, player)
+        settings(player)
+
+        player.setShiftKeyDown(false)
+        player.containerMenu = player.inventoryMenu
+        player.inventory.clearContent()
+        for (x in 0..6) for (y in 3 downTo -1) level.removeBlock(origin.offset(x, y, -2), false)
+        level.destroyBlock(antenna, false)
+        net.clear()
+    }
+
+    private fun linking(player: ServerPlayer, level: ServerLevel, antenna: BlockPos) {
+        check("a new tool has no network", ToolNetwork.find(player, player.mainHandItem) == (null to "unlinked"))
+        player.setShiftKeyDown(true)
+        click(player, antenna.above(2), Direction.NORTH)
+        check("sneaking on any part of the antenna links the tool", ToolSettings.of(player.mainHandItem).antenna == GlobalPos.of(level.dimension(), antenna))
+        check("the linked tool finds the network", ToolNetwork.find(player, player.mainHandItem).first != null)
+        player.setShiftKeyDown(false)
+        val other = ItemStack(AnItems.ADVANCED_NETWORK_TOOL)
+        AntennaLinks.link(other, GlobalPos.of(level.dimension(), antenna))
+        check("the antenna's slot takes and links the tool", AntennaLinks.canLink(other) && ToolSettings.of(other).antenna?.pos == antenna)
+        val home = player.position()
+        player.setPos(home.x + 1000, home.y, home.z)
+        check("out of range it says so", ToolNetwork.find(player, player.mainHandItem).second == "too_far")
+        player.setPos(home)
+    }
+
+    private fun building(net: LiveNetwork, player: ServerPlayer) {
+        val level = net.level
+        val floor = net.origin.offset(0, 0, -2)
+        SmokeScenarios.place(level, floor, Blocks.STONE.defaultBlockState())
+        net.storage.setItem(0, ItemStack(ModBlocks.PIPE.asItem(), 3))
+        net.storage.setItem(1, ItemStack(ModBlocks.NODE.asItem(), 1))
+        net.recount()
+        ToolBuilding.select(player, PIPE)
+        val placed = click(player, floor, Direction.UP)
+        check("the tool places a block from the network", placed.consumesAction() && level.getBlockState(floor.above()).block === ModBlocks.PIPE) { placed }
+        check("it takes just that one", net.storage.count(PIPE.item().value()) == 2)
+
+        player.inventory.setItem(5, ItemStack(ModBlocks.PIPE.asItem(), 1))
+        click(player, floor.above(), Direction.UP)
+        check("the inventory goes first", level.getBlockState(floor.above(2)).block === ModBlocks.PIPE && player.inventory.getItem(5).isEmpty &&
+            net.storage.count(PIPE.item().value()) == 2)
+
+        player.setShiftKeyDown(true)
+        click(player, floor.above(2), Direction.UP)
+        check("sneaking on a pipe turns it into a Node", level.getBlockState(floor.above(2)).block === ModBlocks.NODE && level.isEmptyBlock(floor.above(3)))
+        check("the pipe comes back", player.inventory.countItem(ModBlocks.PIPE.asItem()) == 1 && player.isShiftKeyDown)
+        ToolSettings.set(player.mainHandItem, ToolSettings.of(player.mainHandItem).copy(advancedNodes = true))
+        player.inventory.setItem(6, ItemStack(AnBlocks.ADVANCED_NODE))
+        click(player, floor.above(), Direction.UP)
+        check("or into an Advanced Node", level.getBlockState(floor.above()).block === AnBlocks.ADVANCED_NODE)
+        player.setShiftKeyDown(false)
+        for (slot in 1 until 36) player.inventory.setItem(slot, ItemStack.EMPTY)
+
+        // The stone is in the way.
+        val blocked = click(player, floor.above(2), Direction.DOWN)
+        check("a block that doesn't fit goes back", !blocked.consumesAction() && net.storage.count(PIPE.item().value()) == 2 &&
+            player.inventory.countItem(ModBlocks.PIPE.asItem()) == 0) { blocked }
+    }
+
+    private fun ordering(net: LiveNetwork, player: ServerPlayer) {
+        val level = net.level
+        val instructions = level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity
+        val (d, g, c) = listOf(Items.DEEPSLATE, Items.GLASS_PANE, ModItems.CELESTINE_SHARD)
+        instructions.setItem(3, recipe(level, listOf(d, g, d, d, c, d, d, g, d)))
+        instructions.setItem(4, recipe(level, listOf(ModItems.BLANK_CARD, Items.LIME_DYE, Items.HOPPER)))
+        net.storage.clearContent()
+        listOf(ItemStack(PIPE.item(), 4), ItemStack(d, 64), ItemStack(g, 32), ItemStack(c, 16)).forEachIndexed { i, s -> net.storage.setItem(i, s) }
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.recount()
+        ToolSettings.set(player.mainHandItem, ToolSettings.of(player.mainHandItem).copy(batch = 8).withOrderAt(PIPE, 2))
+        val pipes = { net.storage.count(PIPE.item().value()) }
+        val row = net.origin.offset(1, -1, -2)
+        for (x in 0..5) SmokeScenarios.place(level, row.east(x), Blocks.STONE.defaultBlockState())
+        click(player, row, Direction.UP)
+        net.run(40)
+        check("with enough left nothing is ordered", pipes() == 3) { pipes() }
+        click(player, row.east(), Direction.UP)
+        check("at the set amount more are ordered", net.runUntil(6000) { pipes() == 10 }) { pipes() }
+        val network = ToolNetwork.find(player, player.mainHandItem).first!!; var ticks = 0
+        check("the order ends once it arrived", net.runUntil(6000) { ticks++; !ToolOrders.isCrafting(network, PIPE) }) { ticks }
+
+        ToolSettings.set(player.mainHandItem, ToolSettings.of(player.mainHandItem).withOrderAt(PIPE, 0))
+        for (slot in 0 until net.storage.containerSize) if (net.storage.getItem(slot).item === PIPE.item().value()) net.storage.setItem(slot, ItemStack.EMPTY)
+        net.recount()
+        val none = click(player, row.east(2), Direction.UP)
+        check("with none left it places nothing and orders", !none.consumesAction() && level.isEmptyBlock(row.east(2).above()) &&
+            ToolOrders.isCrafting(network, PIPE))
+        click(player, row.east(2), Direction.UP)
+        check("the batch arrives once", net.runUntil(6000) { pipes() == 8 } && !net.runUntil(60) { pipes() != 8 }) { pipes() }
+    }
+
+    private fun cards(net: LiveNetwork, player: ServerPlayer) {
+        val level = net.level
+        val node = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val named = ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("furnace")) }
+        net.storage.clearContent()
+        listOf(ItemStack(ModItems.IO_CARD), ItemStack(ModItems.IO_CARD), named.copy(), ItemStack(AnItems.CRAFTING_CARD), ItemStack(ModItems.BLANK_CARD, 4), ItemStack(Items.LIME_DYE, 4), ItemStack(Items.HOPPER, 4))
+            .forEachIndexed { i, s -> net.storage.setItem(i, s) }
+        net.recount()
+        val menu = NodeSideScreenHandler(77, player.inventory, node, Direction.SOUTH, node.blockPos, ContainerLevelAccess.create(level, node.blockPos))
+        player.containerMenu = menu
+        player.setPos(node.blockPos.x + 0.5, node.blockPos.y + 1.0, node.blockPos.z - 2.0)
+        val view = CardPanel.view(player, menu)
+        check("the panel lists blank and configured cards", view?.cards?.map { it.stored to it.blank } == listOf(2L to true, 1L to false)) { view }
+        check("it leaves out cards that don't fit this node", view?.cards?.none { it.card.item().value() === AnItems.CRAFTING_CARD } == true)
+
+        CardPanel.take(player, 77, ItemStackTemplate.fromNonEmptyStack(named))
+        check("a configured card goes in the side that is shown", ItemStack.matches(node.getStack(Direction.SOUTH, 0), named))
+        repeat(2) { CardPanel.take(player, 77, IO_CARD) }
+        check("blank ones go in the next slots", (1..2).all { node.getStack(Direction.SOUTH, it).item === ModItems.IO_CARD } && net.storage.count(ModItems.IO_CARD) == 0)
+        // The one CPU can't take the second order until the first is done.
+        repeat(2) { CardPanel.take(player, 77, IO_CARD) }
+        check("those that have to be crafted follow by themselves", net.runUntil(12000) { (3..4).all { node.getStack(Direction.SOUTH, it).item === ModItems.IO_CARD } } &&
+            net.storage.count(ModItems.IO_CARD) == 0)
+
+        menu.setCarried(named.copyWithCount(3))
+        CardPanel.store(player, 77, true)
+        check("one card is stored with a right-click", menu.carried.count == 2 && net.storage.count(ModItems.IO_CARD) == 1)
+        CardPanel.store(player, 77, false)
+        check("and the rest with a left-click", menu.carried.isEmpty && net.storage.count(ModItems.IO_CARD) == 3)
+        menu.setCarried(ItemStack(Items.STICK))
+        CardPanel.store(player, 77, false)
+        check("the panel takes only cards", menu.carried.count == 1)
+        menu.setCarried(ItemStack.EMPTY)
+        for (slot in 0 until 9) node.setStack(Direction.SOUTH, slot, ItemStack.EMPTY)
+
+        val tool = player.mainHandItem.copy()
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
+        check("without the tool there is no panel", CardPanel.view(player, menu) == null)
+        player.setItemInHand(InteractionHand.MAIN_HAND, tool)
+        player.containerMenu = player.inventoryMenu
+    }
+
+    private fun settings(player: ServerPlayer) {
+        val tool = AnItems.ADVANCED_NETWORK_TOOL as NetworkTool
+        val before = ToolSettings.of(player.mainHandItem)
+        val menu = ToolMenu(78, player.inventory, ToolOpenData(tool, before, ""))
+        val pipeId = BuiltInRegistries.ITEM.getKey(PIPE.item().value())
+        menu.apply(player, ToolSettings(hidden = setOf(pipeId), batch = -5))
+        val after = ToolSettings.of(player.mainHandItem)
+        check("settings keep the link and stay in range", after.antenna == before.antenna && after.batch == 1)
+        check("scrolling skips a hidden block", PIPE !in tool.options(after) && tool.selected(after) != PIPE && tool.selected(after) != null)
+        check("the list has parts of both mods and no plain Celestine", NetworkTool.PARTS.any { it.item().value() === AnBlocks.STOCK_MANAGER.asItem() } &&
+            NetworkTool.PARTS.none { it.item().value() === ModBlocks.CELESTINE_ORE.asItem() }) { NetworkTool.PARTS.size }
+    }
+
+    private fun recipe(level: ServerLevel, items: List<Item>): ItemStack {
+        val grid = items + List(9 - items.size) { Items.AIR }
+        val input = CraftingInput.of(3, 3, grid.map(::ItemStack))
+        val made = level.recipeAccess().getRecipeFor(RecipeType.CRAFTING, input, level).orElseThrow().value().assemble(input)
+        return ItemStack(ModItems.INSTRUCTION_SET).also { set ->
+            InstructionSet.setRecipe(set, grid.map { if (it === Items.AIR) "" else BuiltInRegistries.ITEM.getKey(it).toString() },
+                BuiltInRegistries.ITEM.getKey(made.item).toString(), outputCount = made.count)
+        }
+    }
+
+    private fun click(player: ServerPlayer, pos: BlockPos, face: Direction): InteractionResult =
+        player.mainHandItem.useOn(UseOnContext(player, InteractionHand.MAIN_HAND, BlockHitResult(pos.center.relative(face, 0.3), face, pos, false)))
+}

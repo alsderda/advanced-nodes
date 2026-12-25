@@ -46,6 +46,7 @@ class AdvancedAntennaScreen(menu: AdvancedAntennaMenu, inventory: Inventory, tit
         if (slot.index != AdvancedAntennaMenu.CRYSTAL || slot.hasItem() || !menu.carried.isEmpty) return
         val lines = ArrayList<Component>()
         lines += text("antenna.slot")
+        lines += text("antenna.slot.tool").withStyle(ChatFormatting.GRAY)
         if (AntennaLinks.available) lines += text("antenna.slot.ae2").withStyle(ChatFormatting.GRAY)
         if (!menu.hasNetwork) lines += text("antenna.no_network").withStyle(ChatFormatting.RED)
         graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY)

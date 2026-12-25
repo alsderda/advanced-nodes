@@ -1,0 +1,91 @@
+package alsderda.advancednodes.tool
+
+import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.text
+import damien.nodeworks.block.PipeBlock
+import damien.nodeworks.registry.ModBlocks
+import net.minecraft.ChatFormatting
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
+import net.minecraft.world.item.BlockItem
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.ItemStackTemplate
+import net.minecraft.world.item.TooltipFlag
+import net.minecraft.world.item.component.TooltipDisplay
+import net.minecraft.world.item.context.UseOnContext
+import net.minecraft.world.level.block.state.BlockState
+import java.util.function.Consumer
+
+/** Places the block the player scrolled to, out of the inventory and the network it is linked to, see [ToolBuilding]. */
+abstract class BuildTool(properties: Properties) : Item(properties) {
+
+    /** The blocks to scroll through. */
+    abstract fun options(settings: ToolSettings): List<ItemStackTemplate>
+
+    /** What a sneaking player turns [state] into instead of placing a block against it. */
+    open fun replacement(settings: ToolSettings, state: BlockState): ItemStackTemplate? = null
+
+    /** The block to place, the first one when the selected one is no longer among the [options]. */
+    fun selected(settings: ToolSettings): ItemStackTemplate? {
+        val options = options(settings)
+        return settings.selected?.takeIf { it in options } ?: options.firstOrNull()
+    }
+
+    override fun useOn(context: UseOnContext): InteractionResult {
+        if (context.hand != InteractionHand.MAIN_HAND) return InteractionResult.PASS
+        val level = context.level as? ServerLevel ?: return InteractionResult.SUCCESS
+        return ToolBuilding.use(context.player as? ServerPlayer ?: return InteractionResult.PASS, level, this, context)
+    }
+
+    /** Scrolling changes the settings, which is no reason to lower and raise the hand. */
+    override fun shouldCauseReequipAnimation(oldStack: ItemStack, newStack: ItemStack, slotChanged: Boolean): Boolean =
+        slotChanged || oldStack.item !== newStack.item
+
+    override fun appendHoverText(stack: ItemStack, context: TooltipContext, display: TooltipDisplay, tooltip: Consumer<Component>, flag: TooltipFlag) {
+        super.appendHoverText(stack, context, display, tooltip, flag)
+        val antenna = ToolSettings.of(stack).antenna
+        tooltip.accept(
+            if (antenna == null) text("tool.unlinked").withStyle(ChatFormatting.DARK_GRAY)
+            else text("tool.linked", antenna.pos.toShortString(), antenna.dimension.identifier().path).withStyle(ChatFormatting.GRAY),
+        )
+        tooltip.accept(text("tool.usage", Component.keybind(SETTINGS_KEY)).withStyle(ChatFormatting.DARK_GRAY))
+    }
+
+    companion object {
+        const val SETTINGS_KEY = "key.advanced_nodes.tool_settings"
+    }
+}
+
+/** The Advanced Network Tool: builds with the blocks of Nodeworks and Advanced Nodes, turns pipes into
+ *  Nodes and gives node screens the [CardPanel]. */
+class NetworkTool(properties: Properties) : BuildTool(properties) {
+
+    override fun options(settings: ToolSettings): List<ItemStackTemplate> =
+        PARTS.filter { BuiltInRegistries.ITEM.getKey(it.item().value()) !in settings.hidden }
+
+    override fun replacement(settings: ToolSettings, state: BlockState): ItemStackTemplate? =
+        if (state.block is PipeBlock) nodeOf(settings.advancedNodes) else null
+
+    companion object {
+        /** Every block that is a part of a network, the pipe first. */
+        val PARTS: List<ItemStackTemplate> by lazy {
+            // Celestine that grows is found, not built with. A Covered Pipe is nothing without the block that covers it.
+            val left = setOf(
+                ModBlocks.CELESTINE_ORE, ModBlocks.BUDDING_CELESTINE, ModBlocks.CELESTINE_CLUSTER, ModBlocks.LARGE_CELESTINE_BUD,
+                ModBlocks.MEDIUM_CELESTINE_BUD, ModBlocks.SMALL_CELESTINE_BUD, ModBlocks.COVERED_PIPE,
+            )
+            BuiltInRegistries.BLOCK.filter { BuiltInRegistries.BLOCK.getKey(it).namespace in setOf("nodeworks", AdvancedNodes.MOD_ID) }
+                .filter { it !in left && it.asItem() is BlockItem }
+                .sortedBy { it !== ModBlocks.PIPE }
+                .map { ItemStackTemplate(it.asItem()) }
+        }
+
+        fun nodeOf(advanced: Boolean): ItemStackTemplate = ItemStackTemplate((if (advanced) AnBlocks.ADVANCED_NODE else ModBlocks.NODE).asItem())
+    }
+}

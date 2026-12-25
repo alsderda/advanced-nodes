@@ -1,6 +1,7 @@
 package alsderda.advancednodes.mixin;
 
 import alsderda.advancednodes.client.AdvancedNodeClient;
+import alsderda.advancednodes.client.CardPanelClient;
 import damien.nodeworks.screen.NodeSideScreen;
 import damien.nodeworks.screen.NodeSideScreenHandler;
 import java.util.List;
@@ -16,7 +17,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Right-clicking a card in an Advanced Node's screen opens its settings, and its tooltip says so. Cards that don't work are marked. */
+/** Right-clicking a card in an Advanced Node's screen opens its settings, and its tooltip says so. Cards that don't work are marked.
+ *  Beside it is the panel an Advanced Network Tool adds. */
 @Mixin(value = NodeSideScreen.class, remap = false)
 public abstract class NodeSideScreenMixin extends AbstractContainerScreen<NodeSideScreenHandler> {
 
@@ -24,14 +26,37 @@ public abstract class NodeSideScreenMixin extends AbstractContainerScreen<NodeSi
         super(menu, inventory, title, 176, 166);
     }
 
+    @Inject(method = "extractBackground", at = @At("TAIL"))
+    private void advancedNodes$cardPanel(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+        CardPanelClient.INSTANCE.draw(graphics, menu, leftPos, topPos, mouseX, mouseY);
+    }
+
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void advancedNodes$configure(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
-        if (AdvancedNodeClient.INSTANCE.clicked(menu, hoveredSlot, event.button())) cir.setReturnValue(true);
+        if (CardPanelClient.INSTANCE.clicked(menu, leftPos, topPos, event.x(), event.y(), event.button())
+            || AdvancedNodeClient.INSTANCE.clicked(menu, hoveredSlot, event.button())) cir.setReturnValue(true);
     }
 
     @Inject(method = "extractRenderState", at = @At("TAIL"))
     private void advancedNodes$warnings(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
         AdvancedNodeClient.INSTANCE.drawWarnings(graphics, menu, leftPos, topPos);
+        CardPanelClient.INSTANCE.drawTooltip(graphics, menu, leftPos, topPos, mouseX, mouseY);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        return CardPanelClient.INSTANCE.scrolled(menu, mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        return CardPanelClient.INSTANCE.dragged(event.y()) || super.mouseDragged(event, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        CardPanelClient.INSTANCE.released();
+        return super.mouseReleased(event);
     }
 
     @Override

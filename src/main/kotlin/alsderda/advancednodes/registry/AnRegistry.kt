@@ -21,6 +21,10 @@ import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import alsderda.advancednodes.stock.StockManagerBlock
 import alsderda.advancednodes.stock.StockManagerBlockEntity
+import alsderda.advancednodes.tool.NetworkTool
+import alsderda.advancednodes.tool.ToolMenu
+import alsderda.advancednodes.tool.ToolOpenData
+import alsderda.advancednodes.tool.ToolSettings
 import damien.nodeworks.block.BroadcastAntennaBlock
 import damien.nodeworks.block.InstructionStorageBlock
 import damien.nodeworks.block.InventoryTerminalBlock
@@ -158,6 +162,8 @@ object AnItems {
         private set
     lateinit var ADVANCED_CRAFTING_CARD: Item
         private set
+    lateinit var ADVANCED_NETWORK_TOOL: Item
+        private set
 
     fun isAdvancedSet(item: Item): Boolean = ::ADVANCED_PROCESSING_SET.isInitialized && item === ADVANCED_PROCESSING_SET
     fun isAdvancedWirelessTerminal(item: Item): Boolean = ::ADVANCED_WIRELESS_TERMINAL.isInitialized && item === ADVANCED_WIRELESS_TERMINAL
@@ -165,6 +171,7 @@ object AnItems {
     internal fun register() {
         TransferSettings.register()
         CraftingCardSettings.register()
+        ToolSettings.register()
         ADVANCED_PROCESSING_SET = item("advanced_processing_set", ::ProcessingSet, Item.Properties().stacksTo(64))
         ADVANCED_UPGRADE = item("advanced_upgrade", ::AdvancedUpgradeItem, Item.Properties().stacksTo(64))
         ADVANCED_WIRELESS_TERMINAL = item(
@@ -174,6 +181,7 @@ object AnItems {
         ADVANCED_TRANSFER_CARD = item("advanced_transfer_card", ::AdvancedTransferCard, Item.Properties().stacksTo(64))
         CRAFTING_CARD = item("crafting_card", { CraftingCard(it, advanced = false) }, Item.Properties().stacksTo(64))
         ADVANCED_CRAFTING_CARD = item("advanced_crafting_card", { CraftingCard(it, advanced = true) }, Item.Properties().stacksTo(64))
+        ADVANCED_NETWORK_TOOL = item("advanced_network_tool", ::NetworkTool, Item.Properties().stacksTo(1).rarity(Rarity.EPIC))
     }
 
     private fun item(path: String, factory: (Item.Properties) -> Item, properties: Item.Properties): Item {
@@ -241,6 +249,8 @@ object AnMenus {
         private set
     lateinit var ADVANCED_STORAGE_METER: MenuType<AdvancedMeterMenu>
         private set
+    lateinit var TOOL: MenuType<ToolMenu>
+        private set
 
     internal fun register() {
         ADVANCED_MULTI_PROCESSING_HANDLER = Registry.register(
@@ -262,6 +272,10 @@ object AnMenus {
         ADVANCED_STORAGE_METER = Registry.register(
             BuiltInRegistries.MENU, id("advanced_storage_meter"),
             IMenuTypeExtension.create { syncId, inv, buf -> AdvancedMeterMenu(syncId, inv, MeterOpenData.STREAM_CODEC.decode(buf)) },
+        )
+        TOOL = Registry.register(
+            BuiltInRegistries.MENU, id("tool"),
+            IMenuTypeExtension.create { syncId, inv, buf -> ToolMenu(syncId, inv, ToolOpenData.STREAM_CODEC.decode(buf)) },
         )
         ADVANCED_TRANSFER_CARD = Registry.register(
             BuiltInRegistries.MENU, id("advanced_transfer_card"),
@@ -291,6 +305,7 @@ object AnCreativeTab {
                     output.accept(AnBlocks.STOCK_MANAGER)
                     output.accept(AnBlocks.ADVANCED_BROADCAST_ANTENNA)
                     output.accept(AnBlocks.ADVANCED_STORAGE_METER)
+                    output.accept(AnItems.ADVANCED_NETWORK_TOOL)
                     output.accept(AnItems.CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_CRAFTING_CARD)
                     output.accept(AnItems.ADVANCED_TRANSFER_CARD)

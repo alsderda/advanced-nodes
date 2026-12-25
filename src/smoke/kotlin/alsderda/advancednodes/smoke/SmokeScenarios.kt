@@ -113,6 +113,7 @@ object SmokeScenarios {
             scenario("full storage") { FullStorageChecks.run(server, level, base.offset(0, 0, 168)) }
             scenario("stock manager") { StockChecks.run(server, level, base.offset(0, 0, 64)) }
             scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }
+            scenario("network tool") { ToolChecks.run(server, level, base.offset(0, 0, 176)) }
             if (AntennaLinks.available) scenario("ME network as storage") { Ae2StorageChecks.run(server, level, base.offset(0, 0, 112)) }
             if (AntennaLinks.available) scenario("full ME network") { Ae2StorageChecks.fullCell(server, level, base.offset(0, 0, 184)) }
             scenario("random networks") { RandomChecks.run(server, level, base.offset(0, 0, 200)) }

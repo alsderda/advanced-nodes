@@ -3,6 +3,7 @@ package alsderda.advancednodes.client
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.registry.AnItems
 import damien.nodeworks.screen.InventoryTerminalScreen
+import damien.nodeworks.screen.NodeSideScreen
 import mezz.jei.api.IModPlugin
 import mezz.jei.api.JeiPlugin
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler
@@ -26,7 +27,7 @@ class AnJeiPlugin : IModPlugin {
      *  that is set up, and leaves the mod's name off its tooltip. */
     override fun registerItemSubtypes(registration: ISubtypeRegistration) {
         val same = ISubtypeInterpreter<ItemStack> { _, _ -> null }
-        for (item in listOf(AnItems.CRAFTING_CARD, AnItems.ADVANCED_CRAFTING_CARD, AnItems.ADVANCED_TRANSFER_CARD, AnItems.ADVANCED_PROCESSING_SET)) {
+        for (item in listOf(AnItems.CRAFTING_CARD, AnItems.ADVANCED_CRAFTING_CARD, AnItems.ADVANCED_TRANSFER_CARD, AnItems.ADVANCED_PROCESSING_SET, AnItems.ADVANCED_NETWORK_TOOL)) {
             registration.registerSubtypeInterpreter(item, same)
         }
     }
@@ -39,6 +40,10 @@ class AnJeiPlugin : IModPlugin {
         })
         registration.addGuiContainerHandler(AdvancedTransferCardScreen::class.java, object : IGuiContainerHandler<AdvancedTransferCardScreen> {
             override fun getGuiExtraAreas(screen: AdvancedTransferCardScreen): List<Rect2i> = listOf(screen.sideArea())
+        })
+        registration.addGuiContainerHandler(NodeSideScreen::class.java, object : IGuiContainerHandler<NodeSideScreen> {
+            override fun getGuiExtraAreas(screen: NodeSideScreen): List<Rect2i> =
+                listOfNotNull(CardPanelClient.area(screen.menu, screen.guiLeft, screen.guiTop))
         })
         registration.addGhostIngredientHandler(InventoryTerminalScreen::class.java, ProcessingTabDrop)
         registration.addGhostIngredientHandler(AdvancedTransferCardScreen::class.java, TransferCardDrop)

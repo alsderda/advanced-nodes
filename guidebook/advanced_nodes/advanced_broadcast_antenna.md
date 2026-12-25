@@ -5,7 +5,7 @@ navigation:
   title: Advanced Broadcast Antenna
 categories:
   - advanced_nodes_devices
-description: acts as an AE2 Wireless Access Point for items with AE2 compatibility
+description: links the Advanced Network Tool, and items with AE2 compatibility, to your network
 item_ids:
 - advanced_nodes:advanced_broadcast_antenna
 ---
@@ -19,6 +19,8 @@ Point. Items from other mods with AE2 compatibility, such as the gadgets from Bu
 Logistics Networks wrench, can be linked to it and then use your Nodeworks network.
 
 This requires AE2 to be installed, but no AE2 blocks or power.
+
+The <ItemLink id="advanced_nodes:advanced_network_tool" /> links to it too, with or without AE2.
 
 ## Linking an item
 

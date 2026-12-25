@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "R",
+    "W",
+    "K"
+  ],
+  "key": {
+    "R": "nodeworks:celestine_receiver_dish",
+    "W": "nodeworks:network_wrench",
+    "K": "advanced_nodes:advanced_upgrade"
+  },
+  "result": { "id": "advanced_nodes:advanced_network_tool", "count": 1 }
+}

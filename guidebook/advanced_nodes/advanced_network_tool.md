@@ -1,0 +1,59 @@
+---
+navigation:
+  parent: advanced_nodes/index.md
+  icon: advanced_nodes:advanced_network_tool
+  title: Advanced Network Tool
+categories:
+  - advanced_nodes_tools
+description: builds networks from your storage, orders more parts and adds your cards to node screens
+item_ids:
+- advanced_nodes:advanced_network_tool
+---
+
+# Advanced Network Tool
+
+<ItemImage id="advanced_nodes:advanced_network_tool" scale="2" />
+
+Builds your network with parts straight from [Network Storage](../nodeworks-mechanics/network-storage.md),
+and orders more before you run out.
+
+## Linking
+
+Sneak and right-click an <ItemLink id="advanced_nodes:advanced_broadcast_antenna" /> next to your network, or
+put the tool in the antenna's slot for a moment. The antenna's range counts, and its range upgrades work here too.
+
+## Building
+
+- **Shift + scroll** goes through the blocks of Nodeworks and Advanced Nodes.
+- **Right-click** places the selected block. Blocks with a screen open it instead, sneak to place against them.
+- **Sneak + right-click a <ItemLink id="pipe" />** turns it into a Node or Advanced Node.
+
+The tool uses what you carry first, then what is in storage.
+
+## Settings
+
+Press `G` while you hold the tool. You can change the key in the controls.
+
+- **Batch size:** how many of a block are requested at once.
+- **Turn pipes into:** a Node or an Advanced Node.
+- **The blocks:** click one to edit it. Turn it off to leave it out when you scroll. With **Request more at** you
+  set how many may be left before more are requested, so you can keep building. At 0 that happens when the last
+  one is gone.
+
+Right-click a block to turn it on or off quickly, and scroll over it to change when more are requested.
+
+Crafts need a <ItemLink id="crafting_core" /> and a recipe on the network. A message above the hotbar tells you what
+is requested and when it is done. If all Crafting CPUs are busy, the request waits for one.
+
+## Cards in node screens
+
+While you carry the tool, every node screen shows the cards your network has or can craft. A `+` marks cards
+that are only crafted.
+
+- Click a card to put it in the side you're looking at. If it has to be crafted, it goes in by itself once it's done.
+- If you have configured cards of that kind, clicking opens a list with the blank card and each configured one.
+- Drop cards on the panel to store them. Right-click drops one.
+
+## Recipe
+
+<Recipe id="advanced_nodes:advanced_network_tool" />
