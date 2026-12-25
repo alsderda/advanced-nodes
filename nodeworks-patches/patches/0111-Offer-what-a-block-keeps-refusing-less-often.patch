@@ -1,0 +1,361 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 20:21:23 +0100
+Subject: [PATCH] Offer what a block keeps refusing less often
+
+A Transfer Card that exports by a broad rule, such as `*` into a wall of locked drawers, offered
+every matching item in storage again on each run, and each was simulated and refused. It now
+remembers what was refused and asks again after at most half the time it has been refused for, up
+to 30 seconds, spread out so the items don't all come up in one run. The limit is in the server
+config. What is new, was taken last time or goes into another block is offered as before.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index a6b1065820b90fde02ee1c7beddcd101dbf6c09a..b176e3129ab76b07be938ce63fe3c1f01d952564 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -588,7 +588,7 @@ open class NodeBlockEntity(
+                 val cap = dest.capability as? StorageSideCapability ?: continue
+                 val accept: (ItemStack) -> Boolean = { stack -> ruleMatch(stack) && cap.acceptsItem(stack, registries) }
+                 val moved = damien.nodeworks.platform.PlatformServices.storage.moveItems(
+-                    source, storage, { true }, remaining, scanCursor(slot, cap.adjacentPos), accept,
++                    source, storage, { true }, remaining, scanCursor(slot, cap.adjacentPos).also { it.refusals = null }, accept,
+                 ) { stack, n -> noteMoved(cache, stack, n, dest, intoNetwork = true, counterpart) }
+                 remaining -= moved
+                 total += moved
+@@ -671,8 +671,10 @@ open class NodeBlockEntity(
+             for ((card, source) in transferDestinations(level)) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+                 val cap = card.capability as? StorageSideCapability ?: continue
++                val cursor = scanCursor(slot, cap.adjacentPos)
++                if (cursor.refusals == null) cursor.refusals = damien.nodeworks.platform.Refusals()
+                 val moved = damien.nodeworks.platform.PlatformServices.storage.moveItems(
+-                    source, dest, { true }, remaining, scanCursor(slot, cap.adjacentPos), ruleMatch,
++                    source, dest, { true }, remaining, cursor, ruleMatch,
+                 ) { stack, n -> noteMoved(cache, stack, n, card, intoNetwork = false, counterpart) }
+                 remaining -= moved
+                 total += moved
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index 8242d5fd1f9c0537b9cd9ca7b8ffb16f54e29c8d..58d21e398029ba6879759199bfb7f3987f7186f7 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -808,6 +808,9 @@ class ScanCursor {
+      *  fast as it is emptied can't keep the scan from the matching slots after it. */
+     var holdStreak: Int = 0
+ 
++    /** Opt-in: what the destination refuses, for a scan that always moves into the same one. */
++    var refusals: Refusals? = null
++
+     companion object {
+         const val MAX_HOLD_STREAK = 8
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt b/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b1f1bed0b3461094b685e0de87ee741af617f56
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
+@@ -0,0 +1,57 @@
++package damien.nodeworks.platform
++
++import damien.nodeworks.script.ServerPolicy
++
++/**
++ * Which item types a destination has been refusing, so a filter that matches a whole network
++ * doesn't offer every one of them again on each run. A destination can't say when it has room
++ * again, so a type is asked about again after at most half the time it has been refused for, up to
++ * [maxWait] ticks: a machine that is full for a moment is hardly kept waiting, a drawer that
++ * never takes the type is rarely asked.
++ */
++class Refusals(private val maxWait: () -> Long = { ServerPolicy.current.refusedItemRetryTicks.toLong() }) {
++    private class Refused(val since: Long) {
++        var askAt = 0L
++    }
++
++    private var destination: Any? = null
++    private val refused = HashMap<Any, Refused>()
++    private var pruneAt = MIN_PRUNE_SIZE
++
++    /** Call before a move into [destination], another one than last time starts afresh. */
++    fun movingInto(destination: Any) {
++        if (this.destination === destination) return
++        this.destination = destination
++        refused.clear()
++    }
++
++    /** Whether it is too early to offer [type] again. */
++    fun waits(type: Any, now: Long): Boolean = refused.isNotEmpty() &&
++        // Never longer than the limit is now, it can be lowered while the server runs.
++        ((refused[type]?.askAt ?: 0L) - now) in 1L..maxWait()
++
++    fun refused(type: Any, now: Long) {
++        val most = maxWait()
++        if (refused.size >= pruneAt) {
++            // Types that are gone from the source are never asked about again.
++            refused.values.removeIf { it.askAt + most < now }
++            pruneAt = maxOf(MIN_PRUNE_SIZE, refused.size * 2)
++        }
++        val entry = refused.getOrPut(type) { Refused(now) }
++        val wait = minOf((now - entry.since) / 2, most)
++        // Each type waits up to half as long, or all that were refused in one run would come up
++        // again in one run too.
++        val spread = (type.hashCode() * HASH_MIX ushr 16) % SPREAD_STEPS
++        entry.askAt = now + wait - wait * spread / (2 * SPREAD_STEPS)
++    }
++
++    fun accepted(type: Any) {
++        if (refused.isNotEmpty()) refused.remove(type)
++    }
++
++    private companion object {
++        const val SPREAD_STEPS = 1024
++        const val HASH_MIX = -0x61c88647
++        const val MIN_PRUNE_SIZE = 1024
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
+index 9a3176548724131882b72e5537f37036eb97dade..aee91d894678b21842d28256edf6cba33e32e10f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
+@@ -138,6 +138,10 @@ data class ServerSafetySettings(
+      *  screen keep up. 0 means no faster than [storageCheckIntervalTicks]. */
+     val storageCheckIntervalTerminalOpenTicks: Int = 5,
+ 
++    /** The longest a Transfer Card waits, in ticks, before it offers its block an item the block
++     *  has kept refusing. 0 offers everything again on each run. */
++    val refusedItemRetryTicks: Int = 600,
++
+     /** Max simultaneously-registered callbacks per kind, per engine. Each kind
+      *  (scheduler tasks, redstone handlers, observer handlers, processing
+      *  handlers, presets) has its own counter. The 257th `scheduler:tick(...)`
+diff --git a/common/src/test/kotlin/damien/nodeworks/platform/RefusalsTest.kt b/common/src/test/kotlin/damien/nodeworks/platform/RefusalsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..5da993518682fdf9cef8472c5f483732f931e308
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/platform/RefusalsTest.kt
+@@ -0,0 +1,77 @@
++package damien.nodeworks.platform
++
++import org.junit.jupiter.api.Test
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertTrue
++
++class RefusalsTest {
++    private val drawer = Any()
++    private var limit = 600L
++    private fun refusals() = Refusals { limit }.also { it.movingInto(drawer) }
++
++    /** How often a run every tick for [ticks] offers a type that is always refused. */
++    private fun asked(refusals: Refusals, from: Long, ticks: Long): Int = (from until from + ticks).count { now ->
++        !refusals.waits("dirt", now).also { waits -> if (!waits) refusals.refused("dirt", now) }
++    }
++
++    @Test
++    fun `a type refused for a moment is asked about right away`() {
++        val r = refusals()
++        r.refused("dirt", 100)
++        assertFalse(r.waits("dirt", 101))
++        r.refused("dirt", 110)
++        assertTrue(r.waits("dirt", 111))
++        assertFalse(r.waits("dirt", 115))
++    }
++
++    @Test
++    fun `a type that is never taken is rarely asked about but not forgotten`() {
++        val r = refusals()
++        asked(r, 0, 2000)
++        assertTrue(asked(r, 2000, 6000) in 9..21)
++    }
++
++    @Test
++    fun `types refused at the same time aren't all asked about at the same time`() {
++        val r = refusals()
++        val types = List(1000) { "type $it" }
++        val perRun = (0L until 4000L).map { now ->
++            types.count { type -> !r.waits(type, now).also { waits -> if (!waits) r.refused(type, now) } }
++        }
++        assertTrue(perRun.drop(1200).max() < 30) { "${perRun.drop(1200).max()} in one run" }
++        assertTrue((0 until 2000 step 600).all { from -> perRun.drop(1200 + from).take(601).sum() >= types.size })
++    }
++
++    @Test
++    fun `a type that was taken starts over`() {
++        val r = refusals()
++        asked(r, 0, 2000)
++        r.accepted("dirt")
++        assertFalse(r.waits("dirt", 2000))
++        r.refused("dirt", 2000)
++        assertFalse(r.waits("dirt", 2001))
++    }
++
++    @Test
++    fun `a lower limit counts at once and 0 always asks`() {
++        val r = refusals()
++        asked(r, 0, 3000)
++        limit = 20
++        assertTrue(asked(r, 3000, 200) >= 10)
++        limit = 0
++        assertTrue(asked(r, 3200, 50) == 50)
++    }
++
++    @Test
++    fun `another destination starts over and other types aren't held back`() {
++        val r = refusals()
++        r.refused("dirt", 0)
++        r.refused("dirt", 1000)
++        assertTrue(r.waits("dirt", 1001))
++        assertFalse(r.waits("iron", 1001))
++        r.movingInto(drawer)
++        assertTrue(r.waits("dirt", 1001))
++        r.movingInto(Any())
++        assertFalse(r.waits("dirt", 1001))
++    }
++}
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+index d874a8598f4ab94ba4434146a5a11c57c04edee3..a80bf8fd8aee86f742be830be0d19d5f302e2d83 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+@@ -294,7 +294,7 @@ object Ae2Storage {
+             remaining -= extractStacks(h.me, key, minOf(remaining, available), MAX_STACKS_PER_EXTRACT - out.size, out)
+             remaining > 0L && out.size < MAX_STACKS_PER_EXTRACT
+         }
+-        cursor.key = forEachStackFrom(h, filter, cursor.key, cursor.keyDone, step)
++        cursor.key = forEachStackFrom(h, filter, cursor.key, cursor.keyDone, visit = step)
+         cursor.keyDone = remaining > 0L
+         return out
+     }
+@@ -445,6 +445,8 @@ object Ae2Storage {
+         filter: (ItemStack) -> Boolean,
+         from: Any?,
+         skipFrom: Boolean,
++        /** Keys to pass over, asked before [filter] since a key's hash is at hand. */
++        skip: ((Any) -> Boolean)? = null,
+         visit: (ItemStack, Long) -> Boolean,
+     ): Any? {
+         // Our deltas only change existing keys in place or swap in a new copy, so this one
+@@ -459,7 +461,7 @@ object Ae2Storage {
+                     started = true
+                     if (skipFrom) continue
+                 }
+-                if (entry.longValue <= 0L || !filter(key.readOnlyStack)) continue
++                if (entry.longValue <= 0L || skip?.invoke(key) == true || !filter(key.readOnlyStack)) continue
+                 if (!visit(key.toStack(1), entry.longValue)) return key
+             }
+         }
+@@ -467,16 +469,19 @@ object Ae2Storage {
+             val key = entry.key as? AEItemKey ?: continue
+             if (from != null && key == from) {
+                 // Skipped at the start, so it goes last rather than not at all.
+-                if (skipFrom && entry.longValue > 0L && filter(key.readOnlyStack) &&
++                if (skipFrom && entry.longValue > 0L && skip?.invoke(key) != true && filter(key.readOnlyStack) &&
+                     !visit(key.toStack(1), entry.longValue)) return key
+                 break
+             }
+-            if (entry.longValue <= 0L || !filter(key.readOnlyStack)) continue
++            if (entry.longValue <= 0L || skip?.invoke(key) == true || !filter(key.readOnlyStack)) continue
+             if (!visit(key.toStack(1), entry.longValue)) return key
+         }
+         return null
+     }
+ 
++    /** What stands for [stack]'s exact type in a [ScanCursor]. */
++    fun keyOf(stack: ItemStack): Any? = AEItemKey.of(stack)
++
+     /** How many of [template]'s exact type the network holds. */
+     fun countOf(h: Ae2ItemStorageHandle, template: ItemStack): Long {
+         val key = AEItemKey.of(template) ?: return 0L
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt b/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
+index fd21af53ff1d0e8d97de7f754ec03869529366cc..ee90050d95474e64f92ad8aa09468b9eb10ba11b 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
+@@ -33,6 +33,7 @@ object NodeworksServerConfig {
+     val MAX_ITEM_MOVE_MS_PER_TICK_PER_NETWORK: ModConfigSpec.IntValue
+     val STORAGE_CHECK_INTERVAL_TICKS: ModConfigSpec.IntValue
+     val STORAGE_CHECK_INTERVAL_TERMINAL_OPEN_TICKS: ModConfigSpec.IntValue
++    val REFUSED_ITEM_RETRY_TICKS: ModConfigSpec.IntValue
+     val MAX_CALLBACKS_PER_KIND: ModConfigSpec.IntValue
+     val MULTI_HANDLER_MAX_SETS: ModConfigSpec.IntValue
+     val ENABLED_MODULES: ModConfigSpec.ConfigValue<List<String>>
+@@ -318,6 +319,20 @@ object NodeworksServerConfig {
+                 1200,
+             )
+ 
++        REFUSED_ITEM_RETRY_TICKS = builder
++            .comment(
++                " The longest a Transfer Card waits, in ticks, before it offers its block an item",
++                " the block has kept refusing. 600 ticks is 30 seconds. This is how late it can",
++                " notice a new drawer for such an item. Lower values cost more time when a rule",
++                " matches many items the block never takes. 0 offers everything on each run."
++            )
++            .defineInRange(
++                "refusedItemRetryTicks",
++                ServerSafetySettings.Defaults.refusedItemRetryTicks,
++                0,
++                72_000,
++            )
++
+         builder.pop()
+         builder.push("engine")
+ 
+@@ -503,6 +518,7 @@ object NodeworksServerConfig {
+         maxItemMoveMsPerTickPerNetwork = MAX_ITEM_MOVE_MS_PER_TICK_PER_NETWORK.get().toLong(),
+         storageCheckIntervalTicks = STORAGE_CHECK_INTERVAL_TICKS.get(),
+         storageCheckIntervalTerminalOpenTicks = STORAGE_CHECK_INTERVAL_TERMINAL_OPEN_TICKS.get(),
++        refusedItemRetryTicks = REFUSED_ITEM_RETRY_TICKS.get(),
+         maxCallbacksPerKind = MAX_CALLBACKS_PER_KIND.get(),
+         multiHandlerMaxSets = MULTI_HANDLER_MAX_SETS.get(),
+         enabledModules = ENABLED_MODULES.get().toSet(),
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index 0eeaa2644c6050809144a3fef363956ddc02ebb8..83329961c030eb09791ec0f0b717c961d8148f3e 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -331,10 +331,14 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     ): Long {
+         var remaining = maxCount
+         var moved = 0L
++        val into = dest as? NeoForgeItemStorageHandle
++        val refusals = cursor?.refusals?.takeIf { into != null }?.also { it.movingInto(into!!.routed ?: into.handler) }
++        val now = PlatformServices.modState.tickCount
+         val step: (ItemStack, Long) -> Boolean = step@{ template, available ->
+             val want = minOf(remaining, available, Int.MAX_VALUE.toLong())
+             if (want <= 0L) return@step remaining > 0L
+             val fits = base.simulateInsertStacks(dest, listOf(template.copyWithCount(want.toInt()))) ?: want
++            if (refusals != null) Ae2Storage.keyOf(template)?.let { if (fits > 0L) refusals.accepted(it) else refusals.refused(it, now) }
+             if (fits > 0L) {
+                 val movedNow = moveStacks(s, dest, Ae2Storage.extractOf(s, template, fits), onMoved)
+                 moved += movedNow
+@@ -353,7 +357,8 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+             // Resuming where the last call stopped means every type gets its turn, even when
+             // dest is slow to ask and a call only gets through part of a big network.
+             if (cursor != null) {
+-                cursor.key = Ae2Storage.forEachStackFrom(s, filter, cursor.key, cursor.keyDone, step)
++                val skip: ((Any) -> Boolean)? = refusals?.let { r -> { key -> r.waits(key, now) } }
++                cursor.key = Ae2Storage.forEachStackFrom(s, filter, cursor.key, cursor.keyDone, skip, step)
+                 // Out of items, the type it stopped on likely has more, so start on it again.
+                 // Out of time, that type had its turn, so move past it.
+                 cursor.keyDone = remaining > 0L
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 69abb0365323686b4d0aa9f39fe8333f1dbe6c53..e83de661de938fc383a74c17c0eabe1425e836eb 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -53,6 +53,8 @@ class NeoForgeStorageService : StorageService {
+         if (slots <= 0) return 0L
+         // Each slot is visited at most once per call, starting where the last call stopped.
+         val start = cursor?.slot?.takeIf { it in 0 until slots } ?: 0
++        val refusals = cursor?.refusals?.also { it.movingInto(dest.routed ?: dst) }
++        val now = PlatformServices.modState.tickCount
+ 
+         for (i in 0 until slots) {
+             val slot = (start + i) % slots
+@@ -68,9 +70,12 @@ class NeoForgeStorageService : StorageService {
+             val itemId = BuiltInRegistries.ITEM.getKey(stack.item)?.toString() ?: continue
+             if (!filter(itemId)) continue
+             if (accept != null && !accept(stack)) continue
+-            if (ItemResource.of(stack) in refused) continue
++            val resource = ItemResource.of(stack)
++            if (resource in refused || refusals?.waits(resource, now) == true) continue
+ 
+             val moved = moveFromSlot(src, slot, dest, remaining, refused, onMoved)
++            if (moved > 0L) refusals?.accepted(resource)
++            else if (resource in refused) refusals?.refused(resource, now)
+             total += moved
+             remaining -= moved
+             // The count is met on this slot, which may hold more, so the next call starts here.

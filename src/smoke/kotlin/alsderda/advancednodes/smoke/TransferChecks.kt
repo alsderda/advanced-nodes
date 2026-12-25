@@ -206,6 +206,7 @@ internal object TransferChecks {
         check("extract without items takes everything", net.runUntil(40) { net.target.isEmpty && net.storage.count(Items.COBBLESTONE) == 64 })
 
         rules(net)
+        refusals(net)
         slowMachines(net)
 
         val blue = card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(entry(Items.DIRT, 1))))
@@ -216,6 +217,34 @@ internal object TransferChecks {
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.storage.clearContent()
         wholeChests(net)
+    }
+
+    /** What the block has refused for long is offered less often, but always again. */
+    private fun refusals(net: LiveNetwork) {
+        val plain = ItemStack(ModItems.TRANSFER_CARD).also {
+            TransferCard.setMode(it, TransferCard.Companion.Mode.EXPORT)
+            TransferCard.setFilterRules(it, listOf("minecraft:*"))
+            TransferCard.setTickInterval(it, 1)
+        }
+        val advanced = card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(TransferSettings.Entry("minecraft:*", 1))))
+        for ((name, card) in listOf("a plain card" to plain, "an advanced card" to advanced)) {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            net.storage.clearContent()
+            for (i in 0 until net.target.containerSize) net.target.setItem(i, ItemStack(Items.DIRT, 64))
+            net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 64))
+            net.node.setStack(Direction.UP, 0, card)
+            net.run(1500)
+            net.target.setItem(0, ItemStack(Items.COAL, 1))
+            net.storage.setItem(1, ItemStack(Items.COAL, 8))
+            check("$name brings what is new right away", net.runUntil(40) { net.target.count(Items.COAL) == 9 }) { net.target.count(Items.COAL) }
+            net.target.setItem(1, ItemStack.EMPTY)
+            check("$name brings what was refused before within 30 seconds", net.runUntil(610) { net.target.count(Items.COBBLESTONE) == 64 }) { net.target.count(Items.COBBLESTONE) }
+        }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.target.clearContent()
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 64))
+        net.storage.setItem(1, ItemStack(Items.DIRT, 64))
     }
 
     /** Runs [attempt] with the most move time the config allows, or a slow machine stops a run

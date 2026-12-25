@@ -27,6 +27,7 @@ import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.platform.Refusals
 import damien.nodeworks.platform.RoundRobinTarget
 import damien.nodeworks.platform.ScanCursor
 import damien.nodeworks.resource.Resource
@@ -384,8 +385,11 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             if (moved >= wanted || MoveDeadline.expired()) break
             val card = source.card
             val cap = card.capability as? StorageSideCapability ?: continue
+            val cursor = cursor(index, cap.adjacentPos)
+            // A rule may match a great many items the block never takes.
+            if (entry.item == null && cursor.refusals == null) cursor.refusals = Refusals()
             moved += storage.moveItems(
-                source.storage ?: continue, target, { true }, wanted - moved, cursor(index, cap.adjacentPos), takes,
+                source.storage ?: continue, target, { true }, wanted - moved, cursor, takes,
                 entry.item?.item()?.value(),
             ) { stack, n -> note(run, stack, n, card, intoNetwork = false) }
         }

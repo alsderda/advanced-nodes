@@ -25,6 +25,7 @@ import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.platform.Refusals
 import damien.nodeworks.platform.ScanCursor
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
@@ -85,6 +86,22 @@ internal object Ae2StorageChecks {
         val second = tryOne()
         check("ae2 storage: timed moves resume after a rejected variant", setOf(first, second) == setOf(log, named))
         net.target.clearContent()
+
+        // The side of a furnace only takes fuel.
+        val barrel = level.getBlockState(net.targetPos)
+        level.removeBlock(net.targetPos, false)
+        place(level, net.targetPos, Blocks.FURNACE.defaultBlockState())
+        val furnace = storage.getItemStorage(level, net.targetPos, Direction.NORTH)!!
+        val remembering = ScanCursor().also { it.refusals = Refusals() }
+        var offered = 0
+        fun offer() = storage.moveItems(from, furnace, { true }, 1L, remembering, { stack -> (stack.item === Items.STONE).also { if (it) offered++ } })
+        net.runUntil(1200) { offer(); false }
+        val before = offered
+        net.runUntil(1200) { offer(); false }
+        val often = offered - before
+        check("ae2 storage: what a block never takes is rarely offered, but always again", often in 1..5) { "$often of 1200 runs" }
+        level.removeBlock(net.targetPos, false)
+        place(level, net.targetPos, barrel)
 
         fun card(item: Item, amount: Int, craft: CraftMode) = TransferChecks.card(
             TransferSettings(TransferMode.STOCK, craft, interval = 1, entries = listOf(TransferSettings.Entry(ItemStackTemplate(item), amount))),
