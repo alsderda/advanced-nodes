@@ -45,6 +45,7 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.gamerules.GameRules
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 import org.slf4j.LoggerFactory
 
@@ -65,6 +66,8 @@ object SmokeScenarios {
         // Every kept walk is compared with a new one a tick later, so a change that nothing
         // reported fails the run even when no scenario trips over it.
         NetworkDiscovery.recheckTicks = 1
+        // The world is a new random one each time. In a cold biome, water left in the open would now and then freeze.
+        level.gameRules.set(GameRules.RANDOM_TICK_SPEED, 0, server)
         // High in the air at spawn, away from anything the flat world generates.
         val base = BlockPos(0, 200, 0)
         val persisted = base.offset(0, 0, 12)
