@@ -180,7 +180,8 @@ The number after each line is the patch that makes the change.
 - Saving the world reuses the saved form of recipe sets and cards until they change. ([0109](../nodeworks-patches/patches/0109-Encode-a-card-s-data-for-saving-only-when-it-changed.patch))
 - A new count on a Storage Meter or Monitor doesn't make the game save the chunk again. ([0110](../nodeworks-patches/patches/0110-Don-t-save-a-chunk-again-for-the-count-a-block-shows.patch))
 - A Transfer Card remembers what the block in front of it refuses and offers it less often, but at least every
-  30 seconds. The server config sets that time (`refusedItemRetryTicks`). ([0111](../nodeworks-patches/patches/0111-Offer-what-a-block-keeps-refusing-less-often.patch))
+  30 seconds. It searches for about a tenth of a millisecond per tick and then goes on in the next one. The server
+  config sets both (`refusedItemRetryTicks`, `transferCardSearchMicrosPerTick`). ([0111](../nodeworks-patches/patches/0111-Offer-what-a-block-keeps-refusing-less-often.patch))
 - A Processing Handler's recipe list looks up the network once. ([0024](../nodeworks-patches/patches/0024-Look-up-the-network-once-for-a-handler-s-recipe-list.patch))
 
 ## Servers

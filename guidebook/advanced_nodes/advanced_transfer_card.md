@@ -99,8 +99,13 @@ Above the list, from left to right:
 When a rule matches many items the block doesn't take, such as everything in your network for a wall of
 locked drawers, the card remembers what was refused and offers it less often. It tries each item again
 at least every 30 seconds, or on each run if it runs less often than that, so it notices when you add a
-drawer for a new item. Server owners can change that time with `refusedItemRetryTicks` in the Nodeworks
-server config.
+drawer for a new item.
+
+To keep the game smooth, a card only searches for a short time each tick and goes on in the next one. With
+thousands of items in your network it can take a few seconds to get to all of them.
+
+Server owners can change both in the Nodeworks server config: `refusedItemRetryTicks` and
+`transferCardSearchMicrosPerTick`.
 
 A run moves up to 8,192 items (128 stacks) and 8,192 buckets of fluid.
 

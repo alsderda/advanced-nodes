@@ -24,6 +24,7 @@ import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.platform.MoveDeadline
+import damien.nodeworks.platform.OfferPass
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.platform.Refusals
 import damien.nodeworks.platform.ScanCursor
@@ -91,10 +92,12 @@ internal object Ae2StorageChecks {
         val barrel = level.getBlockState(net.targetPos)
         level.removeBlock(net.targetPos, false)
         place(level, net.targetPos, Blocks.FURNACE.defaultBlockState())
-        val remembering = ScanCursor().also { it.refusals = Refusals() }
+        val pass = OfferPass()
+        val remembering = ScanCursor().also { it.refusals = Refusals(pass) }
         var offered = 0
         fun offer() {
-            remembering.refusals!!.movingInto(level.getBlockEntity(net.targetPos)!!, Direction.NORTH, PlatformServices.modState.tickCount)
+            pass.begin(PlatformServices.modState.tickCount)
+            remembering.refusals!!.movingInto(level.getBlockEntity(net.targetPos)!!, Direction.NORTH)
             // A furnace has a new handler each time it is asked.
             val furnace = storage.getItemStorage(level, net.targetPos, Direction.NORTH)!!
             storage.moveItems(from, furnace, { true }, 1L, remembering, { stack -> (stack.item === Items.STONE).also { if (it) offered++ } })

@@ -251,7 +251,7 @@ internal object TransferChecks {
      *  before it reaches the amount a run may move. */
     fun <T> inOneRun(attempt: () -> T): T {
         val before = ServerPolicy.current
-        ServerPolicy.update(before.copy(maxItemMoveMsPerTickPerNetwork = 50))
+        ServerPolicy.update(before.copy(maxItemMoveMsPerTickPerNetwork = 50, transferCardSearchMicrosPerTick = 50_000))
         return try { attempt() } finally { ServerPolicy.update(before) }
     }
 
