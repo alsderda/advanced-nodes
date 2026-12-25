@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * As {@link JeiCraftOutputHandlerMixin}, for crafting recipes: JEI's [+] fills the Advanced Terminal's Processing tab while that tab
- * is open, and the crafting grid otherwise.
+ * is open, and the crafting grid otherwise, where what is missing is shown as ghosts.
  */
 @Mixin(value = InventoryTerminalTransferHandler.class, remap = false)
 public abstract class JeiCraftingHandlerMixin {
@@ -32,7 +32,10 @@ public abstract class JeiCraftingHandlerMixin {
             cir.setReturnValue(NoTransfer.INSTANCE);
             return;
         }
-        if (!AdvancedTerminalClient.INSTANCE.takesRecipes(menu) || !JeiProcessingFill.usable(slots)) return;
+        if (!AdvancedTerminalClient.INSTANCE.takesRecipes(menu) || !JeiProcessingFill.usable(slots)) {
+            if (doTransfer) JeiProcessingFill.announce(menu, recipe, slots);
+            return;
+        }
         if (doTransfer) JeiProcessingFill.fill(recipe, slots);
         cir.setReturnValue(null);
     }

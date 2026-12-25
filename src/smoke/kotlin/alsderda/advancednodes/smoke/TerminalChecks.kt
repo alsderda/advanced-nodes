@@ -2,6 +2,7 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.client.GhostSlots
 import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.network.AnnounceRecipePayload
 import alsderda.advancednodes.network.EncodeProcessingPayload
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
@@ -10,12 +11,15 @@ import alsderda.advancednodes.smoke.SmokeScenarios.check
 import alsderda.advancednodes.smoke.SmokeScenarios.place
 import alsderda.advancednodes.terminal.AdvancedTerminal
 import alsderda.advancednodes.terminal.EncodeRules
+import alsderda.advancednodes.terminal.GridGhosts
+import alsderda.advancednodes.terminal.RecipeSettings
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.InventorySyncPayload
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.platform.StorageService
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.resource.FluidResourceType
@@ -25,25 +29,32 @@ import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.script.CraftTreeBuilder
 import damien.nodeworks.script.RecipeIngredient
+import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.alchemy.PotionContents
 import net.minecraft.world.item.alchemy.Potions
 import net.neoforged.neoforge.common.util.FakePlayerFactory
+import net.neoforged.neoforge.network.connection.ConnectionType
 
 /** The Advanced Terminal saving recipes into Advanced storage, in a small network:
  *  controller, terminal, Advanced Instruction Storage, Advanced Processing Storage. */
 internal object TerminalChecks {
     private val registries get() = level.registryAccess()
     private lateinit var level: ServerLevel
+
+    private fun newBuffer() = RegistryFriendlyByteBuf(Unpooled.buffer(), registries, ConnectionType.NEOFORGE)
 
     fun ghostSlots() {
         val dirt = ItemStack(Items.DIRT, 5)
@@ -131,9 +142,9 @@ internal object TerminalChecks {
         check("the same processing recipe is not saved twice", sets.getItem(1).isEmpty && countOf(player, AnItems.ADVANCED_PROCESSING_SET) == 1)
         // Every slot in use, through the packet that carries it.
         val many = listOf(Items.DIRT, Items.SAND, Items.GRAVEL, Items.CLAY, Items.STONE, Items.GRANITE, Items.DIORITE, Items.ANDESITE, Items.TUFF)
-        val buf = net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), registries, net.neoforged.neoforge.network.connection.ConnectionType.NEOFORGE)
+        val buf = newBuffer()
         EncodeProcessingPayload.CODEC.encode(buf, EncodeProcessingPayload(71, List(EncodeRules.INPUTS) { RecipeIngredient(ItemStack(many[it % 9]), it + 1) },
-            many.map { RecipeIngredient(ItemStack(it), 2) }, BooleanArray(EncodeRules.OUTPUTS) { it == 8 }, "sifting"))
+            many.map { RecipeIngredient(ItemStack(it), 2) }, BooleanArray(EncodeRules.OUTPUTS) { it == 8 }, "sifting", RecipeSettings.PROCESSING))
         val sent = EncodeProcessingPayload.CODEC.decode(buf)
         AdvancedTerminal.encodeProcessing(player, 71, sent.inputs, sent.outputs, sent.optional, sent.recipeTag)
         val full = sets.getItem(1)
@@ -145,7 +156,7 @@ internal object TerminalChecks {
         buf.clear()
         fun fluid(id: String, amount: Int) = RecipeIngredient.of(Resource(FluidResourceType, id), amount)
         fun slots(size: Int, first: RecipeIngredient) = listOf(first) + List(size - 1) { GhostSlots.EMPTY }
-        EncodeProcessingPayload.CODEC.encode(buf, EncodeProcessingPayload(71, slots(EncodeRules.INPUTS, fluid("minecraft:lava", 1500)), slots(EncodeRules.OUTPUTS, fluid("minecraft:water", 250)), BooleanArray(EncodeRules.OUTPUTS), ""))
+        EncodeProcessingPayload.CODEC.encode(buf, EncodeProcessingPayload(71, slots(EncodeRules.INPUTS, fluid("minecraft:lava", 1500)), slots(EncodeRules.OUTPUTS, fluid("minecraft:water", 250)), BooleanArray(EncodeRules.OUTPUTS), "", RecipeSettings.PROCESSING))
         val fluids = EncodeProcessingPayload.CODEC.decode(buf)
         AdvancedTerminal.encodeProcessing(player, 71, fluids.inputs, fluids.outputs, fluids.optional, "")
         val ofFluids = sets.getItem(1)
@@ -219,6 +230,265 @@ internal object TerminalChecks {
         }
         check("recipes that differ in their data are both saved, once", saved() == before + 2) { "${saved() - before} saved" }
         menu.craftingContainer.clearContent()
+        player.containerMenu = player.inventoryMenu
+        player.inventory.clearContent()
+        net.clear()
+    }
+
+    /** A recipe from JEI shows what is missing, can be saved like that, and is completed from storage. */
+    fun gridGhosts(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        this.level = level
+        val net = LiveNetwork(server, level, origin)
+        net.build()
+        place(level, net.freePos, AnBlocks.ADVANCED_TERMINAL.defaultBlockState())
+        place(level, net.freePos.below(), AnBlocks.ADVANCED_INSTRUCTION_STORAGE.defaultBlockState())
+        place(level, net.freePos.above(), AnBlocks.ADVANCED_PROCESSING_STORAGE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        net.run(40)
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.OAK_PLANKS, 1))
+        net.storage.setItem(1, ItemStack(Items.OAK_LOG, 1))
+        net.recount()
+        val player = FakePlayerFactory.getMinecraft(level)
+        player.inventory.clearContent()
+        player.inventory.add(ItemStack(ModItems.INSTRUCTION_SET, 4))
+        val menu = open(player, 75, net.freePos)
+        val grid = menu.craftingContainer
+        val sets = level.getBlockEntity(net.freePos.below()) as InstructionStorageBlockEntity
+        fun fill(recipe: String, stacks: List<ItemStack>, announce: Boolean = true) {
+            val id = Identifier.parse(recipe)
+            val nine = stacks + List(9 - stacks.size) { ItemStack.EMPTY }
+            if (announce) {
+                val buf = newBuffer()
+                AnnounceRecipePayload.CODEC.encode(buf, AnnounceRecipePayload(75, id, nine))
+                val sent = AnnounceRecipePayload.CODEC.decode(buf)
+                AdvancedTerminal.announceRecipe(player, sent.containerId, sent.recipe, sent.stacks)
+            }
+            menu.handleCraftGridFill(player, id, nine.map { if (it.isEmpty) "" else BuiltInRegistries.ITEM.getKey(it.item).toString() })
+        }
+        fun ghosts() = GridGhosts.laidOut(menu).indices.filter { !GridGhosts.laidOut(menu)[it].isEmpty && grid.getItem(it).isEmpty }
+        fun result() = menu.resultContainer.getItem(0)
+
+        // As the server does for a real player's open menu.
+        fun until(ticks: Int, done: () -> Boolean) = net.runUntil(ticks) { menu.broadcastChanges(); done() }
+
+        val birch = ItemStack(Items.BIRCH_PLANKS)
+        val table = listOf(birch, birch, ItemStack.EMPTY, birch, birch)
+        fill("minecraft:crafting_table", table, announce = false)
+        check("a grid filled without JEI's stacks has no ghosts", ghosts().isEmpty())
+        menu.handleCraftGridAction(player, 1)
+        fill("minecraft:crafting_table", table)
+        check("what a recipe from JEI misses is a ghost", grid.getItem(0).`is`(Items.OAK_PLANKS) && ghosts() == listOf(1, 3, 4)) { ghosts() }
+        check("ghosts are of the planks that are there", GridGhosts.laidOut(menu).count { it.`is`(Items.OAK_PLANKS) } == 4) { GridGhosts.laidOut(menu) }
+        check("a grid with ghosts doesn't make a smaller recipe", result().isEmpty) { result() }
+        AdvancedTerminal.encodeCrafting(player, 75, RecipeSettings(substitutions = false, metadataAny = true))
+        val saved = sets.getItem(0)
+        check("a recipe with ghosts is saved whole", InstructionSet.getOutput(saved) == "minecraft:crafting_table" && InstructionSet.getRecipe(saved).count { it == "minecraft:oak_planks" } == 4) { InstructionSet.getRecipe(saved) }
+        check("the settings are saved along", !InstructionSet.getSubstitutions(saved) && InstructionSet.getMetadataAny(saved))
+        AdvancedTerminal.encodeCrafting(player, 75)
+        check("saving it again changes the settings of the stored set", sets.getItem(1).isEmpty && countOf(player, ModItems.INSTRUCTION_SET) == 3 && sets.getItem(0).let {
+            InstructionSet.getSubstitutions(it) && !InstructionSet.getMetadataAny(it) && InstructionSet.getRecipe(it) == InstructionSet.getRecipe(saved) && InstructionSet.getOutput(it) == "minecraft:crafting_table"
+        }) { sets.getItem(0) }
+        until(20) { false }
+        check("ghosts wait for their items", ghosts().size == 3 && result().isEmpty)
+        menu.handleCraftRequest(player, "minecraft:oak_planks", 4)
+        fun take(type: ContainerInput = ContainerInput.PICKUP) = menu.clicked(InventoryTerminalMenu.CRAFT_OUTPUT_SLOT, 0, type, player)
+        fun planks() = net.storage.countItem(Items.OAK_PLANKS)
+        take()
+        check("nothing can be crafted before the items are there", menu.carried.isEmpty && ghosts().size == 3 && planks() == 0) { menu.carried }
+        check("the missing items are ordered", until(4000) { planks() == 4 })
+        until(20) { false }
+        check("they stay in storage, and the result slot itself empty", ghosts() == listOf(1, 3, 4) && result().isEmpty && planks() == 4) { "${ghosts()} ${result()}" }
+        menu.carried = ItemStack(Items.DIRT)
+        take()
+        check("nothing leaves storage when the result has no place", menu.carried.`is`(Items.DIRT) && planks() == 4)
+        menu.carried = ItemStack.EMPTY
+        take()
+        check("a click on the result crafts with items from storage", menu.carried.`is`(Items.CRAFTING_TABLE) && menu.carried.count == 1 && planks() == 1) { "${menu.carried} ${planks()}" }
+        check("the recipe stays as ghosts", ghosts() == listOf(0, 1, 3, 4) && grid.isEmpty && result().isEmpty) { ghosts() }
+        take()
+        check("but isn't crafted again without items", menu.carried.count == 1 && planks() == 1) { menu.carried }
+        menu.carried = ItemStack.EMPTY
+        net.storage.setItem(0, ItemStack(Items.OAK_PLANKS, 9))
+        net.recount()
+        take(ContainerInput.QUICK_MOVE)
+        check("a shift-click crafts once without auto-pull", countOf(player, Items.CRAFTING_TABLE) == 1 && planks() == 5 && ghosts().size == 4) { "${countOf(player, Items.CRAFTING_TABLE)} ${planks()}" }
+        menu.autoPull = true
+        take(ContainerInput.QUICK_MOVE)
+        until(20) { false }
+        check("and until storage is empty with it", countOf(player, Items.CRAFTING_TABLE) == 2 && planks() + (0 until 9).sumOf { grid.getItem(it).count } == 1) { "${countOf(player, Items.CRAFTING_TABLE)} ${planks()} ${GridGhosts.laidOut(menu)}" }
+        check("the recipe stays when auto-pull ran dry", GridGhosts.laidOut(menu).count { !it.isEmpty } == 4 && result().isEmpty) { GridGhosts.laidOut(menu) }
+        menu.handleCraftGridAction(player, 1)
+        net.storage.clearContent()
+        net.recount()
+        fill("minecraft:crafting_table", table)
+        net.storage.setItem(0, ItemStack(Items.BIRCH_PLANKS, 8))
+        net.recount()
+        take()
+        check("auto-pull refills the grid", menu.carried.count == 1 && ghosts().isEmpty() && result().`is`(Items.CRAFTING_TABLE)) { "${ghosts()} ${result()}" }
+        take()
+        check("the ghosts are back after its last craft", menu.carried.count == 2 && ghosts().size == 4) { "${menu.carried} ${ghosts()}" }
+        net.storage.setItem(0, ItemStack(Items.BIRCH_PLANKS, 64))
+        net.storage.setItem(1, ItemStack(Items.BIRCH_PLANKS, 64))
+        net.recount()
+        menu.carried = ItemStack.EMPTY
+        player.inventory.clearContent()
+        player.inventory.add(ItemStack(ModItems.INSTRUCTION_SET, 2))
+        menu.clicked(InventoryTerminalMenu.CRAFT_OUTPUT_SLOT, InventoryTerminalMenu.CRAFT_ALL_BUTTON, ContainerInput.QUICK_MOVE, player)
+        check("a whole storage is crafted, and leaves the recipe", until(400) { ghosts().size == 4 } && countOf(player, Items.CRAFTING_TABLE) == 32 && net.storage.countItem(Items.BIRCH_PLANKS) == 0) {
+            "${countOf(player, Items.CRAFTING_TABLE)} ${ghosts()}"
+        }
+        menu.autoPull = false
+        menu.handleCraftGridAction(player, 1)
+
+        net.storage.clearContent()
+        net.recount()
+        fill("minecraft:stick", listOf(birch, ItemStack.EMPTY, ItemStack.EMPTY, birch))
+        menu.clicked(InventoryTerminalMenu.CRAFT_INPUT_START, 0, ContainerInput.PICKUP, player)
+        check("a click with an empty hand removes a ghost", ghosts() == listOf(3)) { ghosts() }
+        menu.carried = ItemStack(Items.ACACIA_PLANKS)
+        menu.clicked(InventoryTerminalMenu.CRAFT_INPUT_START + 3, 0, ContainerInput.PICKUP, player)
+        check("an item put on a ghost takes its place", ghosts().isEmpty() && menu.carried.isEmpty && grid.getItem(3).`is`(Items.ACACIA_PLANKS) && result().`is`(Items.ACACIA_BUTTON)) { result() }
+        fill("minecraft:stick", listOf(birch, ItemStack.EMPTY, ItemStack.EMPTY, birch))
+        menu.handleCraftGridAction(player, 1)
+        check("clearing the grid clears the ghosts", GridGhosts.laidOut(menu).all { it.isEmpty })
+
+        // Two ghosts left of a table's four, which take any planks, but the plate they make needs two alike.
+        net.storage.clearContent()
+        net.recount()
+        fill("minecraft:crafting_table", table.map { if (it.isEmpty) it else ItemStack(Items.OAK_PLANKS) })
+        for (slot in listOf(3, 4)) menu.clicked(InventoryTerminalMenu.CRAFT_INPUT_START + slot, 0, ContainerInput.PICKUP, player)
+        net.storage.setItem(0, ItemStack(Items.OAK_PLANKS))
+        net.storage.setItem(1, ItemStack(Items.BIRCH_PLANKS))
+        net.recount()
+        take()
+        check("planks that don't go together stay in storage", menu.carried.isEmpty && ghosts() == listOf(0, 1) && planks() == 1) { ghosts() }
+        net.storage.setItem(1, ItemStack(Items.BIRCH_PLANKS, 2))
+        net.recount()
+        AdvancedTerminal.encodeCrafting(player, 75, RecipeSettings(substitutions = false))
+        check("a recipe is saved with the planks on screen, not those that just came in", (0 until sets.containerSize).any { InstructionSet.getOutput(sets.getItem(it)) == "minecraft:oak_pressure_plate" })
+        take()
+        check("a result that just changed isn't crafted unseen", menu.carried.isEmpty && ghosts().size == 2) { menu.carried }
+        check("the grid shows the planks it will take", GridGhosts.laidOut(menu)[0].`is`(Items.BIRCH_PLANKS)) { GridGhosts.laidOut(menu) }
+        take()
+        check("and makes what it shows", menu.carried.`is`(Items.BIRCH_PRESSURE_PLATE) && planks() == 1) { menu.carried }
+        menu.carried = ItemStack.EMPTY
+
+        menu.handleCraftGridAction(player, 1)
+        menu.autoPull = true
+        net.storage.clearContent()
+        net.recount()
+        fill("minecraft:crafting_table", table)
+        net.storage.setItem(0, ItemStack(Items.BIRCH_PLANKS, 4))
+        net.recount()
+        player.inventory.clearContent()
+        val room = player.inventory.nonEquipmentItems.indices.filter { player.inventory.getItem(it).isEmpty }
+        for (slot in room) player.inventory.setItem(slot, ItemStack(Items.DIRT, 64))
+        take(ContainerInput.QUICK_MOVE)
+        check("a shift-click without room takes nothing from storage", ghosts().size == 4 && net.storage.countItem(Items.BIRCH_PLANKS) == 4) { ghosts() }
+        for (slot in room) player.inventory.setItem(slot, ItemStack.EMPTY)
+
+        // The second item fails on its way out of storage.
+        val services = damien.nodeworks.platform.PlatformServices
+        val real = services.storage
+        var calls = 0
+        services.storage = java.lang.reflect.Proxy.newProxyInstance(StorageService::class.java.classLoader, arrayOf(StorageService::class.java)) { _, method, args ->
+            if (method.name == "extractStacksByPredicate" && ++calls == 2) throw IllegalStateException("broken storage")
+            try {
+                method.invoke(real, *(args ?: emptyArray()))
+            } catch (e: java.lang.reflect.InvocationTargetException) {
+                throw e.targetException
+            }
+        } as StorageService
+        val failed = try { runCatching { take() }.isFailure } finally { services.storage = real }
+        check("a storage that fails halfway loses nothing", failed && (0 until 9).sumOf { grid.getItem(it).count } == 1 && ghosts().size == 3 && net.storage.countItem(Items.BIRCH_PLANKS) == 3) {
+            "$failed ${ghosts()} ${net.storage.countItem(Items.BIRCH_PLANKS)}"
+        }
+        net.recount()
+        take()
+        check("and can be crafted afterwards", menu.carried.`is`(Items.CRAFTING_TABLE)) { menu.carried }
+        menu.carried = ItemStack.EMPTY
+
+        // One star, and paper and gunpowder for many: rockets without a star are the same item.
+        net.storage.clearContent()
+        net.recount()
+        player.inventory.clearContent()
+        player.inventory.add(ItemStack(ModItems.INSTRUCTION_SET, 4))
+        fill("minecraft:firework_rocket", listOf(ItemStack(Items.PAPER), ItemStack(Items.GUNPOWDER)))
+        menu.carried = ItemStack(Items.FIREWORK_STAR)
+        menu.clicked(InventoryTerminalMenu.CRAFT_INPUT_START + 2, 0, ContainerInput.PICKUP, player)
+        net.storage.setItem(0, ItemStack(Items.PAPER, 20))
+        net.storage.setItem(1, ItemStack(Items.GUNPOWDER, 20))
+        net.recount()
+        until(10) { false }
+        take(ContainerInput.QUICK_MOVE)
+        check("a batch ends when an ingredient runs out", countOf(player, Items.FIREWORK_ROCKET) == 3 && ghosts() == listOf(2)) { "${countOf(player, Items.FIREWORK_ROCKET)} ${ghosts()}" }
+        menu.autoPull = false
+        menu.handleCraftGridAction(player, 1)
+        net.storage.clearContent()
+        net.recount()
+
+        fill("minecraft:cake", listOf(Items.MILK_BUCKET, Items.MILK_BUCKET, Items.MILK_BUCKET, Items.SUGAR, Items.EGG, Items.SUGAR, Items.WHEAT, Items.WHEAT, Items.WHEAT).map(::ItemStack))
+        for (i in 0 until 3) net.storage.setItem(i, ItemStack(Items.MILK_BUCKET))
+        listOf(ItemStack(Items.SUGAR, 2), ItemStack(Items.EGG), ItemStack(Items.WHEAT, 3)).forEachIndexed { i, stack -> net.storage.setItem(3 + i, stack) }
+        net.recount()
+        take()
+        check("a cake's buckets go to storage, and its recipe stays", menu.carried.`is`(Items.CAKE) && net.storage.countItem(Items.BUCKET) == 3 && ghosts().size == 9 && grid.isEmpty) {
+            "${menu.carried} ${net.storage.countItem(Items.BUCKET)} ${ghosts()}"
+        }
+        menu.carried = ItemStack.EMPTY
+        net.storage.clearContent()
+        net.recount()
+        menu.handleCraftGridAction(player, 1)
+
+        fill("minecraft:dispenser", List(9) { ItemStack(if (it == 4) Items.BOW else if (it == 7) Items.REDSTONE else Items.COBBLESTONE) })
+        val named = ItemStack(Items.BOW).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("mine")) }
+        listOf(ItemStack(Items.COBBLESTONE, 7), ItemStack(Items.REDSTONE), named).forEachIndexed(net.storage::setItem)
+        net.recount()
+        take()
+        check("a changed bow isn't used", menu.carried.isEmpty && net.storage.countItem(Items.BOW) == 1) { menu.carried }
+        net.storage.setItem(3, ItemStack(Items.BOW).also { it.damageValue = 5 })
+        net.recount()
+        take()
+        check("a worn one is", menu.carried.`is`(Items.DISPENSER) && ItemStack.matches(net.storage.getItem(2), named)) { menu.carried }
+        menu.carried = ItemStack.EMPTY
+        menu.handleCraftGridAction(player, 1)
+
+        // The arrows' recipe takes any lingering potion, but each makes other arrows.
+        net.storage.clearContent()
+        net.storage.setItem(0, PotionContents.createItemStack(Items.LINGERING_POTION, Potions.SWIFTNESS))
+        net.recount()
+        val strength = PotionContents.createItemStack(Items.LINGERING_POTION, Potions.STRENGTH)
+        fill("minecraft:tipped_arrow", List(9) { if (it == 4) strength else ItemStack(Items.ARROW) })
+        check("a ghost keeps its data", ghosts().size == 9 && ItemStack.isSameItemSameComponents(GridGhosts.laidOut(menu)[4], strength)) { GridGhosts.laidOut(menu) }
+        net.storage.setItem(1, ItemStack(Items.ARROW, 8))
+        net.recount()
+        take()
+        check("another potion isn't used for it", menu.carried.isEmpty && ghosts().size == 9 && net.storage.countItem(Items.ARROW) == 8) { menu.carried }
+        net.storage.setItem(2, strength.copy())
+        net.recount()
+        take()
+        check("the right one is", menu.carried.`is`(Items.TIPPED_ARROW) && menu.carried.count == 8 && menu.carried.get(DataComponents.POTION_CONTENTS) == strength.get(DataComponents.POTION_CONTENTS) &&
+            net.storage.countItem(Items.ARROW) == 0 && net.storage.countItem(Items.LINGERING_POTION) == 1) { menu.carried }
+        menu.carried = ItemStack.EMPTY
+
+        player.inventory.add(ItemStack(AnItems.ADVANCED_PROCESSING_SET))
+        fun slots(size: Int, first: RecipeIngredient) = listOf(first) + List(size - 1) { GhostSlots.EMPTY }
+        val buf = newBuffer()
+        EncodeProcessingPayload.CODEC.encode(buf, EncodeProcessingPayload(75, listOf(RecipeIngredient(birch, 1, "minecraft:planks"), RecipeIngredient(ItemStack(Items.DIRT), 1, "minecraft:planks")) +
+            List(EncodeRules.INPUTS - 2) { GhostSlots.EMPTY }, slots(EncodeRules.OUTPUTS, RecipeIngredient(ItemStack(Items.CHARCOAL), 1)), BooleanArray(EncodeRules.OUTPUTS), "", RecipeSettings(substitutions = true, metadataAny = true)))
+        val sent = EncodeProcessingPayload.CODEC.decode(buf)
+        AdvancedTerminal.encodeProcessing(player, 75, sent.inputs, sent.outputs, sent.optional, "", sent.settings)
+        val set = (level.getBlockEntity(net.freePos.above()) as ProcessingStorageBlockEntity).getItem(0)
+        check("a processing recipe keeps its settings and tags, but no tag its item isn't in", ProcessingSet.isFuzzy(set) && ProcessingSet.isMetadataAny(set) &&
+            ProcessingSet.getInputs(set, registries).map { it.tag } == listOf("minecraft:planks", null)) { ProcessingSet.getInputs(set, registries) }
+
+        AdvancedTerminal.encodeProcessing(player, 75, sent.inputs, sent.outputs, sent.optional, "", RecipeSettings(substitutions = true))
+        check("saving a processing recipe again changes its Metadata", (level.getBlockEntity(net.freePos.above()) as ProcessingStorageBlockEntity).let { storage ->
+            storage.getItem(1).isEmpty && storage.getItem(0).let { !ProcessingSet.isMetadataAny(it) && ProcessingSet.computeRecipeId(it, registries) == ProcessingSet.computeRecipeId(set, registries) }
+        })
+
+        grid.clearContent()
         player.containerMenu = player.inventoryMenu
         player.inventory.clearContent()
         net.clear()

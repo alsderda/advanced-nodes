@@ -17,6 +17,7 @@ import alsderda.advancednodes.registry.AnCreativeTab
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.terminal.AdvancedTerminal
+import alsderda.advancednodes.terminal.GridGhosts
 import alsderda.advancednodes.tool.CardPanel
 import alsderda.advancednodes.tool.InstantBuilding
 import alsderda.advancednodes.tool.ToolBuilding
@@ -120,6 +121,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         ToolOrders.tick(event.server)
         ToolStatus.tick(event.server, tick)
         CardPanel.tick(event.server, tick)
+        GridGhosts.tick(tick)
     }
 
     /** The Upgrade works on a block whose own right-click opens a screen, so it acts

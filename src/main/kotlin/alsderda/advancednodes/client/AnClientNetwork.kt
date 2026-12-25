@@ -4,6 +4,7 @@ import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
 import alsderda.advancednodes.network.CardPanelPayload
+import alsderda.advancednodes.network.GridGhostsPayload
 import alsderda.advancednodes.network.NodeWarningsPayload
 import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
@@ -24,6 +25,7 @@ object AnClientNetwork {
         event.register(RecipeTagsPayload.TYPE) { payload, _ -> showTags(payload) }
         event.register(AdvancedTerminalStatePayload.TYPE) { payload, _ -> AdvancedTerminalClient.applyState(payload) }
         event.register(TerminalTagsPayload.TYPE) { payload, _ -> AdvancedTerminalClient.showTags(payload) }
+        event.register(GridGhostsPayload.TYPE) { payload, _ -> CraftingGhosts.receive(payload) }
         event.register(NodeWarningsPayload.TYPE) { payload, _ -> AdvancedNodeClient.warnings = payload }
         event.register(StockViewPayload.TYPE) { payload, _ -> StockPanel.receive(payload) }
         event.register(ToolStatusPayload.TYPE) { payload, _ -> ToolClient.status = payload }

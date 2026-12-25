@@ -4,8 +4,10 @@ import alsderda.advancednodes.client.AdvancedTerminalClient;
 import alsderda.advancednodes.client.AdvancedTerminalScreenHost;
 import damien.nodeworks.screen.InventoryTerminalMenu;
 import damien.nodeworks.screen.InventoryTerminalScreen;
+import damien.nodeworks.screen.widget.SlicedButton;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
@@ -69,7 +71,11 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
 
     @Inject(method = "init", at = @At("TAIL"))
     private void advancedNodes$init(CallbackInfo ci) {
-        for (AbstractWidget widget : AdvancedTerminalClient.INSTANCE.widgets(menu, font, craftX, craftY, craftingCollapsed)) {
+        List<AbstractWidget> widgets = AdvancedTerminalClient.INSTANCE.widgets(menu, font, craftX, craftY, craftingCollapsed);
+        for (GuiEventListener child : List.copyOf(children())) {
+            if (child instanceof SlicedButton button && AdvancedTerminalClient.INSTANCE.replaces(craftX, craftY, button.getX(), button.getY())) removeWidget(button);
+        }
+        for (AbstractWidget widget : widgets) {
             addRenderableWidget(widget);
         }
     }
@@ -85,7 +91,8 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
     private int advancedNodes$hover(int mouseX, GuiGraphicsExtractor graphics, int originalX, int mouseY, float partialTick) {
         advancedNodes$mouseX = mouseX;
         boolean covered = craftDialogueItemId == null && AdvancedTerminalClient.INSTANCE.overTagField(mouseX, mouseY)
-            || AdvancedTerminalClient.INSTANCE.coversGrid(craftX, craftY, advancedNodes$blocked(), mouseX, mouseY);
+            || AdvancedTerminalClient.INSTANCE.coversGrid(craftX, craftY, advancedNodes$blocked(), mouseX, mouseY)
+            || AdvancedTerminalClient.INSTANCE.overClear(craftX, craftY, advancedNodes$blocked(), mouseX, mouseY);
         return covered ? -1000 : mouseX;
     }
 
@@ -103,7 +110,7 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
         int mouseX = advancedNodes$mouseX;
         AdvancedTerminalClient.INSTANCE.drawHover(graphics, craftX, craftY, advancedNodes$blocked(), mouseX, mouseY);
         if (craftDialogueItemId == null) AdvancedTerminalClient.INSTANCE.drawTagField(graphics, mouseX, mouseY, partialTick);
-        AdvancedTerminalClient.INSTANCE.drawTooltips(graphics, font, craftX, craftY, advancedNodes$blocked(), mouseX, mouseY);
+        AdvancedTerminalClient.INSTANCE.drawTooltips(menu, graphics, font, craftX, craftY, advancedNodes$blocked(), mouseX, mouseY);
         // The held item went wherever Nodeworks thought the mouse was.
         if (seenX != mouseX) AdvancedTerminalClient.INSTANCE.drawCarried(graphics, font, menu.getCarried(), mouseX, mouseY);
     }

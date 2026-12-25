@@ -77,3 +77,21 @@ class ItemIconButton(
 
     override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
 }
+
+/** A square Nodeworks-style button for a setting, its small [icon] shows what is set. */
+class SettingButton(x: Int, y: Int, size: Int, label: Component, private val icon: () -> Icons, private val onPress: () -> Unit) :
+    AbstractWidget(x, y, size, size, label) {
+
+    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        (if (isHovered && active) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, x, y, width, height)
+        icon().drawTopLeft(graphics, x + (width - ICON) / 2, y + (height - ICON) / 2, ICON, ICON)
+    }
+
+    override fun onClick(event: MouseButtonEvent, doubleClick: Boolean) = onPress()
+
+    override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
+
+    private companion object {
+        const val ICON = 9
+    }
+}
