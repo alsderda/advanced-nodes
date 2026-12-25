@@ -26,6 +26,11 @@ class RecipeFilesTest {
     }
 
     @Test
+    fun buildingToolTakesANetherStar() {
+        assertTrue(recipe("advanced_building_tool").getAsJsonObject("key").entrySet().any { it.value.asString == "minecraft:nether_star" })
+    }
+
+    @Test
     fun advancedSetIsEightSetsAroundAKit() {
         val r = recipe("advanced_processing_set")
         assertEquals("minecraft:crafting_shaped", r.get("type").asString)

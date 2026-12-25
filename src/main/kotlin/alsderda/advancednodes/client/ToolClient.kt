@@ -70,7 +70,7 @@ object ToolClient {
         NeoForge.EVENT_BUS.addListener<ClientTickEvent.Post> { tick() }
     }
 
-    fun tools() = listOf(AnItems.ADVANCED_NETWORK_TOOL)
+    fun tools() = listOf(AnItems.ADVANCED_NETWORK_TOOL, AnItems.ADVANCED_BUILDING_TOOL)
 
     private fun held(): Pair<BuildTool, ItemStack>? {
         val stack = Minecraft.getInstance().player?.takeIf { !it.isSpectator }?.mainHandItem ?: return null

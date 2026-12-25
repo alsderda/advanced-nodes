@@ -6,7 +6,10 @@ import alsderda.advancednodes.text
 import damien.nodeworks.block.PipeBlock
 import damien.nodeworks.registry.ModBlocks
 import net.minecraft.ChatFormatting
+import net.minecraft.core.HolderLookup
+import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.nbt.NbtOps
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
@@ -17,6 +20,7 @@ import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
+import net.minecraft.world.item.PlaceOnWaterBlockItem
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.TooltipDisplay
 import net.minecraft.world.item.context.UseOnContext
@@ -105,5 +109,23 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
         }
 
         fun nodeOf(advanced: Boolean): ItemStackTemplate = ItemStackTemplate((if (advanced) AnBlocks.ADVANCED_NODE else ModBlocks.NODE).asItem())
+    }
+}
+
+/** The Advanced Building Tool: builds with whatever blocks the player puts in its slots. */
+class FreeTool(properties: Properties) : BuildTool(properties) {
+    override fun options(settings: ToolSettings): List<ItemStackTemplate> = settings.slots.entries.sortedBy { it.key }.map { it.value }
+
+    companion object {
+        /** Lily pads and the like only go on water, which a click on a block never hits. */
+        fun takes(item: Item): Boolean = item is BlockItem && item !is PlaceOnWaterBlockItem
+
+        /** Clients can't read an item with more than 2 MB of data, and the tool holds up to 19 blocks. A full
+         *  Shulker Box is far below this. */
+        private const val MAX_BYTES = 96 * 1024
+
+        fun takes(block: ItemStackTemplate, registries: HolderLookup.Provider): Boolean = takes(block.item().value()) &&
+            (block.components() == DataComponentPatch.EMPTY || ItemStackTemplate.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), block)
+                .result().map { it.sizeInBytes() <= MAX_BYTES }.orElse(false))
     }
 }

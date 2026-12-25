@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "S",
+    "R",
+    "K"
+  ],
+  "key": {
+    "S": "minecraft:nether_star",
+    "R": "nodeworks:celestine_receiver_dish",
+    "K": "advanced_nodes:advanced_upgrade"
+  },
+  "result": { "id": "advanced_nodes:advanced_building_tool", "count": 1 }
+}

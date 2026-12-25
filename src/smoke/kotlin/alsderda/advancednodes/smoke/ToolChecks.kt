@@ -6,6 +6,7 @@ import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import alsderda.advancednodes.tool.CardPanel
+import alsderda.advancednodes.tool.FreeTool
 import alsderda.advancednodes.tool.NetworkTool
 import alsderda.advancednodes.tool.ToolBuilding
 import alsderda.advancednodes.tool.ToolMenu
@@ -31,20 +32,23 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.inventory.ContainerLevelAccess
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.context.UseOnContext
+import net.minecraft.world.item.component.ItemContainerContents
 import net.minecraft.world.item.crafting.CraftingInput
 import net.minecraft.world.item.crafting.RecipeType
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.entity.BarrelBlockEntity
 import net.minecraft.world.phys.BlockHitResult
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 
-/** The Advanced Network Tool: linking, building, ordering and the card panel. */
+/** The Advanced Network Tool and the Advanced Building Tool: linking, building, ordering and the card panel. */
 internal object ToolChecks {
     private val PIPE = ItemStackTemplate(ModBlocks.PIPE.asItem())
     private val IO_CARD = ItemStackTemplate(ModItems.IO_CARD)
@@ -66,6 +70,7 @@ internal object ToolChecks {
         ordering(net, player)
         cards(net, player)
         settings(player)
+        freeTool(net, player)
 
         player.setShiftKeyDown(false)
         player.containerMenu = player.inventoryMenu
@@ -240,6 +245,73 @@ internal object ToolChecks {
         check("a part the order doesn't know comes last", tool.options(back.copy(order = back.order.drop(1))).last() == PIPE)
         check("the list has parts of both mods and no plain Celestine", NetworkTool.PARTS.any { it.item().value() === AnBlocks.STOCK_MANAGER.asItem() } &&
             NetworkTool.PARTS.none { it.item().value() === ModBlocks.CELESTINE_ORE.asItem() }) { NetworkTool.PARTS.size }
+    }
+
+    private fun freeTool(net: LiveNetwork, player: ServerPlayer) {
+        val level = net.level
+        val tool = AnItems.ADVANCED_BUILDING_TOOL as FreeTool
+        val stack = ItemStack(tool)
+        ToolBuilding.link(stack, ToolSettings.of(player.mainHandItem).antenna!!)
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack)
+        val floor = net.origin.offset(3, -1, -2)
+        check("an empty building tool places nothing", !click(player, floor, Direction.UP).consumesAction())
+        val planks = ItemStackTemplate(LiveNetwork.PLANKS)
+        val named = ItemStackTemplate.fromNonEmptyStack(ItemStack(Items.BARREL).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("loot")) })
+        val menu = ToolMenu(79, player.inventory, ToolOpenData(tool, ToolSettings.of(stack), ""))
+        menu.apply(player, ToolSettings(batch = 4, slots = mapOf(5 to planks, 2 to named, 7 to ItemStackTemplate(Items.STICK), 8 to ItemStackTemplate(Items.LILY_PAD), 40 to planks)))
+        val settings = ToolSettings.of(stack)
+        check("its slots take blocks only", settings.slots == mapOf(5 to planks, 2 to named) && settings.antenna != null) { settings }
+        check("scrolling follows the slots", tool.options(settings) == listOf(named, planks))
+        check("a block moves to its new slot", settings.withSlot(0, planks).slots == mapOf(2 to named, 0 to planks))
+        check("two slots can be swapped, an empty one too", settings.withSwapped(5, 2).slots == mapOf(2 to planks, 5 to named) &&
+            settings.withSwapped(5, 9).slots == mapOf(9 to planks, 2 to named))
+
+        net.storage.clearContent()
+        net.storage.setItem(0, named.create())
+        net.storage.setItem(1, ItemStack(LiveNetwork.PLANKS))
+        net.storage.setItem(2, ItemStack(LiveNetwork.LOG, 4))
+        net.recount()
+        ToolBuilding.select(player, named)
+        click(player, floor, Direction.UP)
+        check("it places a block with its data", (level.getBlockEntity(floor.above()) as? BarrelBlockEntity)?.customName?.string == "loot")
+        ToolBuilding.select(player, planks)
+        click(player, floor.east(), Direction.UP)
+        check("placing the last one orders more", level.getBlockState(floor.east().above()).block === Blocks.OAK_PLANKS &&
+            net.runUntil(6000) { net.storage.count(LiveNetwork.PLANKS) == 4 })
+        val snow = ItemStackTemplate(Items.POWDER_SNOW_BUCKET)
+        val pumpkin = ItemStackTemplate(Items.CARVED_PUMPKIN)
+        menu.apply(player, settings.copy(slots = settings.slots + mapOf(6 to snow, 7 to pumpkin)))
+        ToolBuilding.select(player, snow)
+        player.inventory.setItem(9, ItemStack(Items.POWDER_SNOW_BUCKET))
+        click(player, floor.above(), Direction.UP)
+        check("powder snow leaves the tool in the hand", level.getBlockState(floor.above(2)).block === Blocks.POWDER_SNOW && player.mainHandItem === stack) { player.mainHandItem }
+        check("and its bucket in storage", net.storage.count(Items.BUCKET) == 1 && player.inventory.getItem(9).isEmpty) { player.inventory.getItem(9) }
+        level.removeBlock(floor.above(2), false)
+        player.inventory.setItem(9, ItemStack.EMPTY)
+        val huge = ItemStackTemplate.fromNonEmptyStack(ItemStack(Items.STONE).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("x".repeat(60_000))) })
+        val box = ItemStack(Items.SHULKER_BOX).also { it.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List(27) { player.mainHandItem.copy() })) }
+        val berries = ItemStackTemplate(Items.SWEET_BERRIES)
+        menu.apply(player, settings.copy(slots = settings.slots + mapOf(6 to huge, 7 to pumpkin, 8 to berries, 9 to ItemStackTemplate.fromNonEmptyStack(box))))
+        check("a block with too much data for clients is left out, a full box isn't", ToolSettings.of(stack).slots.keys == setOf(2, 5, 7, 8, 9)) { ToolSettings.of(stack).slots.keys }
+        player.inventory.setItem(9, ItemStack(Items.SWEET_BERRIES, 3))
+        player.foodData.foodLevel = 5
+        ToolBuilding.select(player, berries)
+        val eaten = click(player, floor.above(), Direction.UP)
+        check("food that can't be planted isn't eaten", !eaten.consumesAction() && !player.isUsingItem && player.inventory.getItem(9).count == 3) { eaten }
+        player.foodData.foodLevel = 20
+        player.inventory.setItem(9, ItemStack.EMPTY)
+        ToolBuilding.select(player, pumpkin)
+        player.setItemSlot(EquipmentSlot.HEAD, pumpkin.create())
+        val worn = click(player, floor.above(), Direction.UP)
+        check("a worn block stays on", !worn.consumesAction() && player.getItemBySlot(EquipmentSlot.HEAD).item === Items.CARVED_PUMPKIN)
+        player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY)
+        ToolBuilding.select(player, planks)
+
+        val pipe = floor.east(2).above()
+        SmokeScenarios.place(level, pipe, ModBlocks.PIPE.defaultBlockState())
+        player.setShiftKeyDown(true)
+        click(player, pipe, Direction.UP)
+        check("it leaves pipes as they are", level.getBlockState(pipe).block === ModBlocks.PIPE && level.getBlockState(pipe.above()).block === Blocks.OAK_PLANKS)
     }
 
     private fun recipe(level: ServerLevel, items: List<Item>): ItemStack {
