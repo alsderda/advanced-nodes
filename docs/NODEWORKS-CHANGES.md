@@ -182,6 +182,8 @@ The number after each line is the patch that makes the change.
 - With a rule for many items, a Transfer Card that exports remembers what the block in front of it refuses and offers it less often, but at least every
   30 seconds. It searches for about a tenth of a millisecond per tick and then goes on in the next one. The server
   config sets both (`refusedItemRetryTicks`, `transferCardSearchMicrosPerTick`). ([0111](../nodeworks-patches/patches/0111-Offer-what-a-block-keeps-refusing-less-often.patch))
+- A Transfer Card that imports has the same limits. A round-robin over many Storage Cards goes on where it stopped,
+  too. ([0112](../nodeworks-patches/patches/0112-Limit-what-an-importing-Transfer-Card-does-per-tick.patch))
 - A Processing Handler's recipe list looks up the network once. ([0024](../nodeworks-patches/patches/0024-Look-up-the-network-once-for-a-handler-s-recipe-list.patch))
 
 ## Servers

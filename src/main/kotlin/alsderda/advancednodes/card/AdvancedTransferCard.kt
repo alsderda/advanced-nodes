@@ -342,13 +342,13 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             fluidMatchers = settings.entries.map { entry -> if (entry.isFluid) entry.fluidMatcher(level.registryAccess()) else null }
         }
         NetworkRateLimits.forTransferCards(node.networkId).timedMove(tick, atomic = false) {
+            val goesOn = pass.unfinished
+            pass.begin(tick)
+            val others = pass.othersDue(settings.interval)
             if (settings.mode == TransferMode.EXTRACT) {
-                extractFluids(run)
+                if (others) extractFluids(run)
                 extract(run, matchers)
             } else {
-                val goesOn = pass.unfinished
-                pass.begin(tick)
-                val others = pass.othersDue(settings.interval)
                 val from = if (goesOn) 0 else nextEntry
                 nextEntry = 0
                 if (!goesOn) {
@@ -381,31 +381,22 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val target = run.target ?: return
         val registries = run.level.registryAccess()
         val wanted: (ItemStack) -> Boolean = { stack -> matchers.isEmpty() || matchers.any { it(stack) } }
-        if (settings.roundRobin) {
-            val result = PlatformServices.storage.moveItemsRoundRobin(
-                target, run.cards.size,
-                { i ->
-                    val source = run.cards[i]
-                    val card = source.card
-                    val cap = card.capability as? StorageSideCapability
-                    RoundRobinTarget({ source.storage }, cap?.let { c -> { stack: ItemStack -> c.acceptsItem(stack, registries) } }, card)
-                },
-                wanted, run.left, cursor(-1, run.pos), nextCard, TransferCard.ROUND_ROBIN_WINDOW,
-            ) { to, stack, n -> note(run, stack, n, to.tag as CardSnapshot, intoNetwork = true) }
-            nextCard = result.nextIndex
-            run.left -= result.moved
-            return
-        }
-        for (source in run.cards) {
-            if (run.left <= 0L || MoveDeadline.expired()) return
-            val card = source.card
-            val cap = card.capability as? StorageSideCapability ?: continue
-            val storage = source.storage ?: continue
-            run.left -= PlatformServices.storage.moveItems(
-                target, storage, { true }, run.left, cursor(-1, cap.adjacentPos, cap.defaultFace),
-                { stack -> wanted(stack) && cap.acceptsItem(stack, registries) },
-            ) { stack, n -> note(run, stack, n, card, intoNetwork = true) }
-        }
+        val cursor = cursor(-1, run.pos)
+        val refusals = cursor.refusals
+            ?: (if (settings.entries.isEmpty() || settings.entries.any { it.isBroad }) Refusals(pass) else Refusals.forgetful(pass)).also { cursor.refusals = it }
+        refusals.movingInto(cards, null)
+        val result = PlatformServices.storage.moveItemsRoundRobin(
+            target, run.cards.size,
+            { i ->
+                val source = run.cards[i]
+                val card = source.card
+                val cap = card.capability as? StorageSideCapability
+                RoundRobinTarget({ source.storage }, cap?.let { c -> { stack: ItemStack -> c.acceptsItem(stack, registries) } }, card)
+            },
+            wanted, run.left, cursor, nextCard, TransferCard.ROUND_ROBIN_WINDOW, inOrder = !settings.roundRobin,
+        ) { to, stack, n -> note(run, stack, n, to.tag as CardSnapshot, intoNetwork = true) }
+        if (settings.roundRobin) nextCard = result.nextIndex
+        run.left -= result.moved
     }
 
     private fun bring(run: Run, index: Int, entry: TransferSettings.Entry, matches: (ItemStack) -> Boolean, tick: Long) {
@@ -424,8 +415,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val takes = if (always && order.made > 0) crafted(run, order, entry.item!!, matches) else matches
         var moved = 0L
         val sources = if (wanted > 0L) sources(run, entry.item) else emptyList()
-        var at = 0
-        while (at < sources.size && moved < wanted && !MoveDeadline.expired()) {
+        var at = if (entry.isBroad) pass.place else 0
+        while (at < sources.size && moved < wanted && !MoveDeadline.expired() && !(entry.isBroad && pass.mustStop())) {
             val source = sources[at++]
             val card = source.card
             val cap = card.capability as? StorageSideCapability ?: continue
@@ -445,7 +436,12 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 wanted = moved + TransferRules.wanted(settings.mode, entry.amount, inBlock + moved, run.left - moved)
                 at--
             }
+            if (entry.isBroad) {
+                if (pass.unfinished) break
+                pass.place = at
+            }
         }
+        if (entry.isBroad && !pass.unfinished) pass.place = 0
         if (moved > 0L) counted.remove(index) else if (stock && entry.isBroad && known == null) counted[index] = Counted(inBlock, tick)
         run.left -= moved
         run.brought(moved) { enough -> if (stock) inBlock + moved else held(run, matches, enough) }
