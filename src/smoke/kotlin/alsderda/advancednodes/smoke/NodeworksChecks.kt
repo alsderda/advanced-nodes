@@ -11,6 +11,7 @@ import damien.nodeworks.block.entity.ExportChestBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.MonitorBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.ProcessingSet
@@ -35,10 +36,15 @@ import damien.nodeworks.script.RecipeIngredient
 import java.lang.ref.WeakReference
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.NonNullList
 import net.minecraft.core.component.DataComponents
+import net.minecraft.nbt.ListTag
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.util.ProblemReporter
+import net.minecraft.world.Container
+import net.minecraft.world.ContainerHelper
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.DyeColor
@@ -51,6 +57,8 @@ import net.minecraft.world.item.crafting.RecipeType
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.entity.BlockEntity
+import net.minecraft.world.level.storage.TagValueOutput
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 
 /** What the Nodeworks patches change and only a running game can show. */
@@ -60,6 +68,7 @@ internal object NodeworksChecks {
         oldSets(level)
         val net = LiveNetwork(server, level, origin)
         net.build(cpu = false)
+        savedCards(net)
         recipeCache(net)
         exportChest(net)
         level.removeBlock(net.freePos, false)
@@ -79,6 +88,50 @@ internal object NodeworksChecks {
         lostController(net)
         lostCallback(net)
         net.clear()
+    }
+
+    /** What a block full of cards saves is remembered, so it has to notice every change. */
+    private fun savedCards(net: LiveNetwork) {
+        val level = net.level
+        val registries = level.registryAccess()
+        val instructions = level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity
+        SmokeScenarios.place(level, net.freePos, ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        val processing = level.getBlockEntity(net.freePos) as ProcessingStorageBlockEntity
+        processing.setItem(0, ItemStack(ModItems.PROCESSING_SET).also {
+            ProcessingSet.setRecipe(
+                it, "", listOf(RecipeIngredient(ItemStack(Items.COBBLESTONE), 3)), listOf(RecipeIngredient(ItemStack(Items.STONE), 3)), 0,
+                registryAccess = registries,
+            )
+        })
+        val node = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+
+        fun <T> check(name: String, block: T) where T : BlockEntity, T : Container {
+            fun saved() = block.saveWithoutMetadata(registries).getListOrEmpty("Items")
+            fun plain(): ListTag = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, registries).also { output ->
+                ContainerHelper.saveAllItems(output, NonNullList.withSize(block.containerSize, ItemStack.EMPTY).also { for (i in it.indices) it[i] = block.getItem(i) })
+            }.buildResult().getListOrEmpty("Items")
+            fun same(what: String) = check("$name saves $what", saved() == plain()) { "${saved()} instead of ${plain()}" }
+
+            val slot = (0 until block.containerSize).first { !block.getItem(it).isEmpty }
+            val original = block.getItem(slot).copy()
+            same("its cards")
+            check("$name has cards to save", saved().size > 0)
+            // As /data does. Nobody else may see it.
+            saved().getCompoundOrEmpty(0).putInt("Slot", 77)
+            same("its cards after someone edited what it saved")
+            block.getItem(slot).set(DataComponents.CUSTOM_NAME, Component.literal("Renamed"))
+            same("a card renamed in place")
+            block.getItem(slot).remove(DataComponents.CUSTOM_NAME)
+            same("a card with its name taken off in place")
+            block.setItem(slot, ItemStack.EMPTY)
+            same("nothing for an empty slot")
+            block.setItem(slot, original)
+            same("a card that was put back")
+        }
+        check("an Instruction Storage", instructions)
+        check("a Processing Storage", processing)
+        check("a Node", node)
+        level.removeBlock(net.freePos, false)
     }
 
     private fun hugeNumber(net: LiveNetwork) {
@@ -326,6 +379,10 @@ internal object NodeworksChecks {
         monitor.setTrackedItem("minecraft:cobblestone")
         net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 5))
         check("a Monitor counts", net.runUntil(100) { monitor.displayCount == 5L }) { monitor.displayCount }
+        val showing = net.level.getChunkAt(net.freePos)
+        showing.tryMarkSaved()
+        monitor.updateDisplayCount(6L)
+        check("a Monitor's new count doesn't have its chunk saved", monitor.displayCount == 6L && !showing.isUnsaved)
         // The same coordinates in the Nether are air.
         val nether = server.getLevel(Level.NETHER)!!
         val chunk = ChunkPos.containing(net.freePos)

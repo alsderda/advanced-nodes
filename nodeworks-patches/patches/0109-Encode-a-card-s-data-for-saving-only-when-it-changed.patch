@@ -1,0 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 16:06:28 +0100
+Subject: [PATCH] Encode a card's data for saving only when it changed
+
+Any change in a chunk saves all of its blocks again, up to every ten seconds. Instruction Storages,
+Processing Storages and Nodes encoded every card's data each time, though cards hardly ever change.
+A slot's saved form is now kept until the slot holds something else.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
+index e5b5df9374e4f358ada73938721288f5e64e1616..0bd9a662fb2f15cd1804ff66ff55e37736edec7d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/InstructionStorageBlockEntity.kt
+@@ -42,6 +42,7 @@ class InstructionStorageBlockEntity(
+     }
+ 
+     private val items = NonNullList.withSize(TOTAL_SLOTS, ItemStack.EMPTY)
++    private val savedItems = SavedItems(items)
+     private val connections = LinkedHashSet<BlockPos>()
+     override var blockDestroyed: Boolean = false
+     override var networkId: UUID? = null
+@@ -266,7 +267,7 @@ class InstructionStorageBlockEntity(
+ 
+     override fun saveAdditional(output: ValueOutput) {
+         super.saveAdditional(output)
+-        ContainerHelper.saveAllItems(output, items)
++        savedItems.save(output, level?.registryAccess())
+         output.putBlockPosList("connections", connections)
+         networkId?.let { output.putString("networkId", it.toString()) }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index f9539c95f03db5c89ec7df0e99c0ba70b38f07da..a6b1065820b90fde02ee1c7beddcd101dbf6c09a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -81,6 +81,7 @@ open class NodeBlockEntity(
+     }
+ 
+     private val items: NonNullList<ItemStack> = NonNullList.withSize(TOTAL_SLOTS, ItemStack.EMPTY)
++    private val savedItems = SavedItems(items)
+ 
+     override fun isFallbackAnchor(): Boolean = true
+ 
+@@ -891,7 +892,7 @@ open class NodeBlockEntity(
+ 
+     override fun saveAdditional(output: ValueOutput) {
+         super.saveAdditional(output)
+-        ContainerHelper.saveAllItems(output, items)
++        savedItems.save(output, level?.registryAccess())
+         // Pipe refactor: Node-side laser links are gone. We don't write the
+         // legacy "connections" key any more, networks form via face-adjacency.
+         if (hasAnyRedstoneOutput()) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
+index 9bd12351b8fe75ddb630ce87ec58f46735ebc1c0..6f4e27d4d83fb0f82f1f73f37f2f250c92c4ed29 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ProcessingStorageBlockEntity.kt
+@@ -51,6 +51,7 @@ class ProcessingStorageBlockEntity(
+     }
+ 
+     private val items = NonNullList.withSize(TOTAL_SLOTS, ItemStack.EMPTY)
++    private val savedItems = SavedItems(items)
+     private val connections = LinkedHashSet<BlockPos>()
+     override var blockDestroyed: Boolean = false
+     override var networkId: UUID? = null
+@@ -350,7 +351,7 @@ class ProcessingStorageBlockEntity(
+ 
+     override fun saveAdditional(output: ValueOutput) {
+         super.saveAdditional(output)
+-        ContainerHelper.saveAllItems(output, items)
++        savedItems.save(output, level?.registryAccess())
+         output.putBlockPosList("connections", connections)
+         networkId?.let { output.putString("networkId", it.toString()) }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/SavedItems.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/SavedItems.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7391da151e7261068ed4c232980d5edb6757837
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/SavedItems.kt
+@@ -0,0 +1,69 @@
++package damien.nodeworks.block.entity
++
++import net.minecraft.core.HolderLookup
++import net.minecraft.core.NonNullList
++import net.minecraft.core.component.DataComponentPatch
++import net.minecraft.nbt.ListTag
++import net.minecraft.nbt.NbtOps
++import net.minecraft.nbt.Tag
++import net.minecraft.resources.RegistryOps
++import net.minecraft.world.ContainerHelper
++import net.minecraft.world.ItemStackWithSlot
++import net.minecraft.world.item.Item
++import net.minecraft.world.item.ItemStack
++import net.minecraft.world.level.storage.TagValueOutput
++import net.minecraft.world.level.storage.ValueOutput
++
++/**
++ * Writes [items] as [ContainerHelper.saveAllItems] does, but encodes a stack only when it is not
++ * the one written last time. For blocks full of cards: any change in a chunk saves all of its
++ * blocks again, and a card's data takes long to encode and hardly ever changes.
++ */
++class SavedItems(private val items: NonNullList<ItemStack>) {
++
++    /** What a slot held when it was encoded. Changing a stack's data never touches a patch that
++     *  was handed out, so comparing finds every change, whether or not the block was told. */
++    private class Slot(
++        val item: Item,
++        val count: Int,
++        val components: DataComponentPatch,
++        val registries: HolderLookup.Provider,
++        val tag: Tag,
++    )
++
++    private val slots = arrayOfNulls<Slot>(items.size)
++
++    fun save(output: ValueOutput, registries: HolderLookup.Provider?) {
++        val list = if (output is TagValueOutput && registries != null) encodeAll(registries) else null
++        if (list == null) ContainerHelper.saveAllItems(output, items)
++        // Copies, because commands and other mods edit what a block saved.
++        else (output as TagValueOutput).buildResult().put(ContainerHelper.TAG_ITEMS, list)
++    }
++
++    /** Null when a stack can't be encoded, the ordinary way then reports it and saves what it can. */
++    private fun encodeAll(registries: HolderLookup.Provider): ListTag? {
++        val list = ListTag()
++        for (i in items.indices) {
++            val stack = items[i]
++            if (stack.isEmpty) {
++                slots[i] = null
++                continue
++            }
++            val tag = encode(i, stack, registries) ?: return null
++            list.add(tag.copy())
++        }
++        return list
++    }
++
++    private fun encode(index: Int, stack: ItemStack, registries: HolderLookup.Provider): Tag? {
++        val components = stack.componentsPatch
++        val last = slots[index]
++        if (last != null && last.item === stack.item && last.count == stack.count &&
++            last.registries === registries && last.components == components
++        ) return last.tag
++        val ops: RegistryOps<Tag> = registries.createSerializationContext(NbtOps.INSTANCE)
++        val tag = ItemStackWithSlot.CODEC.encodeStart(ops, ItemStackWithSlot(index, stack)).result().orElse(null) ?: return null
++        slots[index] = Slot(stack.item, stack.count, components, registries, tag)
++        return tag
++    }
++}
