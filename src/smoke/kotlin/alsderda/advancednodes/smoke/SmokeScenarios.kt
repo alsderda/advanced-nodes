@@ -68,6 +68,10 @@ object SmokeScenarios {
         // High in the air at spawn, away from anything the flat world generates.
         val base = BlockPos(0, 200, 0)
         val persisted = base.offset(0, 0, 12)
+        if (RandomChecks.alone) {
+            scenario("random networks") { RandomChecks.run(server, level, base.offset(0, 0, 200)) }
+            return result()
+        }
         scenario("mixins applied") { mixinsApplied() }
         scenario("CPU order") { cpuOrder() }
         scenario("parallel") {
@@ -111,6 +115,7 @@ object SmokeScenarios {
             scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }
             if (AntennaLinks.available) scenario("ME network as storage") { Ae2StorageChecks.run(server, level, base.offset(0, 0, 112)) }
             if (AntennaLinks.available) scenario("full ME network") { Ae2StorageChecks.fullCell(server, level, base.offset(0, 0, 184)) }
+            scenario("random networks") { RandomChecks.run(server, level, base.offset(0, 0, 200)) }
             scenario("antenna reload setup") { AntennaChecks.leave(level, base.offset(0, 0, 88)) }
             scenario("storage and terminal upgrades") { simpleUpgrades(level, base.offset(0, 0, 34)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
@@ -118,6 +123,10 @@ object SmokeScenarios {
             scenario("running order setup") { StockChecks.leaveRunning(server, level, base.offset(0, 0, 72)) }
         }
         check("every change to a network was noticed", NetworkDiscovery.missedChanges == NetworkStateChecks.expectedMisses) { NetworkDiscovery.missedChanges }
+        return result()
+    }
+
+    private fun result(): Boolean {
         logger.info("SMOKE RESULT: {} passed, {} failed", passed, failed)
         return failed == 0
     }

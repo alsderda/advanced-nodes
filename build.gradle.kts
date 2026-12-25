@@ -114,6 +114,7 @@ neoForge {
             loadedMods.add(smokeChecks)
             // Writes every class a Mixin changed to run/smoke/.mixin.out, to inspect what applied.
             systemProperty("mixin.debug.export", "true")
+            for (name in listOf("random", "seed")) providers.gradleProperty(name).orNull?.let { systemProperty("advanced_nodes.$name", it) }
             gameDirectory = layout.projectDirectory.dir("run/smoke")
         }
         // Starts a client, loads every class the Mixins and patches change and stops it.
