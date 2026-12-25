@@ -36,6 +36,9 @@ abstract class BuildTool(properties: Properties) : Item(properties) {
     /** What a sneaking player turns [state] into instead of placing a block against it. */
     open fun replacement(settings: ToolSettings, state: BlockState): ItemStackTemplate? = null
 
+    /** Every block it can place, scrolled to or not. */
+    open fun places(settings: ToolSettings): List<ItemStackTemplate> = options(settings)
+
     /** The block to place, the first one when the selected one is no longer among the [options]. */
     fun selected(settings: ToolSettings): ItemStackTemplate? {
         val options = options(settings)
@@ -76,6 +79,8 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
 
     override fun replacement(settings: ToolSettings, state: BlockState): ItemStackTemplate? =
         if (state.block is PipeBlock) nodeOf(settings.advancedNodes) else null
+
+    override fun places(settings: ToolSettings): List<ItemStackTemplate> = options(settings) + nodeOf(settings.advancedNodes)
 
     companion object {
         /** Every block that is a part of a network, the pipe first. */

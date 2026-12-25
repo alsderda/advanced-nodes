@@ -26,7 +26,7 @@ object ToolPickup {
             val stack = player.inventory.getItem(slot)
             val tool = stack.item as? BuildTool ?: continue
             val settings = ToolSettings.of(stack)
-            if (!settings.pickup || tool.options(settings).none { ToolBuilding.matches(items, it) }) continue
+            if (!settings.pickup || tool.places(settings).none { ToolBuilding.matches(items, it) }) continue
             val stored = ToolNetwork.find(player, stack).first?.store(items) ?: 0
             if (stored == 0) continue
 

@@ -418,13 +418,15 @@ internal object ToolChecks {
         check("one in the offhand works", logs() == (7 to 0)) { logs() }
 
         val network = ItemStack(AnItems.ADVANCED_NETWORK_TOOL)
-        val nodeId = NetworkTool.idOf(ItemStackTemplate(ModBlocks.NODE.asItem()))
-        ToolSettings.set(network, ToolSettings(antenna = antenna, pickup = true, hidden = setOf(nodeId)))
+        val (node, advanced) = listOf(false, true).map(NetworkTool::nodeOf)
+        ToolSettings.set(network, ToolSettings(antenna = antenna, pickup = true, hidden = setOf(NetworkTool.idOf(node), NetworkTool.idOf(advanced))))
         inventory.setItem(8, network)
         pick(PIPE.withCount(3).create())
-        pick(ItemStack(ModBlocks.NODE.asItem()))
-        check("the network tool stores the blocks that are on", stored(PIPE.item().value()) == 3 && stored(ModBlocks.NODE.asItem()) == 0 &&
-            inventory.countItem(ModBlocks.NODE.asItem()) == 1)
+        pick(node.create())
+        pick(advanced.create())
+        check("the network tool stores the blocks that are on", stored(PIPE.item().value()) == 3)
+        check("and the node it turns pipes into, not another that is off", stored(node.item().value()) == 1 &&
+            stored(advanced.item().value()) == 0 && inventory.countItem(advanced.item().value()) == 1)
 
         for (slot in 0 until net.storage.containerSize) net.storage.setItem(slot, ItemStack(Items.STONE, 64))
         net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 60))
