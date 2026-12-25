@@ -2,9 +2,12 @@ package alsderda.advancednodes.network
 
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.tool.CardPanel
+import alsderda.advancednodes.tool.HoldPath
 import alsderda.advancednodes.tool.ToolSettings
+import net.minecraft.core.BlockPos
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.codec.ByteBufCodecs
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 import net.minecraft.resources.Identifier
@@ -40,6 +43,29 @@ data class SelectBlockPayload(val block: ItemStackTemplate) : CustomPacketPayloa
             { p, buf -> ItemStackTemplate.STREAM_CODEC.encode(buf, p.block) },
             { buf -> SelectBlockPayload(ItemStackTemplate.STREAM_CODEC.decode(buf)) },
         )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: the click that placed [first] is still held and reached [cells], see [HoldPath]. */
+data class InstantPlacePayload(val first: BlockPos, val cells: List<BlockPos>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<InstantPlacePayload> = type("tool_instant")
+        val CODEC: StreamCodec<FriendlyByteBuf, InstantPlacePayload> = StreamCodec.composite(
+            BlockPos.STREAM_CODEC, InstantPlacePayload::first,
+            BlockPos.STREAM_CODEC.apply(ByteBufCodecs.list(HoldPath.MAX_CELLS)), InstantPlacePayload::cells,
+            ::InstantPlacePayload,
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: the click that should have placed [first] with instant placing on didn't. */
+data class InstantMissedPayload(val first: BlockPos) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<InstantMissedPayload> = type("tool_instant_missed")
+        val CODEC: StreamCodec<FriendlyByteBuf, InstantMissedPayload> =
+            StreamCodec.composite(BlockPos.STREAM_CODEC, InstantMissedPayload::first, ::InstantMissedPayload)
     }
     override fun type() = TYPE
 }

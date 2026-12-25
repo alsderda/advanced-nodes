@@ -14,6 +14,7 @@ import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.stock.StockViewer
 import alsderda.advancednodes.terminal.AdvancedTerminal
 import alsderda.advancednodes.tool.CardPanel
+import alsderda.advancednodes.tool.InstantBuilding
 import alsderda.advancednodes.tool.ToolBuilding
 import alsderda.advancednodes.tool.ToolMenu
 import damien.nodeworks.block.entity.NetworkControllerBlockEntity
@@ -51,6 +52,7 @@ object AnNetwork {
         registrar.playToClient(StockViewPayload.TYPE, StockViewPayload.CODEC)
         registrar.playToClient(NodeWarningsPayload.TYPE, NodeWarningsPayload.CODEC)
         registrar.playToClient(ToolStatusPayload.TYPE, ToolStatusPayload.CODEC)
+        registrar.playToClient(InstantMissedPayload.TYPE, InstantMissedPayload.CODEC)
         registrar.playToClient(CardPanelPayload.TYPE, CardPanelPayload.CODEC)
     }
 
@@ -108,6 +110,7 @@ object AnNetwork {
     private fun tools(registrar: PayloadRegistrar) {
         registrar.toServer(OpenToolPayload.TYPE, OpenToolPayload.CODEC) { _, player -> ToolMenu.open(player) }
         registrar.toServer(SelectBlockPayload.TYPE, SelectBlockPayload.CODEC) { payload, player -> ToolBuilding.select(player, payload.block) }
+        registrar.toServer(InstantPlacePayload.TYPE, InstantPlacePayload.CODEC) { payload, player -> InstantBuilding.place(player, payload.first, payload.cells) }
         registrar.toServer(SetToolPayload.TYPE, SetToolPayload.CODEC) { payload, player ->
             (player.containerMenu as? ToolMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings)
         }

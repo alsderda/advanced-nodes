@@ -33,6 +33,8 @@ data class ToolSettings(
     val batch: Int = DEFAULT_BATCH,
     /** Order more of any block once no more than this many are left. */
     val orderAt: Int = 0,
+    /** Holding the button places blocks as fast as the player moves, see [HoldPath]. */
+    val instant: Boolean = false,
     /** The blocks of the Advanced Building Tool by slot. */
     val slots: Map<Int, ItemStackTemplate> = emptyMap(),
 ) {
@@ -77,9 +79,10 @@ data class ToolSettings(
                 Codec.BOOL.optionalFieldOf("advanced_nodes", false).forGetter(ToolSettings::advancedNodes),
                 Codec.INT.optionalFieldOf("batch", DEFAULT_BATCH).forGetter(ToolSettings::batch),
                 Codec.INT.optionalFieldOf("order_at", 0).forGetter(ToolSettings::orderAt),
+                Codec.BOOL.optionalFieldOf("instant", false).forGetter(ToolSettings::instant),
                 SLOT.listOf().optionalFieldOf("slots", emptyList()).forGetter { s -> s.slots.map { it.toPair() } },
-            ).apply(i) { antenna, selected, hidden, order, advanced, batch, orderAt, slots ->
-                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), order, advanced, batch, orderAt, slots.toMap())
+            ).apply(i) { antenna, selected, hidden, order, advanced, batch, orderAt, instant, slots ->
+                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), order, advanced, batch, orderAt, instant, slots.toMap())
             }
         }
 
