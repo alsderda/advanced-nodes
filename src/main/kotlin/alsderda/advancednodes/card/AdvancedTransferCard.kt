@@ -244,6 +244,9 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         var left: Long,
         var fluidLeft: Long = TransferCard.MAX_FLUID_PER_RUN,
     ) {
+        /** What stands for the block as long as it is the same one. */
+        val block: Any by lazy(LazyThreadSafetyMode.NONE) { level.getBlockEntity(pos) ?: level.getBlockState(pos) }
+
         var pace = TransferRules.Pace.SLOWER
             private set
 
@@ -277,6 +280,9 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             cards = NetworkTransfer.destinationCards(snapshot, channel, exclude)
             cardsOf = snapshot
             cardsExclude = exclude
+            // Those of Storage Cards that are gone. Extract also has one for its own block, which is excluded.
+            val used = cards.mapNotNullTo(HashSet(exclude)) { (it.capability as? StorageSideCapability)?.adjacentPos }
+            cursors.keys.removeIf { (_, pos) -> pos !in used }
         }
         return cards
     }
@@ -387,7 +393,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             val cap = card.capability as? StorageSideCapability ?: continue
             val cursor = cursor(index, cap.adjacentPos)
             // A rule may match a great many items the block never takes.
-            if (entry.item == null && cursor.refusals == null) cursor.refusals = Refusals()
+            if (entry.item == null) (cursor.refusals ?: Refusals().also { cursor.refusals = it }).movingInto(run.block, run.face, PlatformServices.modState.tickCount)
             moved += storage.moveItems(
                 source.storage ?: continue, target, { true }, wanted - moved, cursor, takes,
                 entry.item?.item()?.value(),

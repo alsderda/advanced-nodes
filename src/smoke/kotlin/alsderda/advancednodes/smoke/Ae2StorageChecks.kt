@@ -91,10 +91,14 @@ internal object Ae2StorageChecks {
         val barrel = level.getBlockState(net.targetPos)
         level.removeBlock(net.targetPos, false)
         place(level, net.targetPos, Blocks.FURNACE.defaultBlockState())
-        val furnace = storage.getItemStorage(level, net.targetPos, Direction.NORTH)!!
         val remembering = ScanCursor().also { it.refusals = Refusals() }
         var offered = 0
-        fun offer() = storage.moveItems(from, furnace, { true }, 1L, remembering, { stack -> (stack.item === Items.STONE).also { if (it) offered++ } })
+        fun offer() {
+            remembering.refusals!!.movingInto(level.getBlockEntity(net.targetPos)!!, Direction.NORTH, PlatformServices.modState.tickCount)
+            // A furnace has a new handler each time it is asked.
+            val furnace = storage.getItemStorage(level, net.targetPos, Direction.NORTH)!!
+            storage.moveItems(from, furnace, { true }, 1L, remembering, { stack -> (stack.item === Items.STONE).also { if (it) offered++ } })
+        }
         net.runUntil(1200) { offer(); false }
         val before = offered
         net.runUntil(1200) { offer(); false }
