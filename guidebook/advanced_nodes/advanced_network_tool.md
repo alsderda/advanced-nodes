@@ -28,6 +28,16 @@ put the tool in the antenna's slot for a moment. The antenna's range counts, and
 - **Right-click** places the selected block. Blocks with a screen open it instead, sneak to place against them.
 - **Sneak + right-click a <ItemLink id="pipe" />** turns it into a Node or Advanced Node.
 
+**Instant placing** in the settings makes building fast: hold right-click and move, and blocks are placed as fast as
+you go, without gaps. The first block decides where they go:
+
+- They stay in its layer and follow your crosshair, over empty air too. Click the ground for a floor, a wall for a wall,
+  or the side of the floor you stand on for a bridge.
+- Blocks that ran out or had something in the way are added later, while they are in reach. If a bridge has ended,
+  aim at its end again to go on.
+- It builds in free places only, so half slabs that are already there don't become full blocks.
+- Move straight away from the block you clicked for a line. Jump or fly up above it for a pillar.
+
 The tool uses what you carry first, then what is in storage. Replaced pipes and empty buckets go to storage.
 
 ## Settings
@@ -37,6 +47,7 @@ Press `G` while you hold the tool. You can change the key in the controls.
 - **Batch size:** how many of a block are requested at once.
 - **Request more at:** how many of a block may be left before more are requested, so you can keep building. At 0
   that happens when the last one is gone.
+- **Instant placing:** see above.
 - **Turn pipes into:** a Node or an Advanced Node.
 - **The blocks:** click one to turn it on or off. Shift + scroll stops at those with a green border and skips
   those with a red one. Drag a block to another place to change the order.

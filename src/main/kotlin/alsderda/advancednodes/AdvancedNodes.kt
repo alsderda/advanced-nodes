@@ -18,6 +18,7 @@ import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.terminal.AdvancedTerminal
 import alsderda.advancednodes.tool.CardPanel
+import alsderda.advancednodes.tool.InstantBuilding
 import alsderda.advancednodes.tool.ToolBuilding
 import alsderda.advancednodes.tool.ToolOrders
 import alsderda.advancednodes.tool.ToolStatus
@@ -92,6 +93,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         AdvancedHandlerTracker.reset()
         CardClaims.reset()
         NodeCardEdit.reset()
+        InstantBuilding.reset()
         ToolBuilding.reset()
         ToolOrders.reset()
         ToolStatus.reset()

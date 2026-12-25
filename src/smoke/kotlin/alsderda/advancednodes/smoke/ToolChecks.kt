@@ -7,6 +7,7 @@ import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import alsderda.advancednodes.tool.CardPanel
 import alsderda.advancednodes.tool.FreeTool
+import alsderda.advancednodes.tool.InstantBuilding
 import alsderda.advancednodes.tool.NetworkTool
 import alsderda.advancednodes.tool.ToolBuilding
 import alsderda.advancednodes.tool.ToolMenu
@@ -44,6 +45,7 @@ import net.minecraft.world.item.crafting.CraftingInput
 import net.minecraft.world.item.crafting.RecipeType
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.world.level.block.entity.BarrelBlockEntity
 import net.minecraft.world.phys.BlockHitResult
 import net.neoforged.neoforge.common.util.FakePlayerFactory
@@ -71,6 +73,7 @@ internal object ToolChecks {
         cards(net, player)
         settings(player)
         freeTool(net, player)
+        instant(net, player)
 
         player.setShiftKeyDown(false)
         player.containerMenu = player.inventoryMenu
@@ -312,6 +315,56 @@ internal object ToolChecks {
         player.setShiftKeyDown(true)
         click(player, pipe, Direction.UP)
         check("it leaves pipes as they are", level.getBlockState(pipe).block === ModBlocks.PIPE && level.getBlockState(pipe.above()).block === Blocks.OAK_PLANKS)
+    }
+
+    private fun instant(net: LiveNetwork, player: ServerPlayer) {
+        val level = net.level
+        player.setShiftKeyDown(false)
+        val row = net.origin.offset(0, 6, -2)
+        for (x in 0..6) for (y in 0..2) level.removeBlock(row.offset(x, y, 0), false)
+        SmokeScenarios.place(level, row, Blocks.STONE.defaultBlockState())
+        player.setPos(row.x + 3.5, row.y + 1.0, row.z - 1.5)
+        val log = ItemStackTemplate(LiveNetwork.LOG)
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 5))
+        net.recount()
+        fun set(instant: Boolean) = ToolSettings.set(player.mainHandItem, ToolSettings.of(player.mainHandItem).copy(slots = mapOf(0 to log), instant = instant))
+        fun logs() = (0..6).filter { level.getBlockState(row.offset(it, 1, 0)).block === Blocks.OAK_LOG }
+        val first = row.above()
+        set(false)
+        click(player, row, Direction.UP)
+        InstantBuilding.place(player, first, listOf(first.east()))
+        check("without instant placing a held button does nothing more", logs() == listOf(0)) { logs() }
+        level.removeBlock(first, false)
+
+        set(true)
+        click(player, row, Direction.UP)
+        InstantBuilding.place(player, first.above(), listOf(first.east()))
+        check("a second click on a block the client hasn't seen yet places nothing", !click(player, row, Direction.UP).consumesAction() && logs() == listOf(0))
+        check("instant placing needs the click it goes on from", logs() == listOf(0)) { logs() }
+        InstantBuilding.place(player, first, listOf(first.east(), first.east(2), first.east(4), first.east(40)))
+        check("it builds over air, but not in mid-air or out of reach", logs() == listOf(0, 1, 2) && level.isEmptyBlock(first.east(40))) { logs() }
+        check("each block is taken from the network", net.storage.count(LiveNetwork.LOG) == 1) { net.storage.count(LiveNetwork.LOG) }
+        check("they face the same way", (0..2).all { level.getBlockState(first.east(it)) == level.getBlockState(first) })
+        InstantBuilding.place(player, first, listOf(first.east(), first.east(3), first.east(4)))
+        check("it stops when none are left", logs() == listOf(0, 1, 2, 3) && net.storage.count(LiveNetwork.LOG) == 0) { logs() }
+        net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 2))
+        net.recount()
+        SmokeScenarios.place(level, row.east(4), Blocks.STONE.defaultBlockState())
+        SmokeScenarios.place(level, first.east(4), Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 3))
+        InstantBuilding.place(player, first, listOf(first.east(4)))
+        check("deep snow is in the way", level.getBlockState(first.east(4)).block === Blocks.SNOW && level.isEmptyBlock(first.east(4).above()))
+        SmokeScenarios.place(level, first.east(4), Blocks.SNOW.defaultBlockState())
+        InstantBuilding.place(player, first, listOf(first.east(4), first.east(5)))
+        check("blocks that were missing are placed later, thin snow makes room", logs() == listOf(0, 1, 2, 3, 4, 5)) { logs() }
+        net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 3))
+        net.recount()
+        level.removeBlock(first.east(2), false)
+        InstantBuilding.place(player, first, listOf(first.east(2)))
+        check("one hold fills a place once, or falling sand would fill the hole below", level.isEmptyBlock(first.east(2)) && net.storage.count(LiveNetwork.LOG) == 3)
+        click(player, first.east(), Direction.EAST)
+        check("a new click can fill it again", logs() == listOf(0, 1, 2, 3, 4, 5) && net.storage.count(LiveNetwork.LOG) == 2) { logs() }
+        for (x in 0..6) for (y in 0..2) level.removeBlock(row.offset(x, y, 0), false)
     }
 
     private fun recipe(level: ServerLevel, items: List<Item>): ItemStack {

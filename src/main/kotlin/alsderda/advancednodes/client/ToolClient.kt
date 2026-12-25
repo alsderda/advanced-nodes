@@ -67,7 +67,11 @@ object ToolClient {
             for (tool in tools()) event.register(tool) { graphics, _, stack, x, y -> decorate(graphics, stack, x, y) }
         }
         NeoForge.EVENT_BUS.addListener<InputEvent.MouseScrollingEvent> { if (scrolled(it)) it.isCanceled = true }
-        NeoForge.EVENT_BUS.addListener<ClientTickEvent.Post> { tick() }
+        NeoForge.EVENT_BUS.addListener<InputEvent.InteractionKeyMappingTriggered> { InstantPlacing.used(it, ::selected) }
+        NeoForge.EVENT_BUS.addListener<ClientTickEvent.Post> {
+            tick()
+            InstantPlacing.tick()
+        }
     }
 
     fun tools() = listOf(AnItems.ADVANCED_NETWORK_TOOL, AnItems.ADVANCED_BUILDING_TOOL)
@@ -171,5 +175,6 @@ object ToolClient {
     fun leftWorld() {
         status = null
         chosen = null
+        InstantPlacing.stop()
     }
 }
