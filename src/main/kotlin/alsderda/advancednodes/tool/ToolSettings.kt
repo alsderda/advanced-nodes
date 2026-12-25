@@ -24,6 +24,8 @@ data class ToolSettings(
     val selected: ItemStackTemplate? = null,
     /** Blocks of the Advanced Network Tool that scrolling skips. */
     val hidden: Set<Identifier> = emptySet(),
+    /** The order the player dragged the blocks of the Advanced Network Tool into. Those not in it come after. */
+    val order: List<Identifier> = emptyList(),
     /** Turn pipes into Advanced Nodes instead of Nodes. */
     val advancedNodes: Boolean = false,
     /** How many to order at once. */
@@ -35,6 +37,7 @@ data class ToolSettings(
     fun sane(now: ToolSettings): ToolSettings = copy(
         antenna = now.antenna, selected = now.selected,
         hidden = hidden.filterTo(LinkedHashSet()) { BuiltInRegistries.BLOCK.containsKey(it) },
+        order = order.distinct().filter { BuiltInRegistries.BLOCK.containsKey(it) },
         batch = batch.coerceIn(1, MAX_AMOUNT),
         orderAt = orderAt.coerceIn(0, MAX_AMOUNT),
     )
@@ -48,11 +51,12 @@ data class ToolSettings(
                 GlobalPos.CODEC.optionalFieldOf("antenna").forGetter { Optional.ofNullable(it.antenna) },
                 ItemStackTemplate.CODEC.optionalFieldOf("selected").forGetter { Optional.ofNullable(it.selected) },
                 Identifier.CODEC.listOf().optionalFieldOf("hidden", emptyList()).forGetter { it.hidden.toList() },
+                Identifier.CODEC.listOf().optionalFieldOf("order", emptyList()).forGetter(ToolSettings::order),
                 Codec.BOOL.optionalFieldOf("advanced_nodes", false).forGetter(ToolSettings::advancedNodes),
                 Codec.INT.optionalFieldOf("batch", DEFAULT_BATCH).forGetter(ToolSettings::batch),
                 Codec.INT.optionalFieldOf("order_at", 0).forGetter(ToolSettings::orderAt),
-            ).apply(i) { antenna, selected, hidden, advanced, batch, orderAt ->
-                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), advanced, batch, orderAt)
+            ).apply(i) { antenna, selected, hidden, order, advanced, batch, orderAt ->
+                ToolSettings(antenna.getOrNull(), selected.getOrNull(), hidden.toSet(), order, advanced, batch, orderAt)
             }
         }
 

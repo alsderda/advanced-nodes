@@ -208,6 +208,12 @@ internal object ToolChecks {
         val after = ToolSettings.of(player.mainHandItem)
         check("settings keep the link and stay in range", after.antenna == before.antenna && after.batch == 1)
         check("scrolling skips a hidden block", PIPE !in tool.options(after) && tool.selected(after) != PIPE && tool.selected(after) != null)
+        menu.apply(player, NetworkTool.moved(after.copy(hidden = emptySet()), 0, 2))
+        val reordered = tool.options(ToolSettings.of(player.mainHandItem))
+        check("scrolling follows the player's order", reordered == NetworkTool.PARTS.toMutableList().also { it.add(2, it.removeAt(0)) }) { reordered.take(4) }
+        val back = NetworkTool.moved(ToolSettings.of(player.mainHandItem), 2, 0)
+        check("a block can be moved back", tool.options(back) == NetworkTool.PARTS)
+        check("a part the order doesn't know comes last", tool.options(back.copy(order = back.order.drop(1))).last() == PIPE)
         check("the list has parts of both mods and no plain Celestine", NetworkTool.PARTS.any { it.item().value() === AnBlocks.STOCK_MANAGER.asItem() } &&
             NetworkTool.PARTS.none { it.item().value() === ModBlocks.CELESTINE_ORE.asItem() }) { NetworkTool.PARTS.size }
     }

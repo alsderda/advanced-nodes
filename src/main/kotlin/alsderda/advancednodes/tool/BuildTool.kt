@@ -8,6 +8,7 @@ import damien.nodeworks.registry.ModBlocks
 import net.minecraft.ChatFormatting
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
@@ -67,7 +68,7 @@ abstract class BuildTool(properties: Properties) : Item(properties) {
 class NetworkTool(properties: Properties) : BuildTool(properties) {
 
     override fun options(settings: ToolSettings): List<ItemStackTemplate> =
-        PARTS.filter { BuiltInRegistries.ITEM.getKey(it.item().value()) !in settings.hidden }
+        parts(settings).filter { idOf(it) !in settings.hidden }
 
     override fun replacement(settings: ToolSettings, state: BlockState): ItemStackTemplate? =
         if (state.block is PipeBlock) nodeOf(settings.advancedNodes) else null
@@ -84,6 +85,21 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
                 .filter { it !in left && it.asItem() is BlockItem }
                 .sortedBy { it !== ModBlocks.PIPE }
                 .map { ItemStackTemplate(it.asItem()) }
+        }
+
+        fun idOf(part: ItemStackTemplate): Identifier = BuiltInRegistries.ITEM.getKey(part.item().value())
+
+        /** [PARTS] in the player's order. */
+        fun parts(settings: ToolSettings): List<ItemStackTemplate> {
+            val places = settings.order.withIndex().associate { (i, id) -> id to i }
+            return PARTS.sortedBy { places[idOf(it)] ?: Int.MAX_VALUE }
+        }
+
+        /** With the part at [from] moved to [to], those in between make room. */
+        fun moved(settings: ToolSettings, from: Int, to: Int): ToolSettings {
+            val ids = parts(settings).mapTo(ArrayList(), ::idOf)
+            ids.add(to, ids.removeAt(from))
+            return settings.copy(order = ids)
         }
 
         fun nodeOf(advanced: Boolean): ItemStackTemplate = ItemStackTemplate((if (advanced) AnBlocks.ADVANCED_NODE else ModBlocks.NODE).asItem())

@@ -400,7 +400,7 @@
   "gui.advanced_nodes.tool.node.tip": "Sneak + right-click a Vacuum Pipe to turn it into this.",
   "gui.advanced_nodes.tool.order_at": "Request more at",
   "gui.advanced_nodes.tool.order_at.tip": "Request before it runs out\nMore of a block are requested once only this many are left in your\ninventory and network. At 0, only when none are left.",
-  "gui.advanced_nodes.tool.block.tip": "Click to turn on or off\nGreen blocks are in the Shift + scroll list",
+  "gui.advanced_nodes.tool.block.tip": "Click to turn on or off, drag to reorder\nShift + scroll goes through the green ones in this order",
   "gui.advanced_nodes.cards.title": "Network Cards",
   "gui.advanced_nodes.cards.none": "No cards in your network's storage, and none it can craft.",
   "gui.advanced_nodes.cards.drop": "Drop cards here to store them",

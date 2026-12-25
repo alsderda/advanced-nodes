@@ -39,7 +39,7 @@ Press `G` while you hold the tool. You can change the key in the controls.
   that happens when the last one is gone.
 - **Turn pipes into:** a Node or an Advanced Node.
 - **The blocks:** click one to turn it on or off. Shift + scroll stops at those with a green border and skips
-  those with a red one.
+  those with a red one. Drag a block to another place to change the order.
 
 Crafts need a <ItemLink id="crafting_core" /> and a recipe on the network. A message above the hotbar tells you what
 is requested and when it is done. If all Crafting CPUs are busy, the request waits for one.

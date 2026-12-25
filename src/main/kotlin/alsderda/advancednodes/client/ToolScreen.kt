@@ -16,7 +16,6 @@ import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.ScrollableCountField
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.input.MouseButtonEvent
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.ItemStackTemplate
@@ -48,7 +47,12 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
 
     private var settings = menu.data.settings
     private var sent = settings
-    private val blocks = NetworkTool.PARTS
+    private val blocks get() = NetworkTool.parts(settings)
+
+    /** The cell the mouse went down on, null while no button is held. */
+    private var pressed: Int? = null
+    /** Whether the mouse has left [pressed] since, which makes it a drag and not a click. */
+    private var dragging = false
 
     private fun send() {
         if (settings == sent) return
@@ -72,10 +76,10 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         super.onClose()
     }
 
-    private fun isShown(block: ItemStackTemplate) = BuiltInRegistries.ITEM.getKey(block.item().value()) !in settings.hidden
+    private fun isShown(block: ItemStackTemplate) = NetworkTool.idOf(block) !in settings.hidden
 
     private fun toggle(block: ItemStackTemplate) {
-        val id = BuiltInRegistries.ITEM.getKey(block.item().value())
+        val id = NetworkTool.idOf(block)
         change(settings.copy(hidden = if (id in settings.hidden) settings.hidden - id else settings.hidden + id))
     }
 
@@ -110,7 +114,7 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
 
     private fun cellX(i: Int) = leftPos + PAD + i % COLUMNS * SLOT
     private fun cellY(i: Int) = topPos + GRID_Y + i / COLUMNS * SLOT
-    private fun cellAt(mx: Int, my: Int): Int? = blocks.indices.firstOrNull { mx in cellX(it) until cellX(it) + SLOT && my in cellY(it) until cellY(it) + SLOT }
+    private fun cellAt(mx: Int, my: Int): Int? = NetworkTool.PARTS.indices.firstOrNull { mx in cellX(it) until cellX(it) + SLOT && my in cellY(it) until cellY(it) + SLOT }
 
     override fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         val problem = menu.data.problem
@@ -120,11 +124,16 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         label(graphics, tr("tool.node"), PAD, NODE_Y + 5)
 
         val hovered = cellAt(mouseX, mouseY)
+        val from = pressed
+        if (from != null && hovered != from) dragging = true
+        // While a block is dragged the others already make room for it.
+        val blocks = NetworkTool.parts(if (from != null && dragging && hovered != null) NetworkTool.moved(settings, from, hovered) else settings)
+        val gap = if (dragging) hovered ?: from else null
         for ((i, block) in blocks.withIndex()) {
             val x = cellX(i)
             val y = cellY(i)
             NineSlice.SLOT.draw(graphics, x, y, SLOT, SLOT)
-            graphics.renderItem(block.create(), x + 1, y + 1)
+            if (i != gap) graphics.renderItem(block.create(), x + 1, y + 1)
         }
         // Over the items, which are drawn above everything of their stratum.
         graphics.nextStratum()
@@ -135,7 +144,7 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
             frame(graphics, x, y, if (isShown(block)) ON else OFF)
             if (i == hovered) graphics.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, HOVER)
         }
-        if (hovered != null) tooltip(listOf(blocks[hovered].create().hoverName.string) + trLines("tool.block.tip"))
+        if (hovered != null && !dragging) tooltip(listOf(blocks[hovered].create().hoverName.string) + trLines("tool.block.tip"))
     }
 
     private fun frame(graphics: GuiGraphicsExtractor, x: Int, y: Int, color: Int) {
@@ -149,8 +158,29 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
 
     override fun panelClicked(event: MouseButtonEvent): Boolean {
         val cell = cellAt(event.mouseX.toInt(), event.mouseY.toInt()) ?: return false
-        toggle(blocks[cell])
-        click()
+        pressed = cell
+        dragging = false
         return true
+    }
+
+    override fun mouseReleased(event: MouseButtonEvent): Boolean {
+        val from = pressed ?: return super.mouseReleased(event)
+        val to = cellAt(event.mouseX.toInt(), event.mouseY.toInt())
+        when {
+            // A quick drag can be over before a frame saw it.
+            to != null && to != from -> change(NetworkTool.moved(settings, from, to))
+            to == from && !dragging -> toggle(blocks[from])
+        }
+        if (to != null) click()
+        pressed = null
+        dragging = false
+        return true
+    }
+
+    override fun drawOver(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        val from = pressed ?: return
+        if (!dragging) return
+        graphics.nextStratum()
+        graphics.renderItem(blocks[from].create(), mouseX - 8, mouseY - 8)
     }
 }
