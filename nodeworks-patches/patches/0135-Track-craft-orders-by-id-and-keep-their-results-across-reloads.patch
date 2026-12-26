@@ -1,0 +1,1408 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 16:49:36 +0100
+Subject: [PATCH] Track craft orders by id and keep their results across
+ reloads
+
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
+index faa7b7f0ef924ae8b6a5b5e1362fd8764906bc8e..8af5f5ef5aaa616298be4044fd595bbb9d898cef 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftRequesterBlockEntity.kt
+@@ -77,6 +77,8 @@ class CraftRequesterBlockEntity(
+ 
+     /** The CPU the running job was submitted to, saved so a reload can find the job again. */
+     private var jobCpu: BlockPos? = null
++    private var orderId: UUID? = null
++
+ 
+     // Mirrored to the client so the BER and GUI can react.
+     var hasActiveJob: Boolean = false
+@@ -140,12 +142,13 @@ class CraftRequesterBlockEntity(
+         }
+ 
+         pendingJob?.let { job ->
+-            if (job.isComplete || job.endedUnseen) {
++            if (job.isComplete || !jobStillRunning(level)) {
+                 if (job.isComplete && !job.success) {
+                     appendError(job.failReason?.let { "Craft job failed: $it" } ?: "Craft job failed")
+                     particleTicksRemaining = PARTICLE_BURST_TICKS
+                 }
+                 pendingJob = null
++                orderId = null
+                 setHasActiveJob(false, level)
+                 // Cooldown anchors to completion so the gap outlasts the
+                 // upstream signal source's reaction window (up to ~20 ticks
+@@ -195,6 +198,15 @@ class CraftRequesterBlockEntity(
+     /** Whether a CPU still holds the job of this block. One that can't be seen right now
+      *  counts as still working, waiting is the safe side. */
+     private fun jobStillRunning(level: ServerLevel): Boolean {
++        val id = orderId
++        val pos = jobCpu
++        if (id != null && pos != null) {
++            val status = damien.nodeworks.script.cpu.CraftTicket(pos, id).check(level)
++            if (status.waiting) return true
++            if (pendingJob?.isComplete != true) status.reason?.let { appendError("Craft job failed: $it") }
++            orderId = null
++            return false
++        }
+         val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(level, worldPosition)
+         BlockCraftSubmitter.findJobCpu(level, snapshot, worldPosition, jobCpu)?.let {
+             jobCpu = it
+@@ -211,6 +223,7 @@ class CraftRequesterBlockEntity(
+             is BlockCraftSubmitter.Result.Submitted -> {
+                 pendingJob = result.pending
+                 jobCpu = result.cpuPos
++                orderId = result.ticket.id
+                 if (errorLines.isNotEmpty()) errorLines.clear()
+                 setHasActiveJob(true, level)
+             }
+@@ -337,6 +350,7 @@ class CraftRequesterBlockEntity(
+         if (signalActive) output.putBoolean("active", true)
+         if (hasActiveJob) {
+             output.putBoolean("activeJob", true)
++            orderId?.let { output.putString("orderId", it.toString()) }
+             jobCpu?.let { output.putLong("jobCpu", it.asLong()) }
+         }
+         if (forcedPipeBlockedMask != 0) output.putInt("forcedPipeBlocked", forcedPipeBlockedMask)
+@@ -362,6 +376,7 @@ class CraftRequesterBlockEntity(
+         outputChannel = ChannelFilter.fromNbtInt(input.getIntOr("channel", -1))
+         signalActive = input.getBooleanOr("active", false)
+         hasActiveJob = input.getBooleanOr("activeJob", false)
++        orderId = input.getStringOrNull("orderId")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+         jobCpu = input.getLongOrNull("jobCpu")?.let { BlockPos.of(it) }
+         forcedPipeBlockedMask = input.getIntOr("forcedPipeBlocked", 0) and 0x3F
+         errorLines.clear()
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
+index fdda01fa87bdb6055f38c06f09dbf311bc8516d0..1dd96c2bbbbbbd2594c0ce73af633c7e1aa97939 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
+@@ -275,7 +275,7 @@ class CraftingCoreBlockEntity(
+             val submitter = plan.submitterUuid ?: continue
+             if (plan.omitDeliver) continue
+             val entry = damien.nodeworks.screen.CraftQueueManager.getQueue(submitter).firstOrNull {
+-                it.networkId == networkId && it.itemId == plan.rootItemId && !it.isComplete
++                it.orderId == plan.orderId && !it.isComplete
+             } ?: damien.nodeworks.screen.CraftQueueManager.addEntry(
+                 submitter,
+                 networkId,
+@@ -284,6 +284,7 @@ class CraftingCoreBlockEntity(
+                     ?: plan.rootItemId,
+                 plan.rootCount.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+             )
++            entry.orderId = plan.orderId
+             // What trickled out before the reload is still the player's.
+             val delivered = plan.ops.firstOrNull { it is damien.nodeworks.script.cpu.Operation.Deliver && it.id in plan.terminalOpIds }
+                 ?.let { (it as damien.nodeworks.script.cpu.Operation.Deliver).delivered } ?: 0L
+@@ -1096,7 +1097,7 @@ class CraftingCoreBlockEntity(
+ 
+     /**
+      * Called when all persisted pull operations complete after a resume.
+-     * Re-invokes CraftingHelper.craft() with the original request so the
++     * Re-invokes CraftingHelper.submit() with the original request so the
+      * remaining craft steps (assembly, more sub-crafts) continue.
+      */
+     private fun onPendingPullsComplete(lvl: ServerLevel, logger: org.slf4j.Logger) {
+@@ -1112,29 +1113,25 @@ class CraftingCoreBlockEntity(
+         logger.info("CPU at {}: pulls complete, re-invoking craft('{}', {})", worldPosition, craftId, craftCount)
+ 
+         // Re-invoke craft with the original request, reusing this CPU.
+-        // CraftingHelper.craft signature still takes Int, caller-side cast is narrowed.
++        // CraftingHelper.submit signature still takes Int, caller-side cast is narrowed.
+         // (Helper will be updated to Long in a later phase of the refactor.)
+         val snap = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(lvl, worldPosition)
+-        damien.nodeworks.script.CraftingHelper.currentPendingJob = null
+         val clampedCount = craftCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+-        val result = damien.nodeworks.script.CraftingHelper.craft(
++        val submission = damien.nodeworks.script.CraftingHelper.submit(
+             craftId, clampedCount, lvl, snap,
+             cpuPos = worldPosition,
+             callerScheduler = damien.nodeworks.script.ResumeScheduler.scheduler
+         )
+-        val pending = damien.nodeworks.script.CraftingHelper.currentPendingJob
+-        damien.nodeworks.script.CraftingHelper.currentPendingJob = null
++        val result = submission.result
++        val pending = result?.pendingJob
+ 
+-        if (result != null) {
+-            logger.info("CPU at {}: re-craft completed synchronously", worldPosition)
+-            flushBufferAndRelease(lvl)
+-        } else if (pending != null) {
++        if (pending != null) {
+             pending.onCompleteCallback = { _ ->
+                 flushBufferAndRelease(lvl)
+                 logger.info("CPU at {}: re-craft async completed", worldPosition)
+             }
+         } else {
+-            val reason = damien.nodeworks.script.CraftingHelper.lastFailReason
++            val reason = submission.reason
+             logger.warn("CPU at {}: re-craft failed: {}", worldPosition, reason)
+             flushBufferAndRelease(lvl)
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
+index b7f912aa3eb44892ec0d6c034b56c13d2d12c852..f02ca9e856d2f9d60a7dab35f435f246ea9259f4 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
+@@ -115,6 +115,8 @@ class StorageMeterBlockEntity(
+ 
+     /** The CPU the running job was submitted to, saved so a reload can find the job again. */
+     internal var jobCpu: BlockPos? = null
++    private var orderId: UUID? = null
++
+ 
+     // Mirrored to the client so the BER and GUI can react.
+     var hasActiveJob: Boolean = false
+@@ -199,10 +201,6 @@ class StorageMeterBlockEntity(
+ 
+         pendingJob?.let { job ->
+             if (job.isComplete) {
+-                if (!job.success) {
+-                    appendError(job.failReason?.let { "Craft job failed: $it" } ?: "Craft job failed during execution")
+-                }
+-                pendingJob = null
+                 // The CPU scan in updateCount notices the job is gone and refreshes the
+                 // count, so a duplicate submit doesn't fire off stale data.
+                 updateCount(level, tick)
+@@ -270,6 +268,15 @@ class StorageMeterBlockEntity(
+      *  CPU and carry the submitting block, so this holds across reloads. A CPU that can't
+      *  be seen right now counts as still working, waiting is the safe side. */
+     private fun jobStillRunning(level: ServerLevel, snapshot: damien.nodeworks.network.NetworkSnapshot): Boolean {
++        val id = orderId
++        val pos = jobCpu
++        if (id != null && pos != null) {
++            val status = pendingJob?.outcome ?: damien.nodeworks.script.cpu.CraftTicket(pos, id).check(level)
++            if (status.waiting) return true
++            status.reason?.let { appendError("Craft job failed: $it") }
++            orderId = null
++            return false
++        }
+         val mine = BlockCraftSubmitter.findJobCpu(level, snapshot, worldPosition, jobCpu)
+         if (mine != null) {
+             if (jobCpu != mine) {
+@@ -323,6 +330,7 @@ class StorageMeterBlockEntity(
+             is BlockCraftSubmitter.Result.Submitted -> {
+                 pendingJob = result.pending
+                 jobCpu = result.cpuPos
++                orderId = result.ticket.id
+                 if (errorLines.isNotEmpty()) errorLines.clear()
+                 setHasActiveJob(true, level)
+             }
+@@ -423,6 +431,7 @@ class StorageMeterBlockEntity(
+         if (isBelowThreshold) output.putBoolean("low", true)
+         if (hasActiveJob) output.putBoolean("active", true)
+         if (!hasController) output.putBoolean("noController", true)
++        orderId?.let { output.putString("orderId", it.toString()) }
+         jobCpu?.let { output.putLong("jobCpu", it.asLong()) }
+         if (errorLines.isNotEmpty()) {
+             output.store(
+@@ -449,6 +458,7 @@ class StorageMeterBlockEntity(
+         isBelowThreshold = input.getBooleanOr("low", false)
+         hasActiveJob = input.getBooleanOr("active", false)
+         hasController = !input.getBooleanOr("noController", false)
++        orderId = input.getStringOrNull("orderId")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+         jobCpu = input.getLongOrNull("jobCpu")?.let { BlockPos.of(it) }
+         errorLines.clear()
+         val loaded = input.read(
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
+index 64ba2e3578b440261301456fd1225c5c51734dfd..8509277aefa24f3d0b78c8aac2ba6a67a20a5c82 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/TerminalBlockEntity.kt
+@@ -225,6 +225,7 @@ class TerminalBlockEntity(
+         if (hasContent) {
+             val tag = saveWithoutMetadata(level.registryAccess())
+             tag.remove("connections")
++            tag.remove("stockOrders")
+             // NeoForge requires "id" in BLOCK_ENTITY_DATA for serialization
+             val typeKey = net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type)
+             if (typeKey != null) tag.putString("id", typeKey.toString())
+@@ -238,10 +239,25 @@ class TerminalBlockEntity(
+         net.minecraft.world.level.block.Block.popResource(level, worldPosition, stack)
+     }
+ 
++    internal data class StockOrder(val preset: Int, val item: String, val amount: Int,
++        val ticket: damien.nodeworks.script.cpu.CraftTicket, val hadRoom: Boolean)
++
++    internal val stockOrders = mutableListOf<StockOrder>()
++
+     // --- Serialization ---
+ 
+     override fun saveAdditional(output: ValueOutput) {
+         super.saveAdditional(output)
++        val orders = output.childrenList("stockOrders")
++        for (order in stockOrders) {
++            val child = orders.addChild()
++            child.putInt("preset", order.preset)
++            child.putString("item", order.item)
++            child.putInt("amount", order.amount)
++            child.putLong("cpu", order.ticket.cpu.asLong())
++            child.putString("id", order.ticket.id.toString())
++            child.putBoolean("hadRoom", order.hadRoom)
++        }
+         val scriptList = output.childrenList("scripts")
+         for ((name, text) in scripts) {
+             val child = scriptList.addChild()
+@@ -258,6 +274,13 @@ class TerminalBlockEntity(
+ 
+     override fun loadAdditional(input: ValueInput) {
+         super.loadAdditional(input)
++        stockOrders.clear()
++        for (child in input.childrenListOrEmpty("stockOrders")) {
++            val id = runCatching { UUID.fromString(child.getStringOr("id", "")) }.getOrNull() ?: continue
++            val cpu = BlockPos.of(child.getLongOr("cpu", 0L))
++            stockOrders += StockOrder(child.getIntOr("preset", -1), child.getStringOr("item", ""),
++                child.getIntOr("amount", 0), damien.nodeworks.script.cpu.CraftTicket(cpu, id), child.getBooleanOr("hadRoom", false))
++        }
+         scripts.clear()
+         for (child in input.childrenListOrEmpty("scripts")) {
+             val name = child.getStringOr("name", "")
+@@ -292,7 +315,7 @@ class TerminalBlockEntity(
+     // --- Client sync ---
+ 
+     override fun getUpdateTag(registries: HolderLookup.Provider): CompoundTag {
+-        return saveWithoutMetadata(registries)
++        return saveWithoutMetadata(registries).also { it.remove("stockOrders") }
+     }
+ 
+     override fun getUpdatePacket(): Packet<ClientGamePacketListener> {
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
+index e2a8c7e4046f00b8a854f457d4857bbdfd11dc3d..617887868148ab4c42242be840e684269a6fb822 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/CraftQueueManager.kt
+@@ -36,6 +36,7 @@ object CraftQueueManager {
+          *  They are the player's to pick up before the craft is done. */
+         var deliveredCount: Int = 0,
+     ) {
++        var orderId: UUID? = null
+         val isComplete: Boolean get() = completedOps > 0
+         /** Items in storage with the player's name on them: the whole request once
+          *  complete, what trickled in before that. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index 0aeed8165627daaf9bbd6c7713f1c1a22aff022a..741d59de510827bb6c647a07f9900b74cecb8cf1 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -2007,7 +2007,7 @@ class InventoryTerminalMenu(
+     /**
+      * Handle an automated craft request (Alt+click).
+      * Mirrors the scripting terminal's network:craft(id, n):store() flow exactly:
+-     *   1. CraftingHelper.craft() finds a CPU, extracts ingredients, crafts (sync or async)
++     *   1. CraftingHelper.submit() finds a CPU, extracts ingredients, crafts (sync or async)
+      *   2. Items stay in CPU buffer throughout
+      *   3. releaseCraftResult flushes buffer → network and releases CPU
+      */
+@@ -2050,69 +2050,40 @@ class InventoryTerminalMenu(
+         val entry = CraftQueueManager.addEntry(player.uuid, snap.networkId, itemId, itemName, count, queuedPatch)
+ 
+         try {
+-            // CraftingHelper.craft does feasibility-aware CPU selection across every CPU on
+-            // the network. On failure, lastFailReason carries the player-facing message.
+-            damien.nodeworks.script.CraftingHelper.currentPendingJob = null
+-            val result = damien.nodeworks.script.CraftingHelper.craft(
++            val submission = damien.nodeworks.script.CraftingHelper.submit(
+                 itemId, count, lvl, snap,
+                 cache = cache,
+                 submitterUuid = player.uuid,
+                 componentsPatch = componentsPatch,
+             )
+-            val pending = damien.nodeworks.script.CraftingHelper.currentPendingJob
+-            val plan = damien.nodeworks.script.CraftingHelper.currentPlan
+-            damien.nodeworks.script.CraftingHelper.currentPendingJob = null
+-            damien.nodeworks.script.CraftingHelper.currentPlan = null
+-            // Items the CPU hands over early show on the pinned row as they land. The
+-            // listener holds the entry, not this menu, so it outlives the screen.
+-            if (plan != null) {
+-                result?.cpu?.registerProgressListener(plan) { delivered ->
+-                    entry.deliveredCount = delivered.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+-                    entry.dirty = true
+-                }
+-            }
+-
+-            if (result == null && pending == null) {
+-                // Total failure, no feasible CPU, missing recipe, etc.
++            if (submission !is damien.nodeworks.script.CraftingHelper.Submission.Accepted) {
+                 CraftQueueManager.getQueue(player.uuid).remove(entry)
+-                val reason = damien.nodeworks.script.CraftingHelper.lastFailReason
+-                sendCraftError(player, reason ?: "Failed to start craft.", itemId, count, componentsPatch)
++                sendCraftError(player, submission.reason ?: "Failed to start craft.", itemId, count, componentsPatch)
+                 needsImmediateSync = true
+                 return
+             }
++            val result = submission.result
++            entry.orderId = submission.ticket.id
++            result.cpu?.registerProgressListener(submission.plan) { delivered ->
++                entry.deliveredCount = delivered.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
++                entry.dirty = true
++            }
+ 
+             // Recipes with output count > 1 (e.g. ingot → 9 nuggets) and processing handlers
+             // that batch outputs actually deliver at least one full batch. Reflect that in
+             // the queue entry so the reserved slot shows the real delivered count.
+-            if (result != null && result.count > entry.totalRequested) {
++            if (result.count > entry.totalRequested) {
+                 entry.totalRequested = result.count
+                 entry.dirty = true
+             }
+ 
+-            // Build a CraftResult for the release, same as the scripting terminal
+-            val craftResult = result ?: run {
+-                val id = net.minecraft.resources.Identifier.tryParse(itemId)
+-                val item = if (id != null) net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id) else null
+-                val name = if (item != null) ItemStack(item).hoverName.string else itemId
+-                damien.nodeworks.script.CraftingHelper.CraftResult(
+-                    itemId, name, count,
+-                    cpu = snap.cpus.firstOrNull()?.let { lvl.getBlockEntity(it.pos) as? damien.nodeworks.block.entity.CraftingCoreBlockEntity },
+-                    level = lvl, snapshot = snap, cache = cache
+-                )
+-            }
+-
+-            if (pending == null || pending.isComplete) {
+-                // Synchronous, release immediately (flush buffer → network, free CPU)
+-                damien.nodeworks.script.CraftingHelper.releaseCraftResult(craftResult)
+-                CraftQueueManager.finishEntry(player.uuid, entry, pending == null || pending.success)
+-            } else {
+-                // Async, release when the pending job completes (same as :store())
+-                pending.onCompleteCallback = { success ->
+-                    damien.nodeworks.script.CraftingHelper.releaseCraftResult(craftResult)
+-                    CraftQueueManager.finishEntry(player.uuid, entry, success)
+-                    needsImmediateSync = true
+-                }
++            val pending = requireNotNull(result.pendingJob)
++            val finish = { success: Boolean ->
++                damien.nodeworks.script.CraftingHelper.releaseCraftResult(result)
++                CraftQueueManager.finishEntry(player.uuid, entry, success)
++                needsImmediateSync = true
+             }
++            if (pending.isComplete) finish(pending.success) else pending.onCompleteCallback = finish
+         } catch (e: Exception) {
+             CraftQueueManager.getQueue(player.uuid).remove(entry)
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
+index 92f56ccc89c79c4435a60828c88c4236b4fba26d..dd374a9878879827204246ad6dca9b21545ff8ca 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/BlockCraftSubmitter.kt
+@@ -14,7 +14,7 @@ import net.minecraft.world.item.ItemStack
+ 
+ /**
+  * Entry point for BlockEntity-driven craft submissions (Storage Meter, Craft
+- * Requester). Wraps [CraftingHelper.craft] with item-component aware argument
++ * Requester). Wraps [CraftingHelper.submit] with item-component aware argument
+  * extraction so consumers don't have to know about identifier strings or
+  * component patches. Returns a sealed result the caller polls for completion.
+  *
+@@ -27,7 +27,9 @@ object BlockCraftSubmitter {
+     sealed class Result {
+         /** Job submitted. [pending] completes in memory only, so a block that must
+          *  survive a reload tracks its plan on the CPU at [cpuPos] instead. */
+-        data class Submitted(val pending: CraftingHelper.PendingHandlerJob, val cpuPos: BlockPos?) : Result()
++        data class Submitted(val pending: CraftingHelper.PendingHandlerJob, val ticket: damien.nodeworks.script.cpu.CraftTicket, val plan: CraftPlan) : Result() {
++            val cpuPos get() = ticket.cpu
++        }
+ 
+         /** Device isn't on a network. Caller-policy: Storage Meter treats this
+          *  as a silent idle (the missing network glow is already visible on
+@@ -46,12 +48,12 @@ object BlockCraftSubmitter {
+         object NotNeeded : Result()
+ 
+         /** Pre-submit failure with player-facing reason. */
+-        data class Failed(val reason: String) : Result() {
++        data class Failed(val reason: String, val kind: CraftingHelper.Refusal = CraftingHelper.Refusal.INVALID) : Result() {
+             /** Only ingredients are missing. Finding that out cost no look at storage, so it can be tried again soon. */
+-            val isMissingIngredients: Boolean get() = CraftingHelper.isMissingIngredients(reason)
++            val isMissingIngredients: Boolean get() = kind == CraftingHelper.Refusal.MISSING
+ 
+             /** Storage has no room for the result. That can be over any moment too. */
+-            val isWaitingForRoom: Boolean get() = reason.startsWith(WAITING_FOR_ROOM)
++            val isWaitingForRoom: Boolean get() = kind == CraftingHelper.Refusal.STORAGE_FULL
+         }
+     }
+ 
+@@ -64,7 +66,7 @@ object BlockCraftSubmitter {
+     }
+ 
+     fun cpusOf(level: ServerLevel, snapshot: NetworkSnapshot): List<CraftingCoreBlockEntity> =
+-        snapshot.cpus.mapNotNull { level.getBlockEntity(it.pos) as? CraftingCoreBlockEntity }
++        snapshot.cpus.mapNotNull { if (level.isLoaded(it.pos)) level.getBlockEntity(it.pos) as? CraftingCoreBlockEntity else null }
+ 
+     fun plansOf(cpu: CraftingCoreBlockEntity): List<CraftPlan> =
+         listOfNotNull(cpu.scheduler.currentPlan) + cpu.scheduler.queuedPlans
+@@ -125,9 +127,9 @@ object BlockCraftSubmitter {
+ 
+         val order = Order(net.minecraft.core.GlobalPos.of(level.dimension(), pos), identifier, componentsPatch, outputChannel)
+         val room = room(level, snapshot, order, count)
+-        if (room.fits <= 0 && room.made == null) return Result.Failed(room.problem)
++        if (room.fits <= 0 && room.made == null) return Result.Failed(room.problem, if (room.waiting) CraftingHelper.Refusal.STORAGE_FULL else CraftingHelper.Refusal.INVALID)
+ 
+-        fun craft(count: Int) = CraftingHelper.craft(
++        fun craft(count: Int) = CraftingHelper.submit(
+             identifier = identifier,
+             count = count,
+             level = level,
+@@ -143,21 +145,21 @@ object BlockCraftSubmitter {
+             },
+         )
+         var result = craft(if (room.made != null) count else minOf(count, room.fits))
+-        if (result == null && room.made != null && CraftingHelper.lastFailReason == room.problem) {
++        if (result is CraftingHelper.Submission.Rejected && room.made != null && result.kind == CraftingHelper.Refusal.STORAGE_FULL) {
+             // Not all of it fits, but some may, if only in a slot that its ingredients leave.
+             val perBatch = room.made.count
+             val fewer = if (room.fits > 0) room.fits else room.made.maxStackSize / perBatch * perBatch
+             if (fewer in 1 until count) result = craft(fewer)
+         }
+-        if (result == null) {
+-            val reason = CraftingHelper.lastFailReason ?: return if (confirm != null) Result.NotNeeded else Result.Failed("Craft submission failed")
+-            return Result.Failed(reason)
++        return when (result) {
++            is CraftingHelper.Submission.Rejected -> if (result.kind == CraftingHelper.Refusal.NOT_NEEDED) Result.NotNeeded
++                else Result.Failed(result.reason, result.kind)
++            is CraftingHelper.Submission.Accepted -> {
++                val pending = requireNotNull(result.result.pendingJob)
++                lastCrafts[order] = pending
++                Result.Submitted(pending, result.ticket, result.plan)
++            }
+         }
+-        // Defensive, every craft() success returns a pending job today, the
+-        // nullable type is API-level slack.
+-        val pending = result.pendingJob ?: return Result.Failed("Submission returned no job handle")
+-        lastCrafts[order] = pending
+-        return Result.Submitted(pending, result.cpu?.blockPos)
+     }
+ 
+     // --- Room for the result ---
+@@ -178,14 +180,14 @@ object BlockCraftSubmitter {
+         val last = lastCrafts[order]
+         if (last?.isComplete == true) {
+             lastCrafts.remove(order)
+-            if (last.failReason?.contains(CraftingHelper.STORAGE_FULL) == true) overflowed.add(order)
++            if (last.outcome?.state == damien.nodeworks.script.cpu.CraftState.STORAGE_FULL) overflowed.add(order)
+         }
+         return order in overflowed
+     }
+ 
+     /** How many of what is ordered are worth making. [problem] says why not all of them. With [made], one
+      *  batch, more may fit once the ingredients are gone, see [CraftRoom.fits]. */
+-    private class Room(val fits: Int, val problem: String = "", val made: ItemStack? = null)
++    private class Room(val fits: Int, val problem: String = "", val made: ItemStack? = null, val waiting: Boolean = false)
+ 
+     /** Whole batches are made, whatever was ordered. */
+     private fun wholeBatches(count: Long, made: ItemStack): Long {
+@@ -226,7 +228,7 @@ object BlockCraftSubmitter {
+         val held = cpusOf(level, snapshot).filter { !it.isCrafting && it.scheduler.isIdle }.sumOf { it.getBufferCount(resource.key) } +
+             CraftRoom.coming(level, snapshot, resource.key)
+         val room = NetworkStorageHelper.roomFor(level, snapshot, resource, amount + held, channel) - held
+-        return Room(room.coerceIn(0L, amount.toLong()).toInt(), "$WAITING_FOR_ROOM for ${resource.name.string}.")
++        return Room(room.coerceIn(0L, amount.toLong()).toInt(), "$WAITING_FOR_ROOM for ${resource.name.string}.", waiting = true)
+     }
+ 
+     private fun noStorageFor(name: String, channel: ChannelFilter): String =
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
+index 9c63225884760270c51382a852f2e88cf7fa75c0..18422b42596ee324205c748ff2d5bd8423916450 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftingHelper.kt
+@@ -1,5 +1,8 @@
+ package damien.nodeworks.script
+ 
++import damien.nodeworks.script.cpu.CraftTicket
++import damien.nodeworks.script.cpu.CraftStatus
++
+ import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+ import damien.nodeworks.network.NetworkSnapshot
+ import damien.nodeworks.script.cpu.CpuFeasibility
+@@ -19,11 +22,6 @@ import org.slf4j.LoggerFactory
+  * [damien.nodeworks.script.cpu.CpuOpExecutor]. There is no recursion, [CraftPlanner]
+  * walks the [CraftTreeBuilder] result iteratively.
+  *
+- * Callers still use the `CraftResult + currentPendingJob` protocol:
+- *   - Returns a [CraftResult] with a [PendingHandlerJob] on successful submission.
+- *     The caller registers `pending.onCompleteCallback` to react to completion.
+- *   - Returns null with [lastFailReason] set on failure (no feasible CPU, missing
+- *     ingredients, etc.). Callers check `result == null && currentPendingJob == null`.
+  */
+ object CraftingHelper {
+ 
+@@ -146,11 +144,6 @@ object CraftingHelper {
+         }
+     }
+ 
+-    /** After a [craft] that failed with [ALL_CPUS_BUSY]: the CPUs that could fit it but
+-     *  were busy. Empty otherwise. */
+-    var lastBusyFittingCpus: List<BlockPos> = emptyList()
+-        private set
+-
+     /** Whether any CPU at [positions] that is still on [snapshot]'s network is formed and
+      *  idle. Cheap, builds no craft tree. Positions off the network or in unloaded chunks
+      *  don't count, and are never looked up, since that would load their chunk. */
+@@ -163,16 +156,19 @@ object CraftingHelper {
+         }
+     }
+ 
+-    /** Last-craft error reason, player-facing. */
+-    var lastFailReason: String? = null
+-        private set
++    enum class Refusal { INVALID, NO_CONTROLLER, NO_CPU, OFFLINE, BUSY, MISSING, NO_HANDLER, CAPACITY, STORAGE_FULL, PLANNING, NOT_NEEDED }
+ 
+-    /** Set when [craft] submits an async craft to the scheduler. Callers await its completion. */
+-    var currentPendingJob: PendingHandlerJob? = null
++    sealed interface Submission {
++        val result: CraftResult? get() = null
++        val reason: String? get() = null
++        data class Accepted(override val result: CraftResult, val plan: CraftPlan, val ticket: CraftTicket) : Submission
++        data class Rejected(val kind: Refusal, override val reason: String, val busy: List<BlockPos> = emptyList()) : Submission
++    }
+ 
+-    /** The plan [craft] last submitted, the instance the CPU runs, so a caller can register
+-     *  listeners on it. Cleared with [currentPendingJob]. */
+-    var currentPlan: damien.nodeworks.script.cpu.CraftPlan? = null
++    sealed interface Selection {
++        data class Found(val cpu: CraftingCoreBlockEntity) : Selection
++        data class Refused(val rejection: Submission.Rejected) : Selection
++    }
+ 
+     /** Source description for the last resolved processing handler. Retained for trace-log compat. */
+     var lastHandlerSource: String? = null
+@@ -183,16 +179,11 @@ object CraftingHelper {
+             private set
+         @Volatile var success = false
+             private set
+-        /** Why the craft failed while it ran. [lastFailReason] is the last planning failure
+-         *  of any craft, which may be another block's. */
+         var failReason: String? = null
+             internal set
+         var onCompleteCallback: ((Boolean) -> Unit)? = null
+-        internal var hasEndedUnseen: () -> Boolean = { false }
+-
+-        /** Whether [complete] will never be called: the CPU loaded anew, which finishes its craft
+-         *  without telling anyone, and by now no longer has it. */
+-        val endedUnseen: Boolean get() = !isComplete && hasEndedUnseen()
++        var outcome: CraftStatus? = null
++            internal set
+ 
+         fun complete(succeeded: Boolean) {
+             success = succeeded
+@@ -212,11 +203,8 @@ object CraftingHelper {
+      * scheduler-based path (handlers come from the network scan, no recursion means no
+      * depth tracking needed).
+      *
+-     * Returns a [CraftResult] carrying a [PendingHandlerJob] on success. The caller
+-     * should register `pending.onCompleteCallback` to react when the plan finishes.
+-     * Returns null with [lastFailReason] set on failure.
+      */
+-    fun craft(
++    fun submit(
+         identifier: String,
+         count: Int,
+         level: ServerLevel,
+@@ -244,24 +232,13 @@ object CraftingHelper {
+          *  ingredients were seen in. Without it the plan reads all storage. */
+         automatic: Boolean = false,
+         /** For [automatic]: asked before storage is checked, how many to craft after all. With 0
+-         *  nothing is crafted, and [lastFailReason] stays null. */
++         *  nothing is crafted, and the result is NOT_NEEDED. */
+         confirmCount: (() -> Int)? = null,
+-        /** Asked about the finished plan, why it must not start. That becomes [lastFailReason]. */
++        /** Asked about the finished plan, why it must not start. */
+         refuse: ((damien.nodeworks.script.cpu.CraftPlan) -> String?)? = null,
+-    ): CraftResult? {
+-        lastFailReason = null
+-        lastBusyFittingCpus = emptyList()
+-        currentPendingJob = null
+-        currentPlan = null
+-
+-        if (count <= 0) {
+-            lastFailReason = "Craft count must be positive"
+-            return null
+-        }
+-        if (!snapshot.hasController) {
+-            lastFailReason = "No Network Controller within reach, cannot autocraft"
+-            return null
+-        }
++    ): Submission {
++        if (count <= 0) return Submission.Rejected(Refusal.INVALID, "Craft count must be positive")
++        if (!snapshot.hasController) return Submission.Rejected(Refusal.NO_CONTROLLER, "No Network Controller within reach, cannot autocraft")
+ 
+         var amount = count
+         var stock: CraftTreeBuilder.StockSource = CraftTreeBuilder.StockSource.Storage
+@@ -273,11 +250,12 @@ object CraftingHelper {
+                     identifier, count, level, snapshot, componentsPatch = componentsPatch,
+                     stock = CraftTreeBuilder.StockSource.Remembered(remembered),
+                 )
+-                selectCpu(level, snapshot, expected, cpuPos) ?: return null
++                val preview = selectCpu(level, snapshot, expected, cpuPos)
++                if (preview is Selection.Refused) return preview.rejection
+                 stock = CraftTreeBuilder.StockSource.WhereSeen(remembered)
+             }
+             if (confirmCount != null) amount = confirmCount()
+-            if (amount <= 0) return null
++            if (amount <= 0) return Submission.Rejected(Refusal.NOT_NEEDED, "")
+         }
+ 
+         // 1. Build the craft tree (iterative via CraftTreeBuilder, not recursive here).
+@@ -289,18 +267,16 @@ object CraftingHelper {
+ 
+         // 2. Select a CPU, explicit [cpuPos] for legacy resume paths, otherwise find
+         //    any CPU on the network that can fit the craft (feasibility-aware).
+-        val cpu = selectCpu(level, snapshot, tree, cpuPos) ?: return null
++        val choice = selectCpu(level, snapshot, tree, cpuPos)
++        val cpu = when (choice) {
++            is Selection.Found -> choice.cpu
++            is Selection.Refused -> return choice.rejection
++        }
+ 
+         // 3. Plan the craft against the selected CPU.
+         val planResult = CraftPlanner.plan(tree, omitDeliver = omitDeliver, outputChannel = outputChannel)
+-        val plan = planResult.plan ?: run {
+-            lastFailReason = planResult.message ?: "Could not plan craft"
+-            return null
+-        }
+-        refuse?.invoke(plan)?.let {
+-            lastFailReason = it
+-            return null
+-        }
++        val plan = planResult.plan ?: return Submission.Rejected(Refusal.PLANNING, planResult.message ?: "Could not plan craft")
++        refuse?.invoke(plan)?.let { return Submission.Rejected(Refusal.STORAGE_FULL, it) }
+ 
+         traceLog?.invoke(
+             "[craft] Planned '$identifier' × $amount: ${plan.ops.size} operations on CPU at ${cpu.blockPos}"
+@@ -309,26 +285,15 @@ object CraftingHelper {
+         // 4. Save the tree snapshot for the diagnostic GUI, then submit to the scheduler.
+         cpu.craftTreeSnapshot = tree
+         val pending = PendingHandlerJob()
+-        var planWithSubmitter = plan
+-        if (submitterUuid != null) planWithSubmitter = planWithSubmitter.copy(submitterUuid = submitterUuid)
+-        if (requesterPos != null) planWithSubmitter = planWithSubmitter.copy(requester = requesterPos)
++        val planWithSubmitter = plan.copy(submitterUuid = submitterUuid, requester = requesterPos)
++        val ticket = CraftTicket(cpu.blockPos, planWithSubmitter.orderId)
+         cpu.submitCraft(planWithSubmitter, level.gameTime) { success ->
+-            if (!success) pending.failReason = cpu.scheduler.currentFailureReason
++            val outcome = cpu.scheduler.status(ticket.id)
++            pending.outcome = outcome
++            pending.failReason = outcome.reason
+             pending.complete(success)
+         }
+-        pending.hasEndedUnseen = {
+-            cpu.isRemoved && level.isLoaded(cpu.blockPos) &&
+-                (level.getBlockEntity(cpu.blockPos) as? CraftingCoreBlockEntity)?.scheduler?.let { scheduler ->
+-                    (listOfNotNull(scheduler.currentPlan) + scheduler.queuedPlans).none {
+-                        it.rootItemId == planWithSubmitter.rootItemId && it.rootCount == planWithSubmitter.rootCount &&
+-                            it.requester == planWithSubmitter.requester
+-                    }
+-                } != false
+-        }
+-        currentPendingJob = pending
+-        currentPlan = planWithSubmitter
+-
+-        return CraftResult(
++        val result = CraftResult(
+             outputItemId = identifier,
+             outputName = tree.itemName,
+             count = tree.count,
+@@ -338,39 +303,34 @@ object CraftingHelper {
+             cache = cache,
+             pendingJob = pending
+         )
++        return Submission.Accepted(result, planWithSubmitter, ticket)
+     }
+ 
+-    /** The CPU at [cpuPos] if it can take [tree], or without one the best CPU of the network
+-     *  that can. Null with [lastFailReason] set when there is none. */
+     private fun selectCpu(
+         level: ServerLevel,
+         snapshot: NetworkSnapshot,
+         tree: CraftTreeBuilder.CraftTreeNode,
+         cpuPos: BlockPos?,
+-    ): CraftingCoreBlockEntity? {
++    ): Selection {
+         if (cpuPos == null) return selectFeasibleCpu(level, snapshot, tree)
+         val entity = level.getBlockEntity(cpuPos) as? CraftingCoreBlockEntity
+-        if (entity == null) {
+-            lastFailReason = "No Crafting CPU at $cpuPos"
+-            return null
+-        }
++        if (entity == null) return Selection.Refused(Submission.Rejected(Refusal.NO_CPU, "No Crafting CPU at $cpuPos"))
+         if (!entity.isFormed) {
+             val driver = entity.drivenBy
+-            lastFailReason = if (driver != null) "Crafting CPU at $cpuPos is on standby, the Core at $driver drives its structure"
++            val reason = if (driver != null) "Crafting CPU at $cpuPos is on standby, the Core at $driver drives its structure"
+                 else "Crafting CPU at $cpuPos is not formed"
+-            return null
++            return Selection.Refused(Submission.Rejected(Refusal.NO_CPU, reason))
+         }
+-        // Feasibility still enforced on the explicit CPU
+         val feasibility = CpuFeasibility.check(tree, entity)
+-        if (!feasibility.ok) {
+-            lastFailReason = feasibility.reason
+-            return null
+-        }
+-        return entity
++        if (!feasibility.ok) return Selection.Refused(Submission.Rejected(problem(CpuFeasibility.analyze(tree)), requireNotNull(feasibility.reason)))
++        return Selection.Found(entity)
+     }
+ 
+-    /** Whether a craft failed only because storage doesn't hold enough. That can be over any moment. */
+-    fun isMissingIngredients(reason: String): Boolean = reason.startsWith(CpuFeasibility.MISSING_INGREDIENTS)
++    private fun problem(analysis: CpuFeasibility.Analysis) = when {
++        analysis.hasMissing -> Refusal.MISSING
++        analysis.noHandler.isNotEmpty() -> Refusal.NO_HANDLER
++        else -> Refusal.CAPACITY
++    }
+ 
+     /** In the reason of a craft whose items ended up on the floor. */
+     const val STORAGE_FULL = "Network storage full"
+@@ -411,19 +371,14 @@ object CraftingHelper {
+      * right now. All values are read live from the block entities, the snapshot's capacity
+      * and `isBusy` flag may be stale.
+      *
+-     * If no CPU qualifies, sets [lastFailReason] with the best available diagnostic and
+-     * returns null.
+      */
+     private fun selectFeasibleCpu(
+         level: ServerLevel,
+         snapshot: NetworkSnapshot,
+         tree: CraftTreeBuilder.CraftTreeNode
+-    ): CraftingCoreBlockEntity? {
++    ): Selection {
+         val cpuSnaps = snapshot.cpus
+-        if (cpuSnaps.isEmpty()) {
+-            lastFailReason = "No Crafting CPU on the network."
+-            return null
+-        }
++        if (cpuSnaps.isEmpty()) return Selection.Refused(Submission.Rejected(Refusal.NO_CPU, "No Crafting CPU on the network."))
+ 
+         // A CPU in an unloaded chunk is never looked up, that would load its chunk.
+         val candidates = cpuSnaps
+@@ -447,11 +402,15 @@ object CraftingHelper {
+         // The tree is the same for every CPU, walk it once and compare per CPU.
+         val analysis = CpuFeasibility.analyze(tree)
+         return when (val outcome = CpuSelection.select(candidates) { count, types -> CpuFeasibility.check(analysis, count, types) }) {
+-            is CpuSelection.Outcome.Chosen -> outcome.cpu
++            is CpuSelection.Outcome.Chosen -> Selection.Found(outcome.cpu)
+             is CpuSelection.Outcome.Rejected -> {
+-                lastFailReason = outcome.reason
+-                if (outcome.reason == ALL_CPUS_BUSY) lastBusyFittingCpus = outcome.busyFitting.map { it.blockPos }
+-                null
++                val kind = when {
++                    outcome.busyFitting.isNotEmpty() -> Refusal.BUSY
++                    candidates.isEmpty() -> Refusal.NO_CPU
++                    outcome.offline -> Refusal.OFFLINE
++                    else -> problem(analysis)
++                }
++                Selection.Refused(Submission.Rejected(kind, outcome.reason, outcome.busyFitting.map { it.blockPos }))
+             }
+         }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/PlanningErrorLabels.kt b/common/src/main/kotlin/damien/nodeworks/script/PlanningErrorLabels.kt
+index 419728ea13e498a94d20910b92a5d073a8d4a06d..09a3da129e6b1f998185d4cd5d9fd23e75d78fed 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/PlanningErrorLabels.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/PlanningErrorLabels.kt
+@@ -2,7 +2,7 @@ package damien.nodeworks.script
+ 
+ /**
+  * Maps the full, player-actionable planning error messages (set by
+- * [CraftingHelper.lastFailReason] and [BlockCraftSubmitter.Result.Failed])
++ * [CraftingHelper.Submission.Rejected] and [BlockCraftSubmitter.Result.Failed])
+  * into the short status-line labels rendered by the Storage Meter and Craft
+  * Requester's job-status indicator.
+  *
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index 75f911127e8394157cb87efaa7b0b9628e25f0bf..61267477f4f4ccb19464e109a1a65e65580c2c39 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -38,7 +38,7 @@ private const val DATA_CACHE_TICKS = 20L
+ class ScriptEngine(
+     internal val level: ServerLevel,
+     private val networkEntryNode: BlockPos,
+-    private val terminalPos: BlockPos,
++    internal val terminalPos: BlockPos,
+     rawLogCallback: (String, Boolean) -> Unit, // (message, isError), raw sink. See [logCallback].
+ ) {
+ 
+@@ -2150,12 +2150,11 @@ class ScriptEngine(
+                 val identifier = target.itemId
+                 val requestedPatch = target.componentsPatch ?: net.minecraft.core.component.DataComponentPatch.EMPTY
+ 
+-                CraftingHelper.currentPendingJob = null
+                 // omitDeliver = true: the CPU plan stops at the root output, leaving
+                 // the freshly-produced items in the buffer. The runtime then either
+                 // hands them to a `:connect(fn)` callback or runs the auto-store path
+                 // (which uses [releaseCraftResult] and drops any overflow in-world).
+-                val result = CraftingHelper.craft(
++                val submission = CraftingHelper.submit(
+                     identifier, count, level, snapshot(),
+                     cache = inventoryCache,
+                     processingHandlers = processingHandlers.takeIf { it.isNotEmpty() },
+@@ -2166,30 +2165,16 @@ class ScriptEngine(
+                 )
+ 
+                 // Check for async pending job (processing handler or async assembly)
+-                val pending = CraftingHelper.currentPendingJob
+-                CraftingHelper.currentPendingJob = null
++                val craftResult = submission.result
++                val pending = craftResult?.pendingJob
+ 
+-                val planFailed = result == null && pending == null
++                val planFailed = craftResult == null
+                 if (planFailed) {
+                     // Surface the reason now so the player sees it even if their script
+                     // never registers a `:connect` callback. The builder still resolves
+                     // to a "failed" outcome on the next tick so any registered callback
+                     // is invoked uniformly.
+-                    CraftingHelper.lastFailReason?.let { logCallback(it, true) }
+-                }
+-
+-                // For async: result is null but pending is set. Build a CraftResult placeholder
+-                // so the per-completion buffer release has somewhere to point. Plan failures
+-                // skip this entirely, there's nothing to release.
+-                val craftResult: CraftingHelper.CraftResult? = if (planFailed) null else result ?: run {
+-                    val id = net.minecraft.resources.Identifier.tryParse(identifier)
+-                    val item = if (id != null) net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id) else null
+-                    val name = if (item != null) net.minecraft.world.item.ItemStack(item).apply {
+-                        applyComponents(requestedPatch)
+-                    }.hoverName.string else identifier
+-                    CraftingHelper.CraftResult(identifier, name, count,
+-                        cpu = snapshot().cpus.firstOrNull()?.let { level.getBlockEntity(it.pos) as? damien.nodeworks.block.entity.CraftingCoreBlockEntity },
+-                        level = level, snapshot = snapshot(), cache = inventoryCache)
++                    submission.reason?.let { logCallback(it, true) }
+                 }
+ 
+                 // Auto-store path: release CPU buffer → storage. Used when no `:connect`
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+index 8f55b2e683c2e6a243e15b24e34c5a7473df4566..8584299a78b8544d9577288a498e74532b8034fe 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+@@ -111,20 +111,20 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+ 
+     /** Caller-supplied completion listeners. Not persisted, on world reload resumed
+      *  plans complete silently (the caller's session is gone anyway). */
+-    private val completionListeners = mutableMapOf<CraftPlan, (Boolean) -> Unit>()
++    private val completionListeners = mutableMapOf<java.util.UUID, (Boolean) -> Unit>()
+ 
+     /** Called by [CraftingCoreBlockEntity.submitCraft] to register a completion callback.
+      *  Fires exactly once when the plan reaches DONE or FAILED. */
+     fun registerCompletionListener(plan: CraftPlan, onComplete: (Boolean) -> Unit) {
+-        completionListeners[plan] = onComplete
++        completionListeners[plan.orderId] = onComplete
+     }
+ 
+     /** Told the running total of root items moved to storage ahead of the plan's end,
+      *  after each trickle. Removed with the completion listener on either exit. */
+-    private val progressListeners = mutableMapOf<CraftPlan, (Long) -> Unit>()
++    private val progressListeners = mutableMapOf<java.util.UUID, (Long) -> Unit>()
+ 
+     fun registerProgressListener(plan: CraftPlan, onProgress: (Long) -> Unit) {
+-        progressListeners[plan] = onProgress
++        progressListeners[plan.orderId] = onProgress
+     }
+ 
+     /**
+@@ -342,7 +342,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+             cpu.setChanged()
+             state.backoff = TRICKLE_INTERVAL
+             state.lastMoveTick = now
+-            progressListeners[plan]?.invoke(deliver.delivered)
++            progressListeners[plan.orderId]?.invoke(deliver.delivered)
+         } else {
+             state.backoff = minOf(state.backoff * 2, TRICKLE_MAX_BACKOFF)
+         }
+@@ -1007,7 +1007,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         if (droppedCount > 0L) {
+             val itemName = op.itemId.substringAfter(':').replace('_', ' ')
+             return CraftScheduler.OpResult.Failed(
+-                "${CraftingHelper.STORAGE_FULL}, dropped $droppedCount × $itemName on ground"
++                "${CraftingHelper.STORAGE_FULL}, dropped $droppedCount × $itemName on ground", CraftState.STORAGE_FULL
+             )
+         }
+         return CraftScheduler.OpResult.Completed
+@@ -1030,7 +1030,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         op.delivered += inserted
+         if (inserted >= owed) return CraftScheduler.OpResult.Completed
+         return CraftScheduler.OpResult.Failed(
+-            "Network storage full, ${resource.amountText(owed - inserted)} of ${resource.name.string} ${CraftingCoreBlockEntity.STILL_HELD}"
++            "Network storage full, ${resource.amountText(owed - inserted)} of ${resource.name.string} ${CraftingCoreBlockEntity.STILL_HELD}", CraftState.STORAGE_FULL
+         )
+     }
+ 
+@@ -2159,8 +2159,8 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // buffer so the script's `:connect(fn)` can claim it. No listener means
+         // the plan resumed from NBT and nobody will ever claim it, so flush and
+         // release like a normal plan instead of stranding items and the CPU.
+-        val listener = completionListeners.remove(plan)
+-        progressListeners.remove(plan)
++        val listener = completionListeners.remove(plan.orderId)
++        progressListeners.remove(plan.orderId)
+         if (trickleResolvedFor === plan) {
+             trickle = null
+             trickleResolvedFor = null
+@@ -2200,13 +2200,13 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         flushBufferToStorage()
+         // Store the reason on the CPU BE so the GUI can surface it. Cancellation by the
+         // player isn't really a failure to debug, skip those.
+-        if (!reason.startsWith("Cancelled")) {
++        if (cpu.scheduler.status(plan.orderId).state != CraftState.CANCELLED) {
+             cpu.lastFailureReason = "${plan.rootItemName} × ${plan.rootCount}: $reason"
+         }
+         // Chat-notify the submitter if known and still online.
+         val lvl = cpu.level
+         val submitter = plan.submitterUuid
+-        if (!reason.startsWith("Cancelled") && submitter != null && lvl is ServerLevel) {
++        if (cpu.scheduler.status(plan.orderId).state != CraftState.CANCELLED && submitter != null && lvl is ServerLevel) {
+             val player = lvl.server.playerList.getPlayer(submitter)
+             val networkLabel = formatNetworkLabel(lvl)
+             player?.sendSystemMessage(
+@@ -2217,7 +2217,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         }
+         cpu.clearAllCraftState()
+         cpu.setCrafting(false)
+-        progressListeners.remove(plan)
++        progressListeners.remove(plan.orderId)
+         if (trickleResolvedFor === plan) {
+             trickle = null
+             trickleResolvedFor = null
+@@ -2227,7 +2227,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+             planCacheFor = null
+             planCacheNetwork = null
+         }
+-        completionListeners.remove(plan)?.invoke(false)
++        completionListeners.remove(plan.orderId)?.invoke(false)
+     }
+ 
+     /** Pick a short, player-facing identifier for a processing handler. Prefers
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuSelection.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuSelection.kt
+index 53e4e507f9659b1a53839e757dec996a53300acc..bf956a5810abb2d75d5755afff2aab2e22671a99 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuSelection.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuSelection.kt
+@@ -42,7 +42,7 @@ object CpuSelection {
+     sealed interface Outcome<out T> {
+         data class Chosen<T>(val cpu: T) : Outcome<T>
+         /** [busyFitting]: the CPUs that could fit the craft but were busy, set with [ALL_BUSY]. */
+-        data class Rejected<T>(val reason: String, val busyFitting: List<T> = emptyList()) : Outcome<T>
++        data class Rejected<T>(val reason: String, val busyFitting: List<T> = emptyList(), val offline: Boolean = false) : Outcome<T>
+     }
+ 
+     const val NO_FORMED_CPU = "No formed Crafting CPU on the network. A CPU needs at least one Buffer block."
+@@ -109,7 +109,7 @@ object CpuSelection {
+                 feasibleButNotTicking -> NOT_TICKING
+                 largestReason != null -> largestReason
+                 else -> "No Crafting CPU on the network has enough buffer capacity."
+-            }
++            }, offline = feasibleButNotTicking
+         )
+     }
+ }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt
+index 847d3749b700a9700f74d3e3adaad83541950c65..e6a7c767db7aabe4c2b5b952fb5fc6209683ba93 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlan.kt
+@@ -34,12 +34,16 @@ data class CraftPlan(
+     /** Display name including the requested tier, also available after a reload. */
+     val rootItemName: String = rootItemId,
+ ) {
++    var orderId: java.util.UUID = java.util.UUID.randomUUID()
++        private set
++
+     /** O(1) lookup by op id. Built once. */
+     private val byId: Map<Int, Operation> = ops.associateBy { it.id }
+ 
+     fun op(id: Int): Operation? = byId[id]
+ 
+     fun saveToNBT(tag: CompoundTag, registries: net.minecraft.core.HolderLookup.Provider) {
++        tag.putString("orderId", orderId.toString())
+         tag.putString("rootItemId", rootItemId)
+         tag.putString("rootItemName", rootItemName)
+         tag.putLong("rootCount", rootCount)
+@@ -78,7 +82,11 @@ data class CraftPlan(
+             val omitDeliver = tag.getBooleanOr("omitDeliver", false)
+             val requester = tag.getLong("requester").orElse(null)?.let { net.minecraft.core.BlockPos.of(it) }
+             val rootItemName = tag.getStringOr("rootItemName", rootItemId)
+-            return CraftPlan(rootItemId, rootCount, ops, terms, submitter, omitDeliver, requester, rootItemName)
++            return CraftPlan(rootItemId, rootCount, ops, terms, submitter, omitDeliver, requester, rootItemName).also { plan ->
++                tag.getString("orderId").ifPresent { id ->
++                    runCatching { java.util.UUID.fromString(id) }.getOrNull()?.let { plan.orderId = it }
++                }
++            }
+         }
+     }
+ }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftScheduler.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftScheduler.kt
+index f0d714a09ee321f8a2c7a6df3218cfcf902ebfba..93258489a12b63857e577c86d02183cd1ae27ac5 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftScheduler.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftScheduler.kt
+@@ -37,7 +37,7 @@ class CraftScheduler(
+          *  holds no thread until then, so the slot goes to other ready work. */
+         object Deferred : OpResult()
+         /** Op failed. Scheduler aborts the plan with [reason]. */
+-        data class Failed(val reason: String) : OpResult()
++        data class Failed(val reason: String, val state: CraftState = CraftState.FAILED) : OpResult()
+     }
+ 
+     interface OpExecutor {
+@@ -92,6 +92,14 @@ class CraftScheduler(
+      *  back to tree nodes for "this branch is finished" highlighting. */
+     val completedOpIds: Set<Int> get() = completed
+ 
++    private val history = CraftHistory()
++
++    fun status(id: java.util.UUID): CraftStatus {
++        if (plan?.orderId == id && state != State.FAILED) return CraftStatus.RUNNING
++        if (backlog.any { it.orderId == id }) return CraftStatus.QUEUED
++        return history[id]
++    }
++
+     /** Submit a craft. Runs immediately if idle, else queues. */
+     fun submit(plan: CraftPlan, currentTick: Long) {
+         if (state == State.IDLE) {
+@@ -104,9 +112,10 @@ class CraftScheduler(
+     /** Cancel everything, active plan and backlog. Caller releases reserved items via onPlanFailed. */
+     fun cancelAll(reason: String) {
+         val active = plan
+-        if (active != null && state == State.RUNNING) {
++        if (active != null && state != State.FAILED) {
+             state = State.FAILED
+             failureReason = reason
++            history.record(active.orderId, CraftStatus(CraftState.CANCELLED, reason))
+             executor.onPlanFailed(active, reason)
+         }
+         plan = null
+@@ -114,7 +123,9 @@ class CraftScheduler(
+         inProgressIds.clear()
+         state = State.IDLE
+         while (backlog.isNotEmpty()) {
+-            executor.onPlanFailed(backlog.removeFirst(), reason)
++            val queued = backlog.removeFirst()
++            history.record(queued.orderId, CraftStatus(CraftState.CANCELLED, reason))
++            executor.onPlanFailed(queued, reason)
+         }
+     }
+ 
+@@ -177,7 +188,12 @@ class CraftScheduler(
+                             val p = plan
+                             state = State.FAILED
+                             failureReason = result.reason
+-                            if (p != null) executor.onPlanFailed(p, result.reason)
++                            if (p != null) {
++                                val process = op as? Operation.Process
++                                history.record(p.orderId, CraftStatus(result.state, result.reason,
++                                    process?.processingApiName, process?.outputs?.firstOrNull()?.first))
++                                executor.onPlanFailed(p, result.reason)
++                            }
+                             break
+                         }
+                     }
+@@ -192,7 +208,10 @@ class CraftScheduler(
+             State.DONE -> {
+                 val finished = plan
+                 reset()
+-                if (finished != null) executor.onPlanCompleted(finished)
++                if (finished != null) {
++                    history.record(finished.orderId, CraftStatus(CraftState.SUCCEEDED))
++                    executor.onPlanCompleted(finished)
++                }
+                 if (backlog.isNotEmpty()) assignPlan(backlog.removeFirst(), currentTick)
+             }
+             State.FAILED -> {
+@@ -322,6 +341,7 @@ class CraftScheduler(
+     // --- Serialization ---
+ 
+     fun saveToNBT(tag: CompoundTag, registries: net.minecraft.core.HolderLookup.Provider) {
++        history.save(tag)
+         tag.putString("state", state.name)
+         failureReason?.let { tag.putString("failReason", it) }
+         val compArr = IntArray(completed.size)
+@@ -347,6 +367,7 @@ class CraftScheduler(
+     }
+ 
+     fun loadFromNBT(tag: CompoundTag, registries: net.minecraft.core.HolderLookup.Provider) {
++        history.load(tag)
+         // 26.1: getList returns Optional<ListTag>, getIntArray returns Optional<int[]>,
+         //  getString/getInt/etc. return Optional<T>. The *Or variants cover defaults.
+         //  Backward-compat: old format wrote per-thread state under "threads", if that's
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftTicket.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftTicket.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..880f78a965818dc3a8c34304b299ee7c8bca2b0f
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftTicket.kt
+@@ -0,0 +1,68 @@
++package damien.nodeworks.script.cpu
++
++import damien.nodeworks.block.entity.CraftingCoreBlockEntity
++import net.minecraft.core.BlockPos
++import net.minecraft.nbt.CompoundTag
++import net.minecraft.nbt.ListTag
++import net.minecraft.server.level.ServerLevel
++import java.util.UUID
++
++data class CraftTicket(val cpu: BlockPos, val id: UUID) {
++    fun check(level: ServerLevel): CraftStatus {
++        if (!level.isLoaded(cpu)) return CraftStatus.UNAVAILABLE
++        val core = level.getBlockEntity(cpu) as? CraftingCoreBlockEntity ?: return CraftStatus.REMOVED
++        return core.scheduler.status(id)
++    }
++}
++
++enum class CraftState { QUEUED, RUNNING, UNAVAILABLE, SUCCEEDED, CANCELLED, FAILED, STORAGE_FULL, REMOVED, UNKNOWN }
++
++data class CraftStatus(val state: CraftState, val reason: String? = null, val process: String? = null, val output: String? = null) {
++    val waiting get() = state == CraftState.QUEUED || state == CraftState.RUNNING || state == CraftState.UNAVAILABLE
++    val succeeded get() = state == CraftState.SUCCEEDED
++
++    companion object {
++        val UNAVAILABLE = CraftStatus(CraftState.UNAVAILABLE)
++        val REMOVED = CraftStatus(CraftState.REMOVED)
++        val RUNNING = CraftStatus(CraftState.RUNNING)
++        val QUEUED = CraftStatus(CraftState.QUEUED)
++        val UNKNOWN = CraftStatus(CraftState.UNKNOWN)
++    }
++}
++
++internal class CraftHistory {
++    private val results = linkedMapOf<UUID, CraftStatus>()
++
++    operator fun get(id: UUID) = results[id] ?: CraftStatus.UNKNOWN
++
++    fun record(id: UUID, status: CraftStatus) {
++        results[id] = status
++        if (results.size > 128) results.remove(results.keys.first())
++    }
++
++    fun save(tag: CompoundTag) {
++        val list = ListTag()
++        for ((id, result) in results) {
++            val entry = CompoundTag()
++            entry.putString("id", id.toString())
++            entry.putString("state", result.state.name)
++            result.reason?.let { entry.putString("reason", it.take(2048)) }
++            result.process?.let { entry.putString("process", it.take(512)) }
++            result.output?.let { entry.putString("output", it.take(512)) }
++            list.add(entry)
++        }
++        tag.put("craftHistory", list)
++    }
++
++    fun load(tag: CompoundTag) {
++        results.clear()
++        for (entry in tag.getListOrEmpty("craftHistory")) {
++            if (entry !is CompoundTag) continue
++            fun field(key: String) = entry.getString(key).orElse(null)
++            val id = runCatching { UUID.fromString(field("id")) }.getOrNull() ?: continue
++            val state = CraftState.entries.firstOrNull { it.name == field("state") } ?: continue
++            val result = CraftStatus(state, field("reason"), field("process"), field("output"))
++            if (!result.waiting) record(id, result)
++        }
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index 2408deb86f065fa0e535a3002c8bed4f691a9977..5ea12b88f521eef0945408c8d84951e88c130b84 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -1,5 +1,8 @@
+ package damien.nodeworks.script.preset
+ 
++import damien.nodeworks.block.entity.TerminalBlockEntity
++import damien.nodeworks.block.entity.TerminalBlockEntity.StockOrder
++
+ import damien.nodeworks.network.NetworkSnapshot
+ import damien.nodeworks.platform.ItemStorageHandle
+ import damien.nodeworks.platform.PlatformServices
+@@ -124,8 +127,31 @@ class StockerBuilder(
+      *  from "need" so we don't spam the CPU with redundant plans while one is in flight. */
+     private var pendingCraftCount: Int = 0
+ 
+-    /** The crafts [pendingCraftCount] counts, each with what to do once it ended. */
+-    private val pendingCrafts = mutableListOf<Pair<CraftingHelper.PendingHandlerJob, (Boolean) -> Unit>>()
++    private val terminal get() = engine.level.getBlockEntity(engine.terminalPos) as? TerminalBlockEntity
++    private val localOrders = mutableListOf<StockOrder>()
++
++    private fun refreshOrders() {
++        pendingCraftCount = 0
++        val target = craftTarget ?: return
++        val owner = terminal
++        val orders = owner?.stockOrders ?: localOrders
++        val iterator = orders.iterator()
++        while (iterator.hasNext()) {
++            val order = iterator.next()
++            if (order.preset != registryIndex || order.item != target.itemId) continue
++            val status = order.ticket.check(engine.level)
++            if (status.waiting) {
++                pendingCraftCount += order.amount
++                continue
++            }
++            iterator.remove()
++            owner?.setChanged()
++            if (status.succeeded && order.hadRoom) overflowed = false
++            if (status.state == damien.nodeworks.script.cpu.CraftState.STORAGE_FULL) overflowed = true
++            if (status.succeeded) craftBackoff.reset()
++            else craftBackoff.onFailure(engine.level.gameTime, intervalTicks)
++        }
++    }
+ 
+     /** Whether a craft found too little room in network storage, see [itemsToCraft]. */
+     private var overflowed: Boolean = false
+@@ -275,10 +301,7 @@ class StockerBuilder(
+         lastRunOutOfMoveTime = false
+         val snapshot = lastSnapshotSeen ?: return
+         val level = engine.level
+-        for (craft in pendingCrafts.filter { it.first.endedUnseen }) {
+-            pendingCrafts -= craft
+-            craft.second(true)
+-        }
++        refreshOrders()
+         stackPred = rules.stackPredicate(level.registryAccess())
+         val fluid = keepsFluid
+         val filterPred: (String) -> Boolean = rules.idPredicate(if (fluid) ResourceKind.FLUID else ResourceKind.ITEM)
+@@ -754,7 +777,7 @@ class StockerBuilder(
+         waitingOnCpus?.let { cpus ->
+             val stale = now - waitingSince !in 0 until BUSY_REPLAN_TICKS
+             if (!stale && !CraftingHelper.anyIdle(level, snapshot, cpus)) {
+-                reportCraftFailure(CraftingHelper.ALL_CPUS_BUSY, now) { worth(confirmNeed()) > 0 }
++                reportCraftFailure(CraftingHelper.ALL_CPUS_BUSY, now, CraftingHelper.Refusal.BUSY) { worth(confirmNeed()) > 0 }
+                 return
+             }
+             waitingOnCpus = null
+@@ -762,7 +785,7 @@ class StockerBuilder(
+         when (CraftingHelper.cpuAvailability(level, snapshot)) {
+             CraftingHelper.CpuAvailability.IDLE -> {}
+             CraftingHelper.CpuAvailability.ALL_BUSY -> {
+-                reportCraftFailure(CraftingHelper.ALL_CPUS_BUSY, now) { worth(confirmNeed()) > 0 }
++                reportCraftFailure(CraftingHelper.ALL_CPUS_BUSY, now, CraftingHelper.Refusal.BUSY) { worth(confirmNeed()) > 0 }
+                 return
+             }
+             CraftingHelper.CpuAvailability.NONE_FORMED -> {
+@@ -789,9 +812,8 @@ class StockerBuilder(
+         var batch = StockNeed.craftBatch(worthwhile, batchSize) ?: return endBusyStretch()
+         val confirmBatch = { (StockNeed.craftBatch(minOf(confirmNeed(), worthwhile), batchSize) ?: 0).also { batch = it } }
+ 
+-        CraftingHelper.currentPendingJob = null
+-        val result = try {
+-            CraftingHelper.craft(
++        val submission = try {
++            CraftingHelper.submit(
+                 output.itemId, batch, level, snapshot,
+                 componentsPatch = output.componentsPatch ?: net.minecraft.core.component.DataComponentPatch.EMPTY,
+                 cache = engine.inventoryCache,
+@@ -809,56 +831,38 @@ class StockerBuilder(
+         } catch (e: Exception) {
+             // A modded recipe that throws while planning. The preset logs it, the backoff
+             // keeps it from being planned (and thrown) again on every run.
+-            CraftingHelper.currentPendingJob = null
+             craftBackoff.onFailure(now, intervalTicks)
+             endBusyStretch()
+             throw e
+         }
+-        val pending = CraftingHelper.currentPendingJob
+-        CraftingHelper.currentPendingJob = null
+-
+-        if (result == null && pending == null) {
++        if (submission is CraftingHelper.Submission.Rejected) {
+             if (batch <= 0) return endBusyStretch()
+-            val reason = CraftingHelper.lastFailReason
+-            if (reason == CraftingHelper.STORAGE_FULL) return waitForRoom(needsOwnRoom ?: return)
+-            val busyFitting = CraftingHelper.lastBusyFittingCpus
+-            if (reason == CraftingHelper.ALL_CPUS_BUSY && busyFitting.isNotEmpty()) {
++            val reason = submission.reason
++            if (submission.kind == CraftingHelper.Refusal.STORAGE_FULL) return waitForRoom(needsOwnRoom ?: return)
++            val busyFitting = submission.busy
++            if (submission.kind == CraftingHelper.Refusal.BUSY && busyFitting.isNotEmpty()) {
+                 // Not a reason to back off: the craft can start the moment one of these
+                 // frees up, and checking that costs next to nothing.
+                 waitingOnCpus = busyFitting
+                 waitingSince = now
+-            } else if (reason != null && CraftingHelper.isMissingIngredients(reason)) {
++            } else if (submission.kind == CraftingHelper.Refusal.MISSING) {
+                 craftBackoff.waitFor(now, MISSING_RETRY_TICKS)
+             } else {
+                 craftBackoff.onFailure(now, intervalTicks)
+             }
+-            reason?.let { reportCraftFailure(it, now) }
++            reportCraftFailure(reason, now, submission.kind)
+             return
+         }
+ 
+         endBusyStretch()
+         pendingCraftCount += batch
+-        // The wait resets only once a craft finishes. One that fails while running (its
+-        // recipe gone after a pack update, a handler that never delivers) counts as a
+-        // failed plan, or the stocker would submit it again on every run.
+-        val hadRoom = allFits
+-        val decrement: (Boolean) -> Unit = { success ->
+-            pendingCraftCount = (pendingCraftCount - batch).coerceAtLeast(0)
+-            if (success && hadRoom) overflowed = false
+-            if (!success && pending?.failReason?.contains(CraftingHelper.STORAGE_FULL) == true) overflowed = true
+-            if (success) craftBackoff.reset()
+-            else craftBackoff.onFailure(engine.level.gameTime, intervalTicks)
+-        }
+-        if (pending != null && !pending.isComplete) {
+-            val craft = pending to decrement
+-            pendingCrafts += craft
+-            pending.onCompleteCallback = { success ->
+-                if (pendingCrafts.remove(craft)) decrement(success)
+-            }
+-        } else {
+-            // Synchronous completion (rare), decrement immediately.
+-            decrement(true)
+-        }
++        val accepted = submission as CraftingHelper.Submission.Accepted
++        val owner = terminal
++        val orders = owner?.stockOrders ?: localOrders
++        // A script edit can remove a preset. Drop its finished orders even if it never runs again.
++        orders.removeIf { it.preset == registryIndex && it.item != output.itemId && !it.ticket.check(level).waiting }
++        orders.add(StockOrder(registryIndex, output.itemId, batch, accepted.ticket, allFits))
++        owner?.setChanged()
+     }
+ 
+     /** Log why a craft didn't start. Missing ingredients and busy CPUs are transient,
+@@ -866,9 +870,9 @@ class StockerBuilder(
+      *  short), silenced by default. `:verbose()` opts in but rate-limits so a stuck
+      *  stocker reports its block only on change or after a quiet period. Other planning
+      *  failures (no CPU, no handler, buffer too small) always surface. */
+-    private fun reportCraftFailure(reason: String, tick: Long, stillNeeded: () -> Boolean = { true }) {
+-        if (reason == CraftingHelper.ALL_CPUS_BUSY) noteBusyCpus(tick, stillNeeded) else endBusyStretch()
+-        val transient = CraftingHelper.isMissingIngredients(reason) || reason == CraftingHelper.ALL_CPUS_BUSY
++    private fun reportCraftFailure(reason: String, tick: Long, kind: CraftingHelper.Refusal = CraftingHelper.Refusal.NO_CPU, stillNeeded: () -> Boolean = { true }) {
++        if (kind == CraftingHelper.Refusal.BUSY) noteBusyCpus(tick, stillNeeded) else endBusyStretch()
++        val transient = kind == CraftingHelper.Refusal.MISSING || kind == CraftingHelper.Refusal.BUSY
+         if (transient && !verboseLogging) return
+         val changed = reason != lastLoggedReason
+         val quiet = tick - lastLoggedTick >= VERBOSE_REPEAT_TICKS
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuSelectionTest.kt b/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuSelectionTest.kt
+index ca6d70b67635489b9f2c1734f3327436644c0d7a..98ce1c47cc03e261b376badd0fdac131cc40a87b 100644
+--- a/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuSelectionTest.kt
++++ b/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuSelectionTest.kt
+@@ -121,7 +121,7 @@ class CpuSelectionTest {
+     @Test
+     fun onlyNonTickingCpusFitReportsNotTicking() {
+         val cpus = listOf(cpu("tiny", 32), cpu("farSmall", 1_000, ticking = false))
+-        assertEquals(Outcome.Rejected<String>(CpuSelection.NOT_TICKING), CpuSelection.select(cpus, needs(64)))
++        assertEquals(Outcome.Rejected<String>(CpuSelection.NOT_TICKING, offline = true), CpuSelection.select(cpus, needs(64)))
+     }
+ 
+     @Test
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/cpu/CraftHistoryTest.kt b/common/src/test/kotlin/damien/nodeworks/script/cpu/CraftHistoryTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..405dc299c444914ff5e14810bef1f8fbf35ad7c2
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/cpu/CraftHistoryTest.kt
+@@ -0,0 +1,27 @@
++package damien.nodeworks.script.cpu
++
++import net.minecraft.nbt.CompoundTag
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++import java.util.UUID
++
++class CraftHistoryTest {
++    @Test
++    fun keepsRecentResultsAcrossReloads() {
++        val history = CraftHistory()
++        val oldest = UUID.randomUUID()
++        history.record(oldest, CraftStatus(CraftState.SUCCEEDED))
++        repeat(127) { history.record(UUID.randomUUID(), CraftStatus(CraftState.CANCELLED)) }
++        val latest = UUID.randomUUID()
++        val failure = CraftStatus(CraftState.FAILED, "no output", "furnace", "minecraft:brick")
++        history.record(latest, failure)
++        val saved = CompoundTag()
++        history.save(saved)
++        val restored = CraftHistory()
++        restored.load(saved)
++        assertEquals(CraftStatus.UNKNOWN, restored[oldest])
++        assertEquals(failure, restored[latest])
++        restored.load(CompoundTag())
++        assertEquals(CraftStatus.UNKNOWN, restored[latest])
++    }
++}

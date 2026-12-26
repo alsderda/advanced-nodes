@@ -84,6 +84,9 @@ options:
 The card only starts a craft when the block has room for the whole result. Finished items go to
 your network's storage first, and the card picks them up from there.
 
+Each card remembers its own orders across reloads. If you cancel an **Always craft** order,
+the card won’t take items from storage to replace it.
+
 Only rules for a single item or fluid can be crafted. Tags and patterns always use what's in
 storage.
 

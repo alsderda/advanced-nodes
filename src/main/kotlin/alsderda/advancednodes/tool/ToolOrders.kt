@@ -61,7 +61,7 @@ object ToolOrders {
         fun here(other: ToolNetwork) = other.pos == network.pos && other.level === network.level
         return pending.any { it.into == null && it.target == target && here(it.network) } ||
             waiting.any { it.into == null && it.target == target && here(it.network) } ||
-            CraftOrder.plansOf(network.level, network.snapshot, network.pos).any { plan -> CraftOrder.isFor(plan, target) && pending.none { it.order.plan === plan } }
+            CraftOrder.plansOf(network.level, network.snapshot, network.pos).any { plan -> CraftOrder.isFor(plan, target) && pending.none { it.order.owns(plan) } }
     }
 
     /** Orders [batch] of [block], unless some are on their way. With [ranOut] the player is waiting for one
@@ -117,12 +117,12 @@ object ToolOrders {
     private fun start(r: Waiting): Problem? =
         when (val result = BlockCraftSubmitter.submit(r.network.level, r.network.pos, r.target.stack(), r.count, ChannelFilter.All)) {
             is BlockCraftSubmitter.Result.Submitted -> {
-                pending += Pending(r.player, r.network, r.target, CraftOrder(r.network.level, r.target, result), r.into)
+                pending += Pending(r.player, r.network, r.target, CraftOrder(r.target, result), r.into)
                 null
             }
             BlockCraftSubmitter.Result.NoCpu -> CraftProblems.NO_CPU
             is BlockCraftSubmitter.Result.Failed ->
-                if (result.reason == CraftingHelper.ALL_CPUS_BUSY) CraftProblems.CPUS_BUSY else CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf)
+                if (result.kind == CraftingHelper.Refusal.BUSY) CraftProblems.CPUS_BUSY else CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf)
             else -> CraftProblems.NO_CONTROLLER
         }
 
@@ -158,7 +158,7 @@ object ToolOrders {
             when (succeeded(p)) {
                 null -> false
                 false -> {
-                    val why = if (p.order.isComplete) p.order.problem else CraftProblems.CPU_REMOVED
+                    val why = p.order.problem
                     player?.let { ToolBuilding.tell(it, cantCraft(p.target, why)) }
                     true
                 }
@@ -172,14 +172,8 @@ object ToolOrders {
 
     /** Null while it is still being made. */
     private fun succeeded(p: Pending): Boolean? {
-        val level = p.network.level
-        return when {
-            p.order.isComplete -> p.order.success
-            !p.order.isLost(level) -> null
-            p.order.finishedLater -> true
-            p.order.goesOn(level) -> null
-            else -> false
-        }
+        val status = p.order.check(p.network.level)
+        return if (status.waiting) null else status.succeeded
     }
 
     /** Puts a finished card in the node it was made for. False while the card isn't in storage yet. */

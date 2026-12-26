@@ -3,7 +3,6 @@ package alsderda.advancednodes.mixin;
 import alsderda.advancednodes.policy.CpuOrder;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import damien.nodeworks.block.entity.CraftingCoreBlockEntity;
 import damien.nodeworks.network.NetworkSnapshot;
 import damien.nodeworks.script.CraftTreeBuilder;
 import damien.nodeworks.script.CraftingHelper;
@@ -15,7 +14,7 @@ import org.spongepowered.asm.mixin.Mixin;
 public abstract class CraftingHelperMixin {
 
     @WrapMethod(method = "selectFeasibleCpu")
-    private CraftingCoreBlockEntity advancedNodes$inOrder(ServerLevel level, NetworkSnapshot snapshot, CraftTreeBuilder.CraftTreeNode tree, Operation<CraftingCoreBlockEntity> original) {
+    private CraftingHelper.Selection advancedNodes$inOrder(ServerLevel level, NetworkSnapshot snapshot, CraftTreeBuilder.CraftTreeNode tree, Operation<CraftingHelper.Selection> original) {
         return CpuOrder.picking(CpuOrder.isSmallestFirst(level, snapshot), () -> original.call(level, snapshot, tree));
     }
 }

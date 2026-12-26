@@ -117,8 +117,8 @@ internal object NetworkStateChecks {
 
         val idle = now()
         net.storage.setItem(0, ItemStack(LiveNetwork.LOG, 1))
-        val craft = CraftingHelper.craft("minecraft:oak_planks", 4, level, idle)
-        check("a craft starts", craft != null) { CraftingHelper.lastFailReason }
+        val craft = CraftingHelper.submit("minecraft:oak_planks", 4, level, idle)
+        check("a craft starts", craft.result != null) { craft.reason }
         check("a Crafting CPU at work reads as busy without a new walk", (level.getBlockEntity(cpuPos) as CraftingCoreBlockEntity).isCrafting == idle.cpus.single().isBusy && now() === idle)
         net.runUntil(3000) { !idle.cpus.single().isBusy }
         check("the craft finishes", net.storage.count(LiveNetwork.PLANKS) == 4 && !idle.cpus.single().isBusy) { "${net.storage.count(LiveNetwork.PLANKS)}, busy ${idle.cpus.single().isBusy}" }
@@ -426,7 +426,8 @@ internal object NetworkStateChecks {
 
         fun cpu() = level.getBlockEntity(farCpu) as CraftingCoreBlockEntity
         barrel(farNode).setItem(5, ItemStack(LiveNetwork.LOG))
-        check("a craft starts", CraftingHelper.craft("minecraft:oak_planks", 4, level, at(farChest)) != null) { CraftingHelper.lastFailReason }
+        val started = CraftingHelper.submit("minecraft:oak_planks", 4, level, at(farChest))
+        check("a craft starts", started.result != null) { started.reason }
         val nearChunks = chunks.first..(chunks.first + 3)
         load(chunks.first..(chunks.last - 3), false)
         // Every walk touches the chunks it goes through, and one per tick would keep them loaded.
@@ -440,8 +441,8 @@ internal object NetworkStateChecks {
         chest().setItem(0, ItemStack(Items.DIRT, 8))
         net.run(100)
         check("nothing works on its own there", chest().count(Items.DIRT) == 8)
-        fun order() = CraftingHelper.craft("minecraft:oak_planks", 12, level, at(farChest), submitterUuid = UUID(0, 1))
-        check("a craft a player orders there is refused", order() == null && "Controller" in CraftingHelper.lastFailReason.orEmpty()) { CraftingHelper.lastFailReason }
+        val refusal = CraftingHelper.submit("minecraft:oak_planks", 12, level, at(farChest), submitterUuid = UUID(0, 1))
+        check("a craft a player orders there is refused", (refusal as? CraftingHelper.Submission.Rejected)?.kind == CraftingHelper.Refusal.NO_CONTROLLER) { refusal.reason }
         check("a script doesn't start there", !ScriptEngine(level, farNode, farNode) { _, _ -> }.start(mapOf("main" to "local a = 1")))
         net.run(1000)
         net.reload(farCpu)

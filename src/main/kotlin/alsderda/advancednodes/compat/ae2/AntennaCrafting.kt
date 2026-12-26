@@ -1,6 +1,5 @@
 package alsderda.advancednodes.compat.ae2
 
-import alsderda.advancednodes.NodeworksTexts
 import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.stock.Craftables
 import appeng.api.config.Actionable
@@ -31,7 +30,6 @@ import damien.nodeworks.resource.ResourceTypes
 import damien.nodeworks.script.CraftTreeBuilder
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkInventoryCache
-import damien.nodeworks.script.cpu.CpuSelection
 import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
@@ -110,13 +108,14 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
         if (job.simulation()) return Refused(CraftingSubmitErrorCode.INCOMPLETE_PLAN)
         val (level, network) = grid.network(source) ?: return Refused(CraftingSubmitErrorCode.CPU_OFFLINE)
         val amount = job.finalOutput().amount()
-        val result = CraftingHelper.craft(
+        val submission = CraftingHelper.submit(
             idOf(what), amount.toInt(), level, network,
             cache = NetworkInventoryCache.existing(network),
             submitterUuid = source.player().map { it.uuid }.orElse(null),
             omitDeliver = requester != null,
             componentsPatch = patchOf(what),
-        ) ?: return Refused(errorFor(CraftingHelper.lastFailReason))
+        )
+        val result = submission.result ?: return Refused(errorFor((submission as CraftingHelper.Submission.Rejected).kind))
         return Accepted(Link(result, requester, what, amount))
     }
 
@@ -225,13 +224,11 @@ internal class AntennaCrafting(private val grid: AntennaGrid) : ICraftingService
 
         private fun patchOf(key: AEKey): DataComponentPatch = (key as? AEItemKey)?.readOnlyStack?.componentsPatch ?: DataComponentPatch.EMPTY
 
-        /** Nodeworks says in words why a craft can't start. */
-        fun errorFor(reason: String?): CraftingSubmitErrorCode = when {
-            reason == null -> CraftingSubmitErrorCode.INCOMPLETE_PLAN
-            reason == CraftingHelper.ALL_CPUS_BUSY -> CraftingSubmitErrorCode.CPU_BUSY
-            NodeworksTexts.CPU_TOO_SMALL in reason -> CraftingSubmitErrorCode.CPU_TOO_SMALL
-            reason == CpuSelection.NOT_TICKING -> CraftingSubmitErrorCode.CPU_OFFLINE
-            reason == NodeworksTexts.NO_CPU || reason == CpuSelection.NO_FORMED_CPU -> CraftingSubmitErrorCode.NO_CPU_FOUND
+        fun errorFor(kind: CraftingHelper.Refusal): CraftingSubmitErrorCode = when (kind) {
+            CraftingHelper.Refusal.BUSY -> CraftingSubmitErrorCode.CPU_BUSY
+            CraftingHelper.Refusal.CAPACITY -> CraftingSubmitErrorCode.CPU_TOO_SMALL
+            CraftingHelper.Refusal.OFFLINE -> CraftingSubmitErrorCode.CPU_OFFLINE
+            CraftingHelper.Refusal.NO_CPU -> CraftingSubmitErrorCode.NO_CPU_FOUND
             else -> CraftingSubmitErrorCode.INCOMPLETE_PLAN
         }
     }
