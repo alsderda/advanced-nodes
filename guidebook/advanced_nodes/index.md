@@ -57,19 +57,13 @@ somewhere else, to get 91. The result shows while you type.
 
 Results are rounded down. A result over the field's limit becomes the limit.
 
-## Changes to Nodeworks
+## More help
 
-- [Network Controller](../items-blocks/network_controller.md#cpu-order): a setting for whether crafts go to
-  the smallest Crafting CPU they fit in, or to the largest first.
-- [Crafting with fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids): use fluids from
-  network tanks in recipes and request fluids from a terminal.
-- [Recipe Sets](../items-blocks/recipe_sets.md): a **Metadata** setting, and fluids in Processing Sets.
-- [Processing Handler](../items-blocks/processing_handler.md#work-in-batches) and Multi-Processing Handler: a
-  setting that keeps the ingredients of a batch together in one machine.
-- [Inventory Terminal](../items-blocks/inventory_terminal.md): filled buckets can be emptied into the
-  network, and orders have buttons for common amounts.
-- [Storage Card](../items-blocks/storage_card.md#rules): filter rules also apply to fluids.
-- [Network Controller](../items-blocks/network_controller.md#chunk-loading): the network pauses while
-  the Controller is unloaded.
-- [Stocker](../lua-api/stocker.md): waits for a free Crafting CPU, and can stock a specific variant of
-  an item.
+- [Choose which CPU gets a craft](../items-blocks/network_controller.md#cpu-order)
+- [Craft with fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids)
+- [Use named or enchanted ingredients](../items-blocks/recipe_sets.md)
+- [Keep a batch together in one machine](../items-blocks/processing_handler.md#work-in-batches)
+- [Empty buckets into storage](../items-blocks/inventory_terminal.md)
+- [Filter fluids on a Storage Card](../items-blocks/storage_card.md#rules)
+- [Check why automation stops when you leave](../items-blocks/network_controller.md#chunk-loading)
+- [Keep items in stock with a script](../lua-api/stocker.md)

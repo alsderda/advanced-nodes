@@ -18,9 +18,10 @@ how the Nodeworks patches work: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 ## Code and docs
 
 - **Saved data:** don't rename ids or saved keys, or existing worlds lose them.
-- **In-game guide:** update its page in [guidebook/](guidebook/README.md) when a feature changes. On Nodeworks' own
-  pages, what comes from the add-on or a patch goes in a note that starts with **Advanced Nodes**. Text about how
-  Nodeworks itself works is edited without one.
+- **In-game guide:** update [the guide](guidebook/README.md) when players need to do something differently.
+  Keep it short and practical. Leave out server configs, implementation details and patch history.
+  On Nodeworks' own pages, put add-on and patch advice in a note starting with **Advanced Nodes**.
+  Edit explanations of Nodeworks itself directly.
 - **Changes to Nodeworks:** list every patch in [docs/NODEWORKS-CHANGES.md](docs/NODEWORKS-CHANGES.md), in words a
   player understands, with its number. Say what it does now, not what was wrong in Nodeworks.
 - **README:** for players only, and short. Anything for developers goes in `docs/`, details in the in-game guide.
