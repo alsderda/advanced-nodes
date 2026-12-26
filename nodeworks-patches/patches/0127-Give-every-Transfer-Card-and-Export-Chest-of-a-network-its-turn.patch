@@ -1,0 +1,268 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 11:47:39 +0100
+Subject: [PATCH] Give every Transfer Card and Export Chest of a network its
+ turn
+
+The Transfer Cards and Export Chests of a network share a limited time per tick. Cards of the same
+interval are due in the same tick and always ran in the same order, so when the first ones used up
+the time, the others moved nothing, and nothing again the next time. One that finds no time left
+now tries again in the next tick, and the one that waits longest goes first.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+index b042582b462b42381f30123a54a27bf25be9d853..409dcaed55fb31ef5cf8f5469bd9c2cafcd6224b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+@@ -254,6 +254,10 @@ class ExportChestBlockEntity(
+     @Transient
+     private var tickCounter: Int = 0
+ 
++    /** Whether the network had no time for the last pull, so it is tried again on the next tick. */
++    @Transient
++    private var pullWaits: Boolean = false
++
+     /** Round-robin cursor across paired wireless receivers. Advances by one
+      *  per slot pushed in [pushWireless], so a chest with 2 receivers + 4
+      *  loaded slots distributes 2 slots to each receiver per active tick. */
+@@ -302,8 +306,10 @@ class ExportChestBlockEntity(
+         recheckOpen()
+ 
+         tickCounter++
+-        if (tickCounter < tickInterval) return
+-        tickCounter = 0
++        val due = tickCounter >= tickInterval
++        if (!due && !pullWaits) return
++        if (due) tickCounter = 0
++        pullWaits = false
+         if (damien.nodeworks.network.NetworkDiscovery.isCutOff(level, worldPosition)) return
+ 
+         if (redstoneMode != REDSTONE_IGNORED) {
+@@ -316,7 +322,7 @@ class ExportChestBlockEntity(
+         // items still drains even with no rules.
+         if (filterRules.isNotEmpty() && level.gameTime >= rulesSettleAt) pullFromNetwork(level)
+         // Nothing to hand on, so no neighbour or antenna lookups.
+-        if (isEmpty) return
++        if (!due || isEmpty) return
+         if (pushFace != null) pushToAdjacent(level, pushFace!!)
+         // Wireless dispatch: if a Broadcast Antenna is sitting next to this
+         // chest, fan items out to every Receiver Antenna paired with that
+@@ -357,6 +363,7 @@ class ExportChestBlockEntity(
+             now - lastRefillAt + tickInterval <= REFILL_MAX_WAIT_TICKS &&
+             now - lastLiveScan + tickInterval <= IDLE_LIVE_SCAN_TICKS
+         ) return
++        val refilledAt = lastRefillAt
+         lastRefillAt = now
+         if (totalSpace != idleSpace) resetIdle()
+ 
+@@ -408,6 +415,13 @@ class ExportChestBlockEntity(
+                 return
+             }
+         }
++        if (!damien.nodeworks.script.NetworkRateLimits.forTransferCards(networkId).mayRun(this, PlatformServices.modState.tickCount)) {
++            // The next tick goes on right here, what the checks above noted down would make it stop there.
++            pullWaits = true
++            pulledLastRun = true
++            lastRefillAt = refilledAt
++            return
++        }
+         lastLiveScan = now
+         // Where the cache's log stood when this sweep began. Items that turn up on a card
+         // the sweep already passed are only seen if the idle state starts from here.
+@@ -481,7 +495,8 @@ class ExportChestBlockEntity(
+             val step = tickInterval.toLong()
+             val wanted = (if (idleBackoff == 0L) 2L * step else idleBackoff * 2).coerceAtMost(IDLE_BACKOFF_MAX_TICKS)
+             idleBackoff = (wanted / step).coerceAtLeast(1L) * step
+-            idleUntil = now + idleBackoff
++            // From when the pull was due, it may have waited for its turn since.
++            idleUntil = now - tickCounter + idleBackoff
+         }
+     }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index 0194151208cd5afadb8cacbafa547e3a040922d6..6a1c42994dcc930062dfbd5fb01e41b21fc99e9e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -411,6 +411,7 @@ open class NodeBlockEntity(
+                 transferConfigs[slot] = null
+                 transferCursors[slot] = null
+                 transferPasses[slot] = null
++                transferTurns[slot] = null
+                 transferFluidIndex[slot] = 0
+                 transferCountdown[slot] = 0
+                 transferMisses[slot] = 0
+@@ -444,7 +445,10 @@ open class NodeBlockEntity(
+             if (transferCountdown[slot] >= wait) {
+                 transferCountdown[slot] = 0
+                 val side = sideForSlot(slot)
+-                if (faceRole(side) == FaceRole.DEVICE) {
++                val works = faceRole(side) == FaceRole.DEVICE
++                if (works && !mayRun(slot)) {
++                    transferCountdown[slot] = wait - 1
++                } else if (works) {
+                     val goesOn = transferPasses[slot]?.unfinished == true
+                     val moved = runTransferCard(level, slot, side, config) || (goesOn && transferLastMoved[slot])
+                     transferLastRun[slot] = level.gameTime
+@@ -462,6 +466,13 @@ open class NodeBlockEntity(
+         return nextDue
+     }
+ 
++    /** What stands for each card when it waits for its turn, the same one also after its settings changed. */
++    private val transferTurns = arrayOfNulls<Any>(TOTAL_SLOTS)
++
++    /** Whether the network has time for the card in [slot] now, or it has to ask again next tick. */
++    private fun mayRun(slot: Int): Boolean = damien.nodeworks.script.NetworkRateLimits.forTransferCards(networkId)
++        .mayRun(transferTurns[slot] ?: Any().also { transferTurns[slot] = it }, damien.nodeworks.platform.PlatformServices.modState.tickCount)
++
+     /** The Storage Cards the run in progress may use, with the channel of the one
+      *  facing the card's own inventory when there is one. Built once per network walk
+      *  and exclusion set rather than once per run, since a walk lives up to a second. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkRateLimits.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkRateLimits.kt
+index f57b4d988d445aa825541efde8107165e83fd631..1e3cb9fa4c554f6846a26bb9558920ad5931c009 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkRateLimits.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkRateLimits.kt
+@@ -188,10 +188,23 @@ class NetworkBudget(
+     /** Move time left this tick under [ServerSafetySettings.maxItemMoveMsPerTickPerNetwork]. */
+     fun moveTimeLeftNanos(tick: Long): Long {
+         ensureCurrentTick(tick)
++        return moveTimeNanos() - moveNanos
++    }
++
++    private fun moveTimeNanos(): Long {
+         val full = ServerPolicy.current.maxItemMoveMsPerTickPerNetwork.coerceAtLeast(1L) * 1_000_000L
+-        return (full * moveTimeShare).toLong().coerceAtLeast(1L) - moveNanos
++        return (full * moveTimeShare).toLong().coerceAtLeast(1L)
+     }
+ 
++    private val turns = TurnQueue()
++
++    /** Ask before the run of a card or an Export Chest, [who] stands for it. False when this tick's move time is used up or
++     *  others wait longer: the card then has to ask again in the next tick, whatever its interval is. All that
++     *  spend this budget have to ask, or those that wait may never find any time left. */
++    fun mayRun(who: Any, tick: Long): Boolean =
++        // With next to nothing left, a run would be over before it moved anything.
++        turns.mayGo(who, tick, moveTimeLeftNanos(tick) >= moveTimeNanos() / 10)
++
+     /** Run a move, charging its wall-clock time to this tick. A best-effort one is also
+      *  stopped once the time left runs out, keeping what it moved. An atomic one can't
+      *  stop halfway, it is bounded by [MAX_ATOMIC_ITEMS] instead. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/TurnQueue.kt b/common/src/main/kotlin/damien/nodeworks/script/TurnQueue.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..cc6a3534ad2c2129dc8136fcae143425579080d8
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/TurnQueue.kt
+@@ -0,0 +1,48 @@
++package damien.nodeworks.script
++
++/**
++ * Who goes next when a tick has no time for everyone. Once someone has to wait, all others go at most
++ * once more before it does, or the same few would use up the time of every tick and the rest never run.
++ */
++class TurnQueue {
++    private class Waiting(val since: Long, var askedAt: Long)
++
++    /** In the order they began to wait. */
++    private val waiting = LinkedHashMap<Any, Waiting>()
++
++    /** When each last went, only kept for this tick and as long as someone waits. */
++    private val went = HashMap<Any, Long>()
++    private var now = -1L
++
++    /** Whether [who] may go in this [tick], if it [hasTime]. One that may not has to ask again in the next tick. */
++    fun mayGo(who: Any, tick: Long, hasTime: Boolean): Boolean {
++        val first = first(tick)
++        if (tick != now) {
++            now = tick
++            if (first == null) went.clear()
++        }
++        if (hasTime && (first == null || (went[who] ?: -1L) < first.since)) {
++            waiting.remove(who)
++            went[who] = tick
++            return true
++        }
++        waiting.getOrPut(who) { Waiting(tick, tick) }.askedAt = tick
++        return false
++    }
++
++    /** The one that waits longest, without those that stopped asking: taken out, or in a chunk that unloaded. */
++    private fun first(tick: Long): Waiting? {
++        val all = waiting.values.iterator()
++        while (all.hasNext()) {
++            val next = all.next()
++            if (tick - next.askedAt in 0L..GONE_TICKS) return next
++            all.remove()
++        }
++        return null
++    }
++
++    private companion object {
++        /** A card can miss a tick when the server cuts one short. */
++        const val GONE_TICKS = 5L
++    }
++}
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/TurnQueueTest.kt b/common/src/test/kotlin/damien/nodeworks/script/TurnQueueTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..cbc50af2233191e2428ed2ca200157aba7a56cc3
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/TurnQueueTest.kt
+@@ -0,0 +1,61 @@
++package damien.nodeworks.script
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++class TurnQueueTest {
++    /** Runs [cards] that all want to go in every tick, always asked in the same order, and counts who went. */
++    private fun turns(cards: List<String>, ticks: LongRange, perTick: Int, queue: TurnQueue = TurnQueue()): Map<String, Int> {
++        val went = cards.associateWith { 0 }.toMutableMap()
++        for (tick in ticks) {
++            var left = perTick
++            for (card in cards) if (queue.mayGo(card, tick, left > 0)) {
++                left--
++                went.merge(card, 1, Int::plus)
++            }
++        }
++        return went
++    }
++
++    @Test
++    fun `everyone goes when there is time`() = assertEquals(mapOf("a" to 10, "b" to 10), turns(listOf("a", "b"), 1L..10L, 2))
++
++    @Test
++    fun `everyone gets a turn when there isn't`() {
++        for (count in 2..12) for (perTick in 1 until count) {
++            val cards = List(count) { "card $it" }
++            val went = turns(cards, 1L..600L, perTick)
++            val fair = 600 * perTick / count
++            assertTrue(went.values.all { it >= fair / 3 }) { "$count cards, $perTick a tick: $went" }
++        }
++    }
++
++    @Test
++    fun `cheap ones hardly hold up a busy one`() {
++        for (count in listOf(1, 5, 20, 60)) {
++            val queue = TurnQueue()
++            var busy = 0
++            val waits = IntArray(count)
++            var longest = 0
++            for (tick in 1L..1000L) {
++                // The busy one is asked first and uses all the time of a tick.
++                val used = queue.mayGo("busy", tick, true)
++                if (used) busy++
++                for (i in 0 until count) if (waits[i] > 0 || tick % 20 == i % 20L) {
++                    waits[i] = if (queue.mayGo(i, tick, !used)) 0 else waits[i] + 1
++                    longest = maxOf(longest, waits[i])
++                }
++            }
++            assertTrue(busy >= 450) { "$count cheap ones: the busy one went $busy times of 1000" }
++            assertTrue(longest <= 2) { "$count cheap ones: one waited $longest ticks" }
++        }
++    }
++
++    @Test
++    fun `one that is gone holds nobody up for long`() {
++        val queue = TurnQueue()
++        turns(listOf("a", "gone"), 1L..1L, 1, queue)
++        assertTrue(turns(listOf("a"), 2L..20L, 1, queue).getValue("a") >= 12)
++    }
++}

@@ -1,0 +1,117 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 11:47:19 +0100
+Subject: [PATCH] Stop a filter pattern that would never finish
+
+A regex can try the same id in more ways than there is time for, such as one with many `.*` in a
+row. On a card, a chest or in a script, one such rule stopped the server. A pattern now matches
+nothing once it has read an id's letters 20,000 times, an ordinary one takes a few hundred. The
+answer for each id is kept, so a pattern is only tried once per id.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt
+index 1fe98b647db24703d60686a4dc84ba622f8fe167..8dbf85a813e309c254462a58917c98be05658dad 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt
+@@ -66,7 +66,7 @@ object FilterRuleIcons {
+         }
+         is FilterRule.Regex -> {
+             if (kind == ResourceKind.FLUID) emptyList()
+-            else scanItems { rule.pattern.matcher(it.toString()).matches() }
++            else scanItems { rule.matches(it.toString()) }
+         }
+         is FilterRule.Namespace -> {
+             if (kind == ResourceKind.FLUID) emptyList()
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
+index 04fde32124c30ff6334ab1a15893fae6041733b7..6d2e8c517206d0178549f869c596e40cefa22c25 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
+@@ -59,7 +59,35 @@ sealed class FilterRule {
+     }
+ 
+     /** Regex over the resource id. */
+-    data class Regex(val pattern: java.util.regex.Pattern) : FilterRule()
++    data class Regex(val pattern: java.util.regex.Pattern) : FilterRule() {
++        /** A server and the client of the same game can share a rule. */
++        private val known = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
++
++        /** Asked once per id. False as well when the pattern takes too long to tell. */
++        fun matches(id: String): Boolean = known.getOrPut(id) {
++            try {
++                pattern.matcher(LimitedReads(id)).matches()
++            } catch (_: TooManyReads) {
++                false
++            }
++        }
++
++        private class TooManyReads : RuntimeException(null, null, false, false)
++
++        /** A pattern can try the same id in more ways than there is time for, and nothing else stops it. */
++        private class LimitedReads(private val id: String) : CharSequence {
++            private var reads = 0
++            override val length: Int get() = id.length
++            override fun get(index: Int): Char = if (++reads > MAX_READS) throw TooManyReads() else id[index]
++            override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = id.subSequence(startIndex, endIndex)
++            override fun toString(): String = id
++        }
++
++        private companion object {
++            /** An ordinary pattern reads an id's letters a few hundred times. */
++            const val MAX_READS = 20_000
++        }
++    }
+ 
+     /** All resources whose id starts with `$namespace:`. */
+     data class Namespace(val namespace: String) : FilterRule()
+@@ -234,7 +262,7 @@ fun FilterRule.matches(stack: ItemStack): Boolean {
+             val expected = this.componentsPatch ?: return true
+             BufferKey.componentsHash(stack) == BufferKey.componentsHash(expected)
+         }
+-        is FilterRule.Regex -> this.pattern.matcher(BuiltInRegistries.ITEM.getKey(stack.item).toString()).matches()
++        is FilterRule.Regex -> matches(BuiltInRegistries.ITEM.getKey(stack.item).toString())
+         is FilterRule.Namespace -> BuiltInRegistries.ITEM.getKey(stack.item).namespace == this.namespace
+     }
+ }
+@@ -254,7 +282,7 @@ fun FilterRule.matches(resourceId: String, kind: ResourceKind): Boolean {
+         is FilterRule.Any -> true
+         is FilterRule.Item -> resourceId == this.itemId && (kind == ResourceKind.ITEM || this.componentsPatch == null)
+         is FilterRule.Tag -> matchesIdAsTag(resourceId, this, kind)
+-        is FilterRule.Regex -> this.pattern.matcher(resourceId).matches()
++        is FilterRule.Regex -> matches(resourceId)
+         is FilterRule.Namespace -> resourceId.startsWith("${this.namespace}:")
+         is FilterRule.Kinded -> this.kind == kind && this.inner.matches(resourceId, kind)
+         is FilterRule.Invalid -> false
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/RegexRuleTest.kt b/common/src/test/kotlin/damien/nodeworks/script/RegexRuleTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..e3991523235c1df810e145740a838db68205e30a
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/RegexRuleTest.kt
+@@ -0,0 +1,29 @@
++package damien.nodeworks.script
++
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++import java.time.Duration
++import java.util.regex.Pattern
++
++class RegexRuleTest {
++    private fun rule(pattern: String) = FilterRule.Regex(Pattern.compile(pattern))
++
++    @Test
++    fun `an ordinary pattern matches the whole id`() {
++        val ores = rule("^.*_ore$")
++        repeat(2) {
++            assertTrue(ores.matches("minecraft:iron_ore"))
++            assertFalse(ores.matches("minecraft:iron_ore_block"))
++        }
++        assertTrue(rule(".*:(.*_)?(planks|logs?)").matches("minecraft:stripped_dark_oak_log"))
++    }
++
++    @Test
++    fun `a pattern that would never finish matches nothing`() {
++        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
++            assertFalse(rule(".*".repeat(40) + "!").matches("minecraft:waxed_weathered_cut_copper_stairs"))
++        }
++    }
++}

@@ -6,11 +6,9 @@ import alsderda.advancednodes.craft.CraftTarget
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import damien.nodeworks.platform.Refusals
-import damien.nodeworks.platform.ResourceKind
 import damien.nodeworks.screen.widget.RelDir
 import damien.nodeworks.script.FilterRule
 import damien.nodeworks.script.matches
-import java.util.regex.Pattern
 import net.minecraft.core.HolderLookup
 import net.minecraft.core.component.DataComponentType
 import net.minecraft.core.registries.BuiltInRegistries
@@ -19,7 +17,6 @@ import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.chat.Component
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.resources.Identifier
-import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import java.util.Optional
@@ -94,16 +91,7 @@ data class TransferSettings(
         fun matcher(registries: HolderLookup.Provider): (ItemStack) -> Boolean {
             if (item != null) return { it.`is`(item.item()) && (item.components().isEmpty || it.componentsPatch == item.components()) }
             val filter = FilterRule.parse(rule, registries)
-            val pattern = regexOf(filter) ?: return { filter.matches(it) }
-            // A pattern may try the same id in endless ways, so there is a limit, and each item is asked once.
-            val known = HashMap<Item, Boolean>()
-            return { stack -> !stack.isEmpty && known.getOrPut(stack.item) { PatternLimit.matches(pattern, BuiltInRegistries.ITEM.getKey(stack.item).toString()) } }
-        }
-
-        private fun regexOf(filter: FilterRule): Pattern? = when (filter) {
-            is FilterRule.Regex -> filter.pattern
-            is FilterRule.Kinded -> if (filter.kind == ResourceKind.ITEM) regexOf(filter.inner) else null
-            else -> null
+            return { filter.matches(it) }
         }
 
         /** The item's or fluid's name, or the rule as typed. */
@@ -139,13 +127,24 @@ data class TransferSettings(
         private val CRAFTS = CraftMode.entries
         private val FACES = RelDir.entries
 
-        private val ENTRY_CODEC: Codec<Entry> = RecordCodecBuilder.create { i ->
+        private val READABLE_ENTRY_CODEC: Codec<Entry> = RecordCodecBuilder.create { i ->
             i.group(
                 ItemStackTemplate.CODEC.optionalFieldOf("item").forGetter { Optional.ofNullable(it.item) },
                 Codec.INT.fieldOf("amount").forGetter(Entry::amount),
                 Codec.STRING.optionalFieldOf("rule", "").forGetter(Entry::rule),
             ).apply(i) { item, amount, rule -> Entry(item.orElse(null), amount, rule) }
         }
+
+        /** Without its mod an item can't be read. Its rule must stay on the list, or a card that extracts would
+         *  take everything instead. The brackets make it match nothing, also not other variants of the item. */
+        private val LOST_ENTRY_CODEC: Codec<Entry> = RecordCodecBuilder.create { i ->
+            i.group(
+                Codec.STRING.fieldOf("id").codec().fieldOf("item").forGetter { it.rule },
+                Codec.INT.fieldOf("amount").forGetter(Entry::amount),
+            ).apply(i) { id, amount -> Entry("$id[?]", amount) }
+        }
+
+        private val ENTRY_CODEC: Codec<Entry> = Codec.withAlternative(READABLE_ENTRY_CODEC, LOST_ENTRY_CODEC)
 
         /** It was only on or off at first. */
         private val CRAFT_CODEC: Codec<CraftMode> = Codec.withAlternative(

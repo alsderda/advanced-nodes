@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory
 class SmokeMod(modBus: IEventBus) {
     init {
         modBus.addListener(TestTanks::register)
+        modBus.addListener(TestInventories::register)
         if (FMLEnvironment.getDist() == Dist.CLIENT) modBus.addListener(::onClientLoaded)
         NeoForge.EVENT_BUS.addListener(::onServerStarted)
         NeoForge.EVENT_BUS.addListener(::onServerStopped)
