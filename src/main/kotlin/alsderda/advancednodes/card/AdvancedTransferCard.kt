@@ -26,6 +26,7 @@ import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.MoveDeadline
+import damien.nodeworks.platform.MoveSpill
 import damien.nodeworks.platform.OfferPass
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.platform.Refusals
@@ -259,8 +260,9 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val face: Direction,
         val cards: List<Source>,
         val cache: NetworkInventoryCache?,
-        /** A Storage Card on the same block: its items count as stored already. */
+        /** A Storage Card on the same inventory: its items count as stored already. */
         val counterpart: CardSnapshot?,
+        val fluidCounterpart: CardSnapshot?,
         var left: Long,
         var fluidLeft: Long = TransferCard.MAX_FLUID_PER_RUN,
     ) {
@@ -283,10 +285,15 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private fun moves(type: TransferType) = type in settings.types &&
         (settings.entries.any { it.type == type } || (settings.entries.isEmpty() && settings.mode == TransferMode.EXTRACT))
 
-    /** A Storage Card the run may use. What it stores is looked up when the run gets to it. */
-    private class Source(level: ServerLevel, val card: CardSnapshot) {
-        val storage: ItemStorageHandle? by lazy(LazyThreadSafetyMode.NONE) { NetworkStorageHelper.getStorage(level, card) }
-        val tank: FluidStorageHandle? by lazy(LazyThreadSafetyMode.NONE) { NetworkStorageHelper.getFluidStorage(level, card) }
+    /** A Storage Card the run may use. What it stores is looked up when the run gets to it, and is
+     *  nothing when that is what the card itself faces, through another block: [items] and [fluids]. */
+    private class Source(level: ServerLevel, val card: CardSnapshot, items: Any?, fluids: Any?) {
+        val storage: ItemStorageHandle? by lazy(LazyThreadSafetyMode.NONE) {
+            NetworkStorageHelper.getStorage(level, card)?.takeUnless { items != null && PlatformServices.storage.sharedInventory(it) == items }
+        }
+        val tank: FluidStorageHandle? by lazy(LazyThreadSafetyMode.NONE) {
+            NetworkStorageHelper.getFluidStorage(level, card)?.takeUnless { fluids != null && PlatformServices.storage.sharedInventory(it) == fluids }
+        }
         val pos: BlockPos? get() = (card.capability as? StorageSideCapability)?.adjacentPos
     }
 
@@ -294,9 +301,21 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private var cards: List<CardSnapshot> = emptyList()
     private var cardsOf: NetworkSnapshot? = null
     private var cardsExclude: Set<BlockPos> = emptySet()
+    private var cardsItems: Any? = null
 
-    private fun cards(snapshot: NetworkSnapshot, exclude: Set<BlockPos>): List<CardSnapshot> {
-        if (cardsOf !== snapshot || cardsExclude != exclude) {
+    /** A Storage Card on the block the card faces, or on another block of the same inventory. */
+    private var itemCounterpart: CardSnapshot? = null
+    private var fluidCounterpart: CardSnapshot? = null
+
+    private fun CardSnapshot.at(places: Set<BlockPos>) = (capability as? StorageSideCapability)?.adjacentPos in places
+
+    private fun cards(level: ServerLevel, snapshot: NetworkSnapshot, exclude: Set<BlockPos>, items: Any?, fluids: Any?): List<CardSnapshot> {
+        if (cardsOf !== snapshot || cardsExclude != exclude || cardsItems != items) {
+            cardsItems = items
+            val same = snapshot.storageCards.firstOrNull { it.at(exclude) }
+            val shared = PlatformServices.storage
+            itemCounterpart = same ?: items?.let { own -> snapshot.storageCards.firstOrNull { NetworkStorageHelper.getStorage(level, it)?.let(shared::sharedInventory) == own } }
+            fluidCounterpart = same ?: fluids?.let { own -> snapshot.storageCards.firstOrNull { NetworkStorageHelper.getFluidStorage(level, it)?.let(shared::sharedInventory) == own } }
             cards = NetworkTransfer.destinationCards(snapshot, channel, exclude)
             cardsOf = snapshot
             cardsExclude = exclude
@@ -329,19 +348,23 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         // A Storage Card on the same block is no source or target, the card would only
         // move the block's items in circles.
         val excluded = sameInventory(level, pos)
+        val items = target?.let(PlatformServices.storage::sharedInventory)
+        val fluids = tank?.let(PlatformServices.storage::sharedInventory)
         val run = Run(
             level, snapshot, target, tank, pos, face,
-            cards(snapshot, excluded).map { Source(level, it) },
+            cards(level, snapshot, excluded, items, fluids).map { Source(level, it, items, fluids) },
             if (settings.mode == TransferMode.EXTRACT) NetworkInventoryCache.existing(snapshot)
             else NetworkInventoryCache.getOrCreate(level, node.blockPos),
-            snapshot.storageCards.firstOrNull { (it.capability as? StorageSideCapability)?.adjacentPos in excluded },
+            // On another block it is only the same inventory as long as a tank isn't split or an ME network cut.
+            itemCounterpart?.takeIf { it.at(excluded) || (items != null && NetworkStorageHelper.getStorage(level, it)?.let(PlatformServices.storage::sharedInventory) == items) },
+            fluidCounterpart?.takeIf { it.at(excluded) || (fluids != null && NetworkStorageHelper.getFluidStorage(level, it)?.let(PlatformServices.storage::sharedInventory) == fluids) },
             cap,
         )
         val matchers = matchers ?: settings.entries.map { it.matcher(level.registryAccess()) }.also {
             matchers = it
             fluidMatchers = settings.entries.map { entry -> if (entry.isFluid) entry.fluidMatcher(level.registryAccess()) else null }
         }
-        NetworkRateLimits.forTransferCards(node.networkId).timedMove(tick, atomic = false) {
+        MoveSpill.onTopOf(level, node.blockPos) { NetworkRateLimits.forTransferCards(node.networkId).timedMove(tick, atomic = false) {
             val goesOn = pass.unfinished
             pass.begin(tick)
             val others = pass.othersDue(settings.interval)
@@ -369,7 +392,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                     if (entry.isBroad && pass.unfinished) openEntry = i
                 }
             }
-        }
+        } }
         val extracted = settings.mode == TransferMode.EXTRACT && (run.left < cap || run.fluidLeft < TransferCard.MAX_FLUID_PER_RUN)
         return if (extracted) TransferRules.Pace.FULL else run.pace
     }
@@ -668,6 +691,6 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val cache = run.cache ?: return
         val signed = if (intoNetwork) amount else -amount
         cache.onFluidMoved(card, id, signed)
-        run.counterpart?.let { cache.onFluidMoved(it, id, -signed) }
+        run.fluidCounterpart?.let { cache.onFluidMoved(it, id, -signed) }
     }
 }

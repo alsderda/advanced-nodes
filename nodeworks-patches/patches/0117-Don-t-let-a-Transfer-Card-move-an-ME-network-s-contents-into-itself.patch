@@ -1,0 +1,159 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 08:07:08 +0100
+Subject: [PATCH] Don't let a Transfer Card move an ME network's contents into
+ itself
+
+A Transfer Card leaves out Storage Cards on the block it faces, but not those on another ME
+Interface of the same ME network. It then kept moving items from the network into the network, and
+other storage got nothing. Those are left out now too, and so are other blocks of the same tank.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index d202ea8b78dac2877acfb74b0ad942dab4baf83f..0194151208cd5afadb8cacbafa547e3a040922d6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -470,7 +470,10 @@ open class NodeBlockEntity(
+         val excluded: Set<BlockPos>,
+         val channel: damien.nodeworks.network.ChannelFilter,
+         val cards: List<damien.nodeworks.network.CardSnapshot>,
+-        val counterpart: damien.nodeworks.network.CardSnapshot?,
++        val ownItems: Any?,
++        /** A Storage Card on the same inventory, whose items count too. */
++        val itemCounterpart: damien.nodeworks.network.CardSnapshot?,
++        val fluidCounterpart: damien.nodeworks.network.CardSnapshot?,
+     )
+ 
+     private val transferViews = arrayOfNulls<TransferView>(TOTAL_SLOTS)
+@@ -482,6 +485,18 @@ open class NodeBlockEntity(
+     private fun runTransferCard(level: net.minecraft.server.level.ServerLevel, slot: Int, side: Direction, config: TransferConfig): Boolean =
+         damien.nodeworks.platform.MoveSpill.onTopOf(level, worldPosition) { transfer(level, slot, side, config) }
+ 
++    /** What stands for the inventory the running Transfer Card faces, when other blocks may show it too. */
++    private var ownItems: Any? = null
++    private var ownFluids: Any? = null
++
++    private fun itemsBehind(level: net.minecraft.server.level.ServerLevel, card: damien.nodeworks.network.CardSnapshot) =
++        damien.nodeworks.script.NetworkStorageHelper.getStorage(level, card)
++            ?.takeUnless { ownItems != null && damien.nodeworks.platform.PlatformServices.storage.sharedInventory(it) == ownItems }
++
++    private fun fluidsBehind(level: net.minecraft.server.level.ServerLevel, card: damien.nodeworks.network.CardSnapshot) =
++        damien.nodeworks.script.NetworkStorageHelper.getFluidStorage(level, card)
++            ?.takeUnless { ownFluids != null && damien.nodeworks.platform.PlatformServices.storage.sharedInventory(it) == ownFluids }
++
+     private fun transfer(level: net.minecraft.server.level.ServerLevel, slot: Int, side: Direction, config: TransferConfig): Boolean {
+         val adjacentPos = worldPosition.relative(side)
+         val face = config.face?.resolve(side) ?: side.opposite
+@@ -514,26 +529,47 @@ open class NodeBlockEntity(
+         ) {
+             excluded.add(adjacentPos.relative(net.minecraft.world.level.block.ChestBlock.getConnectedDirection(targetState)))
+         }
++        // Every way into one ME network, and every block of some tanks, is the same inventory too.
++        val storage = damien.nodeworks.platform.PlatformServices.storage
++        ownItems = itemTarget?.let(storage::sharedInventory)
++        ownFluids = fluidTarget?.let(storage::sharedInventory)
+         val view = transferViews[slot]?.takeIf {
+-            it.snapshot === snapshot && it.channel == config.channel && it.excluded == excluded
+-        } ?: TransferView(
+-            snapshot, excluded, config.channel,
+-            damien.nodeworks.script.NetworkTransfer.destinationCards(snapshot, config.channel, excluded),
+-            snapshot.storageCards.firstOrNull { (it.capability as? StorageSideCapability)?.adjacentPos in excluded },
+-        ).also {
++            it.snapshot === snapshot && it.channel == config.channel && it.excluded == excluded && it.ownItems == ownItems
++        } ?: run {
++            val counterpart = snapshot.storageCards.firstOrNull { (it.capability as? StorageSideCapability)?.adjacentPos in excluded }
++            TransferView(
++                snapshot, excluded, config.channel,
++                damien.nodeworks.script.NetworkTransfer.destinationCards(snapshot, config.channel, excluded),
++                ownItems,
++                counterpart ?: ownItems?.let { own ->
++                    snapshot.storageCards.firstOrNull { card -> damien.nodeworks.script.NetworkStorageHelper.getStorage(level, card)?.let(storage::sharedInventory) == own }
++                },
++                counterpart ?: ownFluids?.let { own ->
++                    snapshot.storageCards.firstOrNull { card -> damien.nodeworks.script.NetworkStorageHelper.getFluidStorage(level, card)?.let(storage::sharedInventory) == own }
++                },
++            )
++        }.also {
+             transferViews[slot] = it
+             pruneScanCursors(slot, snapshot)
+         }
+         runCards = view.cards
+-        val counterpart = view.counterpart
++        // On another block it is only the same inventory as long as a tank isn't split or an ME network cut.
++        val itemCounterpart = view.itemCounterpart?.takeIf { card ->
++            (card.capability as? StorageSideCapability)?.adjacentPos in excluded ||
++                (ownItems != null && damien.nodeworks.script.NetworkStorageHelper.getStorage(level, card)?.let(storage::sharedInventory) == ownItems)
++        }
++        val fluidCounterpart = view.fluidCounterpart?.takeIf { card ->
++            (card.capability as? StorageSideCapability)?.adjacentPos in excluded ||
++                (ownFluids != null && damien.nodeworks.script.NetworkStorageHelper.getFluidStorage(level, card)?.let(storage::sharedInventory) == ownFluids)
++        }
+ 
+         if (itemTarget != null) {
+             val maxItems = damien.nodeworks.card.TransferCard.maxItemsPerRun()
+             val moved = when (config.mode) {
+                 damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT ->
+-                    importItems(level, snapshot, cache, counterpart, itemTarget, excluded, config, slot, maxItems, budget, tick)
++                    importItems(level, snapshot, cache, itemCounterpart, itemTarget, excluded, config, slot, maxItems, budget, tick)
+                 damien.nodeworks.card.TransferCard.Companion.Mode.EXPORT ->
+-                    exportToTarget(level, snapshot, cache, counterpart, itemTarget, excluded, config, slot, maxItems, budget, tick)
++                    exportToTarget(level, snapshot, cache, itemCounterpart, itemTarget, excluded, config, slot, maxItems, budget, tick)
+             }
+             if (moved > 0L) movedAny = true
+         }
+@@ -541,9 +577,9 @@ open class NodeBlockEntity(
+         if (fluidTarget != null && (itemTarget == null || pass == null || pass.othersDue(config.interval))) {
+             val movedFluid = when (config.mode) {
+                 damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT ->
+-                    importFluidFromTarget(level, cache, counterpart, fluidTarget, excluded, config, slot, budget, tick)
++                    importFluidFromTarget(level, cache, fluidCounterpart, fluidTarget, excluded, config, slot, budget, tick)
+                 damien.nodeworks.card.TransferCard.Companion.Mode.EXPORT ->
+-                    exportFluidToTarget(level, cache, counterpart, fluidTarget, excluded, config, budget, tick)
++                    exportFluidToTarget(level, cache, fluidCounterpart, fluidTarget, excluded, config, budget, tick)
+             }
+             if (movedFluid > 0L) movedAny = true
+         }
+@@ -613,7 +649,7 @@ open class NodeBlockEntity(
+             val card = cards[idx]
+             val cap = card.capability as? StorageSideCapability
+             damien.nodeworks.platform.RoundRobinTarget(
+-                { damien.nodeworks.script.NetworkStorageHelper.getStorage(level, card) },
++                { itemsBehind(level, card) },
+                 cap?.let { c -> { stack: ItemStack -> c.acceptsItem(stack, registries) } },
+                 card,
+             )
+@@ -665,7 +701,7 @@ open class NodeBlockEntity(
+                 val card = runCards[at]
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+                 val cap = card.capability as? StorageSideCapability ?: continue
+-                val source = damien.nodeworks.script.NetworkStorageHelper.getStorage(level, card) ?: continue
++                val source = itemsBehind(level, card) ?: continue
+                 val cursor = scanCursor(slot, cap.adjacentPos, cap.defaultFace)
+                 if (config.broad) refusals(cursor, pass, config).movingInto(into, config.face)
+                 else cursor.refusals = null
+@@ -713,7 +749,7 @@ open class NodeBlockEntity(
+                         source, info.fluidId, destinations.size,
+                         { i ->
+                             if (!damien.nodeworks.script.NetworkStorageHelper.acceptsFluid(destinations[i], info.fluidId)) null
+-                            else tanks.getOrPut(i) { damien.nodeworks.script.NetworkStorageHelper.getFluidStorage(level, destinations[i]) }
++                            else tanks.getOrPut(i) { fluidsBehind(level, destinations[i]) }
+                         },
+                         remaining, transferFluidIndex[slot], damien.nodeworks.card.TransferCard.ROUND_ROBIN_WINDOW,
+                     ) { i, n -> noteFluidMoved(cache, info.fluidId, n, destinations[i], counterpart) }
+@@ -724,7 +760,7 @@ open class NodeBlockEntity(
+             }
+             for (dest in destinations) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+-                val storage = damien.nodeworks.script.NetworkStorageHelper.getFluidStorage(level, dest) ?: continue
++                val storage = fluidsBehind(level, dest) ?: continue
+                 val accepted: (String) -> Boolean = { matches(it) && damien.nodeworks.script.NetworkStorageHelper.acceptsFluid(dest, it) }
+                 remaining -= moveFluids(source, storage, accepted, remaining) { id, n -> noteFluidMoved(cache, id, n, dest, counterpart) }
+             }
+@@ -751,7 +787,7 @@ open class NodeBlockEntity(
+         budget.timedMove(tick, atomic = false) {
+             for (card in runCards) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+-                val source = damien.nodeworks.script.NetworkStorageHelper.getFluidStorage(level, card) ?: continue
++                val source = fluidsBehind(level, card) ?: continue
+                 remaining -= moveFluids(source, dest, matches, remaining) { id, n -> noteFluidMoved(cache, id, -n, card, counterpart) }
+             }
+         }

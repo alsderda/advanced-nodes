@@ -36,6 +36,7 @@ import damien.nodeworks.script.ProcessingJob
 import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.script.ResumeScheduler
 import damien.nodeworks.script.ScriptEngine
+import damien.nodeworks.script.ServerPolicy
 import damien.nodeworks.script.api.LuaApiRegistry
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
@@ -92,12 +93,17 @@ internal object ScriptChecks {
     }
 
     /** What the script prints. */
-    private fun script(net: LiveNetwork, text: String): List<String> {
-        // Independent cases run in one server tick and would share its item-moving time limit.
+    internal fun script(net: LiveNetwork, text: String): List<String> {
+        // Independent cases run in one server tick and would share its limits.
         NetworkRateLimits.clearAll()
         val out = ArrayList<String>()
         val engine = ScriptEngine(net.level, net.nodePos, net.nodePos) { message, _ -> out += message }
-        engine.start(mapOf("main" to text))
+        val before = ServerPolicy.current
+        // A pause of the machine during one insert would have the next one refused.
+        ServerPolicy.update(before.copy(maxItemMoveMsPerTickPerNetwork = 10_000))
+        try {
+            engine.start(mapOf("main" to text))
+        } finally { ServerPolicy.update(before) }
         engine.stop()
         return out
     }
