@@ -102,6 +102,9 @@ seconds, or on each run if it runs less often than that, so it notices when you 
 This goes for rules that match many items, and for **Extract** without rules or with such a rule. In **Insert**
 and **Stock** mode, a rule for one item never has to wait.
 
+Once the card finds an item it can move, it stays with that item on every run until there is no more of it or no
+room for it. It only looks for other items with what is left of the run.
+
 To keep the game smooth, such a card only searches for a short time each tick and goes on in the next one. With
 thousands of items it can take a few seconds to get to all of them.
 
