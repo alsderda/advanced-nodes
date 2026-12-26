@@ -13,14 +13,17 @@ import net.minecraft.resources.ResourceKey
 import net.minecraft.world.level.Level
 
 /**
- * The machine dispatch of an Advanced Multi-Processing Handler with Distributed off, for
- * the one Handler call Nodeworks is making on this thread. Advanced Nodes' Mixin on
- * Nodeworks' `BlockProcessingHandler.invokeBatches` opens the call with [begin] and closes
- * it with [end], its Mixin on the machine bank reads [fillFirst]. Every other Handler
- * call, and every Advanced Handler in Distributed mode, keeps Nodeworks' even spread.
+ * How the one Handler call Nodeworks is making on this thread uses its machines. Advanced
+ * Nodes' Mixin on Nodeworks' `BlockProcessingHandler.invokeBatches` opens the call with
+ * [begin] and closes it with [end], its Mixin on the machine bank reads [fillFirst].
+ *
+ * Only an Advanced Multi-Processing Handler with Distributed on gets the even spread of the
+ * patched machine bank. Nodeworks' own Handlers fill one machine after the other, as they
+ * do without Advanced Nodes, and with Distributed off idle machines go first as well.
  */
 object AnDispatch {
-    private class Call(val dimension: ResourceKey<Level>)
+    /** [idleFirst]: the dimension of a call that puts idle machines first, else null. */
+    private class Call(val distributed: Boolean, val idleFirst: ResourceKey<Level>?)
 
     private val current = ThreadLocal<Call?>()
 
@@ -28,8 +31,8 @@ object AnDispatch {
     @JvmStatic
     fun begin(handler: ProcessingHandlerBlockEntity) {
         val advanced = AdvancedHandler.of(handler)
-        val level = handler.level
-        current.set(if (advanced != null && !advanced.distributed && level != null) Call(level.dimension()) else null)
+        val distributed = advanced?.distributed == true
+        current.set(Call(distributed, if (advanced != null && !distributed) handler.level?.dimension() else null))
     }
 
     @JvmStatic
@@ -37,20 +40,20 @@ object AnDispatch {
 
     /** Does the call on this thread fill one machine at a time? */
     @JvmStatic
-    fun fillFirst(): Boolean = current.get() != null
+    fun fillFirst(): Boolean = current.get()?.distributed != true
 
-    /** Machine order of a fill-first call: idle machines first within a priority. [machines]
-     *  are Nodeworks' machine groups in card priority order. */
+    /** Machine order of a call with Distributed off: idle machines first within a priority.
+     *  [machines] are Nodeworks' machine groups in card priority order. */
     @JvmStatic
     fun order(machines: List<Any?>): List<Any?> {
-        val call = current.get() ?: return machines
+        val dimension = current.get()?.idleFirst ?: return machines
         if (machines.size < 2) return machines
         val busy = busyMachines()
         if (busy.isEmpty()) return machines
         return FillFirst.idleFirst(
             machines,
             { (it as MachineAccessor).advancedNodesTopPriority() },
-            { machine -> machinePos(machine)?.let { GlobalPos.of(call.dimension, it) in busy } == true },
+            { machine -> machinePos(machine)?.let { GlobalPos.of(dimension, it) in busy } == true },
         )
     }
 

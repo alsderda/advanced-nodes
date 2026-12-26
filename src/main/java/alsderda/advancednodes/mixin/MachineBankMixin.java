@@ -18,10 +18,9 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Distributed off: a machine bank built during a fill-first Handler call (see
- * {@link AnDispatch}) gives each machine all it has room for before the next gets any,
- * probes only as far as that needs, and never waits for busy peers. Every other bank
- * keeps Nodeworks' even spread untouched.
+ * A machine bank gives each machine all it has room for before the next gets any, probes
+ * only as far as that needs, and never waits for busy peers. Only one built during the call
+ * of a Handler with Distributed on (see {@link AnDispatch}) keeps the patch's even spread.
  */
 @Mixin(targets = "damien.nodeworks.script.cpu.MachineBank", remap = false)
 public abstract class MachineBankMixin {

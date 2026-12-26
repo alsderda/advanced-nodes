@@ -1,8 +1,8 @@
 package alsderda.advancednodes.policy
 
 /**
- * Distributed off: how a call's batches go to the machines of one Handler call when they
- * are not shared out. Each machine, highest card priority first and in bank order within
+ * How a call's batches go to the machines of one Handler call when they are not shared out:
+ * Nodeworks' own Handlers, and Distributed off. Each machine, highest card priority first and in bank order within
  * a priority, takes all it has room for before the next gets any, so one machine runs
  * the whole call when it can. Free of game classes so it can be tested; Advanced Nodes'
  * Mixin on Nodeworks' machine bank calls it, Nodeworks still moves the items (whole

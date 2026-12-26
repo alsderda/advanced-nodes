@@ -26,7 +26,7 @@ import java.util.List;
 
 /**
  * Brackets each Handler call with {@link AnDispatch}, so the machine bank knows whether
- * the call fills one machine at a time, and puts idle machines first in such a call.
+ * the call fills one machine at a time, and puts idle machines first with Distributed off.
  * With Parallel per input card, {@link PerCardDispatch} picks the cards instead and the
  * call waits while another recipe is on every card it could use.
  */
@@ -101,7 +101,7 @@ public abstract class BlockProcessingHandlerMixin {
         return refused != null ? refused : new StepOutcome(0L, null, full, false, 0);
     }
 
-    /** The machines sorted by card priority: in a fill-first call, idle ones first within each. */
+    /** The machines sorted by card priority: with Distributed off, idle ones first within each. */
     @WrapOperation(
         method = "invokeBatches$common",
         at = @At(value = "INVOKE", target = "Lkotlin/collections/CollectionsKt;sortedWith(Ljava/lang/Iterable;Ljava/util/Comparator;)Ljava/util/List;")

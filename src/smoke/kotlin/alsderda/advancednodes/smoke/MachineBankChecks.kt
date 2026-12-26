@@ -7,6 +7,8 @@ import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.policy.AnDispatch
 import alsderda.advancednodes.registry.AnBlocks
 import damien.nodeworks.block.ProcessingHandlerBlock
+import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
+import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.script.cpu.MachineBank
 import damien.nodeworks.script.cpu.MachineProbe
 import damien.nodeworks.script.cpu.StepOutcome
@@ -16,9 +18,9 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.block.state.BlockState
 
 /**
- * Distributed off, through Nodeworks' real machine bank: a bank built inside a call
- * opened for an Advanced Handler with Distributed off fills one machine first, probes no
- * further and never waits, and one opened for any other Handler still spreads.
+ * Distributed, through Nodeworks' real machine bank: a bank built inside a call opened for
+ * an Advanced Handler with Distributed on spreads. With it off, and for Nodeworks' own
+ * Handlers, it fills one machine first, probes no further and never waits.
  */
 internal object MachineBankChecks {
 
@@ -31,16 +33,26 @@ internal object MachineBankChecks {
         place(level, pos, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER.defaultBlockState().setValue(ProcessingHandlerBlock.FACING, Direction.EAST))
         val handler = AdvancedHandler.of(level.getBlockEntity(pos))!!
 
-        val spread = bank(handler, distributed = true, caps = LongArray(8) { 64 })
+        handler.setDistributed(true)
+        val spread = bank(handler.entity, caps = LongArray(8) { 64 })
         check("Distributed spreads 40 batches over 8 machines", spread.delivered.contentEquals(LongArray(8) { 5 })) { spread.delivered.toList() }
 
-        val focused = bank(handler, distributed = false, caps = LongArray(8) { 64 })
+        handler.setDistributed(false)
+        val focused = bank(handler.entity, caps = LongArray(8) { 64 })
         check("Distributed off fills one machine", focused.delivered.contentEquals(longArrayOf(40, 0, 0, 0, 0, 0, 0, 0))) { focused.delivered.toList() }
         check("Distributed off probes no further", focused.probed == listOf(0)) { focused.probed }
         check("Distributed off never waits for peers", !focused.waited) { null }
 
-        val overflow = bank(handler, distributed = false, caps = longArrayOf(16, 64, 64), refuseAfter = mapOf(1 to 10L))
+        val overflow = bank(handler.entity, caps = longArrayOf(16, 64, 64), refuseAfter = mapOf(1 to 10L))
         check("Distributed off overflows into the next machine", overflow.delivered.contentEquals(longArrayOf(16, 10, 14))) { overflow.delivered.toList() }
+
+        for (block in listOf(ModBlocks.PROCESSING_HANDLER, ModBlocks.MULTI_PROCESSING_HANDLER)) {
+            place(level, pos, block.defaultBlockState())
+            val normal = bank(level.getBlockEntity(pos) as ProcessingHandlerBlockEntity, caps = longArrayOf(16, 64, 64))
+            val name = block.name.string
+            check("$name fills one machine after the other", normal.delivered.contentEquals(longArrayOf(16, 24, 0))) { normal.delivered.toList() }
+            check("$name never waits for peers", !normal.waited) { null }
+        }
 
         AnDispatch.end()
         level.removeBlock(pos, false)
@@ -48,12 +60,11 @@ internal object MachineBankChecks {
 
     private class Run(val delivered: LongArray, val probed: List<Int>, val waited: Boolean)
 
-    private fun bank(handler: AdvancedHandler, distributed: Boolean, caps: LongArray, refuseAfter: Map<Int, Long> = emptyMap()): Run {
-        handler.setDistributed(distributed)
+    private fun bank(handler: ProcessingHandlerBlockEntity, caps: LongArray, refuseAfter: Map<Int, Long> = emptyMap()): Run {
         val probed = ArrayList<Int>()
         val delivered = LongArray(caps.size)
         var waited = false
-        AnDispatch.begin(handler.entity)
+        AnDispatch.begin(handler)
         try {
             val bank = MachineBank(IntArray(caps.size)) { i ->
                 probed += i

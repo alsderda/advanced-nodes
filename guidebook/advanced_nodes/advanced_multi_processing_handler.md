@@ -45,7 +45,7 @@ recipe across eight furnaces means five batches per furnace, if all of them have
 single batch is never split.
 
 With it off, the Handler fills one machine before it moves on to the next, starting with one that
-isn't busy.
+isn't busy. The other Handlers always fill one machine after the other.
 
 ## Parallel
 
