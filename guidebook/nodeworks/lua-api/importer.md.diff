@@ -1,17 +1,41 @@
 diff --git a/guidebook/lua-api/importer.md b/guidebook/lua-api/importer.md
-index 806c61eb50ba887a168c55998a8d31ef92a3b6ef..34ba1b1dcbbe597e6c6150012cca9d287f6ed5e7 100644
+index 806c61eb50ba887a168c55998a8d31ef92a3b6ef..18a7daf0fa156dc7c1a1a8fd09fda84816368322 100644
 --- a/guidebook/lua-api/importer.md
 +++ b/guidebook/lua-api/importer.md
-@@ -163,8 +163,10 @@ importer
+@@ -163,8 +163,34 @@ importer
  ```
  </LuaCode>
  
 -The round robin cursor rotates one position per tick so fairness holds even
 -when the source is running thin and only some targets get items that tick.
-+Each run goes on with the target whose turn is next, so it stays fair even
-+when the source is running thin and only some targets get items in a run.
-+A target that got only part of its share gets the rest first. A full target
-+is skipped.
++A full target is skipped. When the source runs empty partway through a round, the next items go to the
++first target again. With a trickle of items, that target gets most of them.
++
++> **[Advanced Nodes](../advanced_nodes/index.md):** A second value sets what happens when a target has no room for its
++> share. It comes after the number, so write `:roundrobin(1, "lazy")` for one item per turn.
++>
++> * `"lazy"` gives the target what fits and moves on to the next one.
++> * `"forced"` waits until the target has its full share. Every target gets exactly the same, but one full
++>   target, or one that doesn't accept the items, stops the whole importer.
++>
++> Both remember whose turn it is when the source runs empty, so items that arrive one at a time are shared
++> out evenly too.
++
++<LuaCode>
++```lua
++importer
++  :from("bufferChest")
++  :to("furnace1", "furnace2", "furnace3")
++  :roundrobin(8, "lazy")
++  :start()
++
++importer
++  :from("partsChest")
++  :to("machine1", "machine2")
++  :roundrobin(64, "forced")
++  :start()
++```
++</LuaCode>
  
  ## Wildcards in card aliases
  
