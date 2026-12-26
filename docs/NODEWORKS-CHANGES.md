@@ -112,6 +112,9 @@ The number after each line is the patch that makes the change.
   or Node that moved them. ([0116](../nodeworks-patches/patches/0116-Ask-an-ME-network-for-room-before-taking-items-for-it.patch))
 - A Transfer Card on an ME network doesn't move items into another ME Interface of the same
   network. ([0117](../nodeworks-patches/patches/0117-Don-t-let-a-Transfer-Card-move-an-ME-network-s-contents-into-itself.patch))
+- A move only puts as many items into a block as the other one really gave out, also from a block that gives out whole
+  stacks only. ([0126](../nodeworks-patches/patches/0126-Don-t-duplicate-what-a-storage-only-gives-out-whole.patch))
+- When a network has more Transfer Cards and Export Chests than it has time for in a tick, they take turns. ([0127](../nodeworks-patches/patches/0127-Give-every-Transfer-Card-and-Export-Chest-of-a-network-its-turn.patch))
 
 ## Networks and chunk loading
 
@@ -216,6 +219,7 @@ The number after each line is the patch that makes the change.
 
 - Card names can end in a number of any length. ([0037](../nodeworks-patches/patches/0037-Allow-any-number-at-the-end-of-a-card-s-name.patch))
 - Filters can have up to four `$item:` prefixes in a row. ([0017](../nodeworks-patches/patches/0017-Limit-how-deep-filter-prefixes-nest.patch))
+- A regex rule that takes far too long to check matches nothing. ([0125](../nodeworks-patches/patches/0125-Stop-a-filter-pattern-that-would-never-finish.patch))
 - A handler's settings can only be changed by a player who has its screen open. ([0026](../nodeworks-patches/patches/0026-Only-change-a-Handler-from-its-own-open-GUI.patch))
 - Dedicated servers don't load client code for Processing Sets. ([0021](../nodeworks-patches/patches/0021-Keep-client-types-out-of-ProcessingSet.patch))
 

@@ -7,7 +7,6 @@ import damien.nodeworks.resource.FluidResourceType
 import damien.nodeworks.resource.Resource
 import damien.nodeworks.script.FilterRule
 import damien.nodeworks.script.matches
-import java.util.regex.Pattern
 import net.minecraft.core.HolderLookup
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
@@ -63,14 +62,6 @@ object FluidRules {
         // Only the prefix is a rule that isn't finished, it must not stand for every fluid.
         if (!isFluid(rule) || rule.trim() == PREFIX) return { false }
         val filter = FilterRule.parse(rule.trim(), registries)
-        val pattern = regexOf(filter) ?: return { filter.matches(it, ResourceKind.FLUID) }
-        val known = HashMap<String, Boolean>()
-        return { id -> known.getOrPut(id) { PatternLimit.matches(pattern, FluidIds.bare(id)) } }
-    }
-
-    private fun regexOf(filter: FilterRule): Pattern? = when (filter) {
-        is FilterRule.Regex -> filter.pattern
-        is FilterRule.Kinded -> if (filter.kind == ResourceKind.FLUID) regexOf(filter.inner) else null
-        else -> null
+        return { filter.matches(it, ResourceKind.FLUID) }
     }
 }

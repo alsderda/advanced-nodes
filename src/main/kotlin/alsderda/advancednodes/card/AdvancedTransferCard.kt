@@ -323,6 +323,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         }
         val connected = node.networkId != null && !NetworkDiscovery.isCutOff(level, node.blockPos)
         if (!connected) dropPass()
+        // One the network has no time for tries again next tick.
+        if (connected && !NetworkRateLimits.forTransferCards(node.networkId).mayRun(this, PlatformServices.modState.tickCount)) return
         val pace = if (connected) run(level) else TransferRules.Pace.SLOWER
         passPace = maxOf(passPace, pace)
         // Goes on next tick.

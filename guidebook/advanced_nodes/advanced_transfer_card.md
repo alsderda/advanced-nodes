@@ -61,6 +61,9 @@ You can type the same rules as on an Import or Export Chest:
 
 A rule for a plain item also matches damaged or enchanted ones.
 
+If you remove a mod, a rule for one of its items stays on the list with `[?]` after it and matches nothing. Delete it, or
+add the item again when the mod is back.
+
 If you add a filled bucket, the rule is for the bucket. Press the button beside it to switch to the
 fluid inside.
 
@@ -111,6 +114,8 @@ thousands of items it can take a few seconds to get to all of them.
 
 Server owners can change both in the Nodeworks server config: `refusedItemRetryTicks` and
 `transferCardSearchMicrosPerTick`.
+
+When a network has more Transfer Cards and Export Chests than it has time for in a tick, they take turns.
 
 A run moves up to 8,192 items (128 stacks) and 8,192 buckets of fluid.
 

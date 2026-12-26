@@ -112,6 +112,7 @@ object SmokeScenarios {
             scenario("cards as items") { CardItemChecks.run(level) }
             scenario("transfer card") { TransferChecks.run(server, level, base.offset(0, 0, 48)) }
             scenario("transfer card, one item") { TransferFocusChecks.run(server, level, base.offset(0, 0, 192)) }
+            scenario("transfer card safety") { TransferSafetyChecks.run(server, level, base.offset(0, 0, 240)) }
             scenario("transfer card fluids") { FluidChecks.run(server, level, base.offset(0, 0, 120)) }
             scenario("crafting with fluids") { FluidCraftChecks.run(server, level, base.offset(0, 0, 136)) }
             scenario("storage meter") { MeterChecks.run(server, level, base.offset(0, 0, 128)) }
