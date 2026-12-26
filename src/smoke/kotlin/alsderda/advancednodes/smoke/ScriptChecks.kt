@@ -59,6 +59,12 @@ import net.minecraft.world.item.component.Fireworks
 import net.minecraft.world.item.component.ItemContainerContents
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluids
+import net.neoforged.neoforge.transfer.transaction.TransactionContext
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler
+import net.neoforged.neoforge.transfer.item.ItemResource
+import net.neoforged.neoforge.items.IItemHandler
+import damien.nodeworks.script.NetworkStorageHelper
+import damien.nodeworks.platform.NeoForgeItemStorageHandle
 
 /** Scripts moving items in a running network. */
 internal object ScriptChecks {
@@ -71,6 +77,7 @@ internal object ScriptChecks {
         net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
         variants(net)
         refusedInsert(net)
+        outOfPlenty(net)
         roomForInsert(net)
         craftedIntoCard(net)
         craftedOntoItsStack(net)
@@ -176,6 +183,50 @@ internal object ScriptChecks {
         }
         net.storage.clearContent()
         net.target.clearContent()
+
+        // What a furnace made can be taken out of it, not put back.
+        SmokeScenarios.place(net.level, net.storagePos, Blocks.FURNACE.defaultBlockState())
+        net.storage.setItem(2, ItemStack(Items.IRON_INGOT, 20))
+        for ((room, fits) in listOf(5 to false, 20 to true)) {
+            net.target.setItem(0, ItemStack(Items.IRON_INGOT, 64 - room))
+            val text = script(net, "print(network:get('box'):slots(1):insert(network:find('minecraft:iron_ingot')))")
+            check("20 ingots from a furnace into a slot with room for $room", "$fits" in text && net.storage.count(Items.IRON_INGOT) == (if (fits) 0 else 20) &&
+                net.target.count(Items.IRON_INGOT) == (if (fits) 64 else 64 - room)) { "${net.storage.count(Items.IRON_INGOT)} in the furnace, ${net.target.count(Items.IRON_INGOT)} in the slot, printed $text" }
+        }
+        SmokeScenarios.place(net.level, net.storagePos, Blocks.BARREL.defaultBlockState())
+        net.target.clearContent()
+
+        // From below it also shows its fuel, which it doesn't give out.
+        SmokeScenarios.place(net.level, net.targetPos, Blocks.FURNACE.defaultBlockState())
+        net.target.setItem(1, ItemStack(Items.COAL, 64))
+        net.target.setItem(2, ItemStack(Items.COAL, 8))
+        for (to in listOf("network", "network:get('store')")) for ((asked, fits) in listOf(16 to false, 8 to true)) {
+            val text = script(net, "print($to:insert(network:get('box'):find('minecraft:coal'), $asked))")
+            check("$asked coal from a furnace that gives out 8, to $to", "$fits" in text && net.storage.count(Items.COAL) == (if (fits) 8 else 0) &&
+                net.target.getItem(1).count == 64 && net.target.getItem(2).count == (if (fits) 0 else 8)) { "${net.storage.count(Items.COAL)} stored, ${net.target.getItem(1)} and ${net.target.getItem(2)} in the furnace, printed $text" }
+            if (fits) {
+                net.storage.clearContent()
+                net.target.setItem(2, ItemStack(Items.COAL, 8))
+            }
+        }
+        SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        net.target.clearContent()
+    }
+
+    /** One item out of a storage with a great many, which gives out a stack at a time. */
+    private fun outOfPlenty(net: LiveNetwork) {
+        var asked = 0
+        val plenty = object : ItemStacksResourceHandler(1) {
+            override fun getCapacity(index: Int, resource: ItemResource) = 1_000_000
+            override fun extract(index: Int, resource: ItemResource, amount: Int, transaction: TransactionContext): Int {
+                asked++
+                return super.extract(index, resource, minOf(64, amount), transaction)
+            }
+        }
+        plenty.set(0, ItemResource.of(Items.STICK), 1_000_000)
+        val moved = NetworkStorageHelper.tryInsertItemsAcrossNetwork(net.level, NetworkDiscovery.discoverNetwork(net.level, net.origin), NeoForgeItemStorageHandle(IItemHandler.of(plenty), plenty), "minecraft:stick", 1L)
+        check("an insert of one item doesn't ask for all there are", moved && asked < 10) { "$moved, asked $asked times" }
+        net.storage.clearContent()
     }
 
     /** What counts as room for an insert that moves all or nothing. */

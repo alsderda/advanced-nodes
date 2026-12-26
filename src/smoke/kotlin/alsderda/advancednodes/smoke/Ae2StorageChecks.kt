@@ -25,6 +25,7 @@ import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import alsderda.advancednodes.registry.AnBlocks
+import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.StorageCard
 import damien.nodeworks.card.TransferCard
@@ -49,6 +50,7 @@ import net.minecraft.resources.Identifier
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
@@ -242,6 +244,7 @@ internal object Ae2StorageChecks {
         with(TestTanks) { fluids(net, node.above(2)) }
         twoInterfaces(net, node)
         fullNetwork(net, node.above(2))
+        tankTwice(net, node.above(2))
         shapelessThroughBus(net, node.above(2))
         for (i in parts.indices) level.removeBlock(node.above(i), false)
         net.clear()
@@ -367,9 +370,149 @@ internal object Ae2StorageChecks {
             }
         }
         net.target.clearContent()
+
+        // A cauldron behind two cards has room for one bucket.
+        level.removeBlock(net.storagePos, false)
+        for ((how, moves) in listOf("insert" to 0, "tryInsert" to 1000)) {
+            place(level, net.storagePos, Blocks.CAULDRON.defaultBlockState())
+            for (slot in 0..1) stores.setStack(Direction.UP, slot, ItemStack(ModItems.STORAGE_CARD))
+            level.removeBlock(net.targetPos, false)
+            val tank = TestTanks.place(level, net.targetPos)
+            with(TestTanks) {
+                tank.put(0, Fluids.WATER, 2000)
+                tank.takes = false
+                net.run(2)
+                val out = script("print(network:$how(network:get('box'):find('\$fluid:minecraft:water')))")
+                val filled = level.getBlockState(net.storagePos).`is`(Blocks.WATER_CAULDRON)
+                check("ae2 storage: $how of two buckets into a cauldron behind two cards", tank.count(Fluids.WATER) == 2000 - moves && filled == (moves > 0)) { "${tank.count(Fluids.WATER)} left, filled $filled, printed $out" }
+            }
+            level.removeBlock(net.storagePos, false)
+        }
+        stores.setStack(Direction.UP, 1, ItemStack.EMPTY)
+        fluidFromTwoTanks(net, stores, ::script)
+        place(level, net.storagePos, Blocks.BARREL.defaultBlockState())
         place(level, net.targetPos, Blocks.BARREL.defaultBlockState())
         stores.setStack(Direction.UP, 0, barrelCard)
         node.setStack(Direction.UP, 0, card)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        for (slot in 0..1) inventory.setItemDirect(slot, cells[slot])
+        net.run(5)
+    }
+
+    /** Two tanks on the red channel into a cauldron, which only takes a whole bucket, and with [room] a tank before it.
+     *  A full ME network is on the white channel too. */
+    private fun fluidFromTwoTanks(net: LiveNetwork, stores: NodeBlockEntity, script: (String) -> List<String>) {
+        val level = net.level
+        val east = net.origin.east()
+        val red = listOf(east.below() to Direction.DOWN, east.north() to Direction.NORTH)
+        fun card(color: DyeColor?, priority: Int) = ItemStack(ModItems.STORAGE_CARD).also { if (color != null) CardChannel.set(it, color); StorageCard.setPriority(it, priority) }
+        for ((_, side) in red) stores.setStack(side, 0, card(DyeColor.RED, 0))
+        net.node.setStack(Direction.UP, 0, card(null, 3))
+        with(TestTanks) {
+            for ((how, each, room) in listOf(Triple("insert", 500, 0), Triple("tryInsert", 500, 0), Triple("insert", 750, 500), Triple("insert", 750, 400))) {
+                for ((pos, _) in red) level.removeBlock(pos, false)
+                val tanks = red.map { (pos, _) -> place(level, pos).also { it.put(0, Fluids.LAVA, each) } }
+                level.removeBlock(net.targetPos, false)
+                val tank = place(level, net.targetPos, capacity = maxOf(room / 2, 1)) // each of its two compartments
+                tank.takes = room > 0
+                level.removeBlock(net.storagePos, false)
+                place(level, net.storagePos, Blocks.CAULDRON.defaultBlockState())
+                stores.setStack(Direction.UP, 0, card(null, 0))
+                net.run(2)
+                val out = script("print(network:channel('white'):$how(network:channel('red'):find('\$fluid:minecraft:lava')))")
+                val fits = each * 2 <= room + 1000
+                val left = tanks.sumOf { it.count(Fluids.LAVA) }
+                val filled = level.getBlockState(net.storagePos).`is`(Blocks.LAVA_CAULDRON)
+                check("ae2 storage: $how of $each mB from each of two tanks into a cauldron and $room mB of room", filled == fits && left == (if (fits) 0 else each * 2) &&
+                    tank.count(Fluids.LAVA) == (if (fits) room else 0)) { "$left left, cauldron $filled, ${tank.count(Fluids.LAVA)} in the tank, printed $out" }
+            }
+            // Out of a cauldron, which only gives a whole bucket, into two tanks with room for half of one.
+            val (meNode, meCard) = meCard(net)
+            for (among in listOf(DyeColor.WHITE, DyeColor.RED)) for (extra in listOf(0, 500)) for (how in listOf("insert", "tryInsert")) {
+                meNode.setStack(Direction.UP, 0, meCard.copy().also { CardChannel.set(it, among) })
+                for (pos in red.map { it.first } + net.targetPos + net.storagePos) level.removeBlock(pos, false)
+                val source = place(level, red[0].first)
+                source.put(0, Fluids.LAVA, extra)
+                source.takes = false
+                place(level, red[1].first, Blocks.LAVA_CAULDRON.defaultBlockState())
+                val targets = listOf(place(level, net.targetPos, capacity = (500 + extra) / 2), place(level, net.storagePos, capacity = 250))
+                stores.setStack(Direction.UP, 0, card(null, 0))
+                net.run(2)
+                val out = script("print(network:channel('white'):$how(network:channel('red'):find('\$fluid:minecraft:lava')))")
+                check("ae2 storage: $how from a cauldron and a tank with $extra mB into two tanks${if (among == DyeColor.RED) ", from beside an ME network" else ""}", targets.map { it.count(Fluids.LAVA) } == listOf(500 + extra, 500) &&
+                    source.count(Fluids.LAVA) == 0 && level.getBlockState(red[1].first).`is`(Blocks.CAULDRON)) { "${targets.map { it.count(Fluids.LAVA) }}, printed $out" }
+            }
+            meNode.setStack(Direction.UP, 0, meCard)
+            // A tank that takes less than it said, so it all goes back.
+            for ((pos, _) in red) level.removeBlock(pos, false)
+            val tanks = red.map { (pos, _) -> place(level, pos).also { it.put(0, Fluids.LAVA, 750) } }
+            level.removeBlock(net.targetPos, false)
+            level.removeBlock(net.storagePos, false)
+            val first = place(level, net.targetPos)
+            val second = place(level, net.storagePos, capacity = 1000)
+            stores.setStack(Direction.UP, 0, card(null, 5))
+            second.takesLater = 0
+            net.run(2)
+            val out = script("print(network:channel('white'):insert(network:channel('red'):find('\$fluid:minecraft:lava')))")
+            val sum = (tanks + first + second).sumOf { it.count(Fluids.LAVA) }
+            check("ae2 storage: an insert that falls short keeps every drop", sum == 1500 && out.none { "error" in it.lowercase() }) { "$sum, printed $out" }
+        }
+        for ((pos, side) in red) { stores.setStack(side, 0, ItemStack.EMPTY); level.removeBlock(pos, false) }
+        level.removeBlock(net.storagePos, false)
+        level.removeBlock(net.targetPos, false)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+    }
+
+    /** A tank with a Storage Card that a Storage Bus of the ME network is on as well, so it is there twice. */
+    private fun tankTwice(net: LiveNetwork, drive: BlockPos) {
+        val level = net.level
+        val inventory = (level.getBlockEntity(drive) as DriveBlockEntity).internalInventory
+        val cells = List(2) { inventory.getStackInSlot(it).copy() }
+        for (slot in 0..1) inventory.setItemDirect(slot, ItemStack.EMPTY)
+        val bus = drive.below().east()
+        for ((id, side) in listOf("fluix_glass_cable" to null, "storage_bus" to Direction.NORTH)) {
+            @Suppress("UNCHECKED_CAST")
+            PartHelper.setPart(level, bus, side, null, BuiltInRegistries.ITEM.getValue(Identifier.parse("ae2:$id")) as IPartItem<IPart>)
+        }
+        val source = IActionSource.empty()
+        val lava = AEFluidKey.of(Fluids.LAVA)
+        fun me() = level.getCapability(AECapabilities.ME_STORAGE, drive.below(), Direction.DOWN)
+        net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
+        fun cauldron(pos: BlockPos) = if (level.getBlockState(pos).`is`(Blocks.LAVA_CAULDRON)) 1000 else 0
+        with(TestTanks) {
+            // The bus doesn't notice one that is replaced within a tick.
+            level.removeBlock(net.storagePos, false)
+            val stored = place(level, net.storagePos, capacity = 500) // each of its two compartments
+            fun ready(lavaIn: Int, gives: Boolean): Boolean {
+                stored.empty()
+                stored.put(0, Fluids.LAVA, lavaIn)
+                stored.takes = !gives
+                return net.runUntil(200) { me()?.extract(lava, 1000, Actionable.SIMULATE, source) == 500L && me()?.insert(lava, 1000, Actionable.SIMULATE, source) == (if (gives) 0L else 500L) }
+            }
+            for (into in listOf("a cauldron", "a tank")) for (how in listOf("insert", "tryInsert")) {
+                level.removeBlock(net.targetPos, false)
+                val target = if (into == "a tank") place(level, net.targetPos) else null
+                if (target == null) place(level, net.targetPos, Blocks.CAULDRON.defaultBlockState())
+                val seen = ready(500, gives = true)
+                net.run(25)
+                val out = ScriptChecks.script(net, "print(network:get('box'):$how(network:find('\$fluid:minecraft:lava')))")
+                val sum = stored.count(Fluids.LAVA) + (target?.count(Fluids.LAVA) ?: cauldron(net.targetPos))
+                check("ae2 storage: $how into $into from a tank that is in storage twice loses nothing", seen && sum == 500) { "$sum of 500, seen $seen, ${me()?.availableStacks?.map { "${it.key} ${it.longValue}" }}, printed $out" }
+            }
+            for (from in listOf("a cauldron", "a tank")) for (how in listOf("insert", "tryInsert")) {
+                level.removeBlock(net.targetPos, false)
+                val box = if (from == "a tank") place(level, net.targetPos).also { it.put(0, Fluids.LAVA, 1000); it.takes = false } else null
+                if (box == null) place(level, net.targetPos, Blocks.LAVA_CAULDRON.defaultBlockState())
+                val seen = ready(500, gives = false)
+                net.run(25)
+                val out = ScriptChecks.script(net, "print(network:$how(network:get('box'):find('\$fluid:minecraft:lava')))")
+                val sum = stored.count(Fluids.LAVA) + (box?.count(Fluids.LAVA) ?: cauldron(net.targetPos))
+                check("ae2 storage: $how from $from into a tank that is in storage twice loses nothing", seen && sum == 1500) { "$sum of 1500, seen $seen, room ${me()?.insert(lava, 1000, Actionable.SIMULATE, source)}, printed $out" }
+            }
+        }
+        for (pos in listOf(bus, net.storagePos, net.targetPos)) level.removeBlock(pos, false)
+        place(level, net.storagePos, Blocks.BARREL.defaultBlockState())
+        place(level, net.targetPos, Blocks.BARREL.defaultBlockState())
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         for (slot in 0..1) inventory.setItemDirect(slot, cells[slot])
         net.run(5)
