@@ -465,7 +465,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             }
         }
         if (entry.isBroad && !pass.unfinished) pass.place = 0
-        if (moved > 0L) counted.remove(index) else if (stock && entry.isBroad && known == null) counted[index] = Counted(inBlock, tick)
+        if (moved > 0L) counted.remove(index) else if (stock && entry.isBroad && known == null && storage.slotCount(target) !in 0..MAX_SLOTS_COUNTED) counted[index] = Counted(inBlock, tick)
         run.left -= moved
         run.brought(moved) { enough -> if (stock) inBlock + moved else held(run, matches, enough) }
         if (always) order.made -= moved
