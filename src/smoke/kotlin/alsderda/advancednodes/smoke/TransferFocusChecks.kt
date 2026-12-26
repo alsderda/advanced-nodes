@@ -43,17 +43,41 @@ internal object TransferFocusChecks {
             val name = "${way.name.lowercase()} with $micros µs a tick"
             slowly(micros) {
                 amongRefused(net, way, name)
-                besideOthers(net, way, name)
+                withLimit(63) { besideOthers(net, way, name) }
                 sharedRoom(net, way, name)
                 atAnInterval(net, way, name)
             }
         }
+        slowly(1) { withLimit(63) { mixedInterval(net) } }
         for (way in listOf(Way.EXTRACT, Way.ROUND_ROBIN)) {
             slowly(5000) { fullCards(net, way, "${way.name.lowercase()} with enough time", 390) }
             // It takes a few ticks to ask them all, and must go on where it stopped.
             slowly(1) { fullCards(net, way, "${way.name.lowercase()} with 1 µs a tick", 60) }
         }
+        TransferChecks.inOneRun { withLimit(100) { largeSource(net) } }
         net.clear()
+    }
+
+    private fun withLimit(limit: Long, block: () -> Unit) {
+        val before = ServerPolicy.current
+        ServerPolicy.update(before.copy(maxItemsPerPresetRun = limit))
+        try { block() } finally { ServerPolicy.update(before) }
+    }
+
+    private fun largeSource(net: LiveNetwork) {
+        net.level.removeBlock(net.targetPos, false)
+        val source = TestInventories.place(net.level, net.targetPos, TestInventories.Inventory(slots = 300))
+        source.put(0, Items.COAL, 4)
+        source.put(1, Items.IRON_INGOT, 64)
+        source.put(2, Items.GOLD_INGOT, 64)
+        source.put(299, Items.IRON_INGOT, 64)
+        net.start(Way.EXTRACT)
+        net.runUntil(100) { !net.storage.isEmpty }
+        check("a large inventory switches after depletion and finishes the allowance on iron",
+            net.storage.count(Items.COAL) == 4 && net.storage.count(Items.IRON_INGOT) == 96 && source.count(Items.GOLD_INGOT) == 64)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.level.removeBlock(net.targetPos, false)
+        SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
     }
 
     fun slowly(micros: Int, block: () -> Unit) {
@@ -103,8 +127,8 @@ internal object TransferFocusChecks {
         net.recount()
         net.start(way)
         net.runUntil(100) { !to.isEmpty }
-        check("$way keeps moving the first item across slots on the same run",
-            to.count(Items.COAL) == 128 && from.count(Items.IRON_INGOT) == 64) {
+        check("$way uses the spare allowance after the first item runs out",
+            to.count(Items.COAL) == 128 && to.count(Items.IRON_INGOT) == 64 && from.isEmpty) {
             "moved ${to.count(Items.COAL)} coal and ${to.count(Items.IRON_INGOT)} iron"
         }
         net.stop()
@@ -122,7 +146,7 @@ internal object TransferFocusChecks {
         check("stock keeps the first item up to its limit",
             net.target.count(Items.COAL) == 80 && net.storage.count(Items.IRON_INGOT) == 64)
         net.target.clearContent()
-        net.run(20)
+        net.runUntil(20) { !net.target.isEmpty }
         check("stock fills the rest after coal runs out",
             net.target.count(Items.COAL) == 48 && net.target.count(Items.IRON_INGOT) == 32)
         net.stop()
@@ -186,6 +210,16 @@ internal object TransferFocusChecks {
         net.runUntil(400) { to.count(Items.COAL) == 64 }
         val moved = coalMoves(net, from, to, 400)
         check("$name moves the item at the interval", moved in 38..42) { "$moved in 400 ticks" }
+        net.stop()
+    }
+
+    private fun mixedInterval(net: LiveNetwork) {
+        fill(net, net.storage, net.target)
+        val rules = listOf(TransferSettings.Entry("/minecraft:missing/", 1), TransferSettings.Entry("/minecraft:coal/", 1))
+        net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(TransferMode.INSERT, interval = 10, entries = rules)))
+        check("mixed rules find coal", net.runUntil(200) { net.target.count(Items.COAL) == 64 })
+        val moves = coalMoves(net, net.storage, net.target, 400)
+        check("a long search on another rule preserves the coal interval", moves in 38..42) { "$moves in 400 ticks" }
         net.stop()
     }
 

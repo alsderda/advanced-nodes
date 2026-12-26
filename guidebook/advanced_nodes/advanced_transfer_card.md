@@ -107,8 +107,8 @@ drawers, it remembers what was refused and offers it less often. While searching
 at least every 30 seconds, or on each run if it runs less often than that.
 
 Once a rule finds an item that moves, it tries that same item directly on each run. It only searches again
-when the item runs out or the destination stops taking it. If you keep supplying coal and there's always
-room for it, a rule that matches both coal and iron can keep moving coal indefinitely.
+when the item runs out or the destination stops taking it. The card can use the rest of that run to move
+another item. If coal uses the entire allowance every run, other items and later rules can keep waiting.
 
 In **Insert** and **Stock**, each rule that matches many items remembers its own item. Rules for a single
 item still run independently. **Extract** remembers one item across all its rules, even if the list is empty.

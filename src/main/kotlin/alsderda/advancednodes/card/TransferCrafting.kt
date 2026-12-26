@@ -107,7 +107,6 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
         order.problem?.let { Problem(text("transfer_card.item_problem", target.name(), it.title), it.details) }
     }
 
-
     fun retrying(now: Long) = orders.values.any { it.retryAt - now in 1L..TransferRules.MISSING_RETRY_TICKS }
 
     fun pending(run: TransferRun, target: CraftTarget?): Order? {
@@ -259,5 +258,4 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
         val handler = run.level.getCapability(Capabilities.Item.BLOCK, run.pos, run.face) ?: return 0L
         return Transaction.openRoot().use { handler.insert(ItemResource.of(item), max, it) }.toLong()
     }
-
 }

@@ -153,7 +153,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val retries = crafting.retrying(level.gameTime)
         idle = if (retries) 0 else wholePace.next(idle)
         val wait = (settings.interval shl idle).coerceAtMost(TransferSettings.MAX_INTERVAL)
-        countdown = wait - 1
+        countdown = if (connected) transfers.waitTicks(PlatformServices.modState.tickCount, wait) - 1 else wait - 1
     }
 
     /** Whether [type] is on and there is anything to do for it. Without rules extract takes everything. */
@@ -315,5 +315,4 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         run.noteFluid(id, moved, card, intoNetwork)
         return moved
     }
-
 }

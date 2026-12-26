@@ -16,6 +16,8 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
+import net.neoforged.neoforge.capabilities.Capabilities
+import net.neoforged.neoforge.transfer.item.ItemResource
 
 /** A Storage Card the run may use. What it stores is looked up when the run gets to it, and is
  *  nothing when that is what the card itself faces, through another block: [items] and [fluids]. */
@@ -50,6 +52,19 @@ internal class TransferRun(
 ) {
     /** What stands for the block as long as it is the same one. */
     val block: Any by lazy(LazyThreadSafetyMode.NONE) { level.getBlockEntity(pos) ?: level.getBlockState(pos) }
+
+    // A run can empty several item types. Index the source once for all of them.
+    private val slots by lazy(LazyThreadSafetyMode.NONE) {
+        val handler = level.getCapability(Capabilities.Item.BLOCK, pos, face) ?: return@lazy emptyMap()
+        val byItem = HashMap<ItemResource, MutableSet<Int>>()
+        for (slot in 0 until handler.size()) {
+            val item = handler.getResource(slot)
+            if (!item.isEmpty) byItem.getOrPut(item) { LinkedHashSet() }.add(slot)
+        }
+        byItem
+    }
+
+    fun slotsFor(stack: ItemStack): Set<Int> = slots[ItemResource.of(stack)].orEmpty()
 
     /** Whether nothing more may move. */
     val isOver: Boolean get() = left <= 0L || MoveDeadline.expired()
