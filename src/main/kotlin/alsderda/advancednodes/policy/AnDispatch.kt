@@ -18,8 +18,9 @@ import net.minecraft.world.level.Level
  * [begin] and closes it with [end], its Mixin on the machine bank reads [fillFirst].
  *
  * Only an Advanced Multi-Processing Handler with Distributed on gets the even spread of the
- * patched machine bank. Nodeworks' own Handlers fill one machine after the other, as they
- * do without Advanced Nodes, and with Distributed off idle machines go first as well.
+ * patched machine bank. Nodeworks' own Handlers fill one machine after the other, and with
+ * Distributed off idle machines go first as well. A batch stays whole either way: a machine
+ * with room for only some of its ingredients would jam on them.
  */
 object AnDispatch {
     /** [idleFirst]: the dimension of a call that puts idle machines first, else null. */

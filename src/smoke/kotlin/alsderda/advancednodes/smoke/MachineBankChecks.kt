@@ -37,20 +37,23 @@ internal object MachineBankChecks {
         val spread = bank(handler.entity, caps = LongArray(8) { 64 })
         check("Distributed spreads 40 batches over 8 machines", spread.delivered.contentEquals(LongArray(8) { 5 })) { spread.delivered.toList() }
 
+        // Peers are only waited for while one of them is full.
+        check("Distributed waits for a full peer", bank(handler.entity, caps = longArrayOf(0, 64, 64)).waited) { null }
+
         handler.setDistributed(false)
         val focused = bank(handler.entity, caps = LongArray(8) { 64 })
         check("Distributed off fills one machine", focused.delivered.contentEquals(longArrayOf(40, 0, 0, 0, 0, 0, 0, 0))) { focused.delivered.toList() }
         check("Distributed off probes no further", focused.probed == listOf(0)) { focused.probed }
-        check("Distributed off never waits for peers", !focused.waited) { null }
+        check("Distributed off never waits for peers", !bank(handler.entity, caps = longArrayOf(0, 64, 64)).waited) { null }
 
         val overflow = bank(handler.entity, caps = longArrayOf(16, 64, 64), refuseAfter = mapOf(1 to 10L))
         check("Distributed off overflows into the next machine", overflow.delivered.contentEquals(longArrayOf(16, 10, 14))) { overflow.delivered.toList() }
 
         for (block in listOf(ModBlocks.PROCESSING_HANDLER, ModBlocks.MULTI_PROCESSING_HANDLER)) {
             place(level, pos, block.defaultBlockState())
-            val normal = bank(level.getBlockEntity(pos) as ProcessingHandlerBlockEntity, caps = longArrayOf(16, 64, 64))
+            val normal = bank(level.getBlockEntity(pos) as ProcessingHandlerBlockEntity, caps = longArrayOf(0, 16, 64))
             val name = block.name.string
-            check("$name fills one machine after the other", normal.delivered.contentEquals(longArrayOf(16, 24, 0))) { normal.delivered.toList() }
+            check("$name fills one machine after the other", normal.delivered.contentEquals(longArrayOf(0, 16, 24))) { normal.delivered.toList() }
             check("$name never waits for peers", !normal.waited) { null }
         }
 

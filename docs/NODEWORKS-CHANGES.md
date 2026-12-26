@@ -77,8 +77,8 @@ The number after each line is the patch that makes the change.
 - The list of recipes a script's handler takes is always up to date, and Handler blocks come first on the network it is on now. ([0097](../nodeworks-patches/patches/0097-Ask-the-network-as-it-is-now-which-recipes-a-script-takes.patch))
 - Handlers in a script wait for a busy machine too. ([0089](../nodeworks-patches/patches/0089-Let-a-script-s-handler-wait-for-a-busy-machine-too.patch))
 - Crafts that share a machine each get their own results. ([0008](../nodeworks-patches/patches/0008-Share-one-output-collector-per-machine-between-crafts.patch))
-- A batch goes whole into one machine if that can take all of its ingredients. Handlers fill one machine
-  after the other. Only the Advanced Multi-Processing Handler can spread batches evenly. ([0012](../nodeworks-patches/patches/0012-Spread-a-handler-s-batches-across-its-machines.patch))
+- If a machine has Storage Cards for all of a recipe's ingredients, each batch goes whole into one such machine
+  and is never split. Only the Advanced Multi-Processing Handler can spread batches evenly over them. ([0012](../nodeworks-patches/patches/0012-Spread-a-handler-s-batches-across-its-machines.patch))
 - After a reload, a craft goes on with the same machines. ([0006](../nodeworks-patches/patches/0006-Resume-a-craft-on-the-machines-it-was-using.patch))
 - After a reload, a set that runs one batch at a time makes what is left. ([0005](../nodeworks-patches/patches/0005-Keep-a-serial-set-s-remaining-batches-across-a-reload.patch))
 - Handlers at the same coordinates in different dimensions are told apart. ([0025](../nodeworks-patches/patches/0025-Tell-handlers-in-different-dimensions-apart.patch))
