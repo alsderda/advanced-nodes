@@ -96,6 +96,18 @@ Above the list, from left to right:
 - **Ticks**: how often the card runs. When there is nothing to do, or the block uses little and still
   has plenty, it runs less often, up to four times slower. It speeds up again when the block uses more.
 
+In **Insert** and **Stock** mode, when a rule matches many items the block doesn't take, such as everything in your network for a wall of
+locked drawers, the card remembers what was refused and offers it less often. It tries each item again
+at least every 30 seconds, or on each run if it runs less often than that, so it notices when you add a
+drawer for a new item.
+
+To keep the game smooth, a card with such a rule only searches for a short time each tick and goes on in
+the next one. With
+thousands of items in your network it can take a few seconds to get to all of them.
+
+Server owners can change both in the Nodeworks server config: `refusedItemRetryTicks` and
+`transferCardSearchMicrosPerTick`.
+
 A run moves up to 8,192 items (128 stacks) and 8,192 buckets of fluid.
 
 The card ignores Storage Cards on the block it is connected to.

@@ -5,6 +5,7 @@ import alsderda.advancednodes.text
 import alsderda.advancednodes.craft.CraftTarget
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
+import damien.nodeworks.platform.Refusals
 import damien.nodeworks.platform.ResourceKind
 import damien.nodeworks.screen.widget.RelDir
 import damien.nodeworks.script.FilterRule
@@ -81,6 +82,8 @@ data class TransferSettings(
 
         val type: TransferType get() = if (item != null) TransferType.ITEM else TransferType.of(rule)
         val isFluid: Boolean get() = type == TransferType.FLUID
+        /** Whether it is a rule for items that can match many. */
+        val isBroad: Boolean = item == null && !FluidRules.isFluid(rule) && Refusals.isBroad(rule)
 
         /** The one item or fluid it names, null for a tag or pattern. */
         val target: CraftTarget? get() = item?.let { CraftTarget(it) } ?: FluidRules.fluidOf(rule)?.let { CraftTarget(FluidRules.resource(it)) }

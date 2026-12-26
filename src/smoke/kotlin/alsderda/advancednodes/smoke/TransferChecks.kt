@@ -28,6 +28,7 @@ import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.NodeSideScreenHandler
 import damien.nodeworks.script.ServerPolicy
@@ -206,6 +207,7 @@ internal object TransferChecks {
         check("extract without items takes everything", net.runUntil(40) { net.target.isEmpty && net.storage.count(Items.COBBLESTONE) == 64 })
 
         rules(net)
+        refusals(net)
         slowMachines(net)
 
         val blue = card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(entry(Items.DIRT, 1))))
@@ -218,11 +220,101 @@ internal object TransferChecks {
         wholeChests(net)
     }
 
+    /** What the block has refused for long is offered less often, but always again. */
+    private fun refusals(net: LiveNetwork) {
+        val plain = ItemStack(ModItems.TRANSFER_CARD).also {
+            TransferCard.setMode(it, TransferCard.Companion.Mode.EXPORT)
+            TransferCard.setFilterRules(it, listOf("minecraft:*"))
+            TransferCard.setTickInterval(it, 1)
+        }
+        val advanced = card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(TransferSettings.Entry("minecraft:*", 1))))
+        for ((name, card) in listOf("a plain card" to plain, "an advanced card" to advanced)) {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            net.storage.clearContent()
+            for (i in 0 until net.target.containerSize) net.target.setItem(i, ItemStack(Items.DIRT, 64))
+            net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 64))
+            net.node.setStack(Direction.UP, 0, card)
+            net.run(1500)
+            net.target.setItem(0, ItemStack(Items.COAL, 1))
+            net.storage.setItem(1, ItemStack(Items.COAL, 8))
+            check("$name brings what is new right away", net.runUntil(40) { net.target.count(Items.COAL) == 9 }) { net.target.count(Items.COAL) }
+            net.target.setItem(1, ItemStack.EMPTY)
+            check("$name brings what was refused before within 30 seconds", net.runUntil(610) { net.target.count(Items.COBBLESTONE) == 64 }) { net.target.count(Items.COBBLESTONE) }
+        }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.target.clearContent()
+        net.storage.clearContent()
+
+        // A furnace shows other slots at its bottom than at its side. A search that takes many ticks still gets to both.
+        val barrel = net.level.getBlockState(net.storagePos)
+        val beside = net.storagePos.north()
+        net.level.removeBlock(net.storagePos, false)
+        SmokeScenarios.place(net.level, net.storagePos, Blocks.FURNACE.defaultBlockState())
+        SmokeScenarios.place(net.level, beside, ModBlocks.NODE.defaultBlockState())
+        SmokeScenarios.place(net.level, net.origin.north().east(), ModBlocks.NODE.defaultBlockState())
+        (net.level.getBlockEntity(beside) as NodeBlockEntity).setStack(Direction.SOUTH, 0, ItemStack(ModItems.STORAGE_CARD))
+        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
+        net.run(20)
+        check("both sides of a furnace are on the network", NetworkDiscovery.discoverNetwork(net.level, net.nodePos).storageCards.size == 2)
+        for ((name, card) in listOf("a plain card" to plain, "an advanced card" to advanced)) for (micros in listOf(1, 100)) {
+            val before = ServerPolicy.current
+            ServerPolicy.update(before.copy(transferCardSearchMicrosPerTick = micros))
+            try {
+                net.storage.setItem(1, ItemStack(Items.COAL, 5))
+                net.storage.setItem(2, ItemStack(Items.IRON_INGOT, 7))
+                net.node.setStack(Direction.UP, 0, card.copy())
+                check("$name takes from both sides with $micros µs a tick", net.runUntil(200) { net.target.count(Items.COAL) == 5 && net.target.count(Items.IRON_INGOT) == 7 }) {
+                    "${net.target.count(Items.COAL)} coal, ${net.target.count(Items.IRON_INGOT)} iron"
+                }
+            } finally { ServerPolicy.update(before) }
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            net.target.clearContent()
+        }
+        net.level.removeBlock(beside, false)
+        net.level.removeBlock(net.origin.north().east(), false)
+        net.level.removeBlock(net.storagePos, false)
+        SmokeScenarios.place(net.level, net.storagePos, barrel)
+        net.run(5)
+
+        // With the shortest search a tick, every pass takes many.
+        val before = ServerPolicy.current
+        ServerPolicy.update(before.copy(transferCardSearchMicrosPerTick = 1))
+        try {
+            val items = listOf(Items.DIRT, Items.STONE, Items.GRAVEL, Items.SAND, Items.CLAY, Items.OAK_LOG, Items.BRICKS, Items.GLASS)
+            items.forEachIndexed { i, item -> net.storage.setItem(i, ItemStack(item, 64)) }
+            net.storage.setItem(20, ItemStack(Items.EMERALD, 9))
+            net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.STOCK, interval = 100, entries = listOf(
+                TransferSettings.Entry("/minecraft:(dirt|stone|gravel|sand|clay|oak_log|bricks|glass)/", 100), entry(Items.EMERALD, 5), TransferSettings.Entry("/minecraft:emerald.*/", 7)))))
+            check("a slow search stocks every rule", net.runUntil(1200) { net.target.count(Items.EMERALD) == 7 && items.sumOf { net.target.count(it) } == 100 }) {
+                "${net.target.count(Items.EMERALD)} emeralds, ${items.sumOf { net.target.count(it) }} others"
+            }
+            net.run(300)
+            check("and no more than that", net.target.count(Items.EMERALD) == 7 && items.sumOf { net.target.count(it) } == 100)
+
+            net.node.setStack(Direction.UP, 0, ItemStack(ModItems.TRANSFER_CARD).also {
+                TransferCard.setMode(it, TransferCard.Companion.Mode.EXPORT)
+                TransferCard.setFilterRules(it, listOf("minecraft:nothing*"))
+                TransferCard.setTickInterval(it, 200)
+            })
+            net.run(210)
+            net.node.setStack(Direction.UP, 0, net.node.getStack(Direction.UP, 0).copy().also { TransferCard.setFilterRules(it, emptyList()) })
+            net.run(300)
+            val due = net.node.transferStatus().firstNotNullOf { Regex("due in (\\d+)t").find(it) }.groupValues[1].toInt()
+            check("a card that lost its rules keeps to its interval", due > 1) { due }
+        } finally { ServerPolicy.update(before) }
+
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.target.clearContent()
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 64))
+        net.storage.setItem(1, ItemStack(Items.DIRT, 64))
+    }
+
     /** Runs [attempt] with the most move time the config allows, or a slow machine stops a run
      *  before it reaches the amount a run may move. */
     fun <T> inOneRun(attempt: () -> T): T {
         val before = ServerPolicy.current
-        ServerPolicy.update(before.copy(maxItemMoveMsPerTickPerNetwork = 50))
+        ServerPolicy.update(before.copy(maxItemMoveMsPerTickPerNetwork = 50, transferCardSearchMicrosPerTick = 50_000))
         return try { attempt() } finally { ServerPolicy.update(before) }
     }
 
