@@ -75,7 +75,28 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-          cache: gradle
+      # The same cache steps as in pr.yml, see there.
+      - name: Name the Gradle cache
+        if: steps.version.outputs.version
+        id: gradle
+        run: |
+          echo "home=$HOME/.gradle" >> "$GITHUB_OUTPUT"
+          echo "properties=$(grep -v '^mod_version=' gradle.properties | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        if: steps.version.outputs.version
+        with:
+          path: ${{ steps.gradle.outputs.home }}/caches
+          key: gradle-caches-${{ steps.gradle.outputs.properties }}-${{ hashFiles('*.gradle.kts', 'nodeworks-patches/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          # The newest other cache still has most of it. The second line finds the ones setup-java saved.
+          restore-keys: |
+            gradle-caches-
+            setup-java-Linux-x64-gradle-
+      - uses: actions/cache@v6
+        if: steps.version.outputs.version
+        with:
+          path: ${{ steps.gradle.outputs.home }}/wrapper
+          key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: setup-java-Linux-x64-gradle-wrapper-
       - name: Build and unit tests
         if: steps.version.outputs.version
         env:
@@ -84,6 +105,9 @@ jobs:
           ./gradlew build
           mkdir dist
           cp build/libs/advanced-nodes-*.jar "dist/advanced-nodes-$VERSION.jar"
+      - name: Stop Gradle before its caches are saved
+        if: steps.version.outputs.version
+        run: ./gradlew --stop
       - name: Publish
         if: steps.version.outputs.version
         env:
