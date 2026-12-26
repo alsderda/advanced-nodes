@@ -1,0 +1,1222 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:53:14 +0100
+Subject: [PATCH] Work out calculations typed into a number field
+
+A number field takes a calculation such as 13*7, and k, m, b and t for thousand, million,
+billion and trillion. The result shows while typing and stays when the field is left. An
+order for a count that can't be worked out isn't sent.
+
+An order for 1000 or more from a terminal was dropped without a word. The limit is now a
+million, as in a Craft Requester, and a higher number turns into the limit while it is typed.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftRequesterScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftRequesterScreen.kt
+index 6ec6acca7427b61781e6fb60038dc4ca3643937e..53bae2bdaba91d267fe1e2f254e107a8c6370111 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/CraftRequesterScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/CraftRequesterScreen.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.screen
+ 
++import damien.nodeworks.screen.widget.NumberField
+ import com.mojang.blaze3d.platform.InputConstants
+ import damien.nodeworks.compat.drawString
+ import damien.nodeworks.compat.hasShiftDownCompat
+@@ -11,7 +12,6 @@ import damien.nodeworks.screen.widget.ChannelPickerWidget
+ import damien.nodeworks.screen.widget.JobStatusIndicator
+ import net.minecraft.client.Minecraft
+ import net.minecraft.client.gui.GuiGraphicsExtractor
+-import net.minecraft.client.gui.components.EditBox
+ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+ import net.minecraft.client.input.KeyEvent
+ import net.minecraft.client.input.MouseButtonEvent
+@@ -94,7 +94,7 @@ class CraftRequesterScreen(
+     fun getLeft(): Int = leftPos
+     fun getTop(): Int = topPos
+ 
+-    private lateinit var batchField: EditBox
++    private lateinit var batchField: NumberField
+     private var channelPicker: ChannelPickerWidget? = null
+     private var jobIndicator: JobStatusIndicator? = null
+ 
+@@ -111,16 +111,13 @@ class CraftRequesterScreen(
+         super.init()
+         lastSentBatch = menu.batchSize
+ 
+-        batchField = EditBox(
++        batchField = NumberField(
+             font,
+             leftPos + FIELD_X, topPos + STEPPER_Y,
+             FIELD_W, FIELD_H,
+             Component.literal("Batch"),
+-        ).also {
+-            it.setMaxLength(7)
+-            it.setBordered(true)
+-            it.value = menu.batchSize.toString()
+-        }
++            menu.batchSize, 1, 1_000_000,
++        )
+         addRenderableWidget(batchField)
+ 
+         // Channel picker on the same row as the slot + stepper. The
+@@ -159,7 +156,7 @@ class CraftRequesterScreen(
+     override fun containerTick() {
+         super.containerTick()
+         val now = Minecraft.getInstance().level?.gameTime ?: 0L
+-        val parsed = batchField.value.toIntOrNull()?.coerceIn(1, 1_000_000)
++        val parsed = batchField.number
+         val server = menu.batchSize
+ 
+         if (parsed != null && !batchField.isFocused
+@@ -275,8 +272,8 @@ class CraftRequesterScreen(
+     }
+ 
+     override fun onClose() {
+-        val parsed = batchField.value.toIntOrNull()?.coerceIn(1, 1_000_000)
+-        if (parsed != null && parsed != lastSentBatch) {
++        val parsed = batchField.settle()
++        if (parsed != lastSentBatch) {
+             val now = Minecraft.getInstance().level?.gameTime ?: 0L
+             sendBatch(parsed, now)
+         }
+@@ -284,7 +281,7 @@ class CraftRequesterScreen(
+     }
+ 
+     private fun adjustBatch(delta: Int) {
+-        val current = batchField.value.toIntOrNull() ?: 1
++        val current = batchField.settle()
+         val next = (current + delta).coerceIn(1, 1_000_000)
+         batchField.value = next.toString()
+         if (batchField.isFocused) setFocused(null)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
+index 5036c5566f4d8f60ba0a6a3509c0506fad4fcbe8..2860a4128ab25b85f4870fc955c19a73a135cb3f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.screen
+ 
++import damien.nodeworks.screen.widget.NumberField
+ import damien.nodeworks.compat.buttonNum
+ import damien.nodeworks.compat.drawString
+ import damien.nodeworks.compat.hasShiftDownCompat
+@@ -141,7 +142,7 @@ class ExportChestScreen(
+     private var redstoneButton: RedstoneCycleButton? = null
+     private var lastSyncedChannel: Int = Int.MIN_VALUE
+     private var lastSyncedPushFace: Int = Int.MIN_VALUE
+-    private var tickBox: EditBox? = null
++    private var tickBox: NumberField? = null
+     private var lastSyncedTick: Int = -1
+ 
+     private val localRules: MutableList<String> = menu.filterRules.toMutableList()
+@@ -209,22 +210,15 @@ class ExportChestScreen(
+         }
+         addRenderableWidget(redstoneButton!!)
+ 
+-        tickBox = EditBox(
++        tickBox = NumberField(
+             font, leftPos + tickEntryX(), topPos + ROW_SETTINGS_Y + 2,
+-            TICK_ENTRY_W, STEPPER_BTN_SIZE - 2, Component.empty()
+-        ).also {
+-            it.setMaxLength(damien.nodeworks.block.entity.ExportChestBlockEntity.MAX_TICK_INTERVAL.toString().length)
+-            it.setValue(menu.tickInterval.toString())
+-            it.setResponder { value ->
+-                val v = value.toIntOrNull() ?: return@setResponder
+-                val clamped = v.coerceIn(
+-                    damien.nodeworks.block.entity.ExportChestBlockEntity.MIN_TICK_INTERVAL,
+-                    damien.nodeworks.block.entity.ExportChestBlockEntity.MAX_TICK_INTERVAL,
+-                )
+-                if (clamped != menu.tickInterval) sendIntUpdate("tickInterval", clamped)
+-            }
+-            addRenderableWidget(it)
+-        }
++            TICK_ENTRY_W, STEPPER_BTN_SIZE - 2, Component.empty(),
++            menu.tickInterval,
++            damien.nodeworks.block.entity.ExportChestBlockEntity.MIN_TICK_INTERVAL,
++            damien.nodeworks.block.entity.ExportChestBlockEntity.MAX_TICK_INTERVAL,
++        ) { ticks ->
++            sendIntUpdate("tickInterval", ticks)
++        }.also { addRenderableWidget(it) }
+         lastSyncedTick = menu.tickInterval
+ 
+         rebuildRuleFields()
+@@ -427,7 +421,7 @@ class ExportChestScreen(
+         }
+         val serverTick = menu.tickInterval
+         if (serverTick != lastSyncedTick && tickBox?.isFocused != true) {
+-            tickBox?.value = serverTick.toString()
++            tickBox?.show(serverTick)
+             lastSyncedTick = serverTick
+         }
+         val serverPushOrdinal = menu.pushFace?.ordinal ?: -1
+@@ -849,7 +843,7 @@ class ExportChestScreen(
+         val tb = tickBox
+         if (tb != null && tb.isFocused) {
+             val inBox = mx in tb.x until tb.x + tb.width && my in tb.y until tb.y + tb.height
+-            if (!inBox) tb.isFocused = false
++            if (!inBox) { if (focused === tb) setFocused(null) else tb.isFocused = false }
+         }
+ 
+         return super.mouseClicked(event, doubleClick)
+@@ -884,7 +878,10 @@ class ExportChestScreen(
+     }
+ 
+     override fun keyPressed(event: KeyEvent): Boolean {
+-        if (event.keyCode == 256) return super.keyPressed(event)
++        if (event.keyCode == 256) {
++            tickBox?.settle()
++            return super.keyPressed(event)
++        }
+         val focusedRule = ruleFields.indexOfFirst { it.isFocused }
+         if (focusedRule >= 0) {
+             if (autocomplete.isOpen) {
+@@ -969,7 +966,7 @@ class ExportChestScreen(
+         if (hasShiftDownCompat()) TICK_STEP_SHIFT else TICK_STEP
+ 
+     private fun applyTickStep(delta: Int) {
+-        val current = tickBox?.value?.toIntOrNull() ?: menu.tickInterval
++        val current = tickBox?.number ?: menu.tickInterval
+         val next = (current + delta).coerceIn(
+             damien.nodeworks.block.entity.ExportChestBlockEntity.MIN_TICK_INTERVAL,
+             damien.nodeworks.block.entity.ExportChestBlockEntity.MAX_TICK_INTERVAL,
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ImportChestScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ImportChestScreen.kt
+index 54411d354c6642b389b6087134d8ba607d440019..b811fd203a237494fae54e9d219ae6d00df6fb43 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ImportChestScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ImportChestScreen.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.screen
+ 
++import damien.nodeworks.screen.widget.NumberField
+ import damien.nodeworks.compat.drawString
+ import damien.nodeworks.compat.hasShiftDownCompat
+ import damien.nodeworks.compat.keyCode
+@@ -106,7 +107,7 @@ class ImportChestScreen(
+     private var picker: ChannelPickerWidget? = null
+     private var redstoneButton: RedstoneCycleButton? = null
+     private var lastSyncedChannelNbt: Int = Int.MIN_VALUE
+-    private var tickBox: EditBox? = null
++    private var tickBox: NumberField? = null
+     private var lastSyncedTick: Int = -1
+ 
+     init {
+@@ -150,22 +151,15 @@ class ImportChestScreen(
+         addRenderableWidget(redstoneButton!!)
+ 
+         // Tick interval entry. Manual typing accepts 1..MAX_TICK_INTERVAL.
+-        tickBox = EditBox(
++        tickBox = NumberField(
+             font, leftPos + tickEntryX(), topPos + ROW_TICK_Y + 1,
+-            TICK_ENTRY_W, STEPPER_BTN_SIZE - 2, Component.empty()
+-        ).also {
+-            it.setMaxLength(damien.nodeworks.block.entity.ImportChestBlockEntity.MAX_TICK_INTERVAL.toString().length)
+-            it.setValue(menu.tickInterval.toString())
+-            it.setResponder { value ->
+-                val v = value.toIntOrNull() ?: return@setResponder
+-                val clamped = v.coerceIn(
+-                    damien.nodeworks.block.entity.ImportChestBlockEntity.MIN_TICK_INTERVAL,
+-                    damien.nodeworks.block.entity.ImportChestBlockEntity.MAX_TICK_INTERVAL,
+-                )
+-                if (clamped != menu.tickInterval) sendUpdate("tickInterval", clamped, "")
+-            }
+-            addRenderableWidget(it)
+-        }
++            TICK_ENTRY_W, STEPPER_BTN_SIZE - 2, Component.empty(),
++            menu.tickInterval,
++            damien.nodeworks.block.entity.ImportChestBlockEntity.MIN_TICK_INTERVAL,
++            damien.nodeworks.block.entity.ImportChestBlockEntity.MAX_TICK_INTERVAL,
++        ) { ticks ->
++            sendUpdate("tickInterval", ticks, "")
++        }.also { addRenderableWidget(it) }
+         lastSyncedTick = menu.tickInterval
+     }
+ 
+@@ -196,7 +190,7 @@ class ImportChestScreen(
+         // Same for tick interval, refresh entry when not focused.
+         val serverTick = menu.tickInterval
+         if (serverTick != lastSyncedTick && tickBox?.isFocused != true) {
+-            tickBox?.value = serverTick.toString()
++            tickBox?.show(serverTick)
+             lastSyncedTick = serverTick
+         }
+ 
+@@ -360,7 +354,7 @@ class ImportChestScreen(
+         val box = tickBox
+         if (box != null && box.isFocused) {
+             val inBox = mx in box.x until box.x + box.width && my in box.y until box.y + box.height
+-            if (!inBox) box.isFocused = false
++            if (!inBox) { if (focused === box) setFocused(null) else box.isFocused = false }
+         }
+         return super.mouseClicked(event, doubleClick)
+     }
+@@ -368,7 +362,10 @@ class ImportChestScreen(
+     override fun keyPressed(event: KeyEvent): Boolean {
+         // Let the EditBox eat keystrokes when focused. Without this, slot
+         // hotkeys (e.g. drop-stack 'q') pass through to the menu.
+-        if (event.keyCode == 256) return super.keyPressed(event) // ESC
++        if (event.keyCode == 256) { // ESC
++            tickBox?.settle()
++            return super.keyPressed(event)
++        }
+         val box = tickBox
+         if (box != null && box.isFocused) {
+             box.keyPressed(event)
+@@ -381,7 +378,7 @@ class ImportChestScreen(
+         if (hasShiftDownCompat()) TICK_STEP_SHIFT else TICK_STEP
+ 
+     private fun applyTickStep(delta: Int) {
+-        val current = tickBox?.value?.toIntOrNull() ?: menu.tickInterval
++        val current = tickBox?.number ?: menu.tickInterval
+         val next = (current + delta).coerceIn(
+             damien.nodeworks.block.entity.ImportChestBlockEntity.MIN_TICK_INTERVAL,
+             damien.nodeworks.block.entity.ImportChestBlockEntity.MAX_TICK_INTERVAL,
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index c7c09f7533e0ebca0eb6ec43f0a80355f6acd43d..fec456e873ef85c10ebb59da16db7a02aec63617 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -657,9 +657,9 @@ class InventoryTerminalMenu(
+     }
+ 
+     companion object {
+-        /** The most one request may ask for: 999 items, or as many points of anything else. */
++        /** The most one request may ask for: a million items, or as many points of anything else. */
+         fun maxCraftCount(resource: damien.nodeworks.resource.Resource?): Int =
+-            (999L * (resource?.type?.amountPerPoint ?: 1L)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
++            (1_000_000L * (resource?.type?.amountPerPoint ?: 1L)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+ 
+         private const val CHANNEL_SWITCH_TICKS = 5
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index aab50186cfb8d0da893c0bfb7259019840cff058..d5f6e405ae1006307bf873f7872b3bee41a93e6e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.screen
+ 
++import damien.nodeworks.screen.widget.NumberField
+ import com.mojang.blaze3d.platform.InputConstants
+ import damien.nodeworks.config.ClientConfig
+ import damien.nodeworks.network.InvTerminalClickPayload
+@@ -140,10 +141,14 @@ class InventoryTerminalScreen(
+ 
+     // Craft dialogue state
+     private var craftDialogueItemId: String? = null
++        set(value) {
++            field = value
++            craftDialogueField?.maxValue = InventoryTerminalMenu.maxCraftCount(craftResource)
++        }
+     private var craftDialogueItemName: String = ""
+     private var craftDialogueComponentsPatch: DataComponentPatch = DataComponentPatch.EMPTY
+     private var craftDialogueCount: String = "1"
+-    private var craftDialogueField: EditBox? = null
++    private var craftDialogueField: NumberField? = null
+ 
+     // Craft error returned from the server (e.g. CPU buffer cannot fit the job)
+     private var craftError: String? = null
+@@ -199,11 +204,26 @@ class InventoryTerminalScreen(
+     private fun stepCraftCount(up: Boolean) {
+         val unit = craftResource?.type?.amountPerPoint?.toInt() ?: 1
+         val step = if (hasShiftDownCompat()) 10 * unit else unit
+-        val current = craftDialogueField?.value?.toIntOrNull() ?: 1
++        val current = craftDialogueField?.settle() ?: 1
+         craftDialogueField?.value = (if (up) current + step else current - step)
+             .coerceIn(1, InventoryTerminalMenu.maxCraftCount(craftResource)).toString()
+     }
+ 
++    /** Orders what the dialogue shows. False when its count can't be worked out. */
++    private fun sendCraftRequest(): Boolean {
++        val itemId = craftDialogueItemId ?: return false
++        val count = craftDialogueField?.number ?: return false
++        craftDialogueField?.settle()
++        lastAttemptItemId = itemId
++        lastAttemptItemName = craftDialogueItemName
++        lastAttemptComponentsPatch = craftDialogueComponentsPatch
++        lastAttemptCount = count
++        PlatformServices.clientNetworking.sendToServer(
++            damien.nodeworks.network.InvTerminalCraftPayload(menu.containerId, itemId, count, craftDialogueComponentsPatch)
++        )
++        return true
++    }
++
+     /** Closes the craft dialogue, then moves on to the next queued request if there is one. */
+     private fun closeCraftDialogue() {
+         craftDialogueItemId = null
+@@ -413,8 +433,10 @@ class InventoryTerminalScreen(
+         // Keep the count across a re-init: JEI returns to this screen after a transfer, which
+         // runs init again after the JEI handler has already opened and prefilled the dialogue.
+         val previousCount = craftDialogueField?.value?.takeIf { craftDialogueItemId != null } ?: "1"
+-        craftDialogueField = EditBox(font, dialogDx + 24, dialogDy + 28, dialogDw - 48, 12, Component.literal("Count"))
+-        craftDialogueField!!.setMaxLength(9)
++        craftDialogueField = NumberField(
++            font, dialogDx + 24, dialogDy + 28, dialogDw - 48, 12, Component.literal("Count"),
++            1, 1, InventoryTerminalMenu.maxCraftCount(craftResource),
++        )
+         craftDialogueField!!.value = previousCount
+         craftDialogueField!!.visible = craftDialogueItemId != null
+         craftDialogueField!!.isFocused = craftDialogueItemId != null
+@@ -1323,17 +1345,7 @@ class InventoryTerminalScreen(
+                 // if no error arrives within the window, the dialog closes optimistically.
+                 // [setCraftError] re-opens the dialog if a late error comes in.
+                 craftError = null
+-                val count = (craftDialogueField?.value?.toIntOrNull() ?: 1).coerceAtMost(InventoryTerminalMenu.maxCraftCount(craftResource))
+-                if (count > 0) {
+-                    lastAttemptItemId = craftDialogueItemId
+-                    lastAttemptItemName = craftDialogueItemName
+-                    lastAttemptComponentsPatch = craftDialogueComponentsPatch
+-                    lastAttemptCount = count
+-                    PlatformServices.clientNetworking.sendToServer(
+-                        damien.nodeworks.network.InvTerminalCraftPayload(menu.containerId, craftDialogueItemId!!, count, craftDialogueComponentsPatch)
+-                    )
+-                    craftCloseAfterMs = System.currentTimeMillis() + CRAFT_CLOSE_DELAY_MS
+-                }
++                if (sendCraftRequest()) craftCloseAfterMs = System.currentTimeMillis() + CRAFT_CLOSE_DELAY_MS
+                 return true
+             }
+             if (mx >= cancelBtnX && mx < cancelBtnX + btnW && my >= btnY && my < btnY + 14) {
+@@ -1802,17 +1814,7 @@ class InventoryTerminalScreen(
+                 return true
+             }
+             if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
+-                val count = (craftDialogueField?.value?.toIntOrNull() ?: 1).coerceAtMost(InventoryTerminalMenu.maxCraftCount(craftResource))
+-                if (count > 0) {
+-                    lastAttemptItemId = craftDialogueItemId
+-                    lastAttemptItemName = craftDialogueItemName
+-                    lastAttemptComponentsPatch = craftDialogueComponentsPatch
+-                    lastAttemptCount = count
+-                    PlatformServices.clientNetworking.sendToServer(
+-                        damien.nodeworks.network.InvTerminalCraftPayload(menu.containerId, craftDialogueItemId!!, count, craftDialogueComponentsPatch)
+-                    )
+-                }
+-                closeCraftDialogue()
++                if (sendCraftRequest()) closeCraftDialogue()
+                 return true
+             }
+             // Let the field handle the input
+@@ -1888,14 +1890,9 @@ class InventoryTerminalScreen(
+     }
+ 
+     override fun charTyped(event: CharacterEvent): Boolean {
+-        val codePoint = event.character
+         val modifiers = 0
+         if (craftDialogueItemId != null && craftDialogueField?.isFocused == true) {
+-            // Only allow digits
+-            if (codePoint.isDigit()) {
+-                return craftDialogueField?.charTyped(event) ?: false
+-            }
+-            return true
++            return craftDialogueField?.charTyped(event) ?: false
+         }
+         if (searchBox.isFocused) {
+             return searchBox.charTyped(event)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
+index eded99bc4bc6209b29fb0952411c66f44171374c..631cc1db13652c711da4cc10701a9d06db951c94 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.screen
+ 
++import damien.nodeworks.screen.widget.NumberField
+ import damien.nodeworks.block.entity.NetworkControllerBlockEntity
+ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.compat.blit
+@@ -97,7 +98,7 @@ class NetworkControllerScreen(
+     }
+ 
+     private lateinit var nameField: EditBox
+-    private lateinit var retryField: EditBox
++    private lateinit var retryField: NumberField
+     private var nameCheckmarkTime: Long = -1
+     private val checkmarkDuration = 30L
+     private var scrollOffset = 0
+@@ -134,19 +135,11 @@ class NetworkControllerScreen(
+         nameField.setHint(Component.literal("Network name").withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
+         addRenderableWidget(nameField)
+ 
+-        // Retry limit field, digits only, positioned dynamically between - / + buttons.
+-        retryField = EditBox(font, listLeft + LABEL_W + 4, listTop, 36, 16, Component.literal("Retries"))
+-        retryField.setMaxLength(3)
+-        retryField.value = menu.handlerRetryLimit.toString()
+-        retryField.setBordered(true)
+-        // 26.1: EditBox.setFilter was removed. Enforce digits-only via the post-change
+-        //  responder instead, if the user types a non-digit it'll flash on screen for a
+-        //  frame before snapping back. Server-side commit also rejects non-digits as a
+-        //  belt-and-braces guard.
+-        retryField.setResponder { text ->
+-            val filtered = text.filter { it.isDigit() }
+-            if (filtered != text) retryField.value = filtered
+-        }
++        // Retry limit field, positioned dynamically between - / + buttons.
++        retryField = NumberField(
++            font, listLeft + LABEL_W + 4, listTop, 36, 16, Component.literal("Retries"),
++            menu.handlerRetryLimit, 0, 500,
++        )
+         addRenderableWidget(retryField)
+     }
+ 
+@@ -391,10 +384,8 @@ class NetworkControllerScreen(
+     }
+ 
+     private fun commitRetryField() {
+-        val parsed = retryField.value.toIntOrNull() ?: return
+-        val clamped = parsed.coerceIn(0, 500)
+-        if (clamped != menu.handlerRetryLimit) sendHandlerRetryUpdate(clamped)
+-        retryField.value = clamped.toString()
++        val limit = retryField.settle()
++        if (limit != menu.handlerRetryLimit) sendHandlerRetryUpdate(limit)
+     }
+ 
+     private var glowTooltip: String? = null
+@@ -531,7 +522,7 @@ class NetworkControllerScreen(
+                     val btnH = 16
+                     val fieldW = 36
+                     val step = if (hasShiftDownCompat()) 50 else 10
+-                    val current = menu.handlerRetryLimit
++                    val current = retryField.takeIf { it.isFocused }?.number ?: menu.handlerRetryLimit
+                     val minusX = controlX + RETRY_OFFSET_X
+                     val fieldX = minusX + btnW + RETRY_STEPPER_GAP
+                     val plusX = fieldX + fieldW + RETRY_STEPPER_GAP
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
+index 45c9600961b3074542a9dee6083fc91502a4217f..d6f569c90a33c0462063b738f9a213f01e3c0071 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.screen
+ 
++import damien.nodeworks.screen.widget.NumberField
+ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.network.ProcessingSetGhostClickPayload
+ import damien.nodeworks.network.SetProcessingApiDataPayload
+@@ -19,7 +20,6 @@ import damien.nodeworks.compat.renderItem
+ import net.minecraft.client.input.KeyEvent
+ import net.minecraft.client.input.MouseButtonEvent
+ import net.minecraft.client.gui.GuiGraphicsExtractor
+-import net.minecraft.client.gui.components.EditBox
+ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+ import net.minecraft.network.chat.Component
+ import net.minecraft.world.entity.player.Inventory
+@@ -134,7 +134,7 @@ class ProcessingSetScreen(
+         if (windowSlot < VISIBLE_INPUTS) menu.inputWindow.backingIndex(windowSlot)
+         else ProcessingSetScreenHandler.INPUT_SLOTS + menu.outputWindow.backingIndex(windowSlot - VISIBLE_INPUTS)
+ 
+-    private var timeoutBox: EditBox? = null
++    private var timeoutBox: NumberField? = null
+ 
+     private var draggingBar = false
+ 
+@@ -156,21 +156,16 @@ class ProcessingSetScreen(
+ 
+         // Timeout entry sits between the [-] and [+] stepper buttons, vertically
+         // centered on PANEL_CONTROL_Y.
+-        timeoutBox = EditBox(
++        timeoutBox = NumberField(
+             font,
+             leftPos + TIMEOUT_ENTRY_X, topPos + PANEL_CONTROL_Y + 1,
+-            TIMEOUT_ENTRY_W, STEPPER_BTN_SIZE - 2, Component.empty()
+-        ).also {
+-            it.setMaxLength(TIMEOUT_MAX.toString().length)
+-            it.setValue(menu.timeout.toString())
+-            it.setResponder { value ->
+-                val timeout = (value.toIntOrNull() ?: 0).coerceIn(0, TIMEOUT_MAX)
+-                PlatformServices.clientNetworking.sendToServer(
+-                    SetProcessingApiDataPayload(menu.containerId, "timeout", 0, timeout)
+-                )
+-            }
+-            addRenderableWidget(it)
+-        }
++            TIMEOUT_ENTRY_W, STEPPER_BTN_SIZE - 2, Component.empty(),
++            menu.timeout, 0, TIMEOUT_MAX,
++        ) { timeout ->
++            PlatformServices.clientNetworking.sendToServer(
++                SetProcessingApiDataPayload(menu.containerId, "timeout", 0, timeout)
++            )
++        }.also { addRenderableWidget(it) }
+     }
+ 
+     /** A shift-click from the inventory lands in the first empty backing cell, which may
+@@ -509,7 +504,7 @@ class ProcessingSetScreen(
+         // Defocus the timeout field on any click outside it so inventory shortcuts work again.
+         timeoutBox?.let { box ->
+             val inBox = mx >= box.x && mx < box.x + box.width && my >= box.y && my < box.y + box.height
+-            if (!inBox && box.isFocused) box.isFocused = false
++            if (!inBox && box.isFocused) { if (focused === box) setFocused(null) else box.isFocused = false }
+         }
+ 
+         // Window cells, before vanilla can turn the click into a slot click.
+@@ -569,7 +564,7 @@ class ProcessingSetScreen(
+         val minusY = topPos + PANEL_CONTROL_Y
+         if (mx in minusX until minusX + STEPPER_BTN_SIZE && my in minusY until minusY + STEPPER_BTN_SIZE) {
+             val step = if (hasShiftDownCompat()) TIMEOUT_STEP * 5 else TIMEOUT_STEP
+-            val next = ((timeoutBox?.value?.toIntOrNull() ?: menu.timeout) - step).coerceAtLeast(0)
++            val next = ((timeoutBox?.number ?: menu.timeout) - step).coerceAtLeast(0)
+             timeoutBox?.value = next.toString()
+             return true
+         }
+@@ -579,7 +574,7 @@ class ProcessingSetScreen(
+         val plusY = topPos + PANEL_CONTROL_Y
+         if (mx in plusX until plusX + STEPPER_BTN_SIZE && my in plusY until plusY + STEPPER_BTN_SIZE) {
+             val step = if (hasShiftDownCompat()) TIMEOUT_STEP * 5 else TIMEOUT_STEP
+-            val next = ((timeoutBox?.value?.toIntOrNull() ?: menu.timeout) + step).coerceAtMost(TIMEOUT_MAX)
++            val next = ((timeoutBox?.number ?: menu.timeout) + step).coerceAtMost(TIMEOUT_MAX)
+             timeoutBox?.value = next.toString()
+             return true
+         }
+@@ -681,7 +676,10 @@ class ProcessingSetScreen(
+         val keyCode = event.keyCode
+         val tBox = timeoutBox
+         if (tBox != null && tBox.isFocused) {
+-            if (keyCode == 256) return super.keyPressed(event)  // ESC
++            if (keyCode == 256) {  // ESC
++                tBox.settle()
++                return super.keyPressed(event)
++            }
+             tBox.keyPressed(event)
+             return true
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
+index 010f4999894c401ef2f5af8ed513b702556695e5..5c5582f001f391f74543b5764d1958ec8f1f0ba0 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.screen
+ 
++import damien.nodeworks.screen.widget.NumberField
+ import damien.nodeworks.compat.blit
+ import damien.nodeworks.compat.buttonNum
+ import damien.nodeworks.compat.character
+@@ -164,7 +165,7 @@ class StorageCardScreen(
+         private const val NO_RULES_TEXT = "No Rules"
+     }
+ 
+-    private var priorityField: EditBox? = null
++    private var priorityField: NumberField? = null
+     private var lastSyncedPriority = -1
+     private var lastSyncedChannel = -1
+     private var lastSyncedSideOrdinal = Int.MIN_VALUE
+@@ -281,9 +282,10 @@ class StorageCardScreen(
+         // top bevel visually adds weight at the top, which made centred
+         // widgets read as drifting upward). The inset itself is unmoved.
+         val fieldY = topPos + TOP_INSET_Y + (TOP_INSET_H - 12) / 2 + 1
+-        priorityField = EditBox(font, leftPos + priorityFieldX, fieldY, PRIORITY_FIELD_W, 12, Component.literal("Priority"))
+-        priorityField!!.setMaxLength(3)
+-        priorityField!!.value = "${menu.getPriority()}"
++        priorityField = NumberField(
++            font, leftPos + priorityFieldX, fieldY, PRIORITY_FIELD_W, 12, Component.literal("Priority"),
++            menu.getPriority(), 0, 999,
++        )
+         lastSyncedPriority = menu.getPriority()
+         addRenderableWidget(priorityField!!)
+ 
+@@ -448,11 +450,7 @@ class StorageCardScreen(
+     }
+ 
+     override fun charTyped(event: CharacterEvent): Boolean {
+-        val ch = event.character
+-        if (priorityField?.isFocused == true) {
+-            if (ch.isDigit()) return priorityField?.charTyped(event) ?: false
+-            return true
+-        }
++        if (priorityField?.isFocused == true) return priorityField!!.charTyped(event)
+         for ((idx, field) in ruleFields.withIndex()) {
+             if (field.isFocused) {
+                 // Typing in a previously-dismissed field re-opens autocomplete
+@@ -468,10 +466,8 @@ class StorageCardScreen(
+         if (renameRow.keyPressed(event)) return true
+         val keyCode = event.keyCode
+         if (priorityField?.isFocused == true) {
+-            if (keyCode == 256) { priorityField!!.isFocused = false; return true }
+-            if (keyCode == 257 || keyCode == 335) {
+-                commitPriorityField()
+-                priorityField!!.isFocused = false
++            if (keyCode == 256 || keyCode == 257 || keyCode == 335) {
++                leavePriorityField()
+                 return true
+             }
+             return priorityField!!.keyPressed(event)
+@@ -524,9 +520,26 @@ class StorageCardScreen(
+         return super.keyPressed(event)
+     }
+ 
++    private fun stepPriority(up: Boolean) {
++        val step = if (hasShiftDownCompat()) 10 else 1
++        val typed = priorityField?.takeIf { it.isFocused }?.number
++        if (typed != null) {
++            // The server doesn't have this number yet.
++            priorityField?.value = "${(if (up) typed + step else typed - step).coerceIn(0, 999)}"
++            commitPriorityField()
++        } else {
++            repeat(step) { Minecraft.getInstance().gameMode?.handleInventoryButtonClick(menu.containerId, if (up) 1 else 0) }
++        }
++    }
++
++    private fun leavePriorityField() {
++        commitPriorityField()
++        // Through the screen, or it takes the field for still focused and the next click on it does nothing.
++        if (focused === priorityField) setFocused(null) else priorityField?.isFocused = false
++    }
++
+     private fun commitPriorityField() {
+-        val value = priorityField?.value?.toIntOrNull()?.coerceIn(0, 999) ?: 0
+-        priorityField?.value = "$value"
++        val value = priorityField?.settle() ?: return
+         Minecraft.getInstance().gameMode?.handleInventoryButtonClick(menu.containerId, 100 + value)
+     }
+ 
+@@ -1028,14 +1041,12 @@ class StorageCardScreen(
+             val btn = STEPPER_BTN_SIZE
+             if (mx in mX until mX + btn && my in stepY until stepY + btn) {
+                 playClickSound()
+-                val step = if (hasShiftDownCompat()) 10 else 1
+-                repeat(step) { Minecraft.getInstance().gameMode?.handleInventoryButtonClick(menu.containerId, 0) }
++                stepPriority(up = false)
+                 return true
+             }
+             if (mx in pX until pX + btn && my in stepY until stepY + btn) {
+                 playClickSound()
+-                val step = if (hasShiftDownCompat()) 10 else 1
+-                repeat(step) { Minecraft.getInstance().gameMode?.handleInventoryButtonClick(menu.containerId, 1) }
++                stepPriority(up = true)
+                 return true
+             }
+ 
+@@ -1170,8 +1181,7 @@ class StorageCardScreen(
+             if (priorityField?.isFocused == true) {
+                 val pf = priorityField!!
+                 if (mx !in pf.x until pf.x + pf.width || my !in pf.y until pf.y + pf.height) {
+-                    commitPriorityField()
+-                    pf.isFocused = false
++                    leavePriorityField()
+                 }
+             }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt
+index 9bd3b1e03978305228a6dfc84f41f577840e8e1c..91df6c6f09f6539ad1fc37978abb62417a964737 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.screen
+ 
++import damien.nodeworks.screen.widget.NumberField
+ import com.mojang.blaze3d.platform.InputConstants
+ import damien.nodeworks.compat.drawString
+ import damien.nodeworks.compat.hasShiftDownCompat
+@@ -11,7 +12,6 @@ import damien.nodeworks.screen.widget.ChannelPickerWidget
+ import damien.nodeworks.screen.widget.JobStatusIndicator
+ import net.minecraft.client.Minecraft
+ import net.minecraft.client.gui.GuiGraphicsExtractor
+-import net.minecraft.client.gui.components.EditBox
+ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+ import net.minecraft.client.input.KeyEvent
+ import net.minecraft.client.input.MouseButtonEvent
+@@ -94,7 +94,7 @@ class StorageMeterScreen(
+     fun getLeft(): Int = leftPos
+     fun getTop(): Int = topPos
+ 
+-    private lateinit var amountField: EditBox
++    private lateinit var amountField: NumberField
+     private var jobIndicator: JobStatusIndicator? = null
+     private var channelPicker: ChannelPickerWidget? = null
+     private var lastSyncedChannel: Int = Int.MIN_VALUE
+@@ -111,16 +111,13 @@ class StorageMeterScreen(
+     override fun init() {
+         super.init()
+         lastSentValue = menu.threshold
+-        amountField = EditBox(
++        amountField = NumberField(
+             font,
+             leftPos + FIELD_X, topPos + STEPPER_Y,
+             FIELD_W, FIELD_H,
+             Component.literal("Amount"),
+-        ).also {
+-            it.setMaxLength(7)
+-            it.setBordered(true)
+-            it.value = menu.threshold.toString()
+-        }
++            menu.threshold, 0, 1_000_000,
++        )
+         addRenderableWidget(amountField)
+ 
+         jobIndicator = JobStatusIndicator(
+@@ -304,15 +301,15 @@ class StorageMeterScreen(
+ 
+     override fun onClose() {
+         // Single threshold send on close, coerced and change-guarded.
+-        val parsed = amountField.value.toIntOrNull()?.coerceIn(0, 1_000_000)
+-        if (parsed != null && parsed != lastSentValue) {
++        val parsed = amountField.settle()
++        if (parsed != lastSentValue) {
+             sendThreshold(parsed)
+         }
+         super.onClose()
+     }
+ 
+     private fun adjustAmount(delta: Int) {
+-        val current = amountField.value.toIntOrNull() ?: 0
++        val current = amountField.settle()
+         val next = (current + delta).coerceIn(0, 1_000_000)
+         amountField.value = next.toString()
+         if (amountField.isFocused) setFocused(null)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
+index 5100f85fa736c1451f6d3f5c7c93d41cd7bd55fb..ba712f3b3a2a0de5ce5834473c1472c19c81c194 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.screen
+ 
++import damien.nodeworks.screen.widget.NumberField
+ import damien.nodeworks.card.TransferCard
+ import damien.nodeworks.compat.blit
+ import damien.nodeworks.compat.buttonNum
+@@ -110,7 +111,7 @@ class TransferCardScreen(
+         private const val NO_RULES_EXPORT_TEXT = "No Rules, exports nothing"
+     }
+ 
+-    private var intervalField: EditBox? = null
++    private var intervalField: NumberField? = null
+     private var lastSyncedInterval = -1
+     /** The interval the player last asked for, until the server echoes it back, so quick
+      *  clicks on the stepper stack up instead of each starting from the stale value. */
+@@ -187,9 +188,10 @@ class TransferCardScreen(
+         pickerX = sidePickerX - SWATCH_PAIR_GAP - ChannelPickerWidget.SWATCH
+ 
+         val fieldY = topPos + TOP_INSET_Y + (TOP_INSET_H - 12) / 2 + 1
+-        intervalField = EditBox(font, leftPos + intervalFieldX, fieldY, INTERVAL_FIELD_W, 12, Component.literal("Interval"))
+-        intervalField!!.setMaxLength(3)
+-        intervalField!!.value = "${menu.getTickInterval()}"
++        intervalField = NumberField(
++            font, leftPos + intervalFieldX, fieldY, INTERVAL_FIELD_W, 12, Component.literal("Interval"),
++            menu.getTickInterval(), TransferCard.MIN_TICK_INTERVAL, TransferCard.MAX_TICK_INTERVAL,
++        )
+         lastSyncedInterval = menu.getTickInterval()
+         addRenderableWidget(intervalField!!)
+ 
+@@ -329,11 +331,7 @@ class TransferCardScreen(
+     }
+ 
+     override fun charTyped(event: CharacterEvent): Boolean {
+-        val ch = event.character
+-        if (intervalField?.isFocused == true) {
+-            if (ch.isDigit()) return intervalField?.charTyped(event) ?: false
+-            return true
+-        }
++        if (intervalField?.isFocused == true) return intervalField!!.charTyped(event)
+         for ((idx, field) in ruleFields.withIndex()) {
+             if (field.isFocused) {
+                 autocompleteDismissed.remove(idx)
+@@ -347,10 +345,8 @@ class TransferCardScreen(
+         if (renameRow.keyPressed(event)) return true
+         val keyCode = event.keyCode
+         if (intervalField?.isFocused == true) {
+-            if (keyCode == 256) { intervalField!!.isFocused = false; return true }
+-            if (keyCode == 257 || keyCode == 335) {
+-                commitIntervalField()
+-                intervalField!!.isFocused = false
++            if (keyCode == 256 || keyCode == 257 || keyCode == 335) {
++                leaveIntervalField()
+                 return true
+             }
+             return intervalField!!.keyPressed(event)
+@@ -419,12 +415,16 @@ class TransferCardScreen(
+     }
+ 
+     private fun commitIntervalField() {
+-        val typed = intervalField?.value?.toIntOrNull() ?: shownInterval()
+-        val value = typed.coerceIn(TransferCard.MIN_TICK_INTERVAL, TransferCard.MAX_TICK_INTERVAL)
+-        intervalField?.value = "$value"
++        val value = intervalField?.settle() ?: shownInterval()
+         if (value != shownInterval()) sendInterval(value)
+     }
+ 
++    private fun leaveIntervalField() {
++        commitIntervalField()
++        // Through the screen, or it takes the field for still focused and the next click on it does nothing.
++        if (focused === intervalField) setFocused(null) else intervalField?.isFocused = false
++    }
++
+     private fun sendInterval(value: Int) {
+         pendingInterval = value
+         pendingIntervalSince = net.minecraft.util.Util.getMillis()
+@@ -435,8 +435,10 @@ class TransferCardScreen(
+ 
+     private fun stepInterval(delta: Int) {
+         val step = if (hasShiftDownCompat()) 5 else 1
+-        val next = (shownInterval() + delta * step)
++        val current = intervalField?.takeIf { it.isFocused }?.number ?: shownInterval()
++        val next = (current + delta * step)
+             .coerceIn(TransferCard.MIN_TICK_INTERVAL, TransferCard.MAX_TICK_INTERVAL)
++        intervalField?.value = "$next"
+         if (next != shownInterval()) sendInterval(next)
+     }
+ 
+@@ -923,8 +925,7 @@ class TransferCardScreen(
+             if (intervalField?.isFocused == true) {
+                 val f = intervalField!!
+                 if (mx !in f.x until f.x + f.width || my !in f.y until f.y + f.height) {
+-                    commitIntervalField()
+-                    f.isFocused = false
++                    leaveIntervalField()
+                 }
+             }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/Calculation.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/Calculation.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4bc56f807840d3467e4342c7fcb5344280419f7d
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/Calculation.kt
+@@ -0,0 +1,101 @@
++package damien.nodeworks.screen.widget
++
++import java.math.BigDecimal
++import java.math.BigInteger
++
++/**
++ * Works out what a player typed into a number field: `+ - * /`, brackets, decimals and the
++ * suffixes k, m, b and t for thousand, million, billion and trillion. `x`, `×`, `÷` and `:` work too,
++ * and so do spaces and commas between thousands.
++ */
++object Calculation {
++    private const val SYMBOLS = "+-*/x×÷:()., kmbt"
++    private val NUMBER = Regex("""(\d{1,3}(,\d{3})+|\d+)(\.\d*)?|\.\d+""")
++
++    /** Whether [char] can be part of a calculation. */
++    fun allows(char: Char): Boolean = char in '0'..'9' || char.lowercaseChar() in SYMBOLS
++
++    /** The result rounded down to a whole number, or null when [text] isn't a finished calculation. */
++    fun wholeNumber(text: String): BigInteger? = Reader(text.lowercase()).read()?.floor()
++
++    /** Exact, or `10/3*3` would come out below 10. [below] is always positive. */
++    private class Fraction(val above: BigInteger, val below: BigInteger) {
++        operator fun plus(other: Fraction) = Fraction(above * other.below + other.above * below, below * other.below)
++        operator fun times(other: Fraction) = Fraction(above * other.above, below * other.below)
++        operator fun unaryMinus() = Fraction(-above, below)
++
++        /** One divided by this, or null for zero. */
++        fun inverse(): Fraction? = when (above.signum()) {
++            0 -> null
++            1 -> Fraction(below, above)
++            else -> Fraction(-below, -above)
++        }
++
++        fun floor(): BigInteger {
++            val (whole, rest) = above.divideAndRemainder(below)
++            return if (rest.signum() < 0) whole - BigInteger.ONE else whole
++        }
++    }
++
++    private class Reader(private val text: String) {
++        private var at = 0
++
++        fun read(): Fraction? = sum()?.takeIf { next() == null }
++
++        private fun next(): Char? {
++            while (at < text.length && text[at] == ' ') at++
++            return text.getOrNull(at)
++        }
++
++        private fun sum(): Fraction? {
++            var total = product() ?: return null
++            while (true) {
++                val sign = next()
++                if (sign != '+' && sign != '-') return total
++                at++
++                val by = product() ?: return null
++                total += if (sign == '+') by else -by
++            }
++        }
++
++        private fun product(): Fraction? {
++            var total = factor() ?: return null
++            while (true) {
++                val divide = when (next()) {
++                    '*', 'x', '×' -> false
++                    '/', '÷', ':' -> true
++                    else -> return total
++                }
++                at++
++                val by = factor() ?: return null
++                total *= if (divide) by.inverse() ?: return null else by
++            }
++        }
++
++        private fun factor(): Fraction? {
++            when (next()) {
++                '-' -> { at++; return factor()?.let { -it } }
++                '+' -> { at++; return factor() }
++            }
++            val value = if (next() == '(') {
++                at++
++                sum()?.takeIf { next() == ')' }?.also { at++ }
++            } else {
++                NUMBER.matchAt(text, at)?.let {
++                    at = it.range.last + 1
++                    val decimal = BigDecimal(it.value.replace(",", ""))
++                    Fraction(decimal.unscaledValue(), BigInteger.TEN.pow(decimal.scale()))
++                }
++            } ?: return null
++            val zeros = when (next()) {
++                'k' -> 3
++                'm' -> 6
++                'b' -> 9
++                't' -> 12
++                else -> return value
++            }
++            at++
++            return value * Fraction(BigInteger.TEN.pow(zeros), BigInteger.ONE)
++        }
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/NumberField.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/NumberField.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..51fd159f6ad461008059587aa0a666931ae26c25
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/NumberField.kt
+@@ -0,0 +1,118 @@
++package damien.nodeworks.screen.widget
++
++import com.mojang.blaze3d.platform.InputConstants
++import damien.nodeworks.compat.character
++import damien.nodeworks.compat.drawString
++import damien.nodeworks.compat.keyCode
++import net.minecraft.client.gui.Font
++import net.minecraft.client.gui.GuiGraphicsExtractor
++import net.minecraft.client.gui.components.EditBox
++import net.minecraft.client.input.CharacterEvent
++import net.minecraft.client.input.KeyEvent
++import net.minecraft.network.chat.Component
++import org.joml.Vector2i
++import java.util.Locale
++
++/**
++ * A text field for a whole number that also takes a [Calculation], such as `13*7` or `5k`. The
++ * result shows while typing, and replaces the calculation when the field loses focus.
++ *
++ * [onNumber] gets each new number as it is typed. The result of a calculation it only gets at the end,
++ * since `1m` on the way to `1m/64` may be far more than the player wants.
++ */
++open class NumberField(
++    private val font: Font,
++    x: Int, y: Int, width: Int, height: Int,
++    name: Component,
++    initialValue: Int,
++    minValue: Int,
++    maxValue: Int,
++    private val onNumber: (Int) -> Unit = {},
++) : EditBox(font, x, y, width, height, name) {
++
++    var minValue: Int = minValue
++        protected set
++    var maxValue: Int = maxValue
++
++    /** The last whole number that stood here, for when a calculation is left unfinished. */
++    private var last: Int = initialValue
++
++    init {
++        setMaxLength(MAX_LENGTH)
++        value = initialValue.toString()
++        setResponder { text ->
++            val number = this.number
++            setTextColor(if (number == null && text.isNotBlank()) INVALID_COLOR else DEFAULT_TEXT_COLOR)
++            if (number != null && number != last && text.all { it in '0'..'9' }) {
++                last = number
++                onNumber(number)
++            }
++        }
++    }
++
++    /** What the text comes to, within the limits. Null when it can't be worked out. */
++    val number: Int?
++        get() = Calculation.wholeNumber(value)
++            ?.coerceIn(minValue.toBigInteger(), maxValue.toBigInteger())?.toInt()
++
++    /** Shows [number] without telling [onNumber], for one that came from the server. */
++    fun show(number: Int) {
++        last = number
++        value = number.toString()
++    }
++
++    /** Replaces a calculation with its result and returns it. */
++    fun settle(): Int {
++        val result = number ?: last.coerceIn(minValue, maxValue)
++        if (value != result.toString()) value = result.toString()
++        return result
++    }
++
++    override fun setFocused(focused: Boolean) {
++        val left = isFocused && !focused
++        super.setFocused(focused)
++        if (left) settle()
++    }
++
++    /** Takes all of [input] or nothing: the start of a longer calculation is a different calculation. */
++    override fun insertText(input: String) {
++        if (value.length - highlighted.length + input.length <= MAX_LENGTH) super.insertText(input)
++    }
++
++    override fun charTyped(event: CharacterEvent): Boolean {
++        if (canConsumeInput() && !Calculation.allows(event.character)) return true
++        return super.charTyped(event)
++    }
++
++    override fun keyPressed(event: KeyEvent): Boolean {
++        if (canConsumeInput() && (event.keyCode == InputConstants.KEY_RETURN || event.keyCode == InputConstants.KEY_NUMPADENTER)) {
++            settle()
++            return true
++        }
++        return super.keyPressed(event)
++    }
++
++    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
++        super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick)
++        val result = number ?: return
++        if (!isVisible || !isFocused || value == result.toString()) return
++        val text = "= " + String.format(Locale.ROOT, "%,d", result)
++        val textWidth = font.width(text)
++        if (font.width(value) + textWidth + 16 <= width) {
++            graphics.drawString(font, text, x + width - textWidth - 4, y + (height - 8) / 2, RESULT_COLOR)
++        } else {
++            // As a tooltip it is over everything else, and the hint for the field itself makes way for it.
++            graphics.setTooltipForNextFrame(
++                font, listOf(Component.literal(text).visualOrderText),
++                { _, _, left, top, _, h -> Vector2i(left + 4, if (top - h - 5 >= 4) top - h - 5 else top + height + 5) },
++                x, y, true,
++            )
++        }
++    }
++
++    companion object {
++        private const val MAX_LENGTH = 32
++        private const val INVALID_COLOR = 0xFFFF6666.toInt()
++        private const val RESULT_COLOR = 0xFF88CC88.toInt()
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
+index 3ea0228aa51cd1b0364ff8d07e813ff9219e08e9..af805a202c5d0b81a5a50c6edd5356daa994c76d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
+@@ -3,21 +3,19 @@ package damien.nodeworks.screen.widget
+ import damien.nodeworks.compat.hasControlDownCompat
+ import damien.nodeworks.compat.hasShiftDownCompat
+ import net.minecraft.client.gui.Font
+-import net.minecraft.client.gui.components.EditBox
+ import net.minecraft.network.chat.Component
+ 
+ /**
+- * Integer-only [EditBox] with scroll-wheel increment/decrement support. Used
++ * [NumberField] with scroll-wheel increment/decrement support. Used
+  * across device GUIs that need a numeric count input (Storage Meter threshold,
+  * Craft Requester batch size, future shared use in Processing Set slot
+  * counts).
+  *
+  * Inputs:
+  *  * Scroll up / down → ±1, ±10 with Shift held, ±64 with Ctrl held.
+- *  * Click + type → standard EditBox text entry, non-digit characters are
+- *    silently rejected by the responder.
++ *  * Click + type → a number or a calculation, see [NumberField].
+  *
+- * The host adds this as a screen widget like any other [EditBox]. [onChange]
++ * The host adds this as a screen widget like any other EditBox. [onChange]
+  * fires whenever the value changes (via scroll or typing) with the clamped
+  * integer value.
+  */
+@@ -25,29 +23,13 @@ class ScrollableCountField(
+     font: Font,
+     x: Int, y: Int, width: Int, height: Int,
+     initialValue: Int,
+-    private val onChange: (Int) -> Unit,
+-) : EditBox(font, x, y, width, height, Component.literal("Count")) {
+-
+-    var minValue: Int = 0
+-        private set
+-    var maxValue: Int = Int.MAX_VALUE
+-        private set
+-
+-    init {
+-        setMaxLength(10)
+-        setBordered(true)
+-        value = initialValue.toString()
+-        setResponder { text ->
+-            val parsed = text.toIntOrNull() ?: return@setResponder
+-            val clamped = parsed.coerceIn(minValue, maxValue)
+-            onChange(clamped)
+-        }
+-    }
++    onChange: (Int) -> Unit,
++) : NumberField(font, x, y, width, height, Component.literal("Count"), initialValue, 0, Int.MAX_VALUE, onChange) {
+ 
+     /** Current value parsed from the text buffer, clamped to bounds. Returns
+      *  [minValue] when the buffer is empty or unparseable. */
+     val currentValue: Int
+-        get() = value.toIntOrNull()?.coerceIn(minValue, maxValue) ?: minValue
++        get() = number ?: minValue
+ 
+     /** Push a server-confirmed value into the field. */
+     fun setCurrentValue(v: Int) {
+diff --git a/common/src/test/kotlin/damien/nodeworks/screen/widget/CalculationTest.kt b/common/src/test/kotlin/damien/nodeworks/screen/widget/CalculationTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..53f9b579b129adbf40ba14f141ddc326321e7b0c
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/screen/widget/CalculationTest.kt
+@@ -0,0 +1,67 @@
++package damien.nodeworks.screen.widget
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertNull
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++class CalculationTest {
++
++    private fun result(text: String) = Calculation.wholeNumber(text)?.toLong()
++
++    @Test
++    fun `a plain number is itself`() {
++        assertEquals(64, result("64"))
++        assertEquals(64, result(" 064 "))
++        assertEquals(1_234_567, result("1,234,567"))
++    }
++
++    @Test
++    fun `math follows the usual order`() {
++        assertEquals(91, result("13*7"))
++        assertEquals(14, result("2 + 3 * 4"))
++        assertEquals(20, result("(2+3)*4"))
++        assertEquals(5, result("10-3-2"))
++        assertEquals(4, result("64/8/2"))
++        assertEquals(192, result("3x64"))
++        assertEquals(192, result("3×64"))
++        assertEquals(8, result("64÷8"))
++        assertEquals(-5, result("-5"))
++        assertEquals(6, result("2*-(1-4)"))
++    }
++
++    @Test
++    fun `suffixes multiply`() {
++        assertEquals(5_000, result("5k"))
++        assertEquals(1_500_000, result("1.5M"))
++        assertEquals(2_000_000_000, result("2b"))
++        assertEquals(3_000_000_000_000, result("3T"))
++        assertEquals(10_000, result("(4+6)k"))
++        assertEquals(15_625, result("1m/64"))
++        assertEquals(1_064, result("1k+64"))
++    }
++
++    @Test
++    fun `fractions round down, but not because of a repeating decimal`() {
++        assertEquals(3, result("7/2"))
++        assertEquals(10, result("10/3*3"))
++        assertEquals(64, result("0.1*640"))
++        assertEquals(500, result(".5k"))
++        assertEquals(1, result("2-1/10m"))
++        assertEquals(64, result("1t*1t+64-1t*1t"))
++        assertEquals(-4, result("7/-2"))
++    }
++
++    @Test
++    fun `anything unfinished has no result`() {
++        for (text in listOf("", " ", "13*", "*7", "(2+3", "2+3)", "5/0", "5/(2-2)", "64/(1t-1t/3*3)", "k", "5kk", "1 2", "1,5", "1.2.3", "()", "."))
++            assertNull(Calculation.wholeNumber(text), text)
++    }
++
++    @Test
++    fun `only what a calculation needs can be typed`() {
++        assertTrue("0123456789+-*/x×÷:()., kKmMbBtT".all(Calculation::allows))
++        assertFalse("aeE_=%^".any(Calculation::allows))
++    }
++}

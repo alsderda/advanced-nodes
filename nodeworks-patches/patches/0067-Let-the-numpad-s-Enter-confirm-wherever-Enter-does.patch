@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:14:08 +0100
+Subject: [PATCH] Let the numpad's Enter confirm wherever Enter does
+
+It did nothing when ordering a craft, naming a card, a Controller or a script, or picking a
+suggestion.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
+index fd7025b99d75f91336649d9ff410cfc1bb6ef453..f4a721ab4ee2ee91accbf57b171a6da440e42e17 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
+@@ -2025,7 +2025,7 @@ class DiagnosticScreen(
+                         return true
+                     }
+ 
+-                    257, 258 -> { // ENTER or TAB, accept and request preview
++                    257, 335, 258 -> { // ENTER, NUMPAD ENTER or TAB, accept and request preview
+                         val selected = craftAutocompleteSuggestions[craftAutocompleteSelected]
+                         field.value = selected.canonical
+                         craftAutocompleteSuggestions = emptyList()
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index 5efe9daa47442ad5191e19ee3c471ab7e506b964..21a70babdacd35207af02b8cb754d53730f8455c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -1800,7 +1800,7 @@ class InventoryTerminalScreen(
+                 craftDialogueField?.visible = false
+                 return true
+             }
+-            if (keyCode == InputConstants.KEY_RETURN) {
++            if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
+                 val count = (craftDialogueField?.value?.toIntOrNull() ?: 1).coerceAtMost(InventoryTerminalMenu.maxCraftCount(craftResource))
+                 if (count > 0) {
+                     lastAttemptItemId = craftDialogueItemId
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
+index d927a6f3fc336c0c05e42b4d9ec448e26450497a..eded99bc4bc6209b29fb0952411c66f44171374c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
+@@ -434,7 +434,7 @@ class NetworkControllerScreen(
+         val modifiers = event.modifierBits
+         if (this.nameField.isFocused) {
+             if (keyCode == 256) return super.keyPressed(event) // ESC
+-            if (keyCode == 257) { // ENTER, apply name
++            if (keyCode == 257 || keyCode == 335) { // ENTER, apply name
+                 sendNameUpdate(this.nameField.value)
+                 clearNameFocus()
+                 nameCheckmarkTime = net.minecraft.client.Minecraft.getInstance().level?.gameTime ?: 0
+@@ -445,7 +445,7 @@ class NetworkControllerScreen(
+         }
+         if (this.retryField.isFocused) {
+             if (keyCode == 256) return super.keyPressed(event) // ESC
+-            if (keyCode == 257) { // ENTER, commit retries
++            if (keyCode == 257 || keyCode == 335) { // ENTER, commit retries
+                 commitRetryField()
+                 clearRetryFocus()
+                 return true
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+index eb69bfbe055cbd5683d6dc71c4e2d88e0a5abc96..73de5566cb6df496cfe1675c5ec4d418d4d97de1 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+@@ -1812,7 +1812,7 @@ class TerminalScreen(
+                     newTabName = ""
+                 }
+ 
+-                InputConstants.KEY_RETURN -> {
++                InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
+                     if (newTabName.isNotEmpty() && newTabName !in scripts) {
+                         scripts[newTabName] = ""
+                         PlatformServices.clientNetworking.sendToServer(
+@@ -1920,7 +1920,7 @@ class TerminalScreen(
+                         // Fall through so the editor handles the page-jump itself.
+                     }
+ 
+-                    InputConstants.KEY_RETURN, InputConstants.KEY_TAB -> {
++                    InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_TAB -> {
+                         val textBeforeAccept = editor.value
+                         val cursorAtAccept = editor.getCursorPosition()
+                         val afterCursor = textBeforeAccept.substring(cursorAtAccept)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/CardRenameRow.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/CardRenameRow.kt
+index 59b07900381ba4f15d09f87f9f0e1c1928e4d88a..44d0ee765cc485849e291675969facb2b263d000 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/CardRenameRow.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/CardRenameRow.kt
+@@ -120,7 +120,7 @@ class CardRenameRow(
+      *  independently from the GLFW char callback. */
+     fun keyPressed(event: KeyEvent): Boolean {
+         if (!nameField.isFocused) return false
+-        if (event.keyCode == InputConstants.KEY_RETURN) {
++        if (event.keyCode == InputConstants.KEY_RETURN || event.keyCode == InputConstants.KEY_NUMPADENTER) {
+             commit(playSound = true)
+             return true
+         }

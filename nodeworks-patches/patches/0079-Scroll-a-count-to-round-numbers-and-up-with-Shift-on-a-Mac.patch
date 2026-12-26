@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 07:22:50 +0100
+Subject: [PATCH] Scroll a count to round numbers, and up with Shift on a Mac
+
+Ctrl and Shift went from 1 to 65 and 11, one past the stack or ten that was wanted.
+
+macOS reports the wheel as sideways scrolling while Shift is held. A count, also one in a
+Processing Set, took that for scrolling down, so Shift + scroll lowered it in both directions.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
+index d6f569c90a33c0462063b738f9a213f01e3c0071..8055977c0b14eab0178b207614a96fcbeaa16aee 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingSetScreen.kt
+@@ -632,6 +632,8 @@ class ProcessingSetScreen(
+     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+         val mx = mouseX.toInt()
+         val my = mouseY.toInt()
++        // macOS turns the wheel sideways while Shift is held.
++        val scroll = if (scrollY != 0.0) scrollY else -scrollX
+         val cell = windowSlotAt(mx, my)
+         if (cell >= 0 && menu.isFilled(backingLinearIndex(cell))) {
+             val isInput = cell < VISIBLE_INPUTS
+@@ -645,7 +647,7 @@ class ProcessingSetScreen(
+                 else -> 100
+             }
+             // The next whole step that way.
+-            val newCount = if (scrollY > 0) (currentCount / step + 1) * step else (currentCount - 1) / step * step
++            val newCount = if (scroll > 0) (currentCount / step + 1) * step else (currentCount - 1) / step * step
+             // Applied here first so the cell answers the wheel at once, the sync confirms.
+             if (newCount <= 0) {
+                 val linear = if (isInput) backing else ProcessingSetScreenHandler.INPUT_SLOTS + backing
+@@ -662,7 +664,7 @@ class ProcessingSetScreen(
+             }
+             return true
+         }
+-        val step = if (scrollY > 0) -1 else 1
++        val step = if (scroll > 0) -1 else 1
+         val overRecipe = mx in (leftPos + INPUT_COL_X - 1) until (leftPos + BAR_X + SCROLLBAR_W) &&
+             my in (topPos + BAR_Y) until (topPos + BAR_Y + BAR_H)
+         if (overRecipe) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
+index af805a202c5d0b81a5a50c6edd5356daa994c76d..f59b85529d1c4f9215139af9533f7a5b9e662be8 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
+@@ -12,7 +12,8 @@ import net.minecraft.network.chat.Component
+  * counts).
+  *
+  * Inputs:
+- *  * Scroll up / down → ±1, ±10 with Shift held, ±64 with Ctrl held.
++ *  * Scroll up / down → ±1, ±10 with Shift held, ±64 with Ctrl held. From 1 the big
++ *    steps go to 10 and 64.
+  *  * Click + type → a number or a calculation, see [NumberField].
+  *
+  * The host adds this as a screen widget like any other EditBox. [onChange]
+@@ -50,13 +51,18 @@ class ScrollableCountField(
+         mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double,
+     ): Boolean {
+         if (!isMouseOver(mouseX, mouseY)) return false
+-        val direction = if (scrollY > 0) 1 else -1
++        // macOS turns the wheel sideways while Shift is held.
++        val scroll = if (scrollY != 0.0) scrollY else -scrollX
++        if (scroll == 0.0) return true
++        val direction = if (scroll > 0) 1 else -1
+         val step = when {
+             hasControlDownCompat() -> 64
+             hasShiftDownCompat() -> 10
+             else -> 1
+         }
+-        setCurrentValue(currentValue + direction * step)
++        val next = currentValue + direction * step
++        // From 1 a big step lands on the round number, 64 or 10 instead of 65 or 11.
++        setCurrentValue(if (currentValue == 1 && next > 2) next - 1 else next)
+         return true
+     }
+ }

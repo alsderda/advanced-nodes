@@ -1,0 +1,295 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:32:55 +0100
+Subject: [PATCH] Don't lose items in network:shapeless
+
+network:shapeless took the ingredients first and only then looked for room, so with storage
+full they and the result were gone. Empty bottles and buckets were never given back, and a
+shulker box that was dyed came out empty because the recipe never saw the real item. It now
+crafts from the items themselves, takes ones with data last, stores what is left over and
+puts everything back when the result doesn't fit.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt
+index 2934245af44ce13b835bf6f41358b4a7e7ee6a16..ff4d98e09457e442c1263c0e466b322e2c18b505 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt
+@@ -199,16 +199,14 @@ class ItemsHandle(
+         )
+ 
+         /** Create an ItemsHandle for crafting results (no stack in storage yet). */
+-        fun forCraftResult(itemId: String, itemName: String, count: Int, sourceStorage: () -> ItemStorageHandle?, level: ServerLevel): ItemsHandle {
+-            val identifier = Identifier.tryParse(itemId)
+-            val item = if (identifier != null) BuiltInRegistries.ITEM.getValue(identifier) else null
++        fun forCraftResult(itemId: String, itemName: String, count: Int, stack: net.minecraft.world.item.ItemStack, sourceStorage: () -> ItemStorageHandle?, level: ServerLevel): ItemsHandle {
+             return ItemsHandle(
+                 itemId = itemId,
+                 itemName = itemName,
+                 count = count,
+-                maxStackSize = item?.getDefaultMaxStackSize() ?: 64,
+-                hasData = false,
+-                filter = itemId,
++                maxStackSize = stack.maxStackSize,
++                hasData = !stack.componentsPatch.isEmpty,
++                filter = FilterRule.format(stack, level.registryAccess()),
+                 sourceStorage = sourceStorage,
+                 level = level
+             )
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 991114e2925d12e32ea64867c73e04736e5c3325..b8990c87baf488d4dc12d97a3976fc0555f51c86 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -732,6 +732,29 @@ object NetworkStorageHelper {
+         return null
+     }
+ 
++    /** Stores [stack] without ever losing any of it: into the storage of [from] it was taken
++     *  out of, whatever that card's rules say, else anywhere on the network, else onto the
++     *  ground at [spot]. */
++    fun putBack(
++        level: ServerLevel,
++        snapshot: NetworkSnapshot,
++        stack: net.minecraft.world.item.ItemStack,
++        from: CardSnapshot?,
++        spot: BlockPos,
++        cache: NetworkInventoryCache? = null,
++    ) {
++        var rest = stack.copy()
++        val home = from?.let { getStorage(level, it) }
++        if (from != null && home != null) {
++            val returned = PlatformServices.storage.insertItemStack(home, rest.copy())
++            if (returned > 0) (cache ?: NetworkInventoryCache.existing(snapshot))?.onMoved(from, stack, returned.toLong())
++            rest = rest.copyWithCount(rest.count - returned)
++        }
++        if (!rest.isEmpty) rest = rest.copyWithCount(rest.count - insertItemStack(level, snapshot, rest, cache))
++        // Also where the game rule for block drops is off.
++        if (!rest.isEmpty) net.minecraft.world.Containers.dropItemStack(level, spot.x + 0.5, spot.y + 0.5, spot.z + 0.5, rest)
++    }
++
+     /** Insert an ItemStack into the network's Storage Cards (highest priority first). Returns count inserted.
+      *
+      *  Skips cards whose configured filter rejects the stack. The importer,
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index 7552bcada29c6ca114cd9ac63b2f1df94806fc80..c845b1814bad933673a711ee68a168323c1dc5c1 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -2469,8 +2469,8 @@ class ScriptEngine(
+                     storageCards2.firstNotNullOfOrNull { card ->
+                         val storage = NetworkStorageHelper.getStorage(level, card)
+                         if (storage != null) {
+-                            val has = damien.nodeworks.platform.PlatformServices.storage.countItems(storage) {
+-                                CardHandle.matchesFilter(it, result.outputItemId)
++                            val has = damien.nodeworks.platform.PlatformServices.storage.countStacksByPredicate(storage) {
++                                net.minecraft.world.item.ItemStack.isSameItemSameComponents(it, result.stack)
+                             }
+                             if (has > 0) storage else null
+                         } else null
+@@ -2478,6 +2478,7 @@ class ScriptEngine(
+                 }
+ 
+                 return ItemsHandle.toLuaTable(ItemsHandle.forCraftResult(
++                    stack = result.stack,
+                     itemId = result.outputItemId,
+                     itemName = result.outputName,
+                     count = result.count,
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ShapelessCraftHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/ShapelessCraftHelper.kt
+index 30f3285d02ba0f6a623ea491a3e954b0f9af9193..284250558795bce4a88327d0d91dd931bce029c1 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ShapelessCraftHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ShapelessCraftHelper.kt
+@@ -1,12 +1,16 @@
+ package damien.nodeworks.script
+ 
++import damien.nodeworks.card.StorageSideCapability
++import damien.nodeworks.network.CardSnapshot
+ import damien.nodeworks.network.NetworkSnapshot
+ import damien.nodeworks.platform.PlatformServices
+ import net.minecraft.core.registries.BuiltInRegistries
+ import net.minecraft.resources.Identifier
+ import net.minecraft.server.level.ServerLevel
++import net.minecraft.world.Containers
+ import net.minecraft.world.item.ItemStack
+ import net.minecraft.world.item.crafting.CraftingInput
++import net.minecraft.world.item.crafting.CraftingRecipe
+ import net.minecraft.world.item.crafting.RecipeManager
+ import net.minecraft.world.item.crafting.RecipeType
+ import org.slf4j.LoggerFactory
+@@ -23,7 +27,9 @@ object ShapelessCraftHelper {
+     data class CraftResult(
+         val outputItemId: String,
+         val outputName: String,
+-        val count: Int
++        val count: Int,
++        /** The crafted item with its data. */
++        val stack: ItemStack,
+     )
+ 
+     /**
+@@ -37,6 +43,7 @@ object ShapelessCraftHelper {
+         cache: NetworkInventoryCache? = null
+     ): CraftResult? {
+         val recipeManager = level.recipeAccess() ?: return null
++        if (ingredients.values.any { it > 9 }) return null
+ 
+         // Build the 3x3 crafting grid from the ingredients
+         val gridItems = mutableListOf<ItemStack>()
+@@ -73,8 +80,7 @@ object ShapelessCraftHelper {
+             return executeCraft(result.first, result.second, ingredients, level, snapshot, cache)
+         }
+ 
+-        val resultStack = recipeResult.value().assemble(craftingInput)
+-        return executeCraft(resultStack, craftingInput, ingredients, level, snapshot, cache)
++        return executeCraft(recipeResult.value(), gridItems, ingredients, level, snapshot, cache)
+     }
+ 
+     /**
+@@ -84,7 +90,7 @@ object ShapelessCraftHelper {
+         items: List<ItemStack>,
+         recipeManager: RecipeManager,
+         level: ServerLevel
+-    ): Pair<ItemStack, CraftingInput>? {
++    ): Pair<CraftingRecipe, List<ItemStack>>? {
+         // Try placing in different grid positions
+         // For simple recipes (1-4 ingredients), try common placements
+         if (items.size <= 4) {
+@@ -115,7 +121,7 @@ object ShapelessCraftHelper {
+                 val input = CraftingInput.of(3, 3, grid.toList())
+                 val result = recipeManager.getRecipeFor(RecipeType.CRAFTING, input, level).orElse(null)
+                 if (result != null) {
+-                    return Pair(result.value().assemble(input), input)
++                    return Pair(result.value(), grid.toList())
+                 }
+             }
+         }
+@@ -124,15 +130,13 @@ object ShapelessCraftHelper {
+     }
+ 
+     private fun executeCraft(
+-        resultStack: ItemStack,
+-        craftingInput: CraftingInput,
++        recipe: CraftingRecipe,
++        grid: List<ItemStack>,
+         ingredients: Map<String, Int>,
+         level: ServerLevel,
+         snapshot: NetworkSnapshot,
+         cache: NetworkInventoryCache? = null
+     ): CraftResult? {
+-        if (resultStack.isEmpty) return null
+-
+         // Check and extract ingredients from network storage
+         for ((itemId, needed) in ingredients) {
+             val available = NetworkStorageHelper.countItems(level, snapshot, itemId)
+@@ -142,34 +146,94 @@ object ShapelessCraftHelper {
+             }
+         }
+ 
+-        // Extract ingredients
+-        for ((itemId, needed) in ingredients) {
+-            var remaining = needed.toLong()
+-            for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
+-                if (remaining <= 0) break
+-                val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
+-                val taken = PlatformServices.storage.extractItemStacksMatching(storage, { CardHandle.matchesFilter(it, itemId) }, remaining)
+-                for (stack in taken) {
+-                    cache?.onMoved(card, stack, -stack.count.toLong())
+-                    remaining -= stack.count
++        // Plain copies first, so one with data is only used up when it has to be.
++        val taken = ArrayList<Pair<CardSnapshot, ItemStack>>()
++        val spot = snapshot.controller?.pos ?: snapshot.storageCards.first().capability.adjacentPos
++        fun store(stack: ItemStack, from: CardSnapshot?) = try {
++            NetworkStorageHelper.putBack(level, snapshot, stack, from, spot, cache)
++        } catch (e: Exception) {
++            // Some of it may be in storage by now, but twice is better than gone.
++            logger.error("A storage threw, dropping {} at {}", stack, spot, e)
++            Containers.dropItemStack(level, spot.x + 0.5, spot.y + 0.5, spot.z + 0.5, stack.copy())
++        }
++        fun giveBack() = taken.forEach { (card, stack) -> store(stack, card) }
++        val result: ItemStack
++        val made: List<ItemStack>
++        try {
++            for ((itemId, needed) in ingredients) {
++                var remaining = needed.toLong()
++                for (plain in listOf(true, false)) for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
++                    if (remaining <= 0) break
++                    val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
++                    val stacks = PlatformServices.storage.extractStacksByPredicate(
++                        storage,
++                        { BuiltInRegistries.ITEM.getKey(it.item).toString() == itemId && (!plain || BufferKey.isPlainOrWorn(it)) },
++                        remaining,
++                    )
++                    for (stack in stacks) {
++                        cache?.onMoved(card, stack, -stack.count.toLong())
++                        remaining -= stack.count
++                        taken.add(card to stack)
++                    }
++                }
++                if (remaining > 0) {
++                    logger.warn("Failed to extract all ingredients for shapeless craft")
++                    giveBack()
++                    return null
+                 }
+             }
+-            if (remaining > 0) {
+-                logger.warn("Failed to extract all ingredients for shapeless craft")
++
++            // Crafted from the stacks themselves, a dyed shulker box keeps what is in it.
++            val singles = taken.flatMapTo(ArrayList()) { (_, stack) -> List(stack.count) { stack.copyWithCount(1) } }
++            val input = CraftingInput.of(3, 3, grid.map { want ->
++                val at = if (want.isEmpty) -1 else singles.indexOfFirst { it.item === want.item }
++                if (at < 0) ItemStack.EMPTY else singles.removeAt(at)
++            })
++            result = if (recipe.matches(input, level)) recipe.assemble(input) else ItemStack.EMPTY
++            made = if (result.isEmpty) emptyList() else (listOf(result) + recipe.getRemainingItems(input)).filter { !it.isEmpty }
++            if (made.isEmpty() || !fits(made, level, snapshot)) {
++                logger.debug("Recipe refused the ingredients, or no room for what it makes")
++                giveBack()
+                 return null
+             }
+-        }
+-
+-        // Insert result into network storage
+-        val inserted = NetworkStorageHelper.insertItemStack(level, snapshot, resultStack, cache)
+-        if (inserted == 0) {
+-            logger.debug("Network storage full, cannot insert crafted item")
++        } catch (e: Exception) {
++            logger.warn("Shapeless craft threw", e)
++            giveBack()
+             return null
+         }
+ 
+-        val outputId = BuiltInRegistries.ITEM.getKey(resultStack.item)?.toString() ?: return null
+-        val outputName = resultStack.hoverName.string
++        val outputId = BuiltInRegistries.ITEM.getKey(result.item).toString()
++        val outputName = result.hoverName.string
++        val outputCount = result.count
++        for (stack in made) store(stack, null)
++        return CraftResult(outputId, outputName, outputCount, result)
++    }
+ 
+-        return CraftResult(outputId, outputName, resultStack.count)
++    /** Whether network storage takes all of [stacks] together. An ME network can't join the
++     *  simulation and is asked for each stack on its own, which can read high. */
++    private fun fits(stacks: List<ItemStack>, level: ServerLevel, snapshot: NetworkSnapshot): Boolean {
++        val storage = PlatformServices.storage
++        val cards = NetworkStorageHelper.getStorageCards(snapshot).mapNotNull { card ->
++            NetworkStorageHelper.getStorage(level, card)?.let { card to it }
++        }
++        val accepting = stacks.map { stack ->
++            cards.filter { (card, _) -> (card.capability as? StorageSideCapability)?.acceptsItem(stack, level.registryAccess()) != false }
++                .map { it.second }
++        }
++        // Before the simulation: AE2 opens transactions of its own, which fail inside another.
++        val inShared = stacks.zip(accepting) { stack, into ->
++            into.filter { storage.sharedInventory(it) != null }.distinctBy { storage.sharedInventory(it) }
++                .sumOf { storage.simulateInsertStack(it, stack.copy()) }
++        }
++        return storage.simulateInserts { sim ->
++            stacks.indices.all { i ->
++                var remaining = stacks[i].count - inShared[i]
++                for (into in accepting[i]) {
++                    if (remaining <= 0) break
++                    remaining -= sim.insert(into, stacks[i].copyWithCount(remaining.toInt())) ?: 0L
++                }
++                remaining <= 0
++            }
++        }
+     }
+ }

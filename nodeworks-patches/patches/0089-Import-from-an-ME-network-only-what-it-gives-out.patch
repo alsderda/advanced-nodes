@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 07:27:31 +0100
+Subject: [PATCH] Import from an ME network only what it gives out
+
+An importer or a Transfer Card that imports in turns first puts a stack into its targets and then
+takes it out of the source. An ME network can promise more than it gives: right after a change, or
+when it reaches one block through two Storage Buses. More was then put in than taken out, and a
+target that gives nothing back kept the difference. From an ME network a stack is now taken first,
+and what finds no home goes back.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index a18ec21a4692fc7e25488fb0040eacaaae33f6be..63e745a07b26ef9810bfead4f43b8d5db2b27c96 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -391,6 +391,10 @@ interface StorageService {
+     /** What [slot] of a storage with slots would let go, if [filter] matches what it holds. */
+     fun peekSlot(storage: ItemStorageHandle, slot: Int, filter: (ItemStack) -> Boolean): ItemStack? = null
+ 
++    /** Takes up to [maxCount] of what [stack] is, after a peek said the storage gives it out. */
++    fun extractPeeked(storage: ItemStorageHandle, stack: ItemStack, maxCount: Long, cursor: ScanCursor?): List<ItemStack> =
++        extractStacksByPredicate(storage, { ItemStack.isSameItemSameComponents(it, stack) }, maxCount, cursor)
++
+     /** Every type a storage without slots holds, for [peekType]. */
+     fun typesIn(storage: ItemStorageHandle): List<Any> = emptyList()
+ 
+@@ -403,7 +407,8 @@ interface StorageService {
+      * the targets at the rotation index. Each target is asked once per stack how much it
+      * would take, the stack is split by those answers, every share is placed, and only
+      * then is the total taken from the source, so nothing is lifted without a home and
+-     * the source is walked once per stack rather than once per item.
++     * the source is walked once per stack rather than once per item. A source without slots
++     * gives first and gets back what found no home.
+      *
+      * Only [window] targets from the rotation index are considered for one stack. When
+      * none of them takes it the window moves on and tries again while time allows, so a
+@@ -499,11 +504,47 @@ interface StorageService {
+ 
+             // Even shares within the window, extras to the first in rotation order.
+             java.util.Arrays.fill(plan, 0L)
+-            val lastReceiver = RoundRobinSpread.plan(count, caps, plan)
++            var lastReceiver = RoundRobinSpread.plan(count, caps, plan)
+ 
+-            // Commit: every share placed, then one take for the lot.
+             java.util.Arrays.fill(put, 0L)
+             var inserted = 0L
++            if (slotCount(source) < 0) {
++                // A network can promise the same items twice, through two ways into one block. It
++                // takes back what has no home, so it hands them over first.
++                var held = 0L
++                for (s in extractPeeked(source, template, plan.sum(), cursor)) held += s.count.toLong()
++                if (held <= 0L) return 0L
++                if (held < plan.sum()) {
++                    java.util.Arrays.fill(plan, 0L)
++                    lastReceiver = RoundRobinSpread.plan(held, caps, plan)
++                }
++                try {
++                    for (k in 0 until span) {
++                        if (plan[k] <= 0L) continue
++                        val storage = target((index + k) % n).storage ?: continue
++                        // One that throws may have kept some. Giving it all back can duplicate that,
++                        // which beats deleting it.
++                        put[k] = insertItemStack(storage, stack.copyWithCount(plan[k].toInt())).toLong()
++                        held -= put[k]
++                        inserted += put[k]
++                    }
++                } finally {
++                    if (held > 0L) held -= try {
++                        insertItemStack(source, stack.copyWithCount(held.toInt()))
++                    } catch (e: Exception) {
++                        STORAGE_LOGGER.warn("Round robin: the source threw taking {} back", stack.item, e)
++                        0
++                    }
++                    if (held > 0L) MoveSpill.spill(stack.copyWithCount(held.toInt()), "Round robin: the source would not take the items back")
++                }
++                if (onMoved != null) for (k in 0 until span) if (put[k] > 0L) onMoved(target((index + k) % n), template, put[k])
++                moved += inserted
++                remaining -= inserted
++                if (inserted > 0L && lastReceiver >= 0) index = (index + lastReceiver + 1) % n
++                return inserted
++            }
++
++            // Commit: every share placed, then one take for the lot.
+             for (k in 0 until span) {
+                 if (plan[k] <= 0L) continue
+                 val storage = target((index + k) % n).storage ?: continue
+@@ -513,7 +554,7 @@ interface StorageService {
+             }
+             if (inserted <= 0L) return 0L
+             var taken = 0L
+-            for (s in extractStacksByPredicate(source, sameAs(template), inserted, cursor)) taken += s.count.toLong()
++            for (s in extractPeeked(source, template, inserted, cursor)) taken += s.count.toLong()
+             var surplus = inserted - taken
+             if (surplus > 0L) {
+                 for (k in span - 1 downTo 0) {
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index 66f5aff7e093c1dbbdd242862d18c5ed901aed5b..dc15c8e9dfce30e90584c0ec483fdf132c7e439c 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -196,6 +196,12 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         return if (a != null) Ae2Storage.peekStack(a, filter, cursor) else base.peekStack(storage, filter, cursor)
+     }
+ 
++    // Asked for directly like the peek did, the list of what the network holds can be a tick old.
++    override fun extractPeeked(storage: ItemStorageHandle, stack: ItemStack, maxCount: Long, cursor: ScanCursor?): List<ItemStack> {
++        val a = ae2(storage) ?: return super.extractPeeked(storage, stack, maxCount, cursor)
++        return Ae2Storage.extractOf(a, stack, maxCount)
++    }
++
+     override fun peekSlot(storage: ItemStorageHandle, slot: Int, filter: (ItemStack) -> Boolean): ItemStack? = base.peekSlot(storage, slot, filter)
+ 
+     override fun typesIn(storage: ItemStorageHandle): List<Any> = ae2(storage)?.let(Ae2Storage::types) ?: emptyList()

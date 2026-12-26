@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:14:08 +0100
+Subject: [PATCH] Keep items in their place in a terminal while Shift is held
+
+Shift-clicking items out moved the rest around, so the next click could hit another item.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt
+index 3d0c7464135f4faf3e1c454179cadcbda1752156..b60b910f3f174a64006ca53b267cea0563fb1c02 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryRepo.kt
+@@ -42,6 +42,17 @@ class InventoryRepo {
+ 
+     private var viewDirty = true
+ 
++    /** Entries changed since [view] was last brought up to date. */
++    private var entriesChanged = false
++
++    /** While set, news from the server changes what [view] shows but not where: what is gone
++     *  stays with a count of 0, and what is new goes to the end. */
++    var keepPlaces: Boolean = false
++        set(value) {
++            if (field && !value) viewDirty = true
++            field = value
++        }
++
+     /** Current search filter text. */
+     var searchText: String = ""
+         set(value) {
+@@ -105,7 +116,7 @@ class InventoryRepo {
+             // Delta update, apply immediately
+             for (serial in payload.removedSerials) removeEntry(serial)
+             applyEntries(payload.entries)
+-            viewDirty = true
++            entriesChanged = true
+         }
+     }
+ 
+@@ -195,22 +206,32 @@ class InventoryRepo {
+ 
+     /** Rebuild the filtered/sorted view if dirty. Call once per frame before reading view. */
+     fun ensureUpdated() {
+-        if (viewDirty) {
+-            viewDirty = false
+-            rebuildView()
++        if (viewDirty || (entriesChanged && !keepPlaces)) rebuildView()
++        else if (entriesChanged) updateInPlace()
++        viewDirty = false
++        entriesChanged = false
++    }
++
++    private fun updateInPlace() {
++        val listed = HashSet<Long>(view.size * 2)
++        val kept = view.map { shown ->
++            listed.add(shown.serial)
++            entries[shown.serial] ?: shown.copy(info = shown.info.copy(count = 0, isCraftable = false))
+         }
++        view = kept + matching().filter { it.serial !in listed }.sortedWith(getComparator())
+     }
+ 
+     private fun rebuildView() {
+-        val search = searchText.trim()
++        view = matching().sortedWith(getComparator()).toList()
++    }
+ 
+-        view = entries.values
++    private fun matching(): Sequence<RepoEntry> {
++        val search = searchText.trim()
++        return entries.values
+             .asSequence()
+             .filter { entry -> matchesKindMode(entry) }
+             .filter { entry -> matchesSearch(entry, search) }
+             .filter { entry -> matchesFilter(entry.info) }
+-            .sortedWith(getComparator())
+-            .toList()
+     }
+ 
+     private fun matchesKindMode(entry: RepoEntry): Boolean = when (kindMode) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index 21a70babdacd35207af02b8cb754d53730f8455c..aab50186cfb8d0da893c0bfb7259019840cff058 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -781,6 +781,7 @@ class InventoryTerminalScreen(
+         if (fieldWasVisible) craftDialogueField?.visible = true
+ 
+         // Ensure repo view is up-to-date before reading
++        repo.keepPlaces = hasShiftDownCompat()
+         repo.ensureUpdated()
+ 
+         // Batch icon rendering to avoid per-call RenderSystem state changes
