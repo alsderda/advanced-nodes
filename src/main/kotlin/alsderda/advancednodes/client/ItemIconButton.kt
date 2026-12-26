@@ -11,7 +11,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 
 /** A button beside the window as the Inventory Terminal has them, pressed with a check mark while [on], faded with a cross while not. */
-class SideToggle(x: Int, y: Int, private val icon: Icons, label: Component, private val on: () -> Boolean, private val onPress: () -> Unit) :
+open class SideToggle(x: Int, y: Int, private val icon: Icons, label: Component, private val on: () -> Boolean, private val onPress: () -> Unit) :
     AbstractWidget(x, y, SIZE, SIZE, label) {
 
     override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {

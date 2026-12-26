@@ -18,10 +18,9 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Distributed off: a machine bank built during a fill-first Handler call (see
- * {@link AnDispatch}) gives each machine all it has room for before the next gets any,
- * probes only as far as that needs, and never waits for busy peers. Every other bank
- * keeps Nodeworks' even spread untouched.
+ * A machine bank gives each machine all it has room for before the next gets any, probes
+ * only as far as that needs, and never waits for busy peers. Only one built during the call
+ * of a Handler with Distributed on (see {@link AnDispatch}) keeps the patch's even spread.
  */
 @Mixin(targets = "damien.nodeworks.script.cpu.MachineBank", remap = false)
 public abstract class MachineBankMixin {
@@ -53,14 +52,8 @@ public abstract class MachineBankMixin {
     private void advancedNodes$probeFillFirst(long left, CallbackInfo ci) {
         if (!advancedNodes$fillFirst) return;
         ci.cancel();
-        while (probed < priorities.length) {
-            long[] rooms = new long[probed];
-            int[] actual = new int[probed];
-            for (int i = 0; i < probed; i++) {
-                rooms[i] = room(i);
-                actual[i] = probes[i].getPriority();
-            }
-            if (FillFirst.probedEnough(left, rooms, actual, priorities[probed])) return;
+        FillFirst.Probing probing = new FillFirst.Probing(left, this::room, i -> probes[i].getPriority());
+        while (probed < priorities.length && !probing.enough(probed, priorities[probed])) {
             probes[probed] = probe.invoke(probed);
             probed++;
         }

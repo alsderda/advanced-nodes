@@ -45,7 +45,10 @@ recipe across eight furnaces means five batches per furnace, if all of them have
 single batch is never split.
 
 With it off, the Handler fills one machine before it moves on to the next, starting with one that
-isn't busy.
+isn't busy. The other Handlers always fill one machine after the other.
+
+**Distributed** only works with [Work in Batches](../items-blocks/processing_handler.md#work-in-batches)
+on. On this Handler it starts on, also if you placed it before the setting existed.
 
 ## Parallel
 

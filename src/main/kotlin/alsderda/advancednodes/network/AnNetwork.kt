@@ -10,6 +10,7 @@ import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.meter.AdvancedMeterMenu
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.policy.smallestCpuFirst
+import alsderda.advancednodes.policy.worksInBatches
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.stock.StockViewer
 import alsderda.advancednodes.terminal.AdvancedTerminal
@@ -18,7 +19,10 @@ import alsderda.advancednodes.tool.InstantBuilding
 import alsderda.advancednodes.tool.ToolBuilding
 import alsderda.advancednodes.tool.ToolMenu
 import damien.nodeworks.block.entity.NetworkControllerBlockEntity
+import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
+import damien.nodeworks.screen.MultiProcessingHandlerMenu
 import damien.nodeworks.screen.NetworkControllerMenu
+import damien.nodeworks.screen.ProcessingHandlerMenu
 import net.minecraft.core.BlockPos
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
@@ -32,7 +36,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "12"
+    private const val VERSION = "13"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -109,6 +113,7 @@ object AnNetwork {
             (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings, payload.channel)
         }
         registrar.toServer(SetCpuOrderPayload.TYPE, SetCpuOrderPayload.CODEC) { payload, player -> setCpuOrder(player, payload) }
+        registrar.toServer(SetWorkInBatchesPayload.TYPE, SetWorkInBatchesPayload.CODEC) { payload, player -> setWorkInBatches(player, payload) }
     }
 
     private fun tools(registrar: PayloadRegistrar) {
@@ -127,6 +132,15 @@ object AnNetwork {
         val menu = player.containerMenu as? NetworkControllerMenu ?: return
         if (menu.containerId != payload.containerId || player.isSpectator || !menu.stillValid(player)) return
         (player.level().getBlockEntity(menu.controllerPos) as? NetworkControllerBlockEntity)?.smallestCpuFirst = payload.smallestFirst
+    }
+
+    /** Only for a [player] who has the Handler's screen open. */
+    fun setWorkInBatches(player: ServerPlayer, payload: SetWorkInBatchesPayload) {
+        val menu = player.containerMenu
+        val pos = (menu as? ProcessingHandlerMenu)?.devicePos ?: (menu as? MultiProcessingHandlerMenu)?.devicePos
+            ?: (menu as? AdvancedHandlerMenu)?.devicePos ?: return
+        if (menu.containerId != payload.containerId || player.isSpectator || !menu.stillValid(player)) return
+        (player.level().getBlockEntity(pos) as? ProcessingHandlerBlockEntity)?.worksInBatches = payload.on
     }
 
     private fun <T : CustomPacketPayload> PayloadRegistrar.toServer(type: CustomPacketPayload.Type<T>, codec: StreamCodec<in RegistryFriendlyByteBuf, T>, act: (T, ServerPlayer) -> Unit) {

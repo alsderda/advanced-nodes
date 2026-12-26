@@ -250,8 +250,10 @@ class ChoiceButton(x: Int, y: Int, w: Int, h: Int, var text: String, var selecte
 class ToggleButton(x: Int, y: Int, name: String, var on: Boolean, private val onChange: (Boolean) -> Unit) :
     AbstractWidget(x, y, 48, 16, Component.literal(name)) {
 
-    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) =
+    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
         (if (on) NineSlice.TOGGLE_ACTIVE else NineSlice.TOGGLE_INACTIVE).draw(graphics, x, y, width, height)
+        if (!active) graphics.fill(x, y, x + width, y + height, INACTIVE)
+    }
 
     override fun onClick(event: MouseButtonEvent, doubleClick: Boolean) {
         on = !on
@@ -259,4 +261,8 @@ class ToggleButton(x: Int, y: Int, name: String, var on: Boolean, private val on
     }
 
     override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
+
+    private companion object {
+        const val INACTIVE = 0xA0202020.toInt()
+    }
 }

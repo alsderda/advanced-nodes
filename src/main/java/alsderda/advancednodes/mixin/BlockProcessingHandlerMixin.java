@@ -26,7 +26,7 @@ import java.util.List;
 
 /**
  * Brackets each Handler call with {@link AnDispatch}, so the machine bank knows whether
- * the call fills one machine at a time, and puts idle machines first in such a call.
+ * the call fills one machine at a time, and puts idle machines first with Distributed off.
  * With Parallel per input card, {@link PerCardDispatch} picks the cards instead and the
  * call waits while another recipe is on every card it could use.
  */
@@ -69,13 +69,13 @@ public abstract class BlockProcessingHandlerMixin {
         return snapshot;
     }
 
-    /** Per input card: no machine bank, so Nodeworks goes on to the pooled send below. */
+    /** Per input card, or not in batches: no machine bank, so Nodeworks goes on to the pooled send below. */
     @WrapOperation(
         method = "invokeBatches$common",
         at = @At(value = "INVOKE", target = "Ldamien/nodeworks/script/cpu/BlockProcessingHandler;machineGroups(Ljava/util/List;)Ljava/util/List;")
     )
     private List<Object> advancedNodes$noBank(BlockProcessingHandler self, List<Object> slots, Operation<List<Object>> original) {
-        return PerCardDispatch.active() ? List.of() : original.call(self, slots);
+        return PerCardDispatch.active() || !AnDispatch.inBatches() ? List.of() : original.call(self, slots);
     }
 
     /** Per input card: the pooled send, over one choice of cards at a time until one takes a batch. */
@@ -101,7 +101,7 @@ public abstract class BlockProcessingHandlerMixin {
         return refused != null ? refused : new StepOutcome(0L, null, full, false, 0);
     }
 
-    /** The machines sorted by card priority: in a fill-first call, idle ones first within each. */
+    /** The machines sorted by card priority: with Distributed off, idle ones first within each. */
     @WrapOperation(
         method = "invokeBatches$common",
         at = @At(value = "INVOKE", target = "Lkotlin/collections/CollectionsKt;sortedWith(Ljava/lang/Iterable;Ljava/util/Comparator;)Ljava/util/List;")

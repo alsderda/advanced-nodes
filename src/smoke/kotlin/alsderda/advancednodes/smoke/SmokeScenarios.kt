@@ -81,6 +81,7 @@ object SmokeScenarios {
             val counts = ParallelChecks.run(level, base.offset(20, 0, 0))
             check("one recipe per input card, fourth waits for release", counts == listOf(1, 1, 2)) { counts }
         }
+        scenario("Handlers working in batches") { BatchChecks.run(level, base.offset(0, 0, -12)) }
         scenario("fill-first machine bank") { MachineBankChecks.run(level, base.offset(0, 0, -6), ::place, ::check) }
         if (AdvancedStorage.of(level.getBlockEntity(persisted.east())) != null) {
             // A second run on the same world: only check what the first one saved.
