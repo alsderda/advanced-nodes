@@ -3,6 +3,7 @@ package alsderda.advancednodes
 import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.client.AnClient
 import alsderda.advancednodes.config.AnClientConfig
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.item.OldSets
@@ -58,6 +59,8 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
 
     init {
         container.registerConfig(ModConfig.Type.CLIENT, AnClientConfig.SPEC)
+        container.registerConfig(ModConfig.Type.SERVER, AnServerConfig.SPEC)
+        modBus.addListener(AnServerConfig::onConfigEvent)
         modBus.addListener(::onRegister)
         modBus.addListener(AnNetwork::register)
         modBus.addListener(OldSets::onWorldOpened)

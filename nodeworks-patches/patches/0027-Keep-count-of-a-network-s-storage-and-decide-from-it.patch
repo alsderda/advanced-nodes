@@ -8,7 +8,7 @@ changed, and only applied once a whole cycle was through. Every reader that need
 numbers counted storage for itself.
 
 Now it is read every 20 ticks, or every 5 while a player has a terminal open on the network
-(two server settings), spread evenly over the interval. Contents are kept per storage, so a
+(both in ServerSafetySettings), spread evenly over the interval. Contents are kept per storage, so a
 fresh read or a move replaces just that storage's part. Every move says which storage it
 touched. A double chest or an ME network reached twice counts once. A cache nobody used for
 a minute is dropped, and one open terminal no longer takes changes away from another.
@@ -5716,62 +5716,6 @@ index 0306cbf5564aa0e49307fb64fa919ad48a5b403a..4391fa935cff5572a556bd15fea4fbf2
          // Drop cached SavedData handles, a restart in the same JVM (integrated server quit+rejoin)
          // must re-resolve them against the freshly loaded level.dataStorage.
          damien.nodeworks.network.NodeConnectionHelper.clearServerCaches()
-diff --git a/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt b/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
-index 6c9dafda62660217d71cf13c37152613bd08155a..3cec96fd4c48d7e47fbc30f628ee8f12813bc2a0 100644
---- a/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
-+++ b/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
-@@ -31,6 +31,8 @@ object NodeworksServerConfig {
-     val MAX_ITEMS_MOVED_PER_TICK_PER_NETWORK: ModConfigSpec.IntValue
-     val MAX_ITEMS_PER_PRESET_RUN: ModConfigSpec.IntValue
-     val MAX_ITEM_MOVE_MS_PER_TICK_PER_NETWORK: ModConfigSpec.IntValue
-+    val STORAGE_CHECK_INTERVAL_TICKS: ModConfigSpec.IntValue
-+    val STORAGE_CHECK_INTERVAL_TERMINAL_OPEN_TICKS: ModConfigSpec.IntValue
-     val MAX_CALLBACKS_PER_KIND: ModConfigSpec.IntValue
-     val MULTI_HANDLER_MAX_SETS: ModConfigSpec.IntValue
-     val ENABLED_MODULES: ModConfigSpec.ConfigValue<List<String>>
-@@ -289,6 +291,33 @@ object NodeworksServerConfig {
-                 50,
-             )
- 
-+        STORAGE_CHECK_INTERVAL_TICKS = builder
-+            .comment(
-+                " How often, in ticks, a network that is in use reads all its storage again. 20",
-+                " ticks is one second. Stock counts, automatic crafts and monitors decide from",
-+                " what was read last. Nodeworks' own moves count at once, this is how late changes",
-+                " by players, hoppers and other mods are noticed. The work is spread over the",
-+                " interval, and storage too big for that takes longer."
-+            )
-+            .defineInRange(
-+                "storageCheckIntervalTicks",
-+                ServerSafetySettings.Defaults.storageCheckIntervalTicks,
-+                1,
-+                1200,
-+            )
-+
-+        STORAGE_CHECK_INTERVAL_TERMINAL_OPEN_TICKS = builder
-+            .comment(
-+                " The same for a network a player has a terminal open on, so the numbers on",
-+                " screen keep up. 0 means no faster than storageCheckIntervalTicks."
-+            )
-+            .defineInRange(
-+                "storageCheckIntervalTerminalOpenTicks",
-+                ServerSafetySettings.Defaults.storageCheckIntervalTerminalOpenTicks,
-+                0,
-+                1200,
-+            )
-+
-         builder.pop()
-         builder.push("engine")
- 
-@@ -472,6 +501,8 @@ object NodeworksServerConfig {
-         maxItemsMovedPerTickPerNetwork = MAX_ITEMS_MOVED_PER_TICK_PER_NETWORK.get().toLong(),
-         maxItemsPerPresetRun = MAX_ITEMS_PER_PRESET_RUN.get().toLong(),
-         maxItemMoveMsPerTickPerNetwork = MAX_ITEM_MOVE_MS_PER_TICK_PER_NETWORK.get().toLong(),
-+        storageCheckIntervalTicks = STORAGE_CHECK_INTERVAL_TICKS.get(),
-+        storageCheckIntervalTerminalOpenTicks = STORAGE_CHECK_INTERVAL_TERMINAL_OPEN_TICKS.get(),
-         maxCallbacksPerKind = MAX_CALLBACKS_PER_KIND.get(),
-         multiHandlerMaxSets = MULTI_HANDLER_MAX_SETS.get(),
-         enabledModules = ENABLED_MODULES.get().toSet(),
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
 index af68457e84066b251ea75f294c7db727d1a6f3d6..c682f8d7254e0a38f98756f524fe2002af1056f7 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt

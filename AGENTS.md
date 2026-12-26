@@ -9,6 +9,8 @@ how the Nodeworks patches work: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
   `nodeworks-patches/patches`, one per fix. What the add-on's own features need is a Mixin in `src/main/java`.
 - **Patches stand alone:** they never mention the add-on, so each could go to the original project as it is. They
   don't touch Nodeworks' guide pages either, those changes are in `guidebook/nodeworks`.
+- **Config settings we add go in the add-on's config** (`AnServerConfig`, `AnClientConfig`), never in Nodeworks'. A
+  patch only adds the value with its default to `ServerSafetySettings`.
 - **Don't bundle Nodeworks:** our jar holds only the classes the patches change. Players install Nodeworks themselves.
 - **New Nodeworks release:** follow the steps in docs/DEVELOPMENT.md.
 - **Original Nodeworks:** never open or touch a PR or issue there unless the owner says so.

@@ -2,6 +2,7 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.antenna.AntennaLinks
 import alsderda.advancednodes.bridge.AdvancedStateHolder
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.ParallelMode
@@ -23,6 +24,7 @@ import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.NetworkControllerBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.card.ProcessingSet
+import damien.nodeworks.config.NodeworksServerConfig
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
@@ -30,6 +32,7 @@ import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.MultiProcessingHandlerOpenData
 import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import damien.nodeworks.script.RecipeIngredient
+import damien.nodeworks.script.ServerPolicy
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
 import damien.nodeworks.script.cpu.CpuFeasibility
 import damien.nodeworks.script.cpu.CpuSelection
@@ -76,6 +79,7 @@ object SmokeScenarios {
             return result()
         }
         scenario("mixins applied") { mixinsApplied() }
+        scenario("server config") { serverConfig() }
         scenario("CPU order") { cpuOrder() }
         scenario("parallel") {
             val counts = ParallelChecks.run(level, base.offset(20, 0, 0))
@@ -183,6 +187,20 @@ object SmokeScenarios {
         check("storage block entity carries Advanced state", AdvancedStateHolder::class.java.isAssignableFrom(ProcessingStorageBlockEntity::class.java))
         check("Advanced blocks are Nodeworks' classes", AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER is damien.nodeworks.block.MultiProcessingHandlerBlock &&
             AnBlocks.ADVANCED_PROCESSING_STORAGE is damien.nodeworks.block.ProcessingStorageBlock && AnItems.ADVANCED_PROCESSING_SET is ProcessingSet)
+    }
+
+    private fun serverConfig() {
+        val value = AnServerConfig.refusedItemRetry
+        val before = value.get()
+        try {
+            value.set(1234)
+            AnServerConfig.SPEC.save()
+            check("a change in our server config applies", ServerPolicy.current.refusedItemRetryTicks == 1234) { ServerPolicy.current }
+            check("Nodeworks reloading its config keeps ours", NodeworksServerConfig.snapshot().refusedItemRetryTicks == 1234)
+        } finally {
+            value.set(before)
+            AnServerConfig.SPEC.save()
+        }
     }
 
     private fun cpu(name: String, buffer: Long, throttle: Float = 1.0f, pos: Long = 0L, accepting: Boolean = true, ticking: Boolean = true) =
