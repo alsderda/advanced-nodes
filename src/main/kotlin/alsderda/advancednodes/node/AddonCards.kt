@@ -118,8 +118,9 @@ interface CardRuntime {
 /** Which Nodes take which cards. */
 object NodeCardRules {
 
-    /** The stand-in inventories of client node screens that belong to an Advanced Node. */
-    private val clientScreens: MutableSet<Container> = Collections.newSetFromMap(WeakHashMap())
+    /** The stand-in inventories of client node screens that belong to an Advanced Node.
+     *  In singleplayer the server thread asks for them too. */
+    private val clientScreens: MutableSet<Container> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
 
     @JvmStatic
     fun fits(node: NodeBlockEntity, stack: ItemStack): Boolean = stack.item !is AddonCard || node is AdvancedNodeBlockEntity
