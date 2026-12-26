@@ -16,11 +16,11 @@ and prints `SMOKE RESULT: <n> passed, 0 failed`. Add `-Pae2` to include the AE2 
 needs git, and downloads Nodeworks the first time. With the jars of Apothic Enchanting or Mystical Agriculture (and the
 mods they need) in `run/smoke/mods`, the tools' enchantments are checked with those too.
 
-Two of the checks build random networks and look for lost items and fluids and for wrong counts. They use the
-same 1,000 networks every time, so they never fail by chance. To hunt for bugs in new ones:
+Three of the checks build random networks and look for lost items and fluids, wrong counts and cards that stop too
+early. They use the same networks every time, so they never fail by chance. To hunt for bugs in new ones:
 
 ```sh
-./gradlew runSmokeServer -Prandom=600    # only these two, for 600 seconds
+./gradlew runSmokeServer -Prandom=600    # only these three, for 600 seconds
 ./gradlew runSmokeServer -Pseed=1234     # only the network with the seed a failure names
 ```
 

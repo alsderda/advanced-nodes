@@ -79,14 +79,14 @@ internal object MeterChecks {
             net.run(80)
             check("a fluid is counted in mB and gives a signal while it is low", entity().displayCount == 2500L && signal() == 15, ::state)
             check("a fluid without a recipe isn't crafted, and the meter says so", !entity().hasActiveJob && entity().errorLines.isNotEmpty(), ::state)
+            // Crafting off, a craft that fails would have the chunk saved as well.
+            meter().settings = meter().settings.copy(autocraft = false)
             val chunk = level.getChunkAt(pos)
             chunk.tryMarkSaved()
             tank.put(0, Fluids.WATER, 2600)
             check("a new count doesn't have its chunk saved", net.runUntil(80) { entity().displayCount == 2600L } && !chunk.isUnsaved, ::state)
             tank.put(0, Fluids.WATER, 3000)
             check("the signal stops once there is enough", net.runUntil(80) { signal() == 0 } && entity().displayCount == 3000L, ::state)
-            // Crafting off, a craft that fails would have the chunk saved as well.
-            meter().settings = meter().settings.copy(autocraft = false)
             chunk.tryMarkSaved()
             tank.put(0, Fluids.WATER, 100)
             check("a signal that starts is saved", net.runUntil(80) { signal() == 15 } && chunk.isUnsaved, ::state)
