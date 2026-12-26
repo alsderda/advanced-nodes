@@ -1,0 +1,261 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 08:06:38 +0100
+Subject: [PATCH] Drain only as much fluid as each tank of a network takes
+
+With an ME network among the tanks, `network:insert` drained the source of everything first and
+then shared it out. A cauldron with two Storage Cards promised its room twice, and what didn't fit
+was deleted when the source takes nothing back. Such a cauldron now counts once, and nothing is
+drained unless a tank takes it, also when an ME network reaches the same tank as a card.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index be47cd4295aee6781c16761393476464ba30a4c9..8803fe438b711f097e786aafd979fd8818144343 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -237,6 +237,9 @@ interface StorageService {
+     /** [joinItems] for fluids. */
+     fun joinFluids(storages: List<FluidStorageHandle>): FluidStorageHandle? = storages.firstOrNull()
+ 
++    /** The part of a joined [source] that can take part in [moveFluidTogether], null for none. */
++    fun tanksOf(source: FluidStorageHandle): FluidStorageHandle? = source
++
+     /** What [storage] is a view of when several blocks show the same contents (every way into
+      *  one ME network), the same object for each of them. Null for a storage of its own. */
+     fun sharedInventory(storage: ItemStorageHandle): Any? = null
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index bda1a319d7f4e6ef0ac1090415b245cda96da27b..ac5203f859340b188d10922ffe98402c570a622f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -404,11 +404,17 @@ object NetworkStorageHelper {
+     ): Long {
+         var room = 0L
+         val simulation = ResourceSimulation()
++        // Some blocks make a new handler each time they are asked, like a cauldron. One without a
++        // block entity is the same from every side.
++        val opened = HashMap<Any, damien.nodeworks.resource.ResourceContainer?>()
+         for (card in getStorageCards(snapshot)) {
+             if (room >= limit) break
+             if (!channel.matches(card.channel)) continue
+-            if ((card.capability as? StorageSideCapability)?.accepts(resource) == false) continue
+-            room += simulation.insert(open(level, card, resource.type) ?: continue, resource.id, limit - room)
++            val cap = card.capability as? StorageSideCapability ?: continue
++            if (!cap.accepts(resource)) continue
++            val side = if (level.getBlockEntity(cap.adjacentPos) == null) null else cap.defaultFace
++            val container = opened.getOrPut(cap.adjacentPos to side) { open(level, card, resource.type) } ?: continue
++            room += simulation.insert(container, resource.id, limit - room)
+         }
+         return room
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index 3a876b760e1f362f7ca0b8cf7de51b30e3841540..41a0db68e46329562d6dc2ecdcc80946b421d440 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -1625,11 +1625,10 @@ class ScriptEngine(
+      * Fluid insert path.
+      *
+      * Atomic mode: first sim the network capacity via [NetworkStorageHelper.roomFor], so
+-     * source is never drained unless the full amount is known to fit. Draining from the handle's source is the last step, if the network
+-     * commit diverges from the sim, unwinds push fluid back.
++     * source is never drained unless the full amount is known to fit. If the network then takes
++     * less than it said, what went in is moved back.
+      *
+-     * Best-effort: drain-then-place, push unused back to source. Fluids are never destroyed
+-     * on overflow.
++     * Best-effort: moves what fits, and drains no more than that.
+      */
+     private fun invokeFluid(
+         snapshot: NetworkSnapshot,
+@@ -1661,55 +1660,39 @@ class ScriptEngine(
+             return if (atomic) LuaValue.valueOf(moved >= requested) else LuaValue.valueOf(moved.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+         }
+ 
+-        // One of them can't take part in a move as a whole, an ME network.
+-        if (atomic) {
+-            // Capacity probe BEFORE touching source. A tank behind two cards counts once.
+-            if (NetworkStorageHelper.roomFor(level, snapshot, fluid, requested, channel) < requested) return LuaValue.FALSE
+-            // A tank may show what it doesn't give out, or not take back what it gave.
+-            if (damien.nodeworks.platform.PlatformServices.storage.simulateExtractFluid(sourceFluid, itemsHandle.itemId, requested) < requested) {
+-                return LuaValue.FALSE
+-            }
+-
+-            val drained = damien.nodeworks.platform.PlatformServices.storage.extractFluid(
+-                sourceFluid, { it == itemsHandle.itemId }, requested
+-            )
+-            if (drained < requested) {
+-                // Source turned out short after the probe passed, refund and bail.
+-                if (drained > 0L) {
+-                    damien.nodeworks.platform.PlatformServices.storage.insertFluid(
+-                        sourceFluid, itemsHandle.itemId, drained
+-                    )
+-                }
+-                return LuaValue.FALSE
+-            }
+-            val placed = NetworkStorageHelper.insertFluidAcrossNetwork(
+-                level, snapshot, itemsHandle.itemId, drained, inventoryCache, channel
+-            )
+-            if (placed < drained) {
+-                // Commit diverged from sim, refund the shortfall to source.
+-                damien.nodeworks.platform.PlatformServices.storage.insertFluid(
+-                    sourceFluid, itemsHandle.itemId, drained - placed
+-                )
+-                return LuaValue.FALSE
+-            }
+-            return LuaValue.TRUE
++        // One of them can't take part in a move as a whole, an ME network. It can reach the same tank
++        // as another, so the sum of what they promise only rules an insert out. Nothing is drained
++        // unless one of them takes it, as it may have no way back.
++        val storage = PlatformServices.storage
++        val same: (String) -> Boolean = { it == itemsHandle.itemId }
++        if (atomic && (NetworkStorageHelper.roomFor(level, snapshot, fluid, requested, channel) < requested ||
++                storage.simulateExtractFluid(sourceFluid, itemsHandle.itemId, requested) < requested)) return LuaValue.FALSE
++
++        val placed = ArrayList<Triple<damien.nodeworks.network.CardSnapshot, damien.nodeworks.platform.FluidStorageHandle, Long>>()
++        fun place(target: Pair<damien.nodeworks.network.CardSnapshot, damien.nodeworks.platform.FluidStorageHandle>, moved: Long): Long {
++            if (moved <= 0L) return 0L
++            inventoryCache?.onFluidMoved(target.first, itemsHandle.itemId, moved)
++            placed += Triple(target.first, target.second, moved)
++            return moved
+         }
+-
+-        // Best-effort: drain what fits, then place it. Whatever is refused after all goes back,
+-        // which a tank that only gives out wouldn't take.
+-        val drained = damien.nodeworks.platform.PlatformServices.storage.extractFluid(
+-            sourceFluid, { it == itemsHandle.itemId }, NetworkStorageHelper.roomFor(level, snapshot, fluid, requested, channel)
+-        )
+-        if (drained <= 0L) return LuaValue.valueOf(0)
+-        val placed = NetworkStorageHelper.insertFluidAcrossNetwork(
+-            level, snapshot, itemsHandle.itemId, drained, inventoryCache, channel
+-        )
+-        if (placed < drained) {
+-            damien.nodeworks.platform.PlatformServices.storage.insertFluid(
+-                sourceFluid, itemsHandle.itemId, drained - placed
+-            )
++        var left = requested
++        for (target in into) if (left > 0L) left -= place(target, storage.moveFluid(sourceFluid, target.second, same, left))
++        val from = if (left > 0L) storage.tanksOf(sourceFluid) else null
++        if (from != null) {
++            // A cauldron only gives a whole bucket, which several tanks may have to share.
++            val tanks = into.filter { storage.moveFluidTogether(from, listOf(it.second), itemsHandle.itemId, 0L, all = false) != null }
++            if (tanks.size > 1) storage.moveFluidTogether(from, tanks.map { it.second }, itemsHandle.itemId, left, all = atomic)
++                ?.forEachIndexed { i, moved -> place(tanks[i], moved) }
+         }
+-        return LuaValue.valueOf(placed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
++        val moved = placed.sumOf { it.third }
++        if (!atomic) return LuaValue.valueOf(moved.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
++        if (moved >= requested) return LuaValue.TRUE
++        // What the source doesn't take back stays delivered.
++        for ((card, tank, count) in placed) {
++            val back = storage.moveFluid(tank, sourceFluid, same, count)
++            if (back > 0L) inventoryCache?.onFluidMoved(card, itemsHandle.itemId, -back)
++        }
++        return LuaValue.FALSE
+     }
+ 
+     /**
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index 3021304e091a744edd6933c49170b4eb5aa507c2..03c43dd649485049ca16a6ad4ed66f4935657c3a 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -62,6 +62,9 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+ 
+     override fun joinFluids(storages: List<FluidStorageHandle>): FluidStorageHandle? = if (storages.isEmpty()) null else JoinedFluids(storages)
+ 
++    override fun tanksOf(source: FluidStorageHandle): FluidStorageHandle? =
++        joinFluids((if (source is JoinedFluids) source.parts else listOf(source)).filter { ae2(it) == null })
++
+     /** Asks each for what the ones before it left of [amount]. One that throws ends it: what the
+      *  ones before it did has happened, and the caller has to hear of it. */
+     private inline fun <T> Iterable<T>.upTo(amount: Long, take: (T, Long) -> Long): Long {
+@@ -713,13 +716,49 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+ 
+     // Fluids are count-based end to end, no stacks exist, so no round limits are needed.
+     override fun moveFluid(source: FluidStorageHandle, dest: FluidStorageHandle, filter: (String) -> Boolean, maxAmount: Long): Long {
+-        if (source is JoinedFluids) return source.parts.upTo(maxAmount) { part, left -> moveFluid(part, dest, filter, left) }
+-        if (!crossesBackend(source, dest)) return base.moveFluid(source, dest, filter, maxAmount)
+         if (maxAmount <= 0L) return 0L
++        // Back to where it came from, the others may have rules against it.
++        if (dest is JoinedFluids) {
++            return dest.gave.keys.toList().upTo(maxAmount) { part, left ->
++                val had = dest.gave[part] ?: 0L
++                moveFluid(source, part, filter, minOf(left, had)).also { dest.gave[part] = had - it }
++            }
++        }
++        if (source is JoinedFluids) {
++            val fluidId = findFirstFluidInfo(source, filter)?.fluidId ?: return 0L
++            // All of them at once, a cauldron only takes a whole bucket.
++            val had = source.parts.map { part -> countFluid(part) { it == fluidId } }
++            moveFluidTogether(source, listOf(dest), fluidId, maxAmount, all = false)?.let { moved ->
++                for ((i, part) in source.parts.withIndex()) {
++                    val gave = had[i] - countFluid(part) { it == fluidId }
++                    if (gave > 0L) source.gave.merge(part, gave, Long::plus)
++                }
++                return moved.sum()
++            }
++            // An ME network can reach the same tank as another part, so each is asked anew after the
++            // ones before it. Then what the others only give together.
++            val same: (String) -> Boolean = { it == fluidId }
++            val moved = source.parts.upTo(maxAmount) { part, left ->
++                moveFluid(part, dest, same, left).also { if (it > 0L) source.gave.merge(part, it, Long::plus) }
++            }
++            val tanks = source.parts.filter { ae2(it) == null }
++            if (moved >= maxAmount || tanks.size < 2 || ae2(dest) != null) return moved
++            val together = JoinedFluids(tanks)
++            val rest = moveFluid(together, dest, same, maxAmount - moved)
++            for ((part, gave) in together.gave) source.gave.merge(part, gave, Long::plus)
++            return moved + rest
++        }
++        if (!crossesBackend(source, dest)) return base.moveFluid(source, dest, filter, maxAmount)
+         val info = findFirstFluidInfo(source, filter) ?: return 0L
+-        val room = simulateInsertFluid(dest, info.fluidId, minOf(maxAmount, info.amount))
+-        if (room <= 0L) return 0L
+-        val drained = extractFluid(source, { it == info.fluidId }, room)
++        // Only an amount both sides agree on, as what was drained may have no way back.
++        var amount = minOf(maxAmount, info.amount)
++        for (attempt in 0..3) {
++            if (amount <= 0L || attempt == 3) return 0L
++            val fits = simulateInsertFluid(dest, info.fluidId, simulateExtractFluid(source, info.fluidId, amount))
++            if (fits == amount) break
++            amount = fits
++        }
++        val drained = extractFluid(source, { it == info.fluidId }, amount)
+         val filled = fillOrReturn(source, dest, info.fluidId, drained)
+         if (filled < drained) returnFluid(source, info.fluidId, drained - filled)
+         return filled
+@@ -733,7 +772,16 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         // A tank may show what it doesn't give out, or not take back what it gave.
+         if (info.amount < amount || simulateExtractFluid(source, info.fluidId, amount) < amount) return false
+         if (simulateInsertFluid(dest, info.fluidId, amount) < amount) return false
+-        val drained = extractFluid(source, { it == info.fluidId }, amount)
++        val same: (String) -> Boolean = { it == info.fluidId }
++        if (source is JoinedFluids) {
++            // Their sum can count a tank twice, so nothing is drained on the strength of it.
++            val moved = moveFluid(source, dest, same, amount)
++            if (moved >= amount) return true
++            // What isn't taken back stays delivered.
++            moveFluid(dest, source, same, moved)
++            return false
++        }
++        val drained = extractFluid(source, same, amount)
+         if (drained < amount) {
+             returnFluid(source, info.fluidId, drained)
+             return false
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 5777d34a93ec8975156d875a6e3bf43e9cabe071..2352559741d7b5f9c786aab9ec18fcdd100e81b3 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -891,6 +891,15 @@ class NeoForgeStorageService : StorageService {
+ 
+     override fun moveFluid(source: FluidStorageHandle, dest: FluidStorageHandle, filter: (String) -> Boolean, maxAmount: Long): Long {
+         if (maxAmount <= 0L) return 0L
++        if ((source as NeoForgeFluidStorageHandle).routed != null && (dest as NeoForgeFluidStorageHandle).routed != null) {
++            // Drained and filled in one transaction, as the source may not take anything back.
++            var left = maxAmount
++            for (fluid in findAllFluidInfo(source, filter)) {
++                if (left <= 0L) break
++                left -= moveFluidTogether(source, listOf(dest), fluid.fluidId, left, all = false)?.sum() ?: 0L
++            }
++            return maxAmount - left
++        }
+         val src = (source as NeoForgeFluidStorageHandle).handler
+         val dst = (dest as NeoForgeFluidStorageHandle).handler
+         var moved = 0L

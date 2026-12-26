@@ -159,6 +159,12 @@ The number after each line is the patch that makes the change.
 - `network:insert` counts a tank with two Storage Cards once. ([0063](../nodeworks-patches/patches/0063-Count-a-tank-behind-two-Storage-Cards-once-in-network-insert.patch))
 - When `network:insert` has to undo a move, it takes back exactly what it put in. ([0055](../nodeworks-patches/patches/0055-Undo-a-refused-insert-without-taking-other-items-along.patch))
 - `card:insert` looks for room for the crafted item with its data. ([0066](../nodeworks-patches/patches/0066-Check-the-room-for-a-crafted-item-with-its-data-in-card-insert.patch))
+- `insert` into some slots of a block, such as `card:slots(1, 2):insert(items)`, checks for room before it takes
+  anything out of storage. ([0118](../nodeworks-patches/patches/0118-Try-a-move-into-some-slots-of-a-block-before-making-it.patch))
+- `insert` only counts items that a block gives out, so not the fuel at the bottom of a
+  furnace. ([0119](../nodeworks-patches/patches/0119-Only-start-an-insert-of-all-or-nothing-with-what-the-source-gives-out.patch))
+- `network:insert` only drains as much fluid as your tanks take, also with an ME network among
+  them. ([0120](../nodeworks-patches/patches/0120-Drain-only-as-much-fluid-as-each-tank-of-a-network-takes.patch))
 - Scripts that look for one variant of an item, such as one potion, only move that variant. ([0056](../nodeworks-patches/patches/0056-Move-only-the-variant-of-an-item-a-script-asked-for.patch))
 - What a script finds in network storage is moved from every storage that has
   some. ([0094](../nodeworks-patches/patches/0094-Move-what-a-script-found-from-everywhere-it-is-stored.patch))
