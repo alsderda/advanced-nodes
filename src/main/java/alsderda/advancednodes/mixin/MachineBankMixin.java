@@ -52,14 +52,8 @@ public abstract class MachineBankMixin {
     private void advancedNodes$probeFillFirst(long left, CallbackInfo ci) {
         if (!advancedNodes$fillFirst) return;
         ci.cancel();
-        while (probed < priorities.length) {
-            long[] rooms = new long[probed];
-            int[] actual = new int[probed];
-            for (int i = 0; i < probed; i++) {
-                rooms[i] = room(i);
-                actual[i] = probes[i].getPriority();
-            }
-            if (FillFirst.probedEnough(left, rooms, actual, priorities[probed])) return;
+        FillFirst.Probing probing = new FillFirst.Probing(left, this::room, i -> probes[i].getPriority());
+        while (probed < priorities.length && !probing.enough(probed, priorities[probed])) {
             probes[probed] = probe.invoke(probed);
             probed++;
         }
