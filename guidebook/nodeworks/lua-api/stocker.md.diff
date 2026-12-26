@@ -1,5 +1,5 @@
 diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
-index b16ce70c6918dd6521fdebe89be95b00d0ce026a..4b823bd8b19a1e29e5a896c415f295958d42fe65 100644
+index b16ce70c6918dd6521fdebe89be95b00d0ce026a..5833f29d4b15bdda96fc364c703c8a2c6530b960 100644
 --- a/guidebook/lua-api/stocker.md
 +++ b/guidebook/lua-api/stocker.md
 @@ -16,6 +16,9 @@ The `stocker` global builds level maintainers. You set a target container, a
@@ -53,7 +53,7 @@ index b16ce70c6918dd6521fdebe89be95b00d0ce026a..4b823bd8b19a1e29e5a896c415f29595
  ## Required methods
  
  ### to
-@@ -168,6 +192,21 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
+@@ -168,6 +192,18 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
  The target can temporarily exceed `:keep(n)` by the batch leftover, subsequent
  ticks do nothing until the stock drops below the watermark again.
  
@@ -64,13 +64,10 @@ index b16ce70c6918dd6521fdebe89be95b00d0ce026a..4b823bd8b19a1e29e5a896c415f29595
 +> **[Advanced Nodes](../advanced_nodes/index.md):** If all your CPUs are busy, the stocker waits for a free one and tells you in
 +> the terminal after a minute, even without `:verbose()`.
 +>
-+> If its target is full, what it crafted stays in network storage. The stocker crafts more only when that
-+> doesn't cover what is missing. If network storage is too full for what was
-+> crafted, the rest falls to the floor. The stocker then waits for room and crafts only
-+> what fits, even with `:batch`.
++> If the target is full, look for the crafted items in network storage. If storage fills up too,
++> excess items drop on the ground. Make room so the stocker can craft again.
 +>
-+> If a craft fails for another reason, the stocker tries again, but waits longer each time, up to 30
-+> seconds. Meanwhile it still moves items from its sources as usual.
++> The stocker retries failed crafts on its own.
 +
  ## Example: arrow dispenser with fallback crafting
  

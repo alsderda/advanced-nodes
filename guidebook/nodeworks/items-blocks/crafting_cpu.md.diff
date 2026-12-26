@@ -1,8 +1,8 @@
 diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..e0c21db01df75bea40598f4e707f4f11f7cca03f 100644
+index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..3d00860f7861d45ada3b30af7f1ba8db55495a9f 100644
 --- a/guidebook/items-blocks/crafting_cpu.md
 +++ b/guidebook/items-blocks/crafting_cpu.md
-@@ -111,6 +111,33 @@ other), and arrange heat sources so each Coolant has only one or two
+@@ -111,6 +111,31 @@ other), and arrange heat sources so each Coolant has only one or two
  heat faces to deal with. Then add Substrate on the remaining Buffer/
  Co-Processor faces to crank the speed.
  
@@ -16,10 +16,8 @@ index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..e0c21db01df75bea40598f4e707f4f11
 +If you have more than one CPU, Nodeworks always tries the largest one that isn't busy. If the
 +craft doesn't fit in that one, it fails.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** Each CPU remembers how its last 128 orders ended.
-+> A block that loads later can tell which of two identical orders finished and which was cancelled.
-+> If a CPU loses its connection to the controller, the blocks that ordered its crafts keep waiting.
-+> Reconnect the CPU to resume the work or cancel the order at the CPU.
++> **[Advanced Nodes](../advanced_nodes/index.md):** If a craft stalls after you disconnect a CPU,
++> reconnect it to the Controller or cancel the order at the CPU.
 +
 +> **[Advanced Nodes](../advanced_nodes/index.md):** The **CPU Order** setting in the
 +> [Network Controller](./network_controller.md#cpu-order) decides whether crafts go to the smallest

@@ -84,8 +84,7 @@ options:
 The card only starts a craft when the block has room for the whole result. Finished items go to
 your network's storage first, and the card picks them up from there.
 
-Each card remembers its own orders across reloads. If you cancel an **Always craft** order,
-the card won’t take items from storage to replace it.
+If you cancel an **Always craft** order, the card won't take items from storage to replace it.
 
 Only rules for a single item or fluid can be crafted. Tags and patterns always use what's in
 storage.
@@ -99,32 +98,16 @@ Above the list, from left to right:
 - **Channel**: only use Storage Cards on this channel. If none is set, the card uses all of them.
 - **Side**: which side of the block to use, for example the bottom of a furnace.
 - **Redstone**: always run, or only run with or without a redstone signal at the node.
-- **Ticks**: how often the card runs. When there is nothing to do, or the block uses little and still
-  has plenty, it runs less often, up to four times slower. It speeds up again when the block uses more.
-
-When a card has a lot to offer that isn't taken, such as everything in your network for a wall of locked
-drawers, it remembers what was refused and offers it less often. While searching, it retries refused items
-at least every 30 seconds, or on each run if it runs less often than that.
-
-Once a rule finds an item that moves, it tries that same item directly on each run. It only searches again
-when the item runs out or the destination stops taking it. The card can use the rest of that run to move
-another item. If coal uses the entire allowance every run, other items and later rules can keep waiting.
-
-In **Insert** and **Stock**, each rule that matches many items remembers its own item. Rules for a single
-item still run independently. **Extract** remembers one item across all its rules, even if the list is empty.
-**Round-robin** still splits transfers among Storage Cards.
-
-To keep the game smooth, such a card only searches for a short time each tick and goes on in the next one. With
-thousands of items it can take a few seconds to get to all of them.
-
-Server owners can change both in `config/advanced_nodes-server.toml`: `refusedItemRetryTicks` and
-`transferCardSearchMicrosPerTick`.
-
-When a network has more Transfer Cards and Export Chests than it has time for in a tick, they take turns.
+- **Ticks** sets how often the card runs. It slows down when there's little to move.
 
 A run moves up to 8,192 items (128 stacks) and 8,192 buckets of fluid.
 
-The card ignores Storage Cards on the block it is connected to.
+## Why isn't something moving?
+
+- **Nothing moves.** Check the side and channel. The card ignores Storage Cards on the block it faces.
+- **Only one item moves.** A steady supply of coal can keep the card busy every run. Give other
+  items their own card with a rule for just those items.
+- **A new drawer stays empty.** Give the card time to try again, especially on a large network.
 
 ## Recipe
 
