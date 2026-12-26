@@ -550,5 +550,20 @@ internal object NodeworksChecks {
             check("it goes on once there is room $with", net.runUntil(200) { chest.count(Items.COBBLESTONE) == 3 * 64 } && net.storage.isEmpty, ::state)
         }
         empty()
+
+        // The bottom of a furnace gives out what it made and takes nothing back.
+        val barrel = level.getBlockState(net.storagePos)
+        level.removeBlock(net.storagePos, false)
+        SmokeScenarios.place(level, net.storagePos, Blocks.FURNACE.defaultBlockState())
+        chest.filterRules = listOf("*")
+        for (slot in 0 until 9) chest.setItem(slot, ItemStack(Items.COBBLESTONE, 60))
+        net.storage.setItem(2, ItemStack(Items.IRON_INGOT, 20))
+        net.run(200)
+        check("it leaves what it has no room for in a furnace", net.storage.count(Items.IRON_INGOT) == 20) { "${net.storage.count(Items.IRON_INGOT)} left" }
+        chest.setItem(0, ItemStack.EMPTY)
+        check("and takes it once it has", net.runUntil(200) { chest.count(Items.IRON_INGOT) == 20 } && net.storage.isEmpty)
+        empty()
+        level.removeBlock(net.storagePos, false)
+        level.setBlockAndUpdate(net.storagePos, barrel)
     }
 }

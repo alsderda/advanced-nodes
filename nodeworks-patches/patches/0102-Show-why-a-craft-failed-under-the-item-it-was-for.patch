@@ -160,7 +160,7 @@ index 751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6..f8f696b5c3e83649f2e0467eb161a595
  
      // Slot drag state (works across crafting grid and player inventory).
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
-index 7d8b6c6c4450be68d96d725d54088149efe19d7c..0ad837160d4df744debb5a94f109e99e68b0e4e5 100644
+index 488864331103f35340e79924ac51871669bdcd7c..efaae38eacb1138d9d4186c24d8ec0ae9bd276ef 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/Nodeworks.kt
 @@ -1079,7 +1079,8 @@ class Nodeworks(modBus: IEventBus, container: ModContainer) {

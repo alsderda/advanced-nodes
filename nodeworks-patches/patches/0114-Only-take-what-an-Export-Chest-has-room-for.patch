@@ -1,0 +1,198 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 06:01:34 +0100
+Subject: [PATCH] Only take what an Export Chest has room for
+
+An Export Chest took items out of storage before it knew whether it had room for them, and gave
+back what didn't fit. The output slot of a furnace doesn't take anything back, so with no other
+storage for them the items were dropped on the ground. It now looks at a stack first and takes
+as much as fits.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+index 58d7dfa4b78696714877f0dea1cd777f1e6f0108..b042582b462b42381f30123a54a27bf25be9d853 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+@@ -415,8 +415,7 @@ class ExportChestBlockEntity(
+             sweepSeq = cache?.appearedSeq ?: 0L
+             sweepCache = cache
+         }
+-        // Whether anything matched at all. A match the buffer turned away went back to
+-        // storage, and the slots after it were never looked at, so that is no empty scan.
++        // Whether there was a match the buffer has no room for, then that is no empty scan.
+         var sawMatch = false
+         // The same per-network move time the Transfer Cards share, so a chest whose rules
+         // match nothing cannot walk a million slots every interval unchecked. A run the
+@@ -431,10 +430,10 @@ class ExportChestBlockEntity(
+                         level, worldPosition.x + 0.5, worldPosition.y + 0.5, worldPosition.z + 0.5, stack,
+                     )
+                 },
+-                sink = { stack ->
+-                    sawMatch = true
+-                    placeIntoBuffer(stack)
++                room = { stack ->
++                    roomFor(stack).also { if (it <= 0) sawMatch = true }
+                 },
++                sink = ::placeIntoBuffer,
+                 cursorFor = { pos ->
+                     pullCursors.getOrPut(pos) { damien.nodeworks.platform.ScanCursor().apply { holdPartialSlot = true } }
+                 },
+@@ -451,8 +450,8 @@ class ExportChestBlockEntity(
+         // Every card looked at with no match met: a whole scan with nothing to take. The
+         // cache can still list matches the pull can't take, another channel, a refusing
+         // slot or a different variant, so that also waits for the network to change.
+-        // A match the buffer turned away: look at the network again next interval, the
+-        // scan resumes past that slot and may find one that fits.
++        // A match the buffer has no room for: look at the network again next interval, it
++        // may hold one that fits by then.
+         if (sawMatch) {
+             sweepCovered = 0
+             idleCache = null
+@@ -486,6 +485,15 @@ class ExportChestBlockEntity(
+         }
+     }
+ 
++    /** How many of an item like [stack] the buffer still takes. */
++    private fun roomFor(stack: ItemStack): Int = items.sumOf { slot ->
++        when {
++            slot.isEmpty -> stack.maxStackSize
++            ItemStack.isSameItemSameComponents(slot, stack) -> (slot.maxStackSize - slot.count).coerceAtLeast(0)
++            else -> 0
++        }
++    }
++
+     /** Try to merge [stack] into the buffer: stack-merge first, then fill empty
+      *  slots. Returns the count actually placed (always <= stack.count). */
+     private fun placeIntoBuffer(stack: ItemStack): Int {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt
+index 1cdd4c8ed377e04d5813c24d403f394af7f24b8d..1b4338246da6d8970c99fe218d9fd2c85f9c854f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt
+@@ -101,8 +101,9 @@ object NetworkTransfer {
+ 
+     /**
+      * Pull items matching any of [rules] out of the network's Storage Cards, up to
+-     * [maxItems], handing each extracted stack to [sink]. The sink returns how many
+-     * it kept, anything it could not take goes straight back to network storage.
++     * [maxItems], handing each extracted stack to [sink]. Only what [room] says the sink
++     * has room for is taken, not every slot takes back what came out of it. The sink returns
++     * how many it kept, anything it could not take after all goes back to network storage.
+      * Returns the total the sink kept. Rules use the Storage Card syntax and match
+      * the full stack, so `id[components]` narrows to that variant. An empty rule
+      * list pulls nothing, the caller decides whether that means idle. Anything that
+@@ -118,6 +119,8 @@ object NetworkTransfer {
+         maxItems: Long,
+         exclude: Set<BlockPos> = emptySet(),
+         spill: (ItemStack) -> Unit,
++        /** How many more of an item the sink would keep now, whatever the count of the stack. */
++        room: (ItemStack) -> Int,
+         sink: (ItemStack) -> Int,
+         /** The scan cursor for the inventory a card faces, so a run cut short by the move
+          *  deadline carries on where it stopped next time rather than rescanning. */
+@@ -150,47 +153,51 @@ object NetworkTransfer {
+             covered++
+             val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
+             val cap = card.capability as? StorageSideCapability
+-            val scanCursor = cap?.let { cursorFor?.invoke(it.adjacentPos) }
+-            val extracted = PlatformServices.storage.extractStacksByPredicate(
+-                storage, matches, remaining, scanCursor,
+-            )
+-            var turnedAway = false
+-            for ((index, stack) in extracted.withIndex()) {
+-                if (stack.isEmpty) continue
+-                // The whole stack has left the card, so the cache hears the whole stack
+-                // leave, and then hears each part that comes back. Reporting only what the
+-                // sink kept, and then letting the network insert report its share as new,
+-                // over-counted the spill until the next read.
+-                cache?.onMoved(card, stack, -stack.count.toLong())
+-                val placed = sink(stack)
+-                if (placed > 0) {
+-                    remaining -= placed
+-                    total += placed
+-                    // The sink is not network storage, so it tells the deadline itself.
+-                    damien.nodeworks.platform.MoveDeadline.progressed()
+-                }
+-                if (placed < stack.count) {
+-                    // The last stack is the one from the slot a held cursor stays on.
+-                    if (index == extracted.lastIndex) turnedAway = true
+-                    // The sink filled mid-stack. Back into the card it came from first,
+-                    // then anywhere on the network, and the caller gets the rest.
+-                    var leftover = stack.copyWithCount(stack.count - placed)
+-                    val home = PlatformServices.storage.insertItemStack(storage, leftover.copy())
+-                    if (home > 0) cache?.onMoved(card, leftover, home.toLong())
+-                    if (home < leftover.count) {
+-                        leftover = leftover.copyWithCount(leftover.count - home)
+-                        // Reports its own insert to the cache.
+-                        val elsewhere = NetworkStorageHelper.insertItemStack(level, snapshot, leftover, cache)
+-                        if (elsewhere < leftover.count) spill(leftover.copyWithCount(leftover.count - elsewhere))
++            val scanCursor = cap?.let { cursorFor?.invoke(it.adjacentPos) } ?: damien.nodeworks.platform.ScanCursor()
++            val streak = scanCursor.holdStreak
++            while (remaining > 0L) {
++                if (total > 0L && damien.nodeworks.platform.MoveDeadline.expired()) break
++                val peek = { PlatformServices.storage.peekStack(storage, { matches(it) && room(it) > 0 }, scanCursor) }
++                // A search that found nothing yet covers the whole card, or the caller could take
++                // it for empty. Later ones carry on from the cursor in the next run.
++                val next = (if (total > 0L) peek() else damien.nodeworks.platform.MoveDeadline.suspended(peek)) ?: break
++                val fits = minOf(remaining, next.count.toLong(), room(next).toLong())
++                // Staying on a slot counts once per pull, however many stacks come out of it.
++                scanCursor.holdStreak = minOf(scanCursor.holdStreak, streak)
++                val extracted = PlatformServices.storage.extractStacksByPredicate(
++                    storage, { ItemStack.isSameItemSameComponents(it, next) }, fits, scanCursor,
++                )
++                var kept = 0
++                for (stack in extracted) {
++                    if (stack.isEmpty) continue
++                    // The whole stack has left the card, so the cache hears the whole stack
++                    // leave, and then hears each part that comes back. Reporting only what the
++                    // sink kept, and then letting the network insert report its share as new,
++                    // over-counted the spill until the next read.
++                    cache?.onMoved(card, stack, -stack.count.toLong())
++                    val placed = sink(stack)
++                    if (placed > 0) {
++                        kept += placed
++                        // The sink is not network storage, so it tells the deadline itself.
++                        damien.nodeworks.platform.MoveDeadline.progressed()
++                    }
++                    if (placed < stack.count) {
++                        // Back into the card it came from first, then anywhere on the
++                        // network, and the caller gets the rest.
++                        var leftover = stack.copyWithCount(stack.count - placed)
++                        val home = PlatformServices.storage.insertItemStack(storage, leftover.copy())
++                        if (home > 0) cache?.onMoved(card, leftover, home.toLong())
++                        if (home < leftover.count) {
++                            leftover = leftover.copyWithCount(leftover.count - home)
++                            // Reports its own insert to the cache.
++                            val elsewhere = NetworkStorageHelper.insertItemStack(level, snapshot, leftover, cache)
++                            if (elsewhere < leftover.count) spill(leftover.copyWithCount(leftover.count - elsewhere))
++                        }
+                     }
+                 }
+-            }
+-            // A held cursor stays on the slot it only partly took from. When the sink turned
+-            // that stack away it went back there, so step past it, or every pull would take
+-            // and return the same stack and never reach the slots after it.
+-            if (turnedAway && scanCursor != null && scanCursor.heldSlot) {
+-                scanCursor.slot++
+-                scanCursor.heldSlot = false
++                if (kept <= 0) break
++                remaining -= kept
++                total += kept
+             }
+         }
+         if (rotation != null) {
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+index 53203b530eaa7c21167b9c33dfc1df2b191620e2..4fb13a4867bec25f9c261f5016d94a7d041431a7 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+@@ -430,8 +430,10 @@ object Ae2Storage {
+     fun peekStack(h: Ae2ItemStorageHandle, filter: (ItemStack) -> Boolean, cursor: damien.nodeworks.platform.ScanCursor?): ItemStack? {
+         var found: ItemStack? = null
+         val key = forEachStackFrom(h, filter, cursor?.key, cursor?.keyDone ?: false) { template, available ->
+-            found = template.copyWithCount(minOf(available, template.maxStackSize.toLong()).toInt().coerceAtLeast(1))
+-            false
++            // A network can list what it doesn't give out.
++            val got = h.me.extract(AEItemKey.of(template), minOf(available, template.maxStackSize.toLong()), Actionable.SIMULATE, source)
++            if (got > 0L) found = template.copyWithCount(got.toInt())
++            got <= 0L
+         }
+         if (found != null && cursor != null) {
+             cursor.key = key

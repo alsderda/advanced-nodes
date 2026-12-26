@@ -82,6 +82,7 @@ internal object ScriptChecks {
         busyMachine(net)
         labels(net)
         plainLua(net)
+        pullInTime(net)
         net.clear()
     }
 
@@ -123,6 +124,18 @@ internal object ScriptChecks {
             check("$call keeps it out of a card for items without data", net.storage.isEmpty && net.target.holds(Potions.STRENGTH) == 1) { state(out) }
         }
         store(net, ItemStack(ModItems.STORAGE_CARD))
+    }
+
+    /** An Export Chest whose time is up, in front of many slots with a little in each. */
+    private fun pullInTime(net: LiveNetwork) {
+        net.storage.clearContent()
+        for (i in 0 until net.storage.containerSize) net.storage.setItem(i, ItemStack(Items.COBBLESTONE))
+        val network = NetworkDiscovery.discoverNetwork(net.level, net.origin)
+        val pulled = damien.nodeworks.platform.MoveDeadline.within(0L) {
+            damien.nodeworks.script.NetworkTransfer.pull(net.level, network, null, listOf("*"), ChannelFilter.All, 576L, spill = {}, room = { 64 }, sink = { it.count })
+        }
+        check("a pull ends when its time is up", pulled in 1L..2L) { pulled }
+        net.storage.clearContent()
     }
 
     /** Text and loops that need no knowledge of the network. */
