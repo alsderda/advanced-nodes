@@ -28,6 +28,12 @@ import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.platform.ScanCursor
+import damien.nodeworks.platform.RoundRobinTarget
+import damien.nodeworks.platform.Refusals
+import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.platform.OfferPass
+import damien.nodeworks.card.StorageCard
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.NodeSideScreenHandler
@@ -208,6 +214,11 @@ internal object TransferChecks {
 
         rules(net)
         refusals(net)
+        refusedExtracts(net)
+        extractsByPriority(net)
+        roundRobinTargets(net)
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 64))
+        net.storage.setItem(1, ItemStack(Items.DIRT, 64))
         slowMachines(net)
 
         val blue = card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(entry(Items.DIRT, 1))))
@@ -303,6 +314,146 @@ internal object TransferChecks {
             check("a card that lost its rules keeps to its interval", due > 1) { due }
         } finally { ServerPolicy.update(before) }
 
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.target.clearContent()
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 64))
+        net.storage.setItem(1, ItemStack(Items.DIRT, 64))
+    }
+
+    /** Imports keep to the priority of the Storage Cards, also while a search goes on over many ticks, and use every card. */
+    private fun extractsByPriority(net: LiveNetwork) {
+        val storageNode = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val below = net.origin.east().below()
+        fun storageCard(priority: Int, vararg rules: String) = ItemStack(ModItems.STORAGE_CARD).also {
+            StorageCard.setPriority(it, priority)
+            StorageCard.setFilterRules(it, rules.toList())
+        }
+        val plain = ItemStack(ModItems.TRANSFER_CARD).also { TransferCard.setTickInterval(it, 1) }
+        val advanced = card(TransferSettings(TransferMode.EXTRACT, interval = 1))
+        SmokeScenarios.place(net.level, below, Blocks.BARREL.defaultBlockState())
+        val low = net.level.getBlockEntity(below) as Container
+        for ((name, card) in listOf("a plain card" to plain, "an advanced card" to advanced)) for (micros in listOf(1, 100)) {
+            val before = ServerPolicy.current
+            ServerPolicy.update(before.copy(transferCardSearchMicrosPerTick = micros))
+            try {
+                for (c in listOf(net.target, net.storage, low)) c.clearContent()
+                val junk = listOf(Items.BEDROCK, Items.BARRIER, Items.STICK, Items.BOWL, Items.STRING, Items.FEATHER)
+                junk.forEachIndexed { i, item -> net.target.setItem(i, ItemStack(item, 5)) }
+                val takes = listOf("minecraft:coal", "minecraft:iron_ingot")
+                storageNode.setStack(Direction.UP, 0, storageCard(10, *takes.toTypedArray()))
+                storageNode.setStack(Direction.DOWN, 0, storageCard(0, *takes.toTypedArray()))
+                net.run(5)
+                net.node.setStack(Direction.UP, 0, card.copy())
+                repeat(300) { n ->
+                    val slot = 6 + n * 7 % 21
+                    if (net.target.getItem(slot).isEmpty) net.target.setItem(slot, ItemStack(if (n % 2 == 0) Items.COAL else Items.IRON_INGOT, 3))
+                    net.run(1)
+                }
+                check("$name fills the first storage only with $micros µs a tick", net.storage.count(Items.COAL) > 0 && net.storage.count(Items.IRON_INGOT) > 0 && low.isEmpty) {
+                    "${net.storage.count(Items.COAL)} coal, ${low.count(Items.COAL) + low.count(Items.IRON_INGOT)} in the other"
+                }
+
+                net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+                for (c in listOf(net.target, net.storage, low)) c.clearContent()
+                storageNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+                storageNode.setStack(Direction.UP, 0, storageCard(0, "minecraft:coal"))
+                storageNode.setStack(Direction.UP, 1, storageCard(0, "minecraft:iron_ingot"))
+                net.run(5)
+                net.target.setItem(0, ItemStack(Items.COAL, 9))
+                net.target.setItem(1, ItemStack(Items.IRON_INGOT, 9))
+                net.node.setStack(Direction.UP, 0, card.copy())
+                check("$name uses both Storage Cards on one side with $micros µs a tick", net.runUntil(100) { net.target.isEmpty && net.storage.count(Items.IRON_INGOT) == 9 }) {
+                    "${net.storage.count(Items.COAL)} coal, ${net.storage.count(Items.IRON_INGOT)} iron"
+                }
+                storageNode.setStack(Direction.UP, 1, ItemStack.EMPTY)
+                net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            } finally { ServerPolicy.update(before) }
+        }
+        net.level.removeBlock(below, false)
+        storageNode.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
+        net.target.clearContent()
+        net.storage.clearContent()
+        net.run(5)
+    }
+
+    /** Also with a search that takes many ticks, a round robin asks all targets each time and takes the slots in turn. */
+    private fun roundRobinTargets(net: LiveNetwork) {
+        val storage = PlatformServices.storage
+        var micros = 1L
+        val pass = OfferPass({ micros * 1000L })
+        val cursor = ScanCursor().also { it.refusals = Refusals(pass) { 0L } }
+        fun handle(pos: BlockPos) = storage.getItemStorage(net.level, pos, Direction.DOWN)!!
+        net.target.clearContent()
+        net.target.setItem(0, ItemStack(Items.COAL, 1))
+        val asked = HashSet<Int>()
+        var next = 0
+        fun run(targets: Int, takes: Boolean): Long {
+            pass.begin(PlatformServices.modState.tickCount)
+            cursor.refusals!!.movingInto(this, null)
+            val result = storage.moveItemsRoundRobin(handle(net.targetPos), targets, { i -> RoundRobinTarget({ handle(net.storagePos) }, { asked += i; takes }, i) }, { true }, 8192L, cursor, next, 16)
+            next = result.nextIndex
+            return result.moved
+        }
+        val counts = List(5) {
+            asked.clear()
+            do {
+                run(160, takes = false)
+                net.run(1)
+            } while (pass.unfinished)
+            asked.size
+        }
+        check("a round-robin asks every Storage Card on each pass", counts.all { it == 160 }) { counts }
+
+        micros = 50_000L
+        net.target.setItem(0, ItemStack(Items.COAL, 64))
+        net.target.setItem(1, ItemStack(Items.COAL, 64))
+        net.target.setItem(2, ItemStack(Items.IRON_INGOT, 64))
+        net.run(1)
+        run(1, takes = true)
+        check("a round-robin that has the time empties the block", net.target.isEmpty && net.storage.count(Items.COAL) == 128 && net.storage.count(Items.IRON_INGOT) == 64)
+        net.storage.clearContent()
+    }
+
+    /** The same the other way round, also with the shortest search a tick. */
+    private fun refusedExtracts(net: LiveNetwork) {
+        fun plain(roundRobin: Boolean, rule: String?) = ItemStack(ModItems.TRANSFER_CARD).also {
+            TransferCard.setRoundRobin(it, roundRobin)
+            TransferCard.setFilterRules(it, listOfNotNull(rule))
+            TransferCard.setTickInterval(it, 1)
+        }
+        fun advanced(roundRobin: Boolean, rule: String?) =
+            card(TransferSettings(TransferMode.EXTRACT, interval = 1, roundRobin = roundRobin, entries = listOfNotNull(rule?.let { TransferSettings.Entry(it, 1) })))
+        for (micros in listOf(1, 100)) for (roundRobin in listOf(false, true)) for ((kind, make) in listOf("plain" to ::plain, "advanced" to ::advanced)) {
+            val name = "a $kind card's ${if (roundRobin) "round-robin" else "extract"} with $micros µs a tick"
+            val before = ServerPolicy.current
+            ServerPolicy.update(before.copy(transferCardSearchMicrosPerTick = micros))
+            try {
+                net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+                net.target.clearContent()
+                for (i in 0 until net.storage.containerSize) net.storage.setItem(i, ItemStack(Items.DIRT, 64))
+                net.storage.setItem(26, ItemStack(Items.COAL, 1))
+                net.target.setItem(3, ItemStack(Items.COBBLESTONE, 40))
+                net.target.setItem(9, ItemStack(Items.STONE, 30))
+                net.node.setStack(Direction.UP, 0, make(roundRobin, null))
+                net.run(1500)
+                net.target.setItem(20, ItemStack(Items.COAL, 8))
+                check("$name takes what is new right away", net.runUntil(120) { net.storage.count(Items.COAL) == 9 }) { net.storage.count(Items.COAL) }
+                net.storage.setItem(0, ItemStack.EMPTY)
+                net.storage.setItem(1, ItemStack.EMPTY)
+                check("$name takes what was refused before", net.runUntil(660) { net.target.isEmpty } &&
+                    net.storage.count(Items.COBBLESTONE) == 40 && net.storage.count(Items.STONE) == 30) { "${net.storage.count(Items.COBBLESTONE)}, ${net.storage.count(Items.STONE)}" }
+
+                // One item is taken as soon as there is room, however long there was none.
+                net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+                for (i in 0 until net.storage.containerSize) net.storage.setItem(i, ItemStack(Items.DIRT, 64))
+                net.target.setItem(3, ItemStack(Items.COBBLESTONE, 40))
+                net.node.setStack(Direction.UP, 0, make(roundRobin, "minecraft:cobblestone"))
+                net.run(800)
+                net.storage.setItem(0, ItemStack.EMPTY)
+                check("$name of one item doesn't wait", net.runUntil(60) { net.storage.count(Items.COBBLESTONE) == 40 }) { net.storage.count(Items.COBBLESTONE) }
+            } finally { ServerPolicy.update(before) }
+        }
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.target.clearContent()
         net.storage.clearContent()

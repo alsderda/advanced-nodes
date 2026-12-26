@@ -110,6 +110,41 @@ internal object Ae2StorageChecks {
         level.removeBlock(net.targetPos, false)
         place(level, net.targetPos, barrel)
 
+        // Between two ME networks and blocks with slots, a little each tick.
+        val far = node.south(3)
+        parts.drop(1).forEachIndexed { i, state -> place(level, far.above(i), state) }
+        (level.getBlockEntity(far.above()) as DriveBlockEntity).internalInventory.setItemDirect(0, ItemStack(BuiltInRegistries.ITEM.getValue(ae("item_storage_cell_64k"))))
+        fun other() = level.getCapability(AECapabilities.ME_STORAGE, far, Direction.DOWN)
+        fun inOther(item: Item) = other()?.extract(AEItemKey.of(item), 1000, Actionable.SIMULATE, source) ?: 0L
+        check("ae2 storage: the second ME network is up", net.runUntil(400) { other()?.insert(log, 16, Actionable.SIMULATE, source) == 16L })
+        val gems = listOf(Items.DIAMOND, Items.EMERALD, Items.LAPIS_LAZULI, Items.QUARTZ, Items.AMETHYST_SHARD)
+        for (gem in gems) other()!!.insert(AEItemKey.of(gem), 150, Actionable.MODULATE, source)
+        net.run(5)
+        fun handles() = listOf(far, node.above()).map { storage.getItemStorage(level, it, Direction.DOWN)!! }
+        fun barrelHandle() = storage.getItemStorage(level, net.targetPos, Direction.DOWN)!!
+        fun gems(where: (Item) -> Long) = gems.map(where)
+        fun inFirst(item: Item) = has(AEItemKey.of(item)!!)
+        fun inBarrel(item: Item) = net.target.count(item).toLong()
+        fun slowly(name: String, move: (ScanCursor) -> Unit, done: () -> Boolean) {
+            val slow = OfferPass({ 1_000L })
+            val at = ScanCursor().also { it.refusals = Refusals(slow) }
+            check("ae2 storage: $name", net.runUntil(200) { if (done()) true else {
+                slow.begin(PlatformServices.modState.tickCount)
+                at.refusals!!.movingInto(this, null)
+                move(at)
+                false
+            } }) { "${gems(::inOther)} ${gems(::inFirst)} ${gems(::inBarrel)}" }
+        }
+        fun all(where: (Item) -> Long) = gems(where).all { it == 150L }
+        slowly("a slow move from one ME network to another", { storage.moveItems(handles()[0], handles()[1], { true }, 8192L, it, { stack -> stack.item in gems }) }) { all(::inFirst) && gems(::inOther).all { it == 0L } }
+        fun spread(from: () -> damien.nodeworks.platform.ItemStorageHandle, to: () -> damien.nodeworks.platform.ItemStorageHandle): (ScanCursor) -> Unit = { at ->
+            storage.moveItemsRoundRobin(from(), 1, { damien.nodeworks.platform.RoundRobinTarget(to, null) }, { stack -> stack.item in gems }, 8192L, at, 0)
+        }
+        slowly("a slow round-robin out of an ME network", spread({ handles()[1] }, ::barrelHandle)) { all(::inBarrel) && gems(::inFirst).all { it == 0L } }
+        slowly("a slow move from slots into an ME network", { storage.moveItems(barrelHandle(), handles()[1], { true }, 8192L, it, { stack -> stack.item in gems }) }) { all(::inFirst) && net.target.isEmpty }
+        for (gem in gems) me()!!.extract(AEItemKey.of(gem), 1000, Actionable.MODULATE, source)
+        for (i in 2 downTo 0) level.removeBlock(far.above(i), false)
+
         fun card(item: Item, amount: Int, craft: CraftMode) = TransferChecks.card(
             TransferSettings(TransferMode.STOCK, craft, interval = 1, entries = listOf(TransferSettings.Entry(ItemStackTemplate(item), amount))),
         )

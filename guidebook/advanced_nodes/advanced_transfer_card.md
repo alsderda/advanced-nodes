@@ -96,14 +96,14 @@ Above the list, from left to right:
 - **Ticks**: how often the card runs. When there is nothing to do, or the block uses little and still
   has plenty, it runs less often, up to four times slower. It speeds up again when the block uses more.
 
-In **Insert** and **Stock** mode, when a rule matches many items the block doesn't take, such as everything in your network for a wall of
-locked drawers, the card remembers what was refused and offers it less often. It tries each item again
-at least every 30 seconds, or on each run if it runs less often than that, so it notices when you add a
-drawer for a new item.
+When a card has a lot to offer that isn't taken, such as everything in your network for a wall of locked
+drawers, it remembers what was refused and offers it less often. It tries each item again at least every 30
+seconds, or on each run if it runs less often than that, so it notices when you add a drawer for a new item.
+This goes for rules that match many items, and for **Extract** without rules or with such a rule. In **Insert**
+and **Stock** mode, a rule for one item never has to wait.
 
-To keep the game smooth, a card with such a rule only searches for a short time each tick and goes on in
-the next one. With
-thousands of items in your network it can take a few seconds to get to all of them.
+To keep the game smooth, such a card only searches for a short time each tick and goes on in the next one. With
+thousands of items it can take a few seconds to get to all of them.
 
 Server owners can change both in the Nodeworks server config: `refusedItemRetryTicks` and
 `transferCardSearchMicrosPerTick`.
