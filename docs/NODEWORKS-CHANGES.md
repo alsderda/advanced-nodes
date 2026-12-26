@@ -151,6 +151,9 @@ The number after each line is the patch that makes the change.
 - Scripts that look for one variant of an item, such as one potion, only move that variant. ([0056](../nodeworks-patches/patches/0056-Move-only-the-variant-of-an-item-a-script-asked-for.patch))
 - What a script finds in network storage is moved from every storage that has
   some. ([0094](../nodeworks-patches/patches/0094-Move-what-a-script-found-from-everywhere-it-is-stored.patch))
+- An importer's round robin has two more modes. `:roundrobin(8, "lazy")` gives each target what fits and moves on,
+  `:roundrobin(8, "forced")` waits until each target has its full share. Both share out evenly, also when items arrive
+  a few at a time. ([0113](../nodeworks-patches/patches/0113-Add-a-lazy-and-a-forced-round-robin-to-the-importer.patch))
 - Stockers can keep fluids in stock. ([0093](../nodeworks-patches/patches/0093-Keep-a-fluid-in-stock-with-a-stocker.patch))
 - A stocker doesn't craft a fluid its target has no room for. ([0096](../nodeworks-patches/patches/0096-Don-t-craft-a-fluid-the-target-has-no-room-for.patch))
 - A stocker first uses up the items it crafted that didn't fit into its target. After a craft

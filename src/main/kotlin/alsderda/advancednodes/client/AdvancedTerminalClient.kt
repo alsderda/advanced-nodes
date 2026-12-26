@@ -519,7 +519,7 @@ object AdvancedTerminalClient {
         val box = tagBox ?: return false
         if (!box.visible || !box.isFocused) return false
         if (tagList.key(event.key)) return true
-        if (event.key == GLFW.GLFW_KEY_ESCAPE || event.key == GLFW.GLFW_KEY_ENTER) {
+        if (event.key == GLFW.GLFW_KEY_ESCAPE || event.key == GLFW.GLFW_KEY_ENTER || event.key == GLFW.GLFW_KEY_KP_ENTER) {
             closeTagBox()
             return true
         }

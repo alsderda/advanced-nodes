@@ -1,0 +1,46 @@
+diff --git a/guidebook/lua-api/importer.md b/guidebook/lua-api/importer.md
+index 806c61eb50ba887a168c55998a8d31ef92a3b6ef..c95152aeeae31e8ae2567328222134a01b1c6a39 100644
+--- a/guidebook/lua-api/importer.md
++++ b/guidebook/lua-api/importer.md
+@@ -163,8 +163,39 @@ importer
+ ```
+ </LuaCode>
+ 
+-The round robin cursor rotates one position per tick so fairness holds even
+-when the source is running thin and only some targets get items that tick.
++A target that takes nothing, such as a full one, is skipped. One that got only part of its share, because it
++filled up or the source ran empty, ends the round and goes first in the next run. If the source is empty right
++after a full share, the turn goes back to the target the round began with. So with items that arrive one at a
++time, one target can get most of them.
++
++> **[Advanced Nodes](../advanced_nodes/index.md):** A second value sets what happens when a target has no room for its
++> share. It comes after the number, so write `:roundrobin(1, "lazy")` for one item per turn.
++>
++> * `"lazy"` gives the target what fits and moves on to the next one.
++> * `"forced"` waits until the target has its full share, so all targets get the same. One target that is full
++>   or doesn't accept the items holds up all the others.
++>
++> Both remember whose turn it is when the source runs empty, so items that arrive one at a time are shared
++> out evenly too.
++>
++> Items and fluids take separate turns. With `"forced"`, a target without a tank holds up only the fluids. A
++> target that is no longer on the network isn't waited for.
++
++<LuaCode>
++```lua
++importer
++  :from("bufferChest")
++  :to("furnace1", "furnace2", "furnace3")
++  :roundrobin(8, "lazy")
++  :start()
++
++importer
++  :from("partsChest")
++  :to("machine1", "machine2")
++  :roundrobin(64, "forced")
++  :start()
++```
++</LuaCode>
+ 
+ ## Wildcards in card aliases
+ 

@@ -584,6 +584,39 @@ internal object ScriptChecks {
         val box = net.node.getStack(Direction.UP, 0).copy()
         net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
         net.run(2)
+        val plain = stores.getStack(Direction.DOWN, 0).copy()
+        stores.setStack(Direction.DOWN, 0, plain.copy().also { it.set(DataComponents.CUSTOM_NAME, Component.literal("second")) })
+        net.run(2)
+        /** [put] is called six times with time to move after each. */
+        fun sharedOut(roundRobin: String, put: () -> Unit): List<String> {
+            val printed = ArrayList<String>()
+            val engine = ScriptEngine(level, net.nodePos, net.nodePos) { message, _ -> printed += message }
+            engine.start(mapOf("main" to "importer:from('box'):to('store', 'second'):$roundRobin:every(1):start()"))
+            repeat(6) {
+                put()
+                repeat(5) { engine.tick(PlatformServices.modState.tickCount); net.run(1) }
+            }
+            engine.stop()
+            return printed
+        }
+        // The plain one starts over with the first target when its source ran empty.
+        for ((roundRobin, room, expected) in listOf(
+            Triple("roundrobin()", 27, listOf(6, 0)), Triple("roundrobin(1, 'lazy')", 27, listOf(3, 3)), Triple("roundrobin(1, 'forced')", 27, listOf(3, 3)),
+            Triple("roundrobin()", 0, listOf(0, 6)), Triple("roundrobin(1, 'lazy')", 0, listOf(0, 6)), Triple("roundrobin(1, 'forced')", 0, listOf(0, 0)),
+        )) {
+            val boxes = listOf(net.storage, level.getBlockEntity(otherPos) as Container)
+            for (at in listOf(boxes[0], boxes[1], net.target)) at.clearContent()
+            for (slot in room until net.storage.containerSize) net.storage.setItem(slot, ItemStack(Items.BEDROCK, 64))
+            val printed = sharedOut(roundRobin) { net.target.setItem(0, ItemStack(Items.COBBLESTONE)) }
+            val shares = boxes.map { it.count(Items.COBBLESTONE) }
+            check("an importer with $roundRobin shares out items that arrive one at a time, the first target with $room free slots", shares == expected) { "$shares, printed $printed" }
+        }
+        val unknown = sharedOut("roundrobin(1, 'fair')") {}
+        check("an importer names the round robin modes there are", unknown.any { "'lazy' or 'forced'" in it }) { "printed $unknown" }
+        for (at in listOf(net.storage, level.getBlockEntity(otherPos) as Container, net.target)) at.clearContent()
+        stores.setStack(Direction.DOWN, 0, plain)
+        net.run(2)
+
         fun run(call: String, room: Int, stored: Int, other: Int, target: Int, printed: String) {
             val second = level.getBlockEntity(otherPos) as Container
             for (at in listOf(net.storage, second, net.target)) at.clearContent()
@@ -661,6 +694,15 @@ internal object ScriptChecks {
             fun freshTanks() = listOf(net.storagePos, otherPos, net.targetPos).map {
                 level.removeBlock(it, false)
                 place(level, it)
+            }
+
+            for ((roundRobin, expected) in listOf("roundrobin(1000)" to listOf(6000, 0), "roundrobin(1000, 'lazy')" to listOf(3000, 3000), "roundrobin(1000, 'forced')" to listOf(3000, 3000))) {
+                val fresh = freshTanks()
+                stores.setStack(Direction.DOWN, 0, plain.copy().also { it.set(DataComponents.CUSTOM_NAME, Component.literal("second")) })
+                net.run(2)
+                val printed = sharedOut(roundRobin) { fresh[2].put(0, Fluids.WATER, 1000) }
+                val shares = fresh.take(2).map { it.count(Fluids.WATER).toInt() }
+                check("an importer with $roundRobin shares out water that arrives by the bucket", shares == expected) { "$shares, printed $printed" }
             }
 
             // A destination that takes less than it said and keeps it, and sources that take nothing back.
