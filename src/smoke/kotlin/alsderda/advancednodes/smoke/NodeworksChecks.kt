@@ -314,6 +314,23 @@ internal object NodeworksChecks {
         meter.target = ItemStack(PLANKS)
         meter.threshold = 64
         fails("a Storage Meter", { meter.hasActiveJob }) { meter.errorLines }
+
+        net.runUntil(3000) { cpu.scheduler.currentPlan == null }
+        SmokeScenarios.place(level, net.freePos, ModBlocks.STORAGE_METER.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val stopped = level.getBlockEntity(net.freePos) as StorageMeterBlockEntity
+        stopped.target = ItemStack(PLANKS)
+        stopped.threshold = 64
+        check("another Storage Meter orders", net.runUntil(200) { stopped.hasActiveJob }) { stopped.errorLines }
+        stopped.threshold = 0
+        net.run(1)
+        check("switched off it no longer says that it is crafting", !stopped.hasActiveJob)
+        net.runUntil(3000) { cpu.scheduler.currentPlan == null }
+        stopped.autocraftEnabled = false
+        stopped.threshold = 1
+        check("and forgets the CPU of the finished craft when it is on again", net.runUntil(60) { !stopped.saveWithoutMetadata(level.registryAccess()).contains("jobCpu") } && !stopped.hasActiveJob)
+        net.runUntil(3000) { cpu.scheduler.currentPlan == null }
+        level.removeBlock(net.freePos, false)
         net.storage.clearContent()
         net.run(40)
     }
@@ -368,11 +385,23 @@ internal object NodeworksChecks {
         check("a part of what it takes isn't enough either", !order("minecraft:iron_ingot", 1)) { CraftingHelper.lastFailReason }
         net.storage.setItem(0, ItemStack(Items.IRON_INGOT))
         check("with the other in storage it is made", order("minecraft:iron_nugget", 9) && net.runUntil(3000) { net.storage.count(Items.IRON_NUGGET) == 9 }) { CraftingHelper.lastFailReason }
-        sets.setItem(1, ItemStack.EMPTY)
-        sets.setItem(2, ItemStack.EMPTY)
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.IRON_BLOCK, 2))
+        check("without another recipe there is nothing to make it from", !order("minecraft:iron_ingot", 9)) { CraftingHelper.lastFailReason }
+        set(3, listOf("minecraft:iron_block") + List(8) { "" }, "minecraft:iron_ingot", 9)
+        net.run(5)
+        net.runUntil(1000) { cpu(net).scheduler.isIdle && !cpu(net).isCrafting }
+        check("a later recipe is used when the first can't be made", order("minecraft:iron_ingot", 9) && net.runUntil(3000) { net.storage.count(Items.IRON_INGOT) == 9 }) { CraftingHelper.lastFailReason }
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.IRON_BLOCK, 1))
+        net.runUntil(1000) { cpu(net).scheduler.isIdle && !cpu(net).isCrafting }
+        check("so are those of its ingredients", order("minecraft:iron_nugget", 81) && net.runUntil(3000) { net.storage.count(Items.IRON_NUGGET) == 81 }) { CraftingHelper.lastFailReason }
+        for (slot in 1..3) sets.setItem(slot, ItemStack.EMPTY)
         net.storage.clearContent()
         net.run(40)
     }
+
+    private fun cpu(net: LiveNetwork) = net.level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
 
     private fun monitor(server: MinecraftServer, net: LiveNetwork) {
         SmokeScenarios.place(net.level, net.freePos, ModBlocks.MONITOR.defaultBlockState())

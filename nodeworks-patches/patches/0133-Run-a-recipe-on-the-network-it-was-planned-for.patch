@@ -1,0 +1,158 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 13:57:56 +0100
+Subject: [PATCH] Run a recipe on the network it was planned for
+
+Two networks can offer the same recipe over antennas. Which one a craft was planned with was
+forgotten, so it went to the first, and failed after a while when only the other had a handler.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
+index 3c427aeaf90b6baf4e92ab4eaee30b0fa2d2f9c2..94a2dbaab0a20788ede1b7dc938060f7aba3425f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
+@@ -783,15 +783,23 @@ data class NetworkSnapshot(
+      *  (potentially disambiguated by component patch via [pickBestRecipe])
+      *  is the one actually executed. Looking up by output itemId at run time
+      *  loses that decision and can pick a competing recipe with different
+-     *  inputs. */
+-    fun findProcessingApiByName(name: String): ProcessingApiMatch? {
++     *  inputs. Only the network [provider] will do when it is given. Without one, this
++     *  network's own goes first: a craft saved by an older version doesn't say. */
++    fun findProcessingApiByName(name: String, provider: UUID?): ProcessingApiMatch? {
+         if (name.isEmpty()) return null
++        var other: ProcessingApiMatch? = null
+         for (snapshot in processingApis) {
+-            for (api in snapshot.apis) {
+-                if (api.name == name) return ProcessingApiMatch(snapshot, api)
++            val api = snapshot.apis.firstOrNull { it.name == name } ?: continue
++            val match = ProcessingApiMatch(snapshot, api)
++            if (provider != null) {
++                if (snapshot.remoteNetworkId == provider) return match
++                continue
+             }
++            // A storage that is on no network has no id either, but is behind an antenna.
++            if (snapshot.remoteTerminalPositions == null) return match
++            if (other == null) other = match
+         }
+-        return null
++        return other
+     }
+ 
+     /** Find a Processing Set that outputs a specific item ID (checks all outputs). */
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index 2467471e03cce42390c7126c16f0da0b8cbeb918..10b7e9b7c932ec796c91c250742c28a912ab5916 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -55,6 +55,9 @@ object CraftTreeBuilder {
+          *  copies too, for a crafting step that can use them. */
+         val metadataAny: Boolean = false,
+         val metadataAnyWorn: Boolean = false,
++        /** For process_template nodes: the network a recipe from a Receiver Antenna comes from,
++         *  null for one of this network. */
++        val provider: java.util.UUID? = null,
+         /** For "Metadata: Any" storage nodes: at most how many buffer types the pull may
+          *  fill, one per kind of copy it takes. Every other node fills one. */
+         val bufferTypes: Int = 1,
+@@ -367,6 +370,7 @@ object CraftTreeBuilder {
+                 itemId, rootName, actualCount, source, api.name, resolvedBy, availableFromStorage, children,
+                 resolvedInputs = resolvedInputs,
+                 componentsPatch = rootPatch,
++                provider = apiMatch.apiStorage.remoteNetworkId,
+                 surplus = actualCount - count,
+                 byproductCount = byproductCount,
+                 byproductKeys = byproductKeys,
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+index 5f5511ef4c2ef3fe14a437d7cc250cdb67c71ceb..8f55b2e683c2e6a243e15b24e34c5a7473df4566 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuOpExecutor.kt
+@@ -1256,7 +1256,10 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         // discovered, which may not be the one the planner ranked best. The
+         // op's inputs / handler resolution then mismatch and surface as
+         // "input missing" / "no handler" errors for the wrong recipe.
+-        val apiMatch = snapshot.findProcessingApiByName(op.processingApiName)
++        // Nothing is in a machine yet, so when the network it was planned for is gone, another
++        // with the same recipe will do.
++        val apiMatch = snapshot.findProcessingApiByName(op.processingApiName, op.provider)
++            ?: snapshot.findProcessingApiByName(op.processingApiName, null)
+             ?: snapshot.findProcessingApi(outputItemId)
+             ?: return CraftScheduler.OpResult.Failed("No processing API for ${op.processingApiName} / $outputItemId")
+         val searchPositions = apiMatch.apiStorage.remoteTerminalPositions ?: snapshot.terminalPositions
+@@ -1881,8 +1884,8 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         lvl: ServerLevel,
+         snapshot: damien.nodeworks.network.NetworkSnapshot,
+     ): Pair<ServerLevel, damien.nodeworks.block.entity.ProcessingHandlerBlockEntity>? {
+-        val apiMatch = snapshot.findProcessingApiByName(op.processingApiName)
+-        val handlerNetworkId = apiMatch?.apiStorage?.remoteNetworkId ?: snapshot.networkId
++        val apiMatch = snapshot.findProcessingApiByName(op.processingApiName, op.provider)
++        val handlerNetworkId = apiMatch?.apiStorage?.remoteNetworkId ?: op.provider ?: snapshot.networkId
+         val handlerLevel = apiMatch?.apiStorage?.remoteDimension?.let { lvl.server.getLevel(it) } ?: lvl
+         val pos = BlockHandlerRegistry.find(handlerNetworkId, op.processingApiName) ?: return null
+         val handler = handlerLevel.getBlockEntity(pos) as? damien.nodeworks.block.entity.ProcessingHandlerBlockEntity ?: return null
+@@ -1939,10 +1942,13 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+         val pending = CraftingHelper.PendingHandlerJob()
+         // A serial recipe's batch still in the machine holds the recipe's serial gate again,
+         // as it did before the reload, so no other call starts beside it.
+-        snapshot.findProcessingApiByName(info.processingApiName)?.takeIf { it.api.serial }?.let { api ->
++        snapshot.findProcessingApiByName(info.processingApiName, op.provider)?.takeIf { it.api.serial }?.let { api ->
+             val recipe = CraftingHelper.serialRecipe(api, snapshot)
+-            CraftingHelper.addActiveSerialJob(recipe)
+-            pending.onCompleteCallback = { CraftingHelper.removeActiveSerialJob(recipe) }
++            // Another job may hold it by now, and frees it itself.
++            if (recipe !in CraftingHelper.activeSerialJobsView) {
++                CraftingHelper.addActiveSerialJob(recipe)
++                pending.onCompleteCallback = { CraftingHelper.removeActiveSerialJob(recipe) }
++            }
+         }
+         // The machine still holds this op's items, so its handler stays this op's until
+         // they are out, the same as it would have been had the world not reloaded.
+@@ -1977,7 +1983,7 @@ class CpuOpExecutor(private val cpu: CraftingCoreBlockEntity) : CraftScheduler.O
+             // poll matches the exact output variant.
+             outputs = resumeOutputs.map { it.first },
+             // The recipe's own timeout when its Processing Set is still on the network.
+-            timeout = snapshot.findProcessingApiByName(info.processingApiName)?.api?.timeout?.takeIf { it > 0 } ?: 6000,
++            timeout = snapshot.findProcessingApiByName(info.processingApiName, op.provider)?.api?.timeout?.takeIf { it > 0 } ?: 6000,
+             serial = false
+         )
+         val resumeJob = ProcessingJob(syntheticApi, cpu, lvl, scheduler, pending, resumeOutputs, op.id)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt
+index 8abcdfe981262f78c2e4646f5202d1e79f9ba5e5..c172cccb2a07e0e8eda211fae446373a973cafe6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CraftPlanner.kt
+@@ -104,6 +104,7 @@ object CraftPlanner {
+                         inputs = inputs,
+                         outputs = listOf(node.itemId to node.count.toLong()),
+                         resolvedInputs = node.resolvedInputs,
++                        provider = node.provider,
+                     )
+                     op.outputNodeId = node.nodeId
+                     ops += op
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
+index c4ebdb21c33c3788fdf407fa1a04cc2217aec4be..5e1acb8af263cab43fb60a28c523993baa5a9035 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/Operation.kt
+@@ -103,6 +103,9 @@ sealed class Operation {
+         /** With substitutions, the concrete item per recipe input this op runs with,
+          *  parallel to the recipe's inputs. Null runs the recipe's own inputs. */
+         val resolvedInputs: List<damien.nodeworks.script.RecipeIngredient>? = null,
++        /** The network the recipe comes from, null for the CPU's own. Several networks can
++         *  offer the same recipe, and only one of them may have a handler for it. */
++        val provider: java.util.UUID? = null,
+     ) : Operation() {
+         override val baseCost: Int get() = CpuRules.PROCESS_BASE_COST
+     }
+@@ -186,6 +189,7 @@ sealed class Operation {
+             is Process -> {
+                 tag.putString("kind", "process")
+                 tag.putString("api", processingApiName)
++                if (provider != null) tag.putString("provider", provider.toString())
+                 writeItemList(tag, "inputs", inputs)
+                 writeItemList(tag, "outputs", outputs)
+                 resolvedInputs?.let { resolved ->
+@@ -288,6 +292,7 @@ sealed class Operation {
+                     readItemList(tag, "inputs"),
+                     readItemList(tag, "outputs"),
+                     readResolvedInputs(tag, registries),
++                    tag.getString("provider").orElse(null)?.let { runCatching { java.util.UUID.fromString(it) }.getOrNull() },
+                 )
+                 "execute" -> {
+                     val rec = tag.getListOrEmpty("recipe")

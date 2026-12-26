@@ -5,25 +5,34 @@ import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
+import damien.nodeworks.block.entity.NetworkControllerBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.ReceiverAntennaBlockEntity
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.block.entity.VariableBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.network.BlockedPairsData
+import damien.nodeworks.network.CraftPreviewResponsePayload
+import damien.nodeworks.network.DiagnosticTopologyChunkPayload
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.network.ProcessingApiSnapshot
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.screen.DiagnosticOpenData
+import damien.nodeworks.script.CraftTreeBuilder
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.ScriptEngine
+import damien.nodeworks.script.cpu.Operation
+import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtOps
+import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.FullChunkStatus
@@ -34,6 +43,7 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.ChestBlock
+import net.neoforged.neoforge.network.connection.ConnectionType
 import java.util.UUID
 
 /** What the game remembers of a network: kept until something changes, and on its own in a part cut off from its controller. */
@@ -228,6 +238,12 @@ internal object NetworkStateChecks {
         val second = level.getBlockEntity(storagePos.west()) as Container
         near.setItem(0, SmokeScenarios.recipe(level, ModItems.PROCESSING_SET, Items.SAND, Items.GLASS))
         check("a recipe put in behind the antenna is noticed right away", recipes() == 1) { recipes() }
+        // The storage behind the antenna is on no network yet.
+        val far = NetworkDiscovery.discoverNetwork(level, net.origin)
+        val sent = far.processingApis.single()
+        val own = ProcessingApiSnapshot(net.origin, sent.apis)
+        check("a recipe of the network's own is found before one from a storage without a network",
+            far.copy(processingApis = listOf(sent, own)).findProcessingApiByName(sent.apis.single().name, null)?.apiStorage === own)
         second.setItem(0, SmokeScenarios.recipe(level, ModItems.PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT))
         check("also in the next storage", recipes() == 2) { recipes() }
         // The terminals of the sending network come along, from a walk of its own.
@@ -238,9 +254,43 @@ internal object NetworkStateChecks {
         net.run(5)
         fun terminals() = NetworkDiscovery.discoverNetwork(level, net.origin).processingApis.single().remoteTerminalPositions.orEmpty()
         check("the sending network has no terminal", terminals().isEmpty(), ::terminals)
+        val other = sender.below()
+        SmokeScenarios.place(level, other, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
         SmokeScenarios.place(level, terminal, ModBlocks.TERMINAL.defaultBlockState())
         check("a terminal put there is noticed right away", terminals() == listOf(terminal), ::terminals)
-        for (pos in listOf(terminal, controller)) level.removeBlock(pos, false)
+        val from = NetworkDiscovery.discoverNetwork(level, net.origin).processingApis.single().remoteNetworkId
+        val ids = listOf(controller, other).map { (level.getBlockEntity(it) as NetworkControllerBlockEntity).permanentId }
+        check("the recipes belong to the storage's network, not to another one the antenna touches", from == ids[0]) { "$from of $ids" }
+        // The same recipe on both networks the antenna touches.
+        val theirs = other.east()
+        SmokeScenarios.place(level, other, ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, theirs, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+        (level.getBlockEntity(other) as Container).setItem(0, near.getItem(0).copy())
+        net.run(5)
+        val network = NetworkDiscovery.discoverNetwork(level, net.origin)
+        val both = listOf(controller, theirs).map { (level.getBlockEntity(it) as NetworkControllerBlockEntity).permanentId }
+        check("recipes of two networks come over one antenna", network.processingApis.associate { it.remoteNetworkId to it.apis.size } == mapOf(both[0] to 2, both[1] to 1)) {
+            network.processingApis.map { it.remoteNetworkId to it.apis.size }
+        }
+        val name = network.processingApis.first { it.remoteNetworkId == both[1] }.apis.single().name
+        check("a recipe both have is found on the one it was planned for", both.all { network.findProcessingApiByName(name, it)?.apiStorage?.remoteNetworkId == it })
+        check("not on another when that one is gone", network.findProcessingApiByName(name, UUID.randomUUID()) == null)
+        val op = Operation.Process(1, emptyList(), name, emptyList(), emptyList(), provider = both[1])
+        val saved = CompoundTag().also { op.saveToNBT(it, level.registryAccess()) }
+        check("also after a reload", (Operation.loadFromNBT(saved, level.registryAccess()) as Operation.Process).provider == both[1]) { saved }
+        // The longest name a network can have.
+        (level.getBlockEntity(theirs) as NetworkControllerBlockEntity).networkName = "n".repeat(32)
+        (level.getBlockEntity(controller) as NetworkControllerBlockEntity).networkName = "m".repeat(32)
+        val tree = CraftTreeBuilder.buildCraftTree("minecraft:glass", 1, level, network)
+        val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess(), ConnectionType.NEOFORGE)
+        CraftPreviewResponsePayload.CODEC.encode(buf, CraftPreviewResponsePayload(1, tree))
+        check("a craft from a network with a long name can be sent", CraftPreviewResponsePayload.CODEC.decode(buf).tree?.resolvedBy == tree.resolvedBy && tree.resolvedBy.length > 32) { tree.resolvedBy }
+        CraftPreviewResponsePayload.CODEC.encode(buf, CraftPreviewResponsePayload(1, tree.copy(itemName = "i".repeat(300))))
+        check("so can one of an item with a long name", CraftPreviewResponsePayload.CODEC.decode(buf).tree?.itemName == "i".repeat(128))
+        val block = DiagnosticOpenData.NetworkBlock(other, "placer", emptyList(), emptyList(), listOf("Filter: " + "f".repeat(256)))
+        DiagnosticTopologyChunkPayload.CODEC.encode(buf, DiagnosticTopologyChunkPayload(listOf(block), true))
+        check("and a device with the longest filter", DiagnosticTopologyChunkPayload.CODEC.decode(buf).blocks.single().details.single().length == 256)
+        for (pos in listOf(theirs, other, terminal, controller)) level.removeBlock(pos, false)
         near.setItem(0, ItemStack.EMPTY)
         second.setItem(0, ItemStack.EMPTY)
         check("and when they are gone", recipes() == 0) { recipes() }

@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 13:30:29 +0100
+Subject: [PATCH] Use another recipe when the first one can't be made
+
+An item can have several recipes on a network, such as iron ingots from nuggets, from blocks and from
+raw iron. Planning a craft only looked at the first one, so it was refused for missing nuggets
+with raw iron in storage, while the terminal showed the item as craftable. Now each recipe is
+tried in turn, together with the recipes of its ingredients, until nothing is missing. When none
+works, the first one still tells what is missing.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index 4d24902f5c3a57bc5ab1e8fd9f524b42884c2826..d849b2101c36a15b92ef01bc12ea2fe0aa3e1b3d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -21,6 +21,10 @@ object CraftTreeBuilder {
+      *  recipes with many slots make millions of steps. Past this the rest counts as missing. */
+     const val MAX_TREE_STEPS = 20_000
+ 
++    /** After this many steps no more recipes are compared, each item is made with its first one.
++     *  Leaves enough steps to say what is missing when no recipe works. */
++    private const val MAX_COMPARING_STEPS = 2_000
++
+ 
+     data class CraftTreeNode(
+         val itemId: String,
+@@ -148,11 +152,14 @@ object CraftTreeBuilder {
+         reserved: MutableMap<String, Int>,
+         stock: StockView,
+         componentsPatch: net.minecraft.core.component.DataComponentPatch = net.minecraft.core.component.DataComponentPatch.EMPTY,
++        /** The recipe to use, null to choose one. */
++        only: Recipe? = null,
+     ): CraftTreeNode {
+         if (count == TOO_MANY || depth > 20) {
+             return CraftTreeNode(itemId, getItemName(itemId, componentsPatch), count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = componentsPatch)
+         }
+-        if (++stock.steps > MAX_TREE_STEPS) {
++        // A chosen recipe goes on with the step its item took.
++        if (only == null && ++stock.steps > MAX_TREE_STEPS) {
+             if (stock.steps == MAX_TREE_STEPS + 1) logger.warn("A craft that needs {} takes more than {} steps to plan and is refused", itemId, MAX_TREE_STEPS)
+             return CraftTreeNode(itemId, getItemName(itemId, componentsPatch), count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = componentsPatch)
+         }
+@@ -177,10 +184,27 @@ object CraftTreeBuilder {
+             // Only what storage lacks gets here, and making it would take the item itself.
+             return CraftTreeNode(itemId, itemName, count, "missing", "", "circular", availableFromStorage, emptyList(), componentsPatch = componentsPatch)
+         }
++        if (only == null && stock.steps < MAX_COMPARING_STEPS) {
++            // Of several recipes the first that can be carried through, its ingredients' recipes included.
++            val recipes = recipesFor(snapshot, itemId, componentsPatch, level, stock)
++            if (recipes.size > 1) {
++                var first: Pair<CraftTreeNode, Map<String, Int>>? = null
++                for (recipe in recipes) {
++                    val held = HashMap(reserved)
++                    val tree = buildInternal(itemId, count, level, snapshot, depth, visited, held, stock, componentsPatch, recipe)
++                    val works = isComplete(tree)
++                    if (works || first == null) first = tree to held
++                    if (works || stock.steps >= MAX_COMPARING_STEPS) break
++                }
++                val (tree, held) = first!!
++                reserved.putAll(held)
++                return tree
++            }
++        }
+         visited.add(variantKey)
+ 
+         // 1. Try Instruction Set (3x3 crafting)
+-        val instructionMatch = findInstructionSetFor(snapshot, itemId, componentsPatch)
++        val instructionMatch = if (only != null) only.set else findInstructionSetFor(snapshot, itemId, componentsPatch)
+         if (instructionMatch != null) {
+             val info = instructionMatch.instructionSet
+             // The grid as stacks, so a slot that only matches with its components plans
+@@ -254,7 +278,7 @@ object CraftTreeBuilder {
+         //    whose handler is bound AND whose inputs are reachable. The
+         //    naive "first match" routinely picked an unhandled or
+         //    unsatisfiable recipe and surfaced confusing errors.
+-        val apiMatch = if (componentsPatch.size() > 0) {
++        val apiMatch = if (only != null) only.api else if (componentsPatch.size() > 0) {
+             pickBestRecipe(
+                 snapshot.findAllProcessingApisByOutput(itemId, componentsPatch),
+                 level, snapshot, stock,
+@@ -511,6 +535,33 @@ object CraftTreeBuilder {
+         } ?: id
+     }
+ 
++    /** One of the ways to make an item. */
++    private class Recipe(val set: damien.nodeworks.network.InstructionSetMatch? = null, val api: damien.nodeworks.network.ProcessingApiMatch? = null)
++
++    /** The network's recipes for the wanted variant, the one that is preferred first. */
++    private fun recipesFor(
++        snapshot: NetworkSnapshot,
++        itemId: String,
++        patch: net.minecraft.core.component.DataComponentPatch,
++        level: ServerLevel,
++        stock: StockView,
++    ): List<Recipe> {
++        // A card from before outputs kept their data may well make this variant.
++        val sets = snapshot.findInstructionSetsByOutput(itemId).filter { !it.instructionSet.outputKnown || it.instructionSet.outputComponents == patch }
++            .sortedBy { !it.instructionSet.outputKnown }
++        val apis = snapshot.findAllProcessingApisByOutput(itemId, patch)
++        if (sets.size + apis.size < 2) return emptyList()
++        val set = findInstructionSetFor(snapshot, itemId, patch)
++        val api = if (patch.size() > 0) pickBestRecipe(apis, level, snapshot, stock) else null
++        return (listOfNotNull(set) + sets).distinctBy { it.instructionSet.copy(alias = null, slotIndex = 0, ingredients = emptyList()) to it.instructionSet.ingredients.map { stack -> stack.componentsPatch } }
++            .map { Recipe(set = it) } +
++            (listOfNotNull(api) + apis).distinctBy { Triple(it.api.name, it.apiStorage.remoteNetworkId, it.apiStorage.remoteTerminalPositions != null) }.map { Recipe(api = it) }
++    }
++
++    /** Whether nothing is missing for [tree]. */
++    private fun isComplete(tree: CraftTreeNode): Boolean =
++        tree.source != "missing" && tree.source != "process_no_handler" && tree.children.all(::isComplete)
++
+     /** The card for [itemId]. A plain request takes the lookup by alias and id. A request
+      *  naming a variant takes the card whose output carries exactly [patch], else a card
+      *  saved before outputs were stored, whose real output is unknown and may well be the
+@@ -917,7 +968,12 @@ object CraftTreeBuilder {
+ 
+     /** The batch a craft of [itemId] would make now, null without a recipe. */
+     fun batchOf(itemId: String, componentsPatch: net.minecraft.core.component.DataComponentPatch, level: ServerLevel, snapshot: NetworkSnapshot, cache: NetworkInventoryCache?): Batch? {
+-        findInstructionSetFor(snapshot, itemId, componentsPatch)?.instructionSet?.let { info ->
++        val stock = StockView(level, snapshot, cache?.takeIf { !it.truncated }?.let(StockSource::Remembered) ?: StockSource.Storage)
++        val recipes = recipesFor(snapshot, itemId, componentsPatch, level, stock)
++        val chosen = if (recipes.size < 2) null else recipes.firstOrNull {
++            isComplete(buildInternal(itemId, 1, level, snapshot, 0, mutableSetOf(), mutableMapOf(), stock, componentsPatch, it))
++        } ?: recipes[0]
++        (if (chosen != null) chosen.set else findInstructionSetFor(snapshot, itemId, componentsPatch))?.instructionSet?.let { info ->
+             val grid = info.ingredients.takeIf { it.size == 9 }?.map { it.copy() }
+                 ?: info.recipe.map { damien.nodeworks.card.InstructionSet.plainStack(it) }
+             val made = CraftingRecipeCache.find(level, grid)?.value()?.assemble(CraftingInput.of(3, 3, grid)) ?: return null
+@@ -925,8 +981,8 @@ object CraftTreeBuilder {
+         }
+         val variant = componentsPatch.size() > 0
+         val hash = damien.nodeworks.script.BufferKey.componentsHash(componentsPatch)
+-        val stock = cache?.takeIf { !it.truncated }?.let(StockSource::Remembered) ?: StockSource.Storage
+-        val api = (if (variant) pickBestRecipe(snapshot.findAllProcessingApisByOutput(itemId, componentsPatch), level, snapshot, StockView(level, snapshot, stock))
++        val api = (if (chosen != null) chosen.api
++            else if (variant) pickBestRecipe(snapshot.findAllProcessingApisByOutput(itemId, componentsPatch), level, snapshot, stock)
+             else snapshot.findProcessingApi(itemId))?.api ?: return null
+         val outputs = api.outputs.filter { !it.optional && it.itemId == itemId }
+         val output = outputs.firstOrNull { variant && damien.nodeworks.script.BufferKey.componentsHash(it.stack) == hash } ?: outputs.firstOrNull() ?: return null

@@ -61,6 +61,7 @@ The number after each line is the patch that makes the change.
 - A craft that takes too many steps to plan is refused. ([0042](../nodeworks-patches/patches/0042-Refuse-a-craft-that-takes-too-many-steps-to-plan.patch))
 - Potions and other items that only differ in their data are kept apart while crafting. ([0011](../nodeworks-patches/patches/0011-Keep-recipe-variants-that-share-an-item-id-apart.patch))
 - Ordering a plain item uses the recipe for the plain item, not one for a renamed or enchanted copy. ([0045](../nodeworks-patches/patches/0045-Make-a-plain-item-with-a-recipe-for-the-plain-item.patch))
+- If an item has several recipes, one that has all its ingredients is used, also for the ingredients. ([0129](../nodeworks-patches/patches/0129-Use-another-recipe-when-the-first-one-can-t-be-made.patch))
 - Results are put behind any Storage Card that takes them, also when several cards are on one block. ([0065](../nodeworks-patches/patches/0065-Look-for-room-behind-every-Storage-Card-that-takes-a-craft-s-item.patch))
 - After a craft that storage had no room for, Storage Meters and Craft Requesters wait until there is room. They don't
   craft what no Storage Card takes. ([0101](../nodeworks-patches/patches/0101-Don-t-craft-for-a-block-again-what-storage-has-no-room-for.patch))
@@ -86,7 +87,12 @@ The number after each line is the patch that makes the change.
   and is never split, unless **Work in Batches** is off. Only the Advanced Multi-Processing Handler can spread batches evenly over them. ([0012](../nodeworks-patches/patches/0012-Spread-a-handler-s-batches-across-its-machines.patch))
 - After a reload, a craft goes on with the same machines. ([0006](../nodeworks-patches/patches/0006-Resume-a-craft-on-the-machines-it-was-using.patch))
 - After a reload, a set that runs one batch at a time makes what is left. ([0005](../nodeworks-patches/patches/0005-Keep-a-serial-set-s-remaining-batches-across-a-reload.patch))
+- A set that runs one batch at a time only waits for crafts of its own network. ([0130](../nodeworks-patches/patches/0130-Let-a-serial-recipe-wait-only-for-its-own-network.patch))
 - Handlers at the same coordinates in different dimensions are told apart. ([0025](../nodeworks-patches/patches/0025-Tell-handlers-in-different-dimensions-apart.patch))
+- A recipe that comes in over an antenna uses the Handler on the network of its Processing Storage, whatever else
+  the Broadcast Antenna touches. One antenna can send the recipes of several networks. ([0131](../nodeworks-patches/patches/0131-Find-a-broadcast-recipe-s-handler-on-the-Processing-Storage-s-network.patch))
+- When several networks offer the same recipe over antennas, a craft uses the Handler of the network it was planned
+  with. ([0133](../nodeworks-patches/patches/0133-Run-a-recipe-on-the-network-it-was-planned-for.patch))
 - The Multi-Processing Handler's list always shows the recipes you picked, also with more than 256 Processing
   Sets. ([0023](../nodeworks-patches/patches/0023-Never-cut-a-handler-s-own-recipes-off-its-list.patch))
 - A Processing Handler remembers the channel you picked for potions and other items with data. ([0075](../nodeworks-patches/patches/0075-Remember-a-Processing-Handler-s-channel-for-an-item-with-data.patch))
@@ -112,6 +118,8 @@ The number after each line is the patch that makes the change.
   or Node that moved them. ([0116](../nodeworks-patches/patches/0116-Ask-an-ME-network-for-room-before-taking-items-for-it.patch))
 - A Transfer Card on an ME network doesn't move items into another ME Interface of the same
   network. ([0117](../nodeworks-patches/patches/0117-Don-t-let-a-Transfer-Card-move-an-ME-network-s-contents-into-itself.patch))
+- With Storage Cards on several sides of a block, the network uses and counts the items of every side, also when
+  each side shows other slots. What several sides show counts once. ([0128](../nodeworks-patches/patches/0128-Use-the-items-on-every-side-of-a-block-with-several-Storage-Cards.patch))
 - A move only puts as many items into a block as the other one really gave out, also from a block that gives out whole
   stacks only. ([0126](../nodeworks-patches/patches/0126-Don-t-duplicate-what-a-storage-only-gives-out-whole.patch))
 - When a network has more Transfer Cards and Export Chests than it has time for in a tick, they take turns. ([0127](../nodeworks-patches/patches/0127-Give-every-Transfer-Card-and-Export-Chest-of-a-network-its-turn.patch))
@@ -129,6 +137,7 @@ The number after each line is the patch that makes the change.
 ## Devices
 
 - A Storage Meter switches off while it can't reach a Controller. ([0061](../nodeworks-patches/patches/0061-Switch-a-Storage-Meter-off-while-it-reaches-no-controller.patch))
+- A Storage Meter set to 0 shows that it is idle, even while its last craft is still running. ([0132](../nodeworks-patches/patches/0132-Show-a-switched-off-Storage-Meter-as-idle.patch))
 - Monitors at the same coordinates in different dimensions are told apart. ([0059](../nodeworks-patches/patches/0059-Keep-a-Monitor-going-while-another-dimension-is-loaded.patch))
 - A User fills buckets and bottles from a liquid in front of it, and gets back an empty bucket when it pours
   one out. ([0107](../nodeworks-patches/patches/0107-Let-a-User-fill-and-empty-buckets-and-bottles.patch))
@@ -149,6 +158,7 @@ The number after each line is the patch that makes the change.
 - Fields for a whole number take calculations such as `13*7`, and `k`, `m`, `b` and `t` for thousand, million,
   billion and trillion. The result shows while you type. ([0091](../nodeworks-patches/patches/0091-Work-out-calculations-typed-into-a-number-field.patch))
 - Enter on the numpad works wherever Enter does. ([0087](../nodeworks-patches/patches/0087-Let-the-numpad-s-Enter-confirm-wherever-Enter-does.patch))
+- Craft trees and the Diagnostic Tool can show long network, handler and item names. ([0134](../nodeworks-patches/patches/0134-Send-long-names-to-the-client-without-a-disconnect.patch))
 
 ## Scripts
 

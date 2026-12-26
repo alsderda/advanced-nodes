@@ -1,5 +1,5 @@
 diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index e6a342425499078c004d2294471aaa3e7816777e..c10307d93d256a9ced056f612b8de3497a45868b 100644
+index e6a342425499078c004d2294471aaa3e7816777e..24779e88e81beed74707e92560c0f930f9455b76 100644
 --- a/guidebook/items-blocks/recipe_sets.md
 +++ b/guidebook/items-blocks/recipe_sets.md
 @@ -46,6 +46,14 @@ the recipe accepts any item from the same tag as the pinned ingredient,
@@ -17,7 +17,12 @@ index e6a342425499078c004d2294471aaa3e7816777e..c10307d93d256a9ced056f612b8de349
  > **Tip:** JEI's **(+)** recipe-transfer button works on this GUI so you can pick any crafting
  > recipe in JEI and hit (+) to fill the grid in one step
  
-@@ -76,21 +84,33 @@ Right-click to open. The GUI has:
+@@ -72,25 +80,37 @@ Right-click to open. The GUI has:
+ 
+ - **Input grid**: (3×3) ghost slots for any inputs, in any position.
+ - **Output column**: (3 slots) ghost slots for outputs.
+-- **Timeout field**: 0–999 ticks (0 = no timeout). `+` and `-` buttons step by 20, shift-click steps by 100.
++- **Timeout field**: 0–999 ticks (0 = 6000 ticks, which is 5 minutes). `+` and `-` buttons step by 20, shift-click steps by 100.
  - **Serial toggle**: when on, the CPU won't run this recipe in parallel with
    itself.
  - **Substitutions toggle**: when on, an input filled from a tag recipe (its

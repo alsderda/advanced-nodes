@@ -1,7 +1,22 @@
 diff --git a/guidebook/lua-api/job.md b/guidebook/lua-api/job.md
-index 20058af2fa2f0af6dad31121d7ede1d0d4641694..47d4a90ff8245aed05cf4954d083f864959764b9 100644
+index 20058af2fa2f0af6dad31121d7ede1d0d4641694..3e017fa47579e1ed73b67dbd736f5dffe6d4e2b7 100644
 --- a/guidebook/lua-api/job.md
 +++ b/guidebook/lua-api/job.md
+@@ -68,10 +68,10 @@ incomplete and the network will try the recipe again.
+ 
+ ### Timeout
+ 
+-If the outputs never show up, the craft eventually times out and the inputs
+-are returned to storage. Each Processing Set has its own timeout (in ticks)
+-that you can tune in its GUI, defaults to 15 seconds. Bump it up for slow
+-machines like large smelting batches or modded multi-second recipes.
++If the outputs never show up, the craft eventually times out. What was already
++put into the machine stays there. Each Processing Set has its own timeout (in
++ticks) that you can tune in its GUI. Leave it at 0 for slow machines, which is
++the longest: 5 minutes. The time starts again with every output that arrives.
+ 
+ > **Note:** An error inside your handler stops *that one craft* but doesn't
+ > take down the rest of your script. If a craft hangs unexpectedly, check the
 @@ -89,6 +89,9 @@ few of them differently.
  - `job.outputs` lists what the set makes. Each entry has `id`, `count` and
    `optional`, which is true for a chance output.

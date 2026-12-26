@@ -1,0 +1,199 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 13:34:20 +0100
+Subject: [PATCH] Find a broadcast recipe's handler on the Processing Storage's
+ network
+
+The Broadcast Antenna took the network of the first block it touched, so next to a block of
+another network its recipes were looked up there and had no handler.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/BroadcastAntennaBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/BroadcastAntennaBlockEntity.kt
+index e10fc5d9c7cdcf149e8612823d8cbdc70a32b734..6565ca499a98d9f310754cf27bedecf063e54da7 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/BroadcastAntennaBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/BroadcastAntennaBlockEntity.kt
+@@ -133,45 +133,31 @@ class BroadcastAntennaBlockEntity(
+         return result
+     }
+ 
+-    /**
+-     * Discover the provider network's terminal positions by walking out from an
+-     * adjacent Processing Storage. The storage may be on its network through
+-     * face-adjacency rather than its own laser connection (still valid since
+-     * the adjacency rule landed), so we don't gate on getConnections, an empty-
+-     * connections storage that's adjacency-attached still has a real network.
+-     * Tries every adjacent storage and returns the first whose discovery yields
+-     * terminals, so a lone unattached storage doesn't shadow a real one.
+-     */
+-    fun getProviderTerminalPositions(): List<BlockPos> {
++    /** The recipes of one network the antenna touches a Processing Storage of, with what is
++     *  needed to find their handler there. */
++    class Provider(
++        val networkId: UUID?,
++        val apis: List<ProcessingStorageBlockEntity.ProcessingApiInfo>,
++        val terminals: List<BlockPos>,
++    )
++
++    /** The antenna can touch storages of several networks, and blocks that have nothing to do with
++     *  its recipes. A storage may be on its network through face-adjacency alone, so its
++     *  connections say nothing. */
++    fun providers(): List<Provider> {
+         val lvl = level as? ServerLevel ?: return emptyList()
+-        for (dir in Direction.entries) {
+-            val neighbor = worldPosition.relative(dir)
+-            if (!lvl.isLoaded(neighbor)) continue
+-            val entity = lvl.getBlockEntity(neighbor) as? ProcessingStorageBlockEntity ?: continue
+-            val snapshot = NetworkDiscovery.discoverNetwork(lvl, neighbor)
+-            if (snapshot.terminalPositions.isNotEmpty()) return snapshot.terminalPositions
+-        }
+-        return emptyList()
+-    }
+-
+-    /** Provider network's controller UUID, looked up via the adjacent source
+-     *  block (NetworkController or ProcessingStorage). Mirrors
+-     *  [getProviderTerminalPositions]'s "walk out from any adjacent source"
+-     *  pattern. Returns null when the antenna is unsourced or the source
+-     *  network has no controller. Consumed by
+-     *  [damien.nodeworks.script.cpu.BlockHandlerRegistry] lookups so a
+-     *  Receiver Antenna's craft tree can resolve a Processing Handler block
+-     *  bound on the provider network. */
+-    fun getSourceNetworkId(): UUID? {
+-        val lvl = level as? ServerLevel ?: return null
+-        for (dir in Direction.entries) {
+-            val neighbor = worldPosition.relative(dir)
+-            if (!lvl.isLoaded(neighbor)) continue
+-            val be = lvl.getBlockEntity(neighbor) as? damien.nodeworks.network.Connectable ?: continue
+-            val id = be.networkId ?: continue
+-            return id
+-        }
+-        return null
++        return Direction.entries.map(worldPosition::relative)
++            .filter(lvl::isLoaded)
++            .mapNotNull { lvl.getBlockEntity(it) as? ProcessingStorageBlockEntity }
++            .groupBy { it.networkId }
++            .mapNotNull { (networkId, storages) ->
++                val apis = storages[0].getProcessingApisOf(storages.flatMapTo(LinkedHashSet()) { it.clusterMembers() })
++                if (apis.isEmpty()) return@mapNotNull null
++                val terminals = storages.firstNotNullOfOrNull { storage ->
++                    NetworkDiscovery.discoverNetwork(lvl, storage.blockPos).terminalPositions.takeIf { it.isNotEmpty() }
++                }
++                Provider(networkId, apis, terminals.orEmpty())
++            }
+     }
+ 
+     // --- Container (slot 0 = chip, slot 1 = upgrade) ---
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
+index 6f7ce99a8c8e0257df16c32064c44e717043873a..3c427aeaf90b6baf4e92ab4eaee30b0fa2d2f9c2 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkDiscovery.kt
+@@ -22,15 +22,10 @@ import java.util.UUID
+  */
+ object NetworkDiscovery {
+ 
+-    /** Per-thread guard against unbounded recursion through paired antennas. Two
+-     *  networks linked by Broadcast/Receiver pairs in both directions, then merged
+-     *  via adjacency, would otherwise bounce [discoverNetwork] back and forth via
+-     *  [BroadcastAntennaBlockEntity.getProviderTerminalPositions] until the stack
+-     *  overflows. Skipping any antenna already mid-walk is safe, the in-flight
+-     *  outer walk already covers that network. Keyed on (dimension, pos) so two
+-     *  cross-dim antennas at the same coordinates don't collide. */
+-    private val activeProviderWalks: ThreadLocal<MutableSet<Pair<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, BlockPos>>> =
+-        ThreadLocal.withInitial { mutableSetOf() }
++    /** Set while a walk looks up the terminals behind an antenna. That inner walk leaves the
++     *  recipes of further antennas out: nobody asks for them there, and networks linked to each
++     *  other in both directions would go on without end. */
++    private val behindAntenna: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
+ 
+     /** How long a kept walk goes unchecked. Every change to a network is reported to [changed], so
+      *  the check only finds something when one was not, and says so in the log. */
+@@ -224,8 +219,7 @@ object NetworkDiscovery {
+         val snapshot = previous?.snapshot?.takeIf { it == found } ?: found
+         // The lowest block tells the parts of one network apart.
+         snapshot.cutOffPart = if (snapshot.isCutOff) walked.members.minBy { it.asLong() } else null
+-        // Inside another network's walk the antennas already being followed are left out.
+-        if (activeProviderWalks.get().isNotEmpty()) return walked to snapshot
++        if (behindAntenna.get()) return walked to snapshot
+ 
+         val now = level.gameTime
+         walks.values.removeIf { parts ->
+@@ -323,32 +317,27 @@ object NetworkDiscovery {
+                         }
+                     }
+                 }
+-                is ReceiverAntennaBlockEntity -> {
++                is ReceiverAntennaBlockEntity -> if (!behindAntenna.get()) {
+                     val broadcast = connectable.getBroadcastAntenna(level)
+                     walked.receivers[connectable] = WatchedReceiver(level, connectable, broadcast)
+                     val broadcastLevel = broadcast?.level as? ServerLevel
+                     if (broadcast != null && broadcastLevel != null) {
+-                        val activeWalks = activeProviderWalks.get()
+-                        val walkKey = broadcastLevel.dimension() to broadcast.blockPos
+-                        if (activeWalks.add(walkKey)) {
+-                            try {
+-                                walked.follow(broadcastLevel, broadcast.blockPos)
+-                                val remoteApis = broadcast.getAvailableApis()
+-                                if (remoteApis.isNotEmpty()) {
+-                                    val remoteTerminals = broadcast.getProviderTerminalPositions()
+-                                    processingApis.add(
+-                                        ProcessingApiSnapshot(
+-                                            broadcast.blockPos,
+-                                            remoteApis,
+-                                            remoteTerminals,
+-                                            broadcastLevel.dimension(),
+-                                            broadcast.getSourceNetworkId(),
+-                                        )
++                        behindAntenna.set(true)
++                        try {
++                            walked.follow(broadcastLevel, broadcast.blockPos)
++                            for (provider in broadcast.providers()) {
++                                processingApis.add(
++                                    ProcessingApiSnapshot(
++                                        broadcast.blockPos,
++                                        provider.apis,
++                                        provider.terminals,
++                                        broadcastLevel.dimension(),
++                                        provider.networkId,
+                                     )
+-                                }
+-                            } finally {
+-                                activeWalks.remove(walkKey)
++                                )
+                             }
++                        } finally {
++                            behindAntenna.set(false)
+                         }
+                     }
+                 }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index d849b2101c36a15b92ef01bc12ea2fe0aa3e1b3d..2467471e03cce42390c7126c16f0da0b8cbeb918 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -290,7 +290,10 @@ object CraftTreeBuilder {
+             val api = apiMatch.api
+             val isSubnet = apiMatch.apiStorage.remoteTerminalPositions != null
+             val resolvedBy = if (isSubnet) {
+-                val subnetName = findSubnetName(level, apiMatch.apiStorage.pos)
++                val subnetName = findSubnetName(
++                    apiMatch.apiStorage.remoteDimension?.let(level.server::getLevel) ?: level,
++                    apiMatch.apiStorage.pos, apiMatch.apiStorage.remoteNetworkId,
++                )
+                 if (subnetName.isNotEmpty()) "subnet: $subnetName" else "subnet"
+             } else "local"
+ 
+@@ -635,14 +638,13 @@ object CraftTreeBuilder {
+     }
+ 
+     /** Find the network name of the subnet that a broadcast antenna belongs to. */
+-    private fun findSubnetName(level: ServerLevel, broadcastPos: net.minecraft.core.BlockPos): String {
++    private fun findSubnetName(level: ServerLevel, broadcastPos: net.minecraft.core.BlockPos, networkId: java.util.UUID?): String {
+         // The broadcast antenna is adjacent to processing storage on the provider subnet.
+-        // Walk adjacent blocks to find a connectable, then discover that network for its controller name.
++        // Find that storage, then discover that network for its controller name.
+         for (dir in net.minecraft.core.Direction.entries) {
+             val adjPos = broadcastPos.relative(dir)
+             if (!level.isLoaded(adjPos)) continue
+-            val connectable = damien.nodeworks.network.NodeConnectionHelper.getConnectable(level, adjPos)
+-            if (connectable != null) {
++            if ((level.getBlockEntity(adjPos) as? damien.nodeworks.block.entity.ProcessingStorageBlockEntity)?.networkId == (networkId ?: return "")) {
+                 val subnetSnapshot = NetworkDiscovery.discoverNetwork(level, adjPos)
+                 val controller = subnetSnapshot.controller
+                 if (controller != null) {

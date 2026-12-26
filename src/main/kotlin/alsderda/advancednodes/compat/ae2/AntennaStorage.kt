@@ -12,7 +12,6 @@ import appeng.api.stacks.AEKey
 import appeng.api.stacks.KeyCounter
 import appeng.api.storage.IStorageProvider
 import appeng.api.storage.MEStorage
-import alsderda.advancednodes.node.sameInventory
 import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.compat.ae2.Ae2FluidStorageHandle
 import damien.nodeworks.compat.ae2.Ae2ItemStorageHandle
@@ -110,9 +109,8 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         val cache = NetworkInventoryCache.existing(network)
         val mes = ArrayList<Triple<CardSnapshot, Ae2FluidStorageHandle, Long>>()
         val tanks = ArrayList<Pair<CardSnapshot, ResourceHandler<FluidResource>>>()
-        // Filtered first: of two cards on one block, only one may let the fluid in.
-        val cards = NetworkStorageHelper.getStorageCards(network).filter { NetworkStorageHelper.acceptsFluid(it, id) }
-            .distinctBy { (it.capability as? StorageSideCapability)?.adjacentPos }
+        // Filtered first: of two cards on one side of a block, only one may let the fluid in.
+        val cards = cards(level, network) { NetworkStorageHelper.acceptsFluid(it, id) }
         for (card in cards) {
             val me = NetworkStorageHelper.getFluidStorage(level, card) as? Ae2FluidStorageHandle
             if (me != null) mes += Triple(card, me, storage.simulateInsertFluid(me, id, amount))
@@ -187,15 +185,13 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
 
     // ---- Storages ------------------------------------------------------------
 
-    /** One Storage Card per inventory. Nodeworks looks at the block only, but both halves of a
-     *  double chest are one inventory. */
-    private fun cards(level: ServerLevel, network: NetworkSnapshot): List<CardSnapshot> {
-        val seen = HashSet<BlockPos>()
-        return NetworkStorageHelper.getDedupedStorageCards(network).filter { card ->
-            val pos = (card.capability as? StorageSideCapability)?.adjacentPos ?: return@filter false
-            seen.add(pos).also { if (it) seen += sameInventory(level, pos) }
+    /** The Storage Cards to look for fluids through, one per side of a block. Those without a block
+     *  entity, like a cauldron, make a new handler for every side, which would promise the fluid twice. */
+    private fun cards(level: ServerLevel, network: NetworkSnapshot, only: (CardSnapshot) -> Boolean = { true }): List<CardSnapshot> =
+        NetworkStorageHelper.getStorageCards(network).filter { it.capability is StorageSideCapability && only(it) }.distinctBy { card ->
+            val side = card.capability as StorageSideCapability
+            side.adjacentPos to side.defaultFace.takeIf { level.getBlockEntity(side.adjacentPos) != null }
         }
-    }
 
     private fun tank(level: ServerLevel, card: CardSnapshot): ResourceHandler<FluidResource>? =
         (card.capability as? StorageSideCapability)?.let { level.getCapability(Capabilities.Fluid.BLOCK, it.adjacentPos, it.defaultFace) }
@@ -242,6 +238,8 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         val out = KeyCounter()
         out.addAll(items(level, network))
         val inventories = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        // The sides of a block may show other fluids, but what several show is the same.
+        val blocks = HashMap<BlockPos, HashSet<AEFluidKey>>()
         for (card in cards(level, network)) {
             val me = NetworkStorageHelper.getFluidStorage(level, card) as? Ae2FluidStorageHandle
             if (me != null) {
@@ -256,10 +254,15 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
             val tank = tank(level, card) ?: continue
             // The blocks of one large tank usually share it.
             if (!inventories.add(tank)) continue
+            val told = blocks.getOrPut(card.capability.adjacentPos) { HashSet() }
+            val here = HashSet<AEFluidKey>()
             for (i in 0 until tank.size()) {
-                val shown = tank.getResource(i)
-                if (!shown.isEmpty) AEFluidKey.of(shown.toStack(1))?.let { out.add(it, tank.getAmountAsLong(i)) }
+                val key = AEFluidKey.of(tank.getResource(i).takeUnless { it.isEmpty }?.toStack(1) ?: continue) ?: continue
+                if (key in told) continue
+                here += key
+                out.add(key, tank.getAmountAsLong(i))
             }
+            told += here
         }
         listing = out
         listedAt = level.gameTime
