@@ -83,6 +83,9 @@ jobs:
           scripts/ci-smoke.sh -Pae2
       - name: Client check
         run: xvfb-run --auto-servernum ./gradlew runClientCheck
+      # It still writes to its caches after a build, and then saving them fails.
+      - name: Stop Gradle before its caches are saved
+        run: ./gradlew --stop
 
       - name: Keep the logs of a failed run
         if: failure()

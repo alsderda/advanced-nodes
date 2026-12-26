@@ -105,6 +105,9 @@ jobs:
           ./gradlew build
           mkdir dist
           cp build/libs/advanced-nodes-*.jar "dist/advanced-nodes-$VERSION.jar"
+      - name: Stop Gradle before its caches are saved
+        if: steps.version.outputs.version
+        run: ./gradlew --stop
       - name: Publish
         if: steps.version.outputs.version
         env:
