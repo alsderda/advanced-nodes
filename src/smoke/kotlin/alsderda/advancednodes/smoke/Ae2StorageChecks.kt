@@ -250,6 +250,42 @@ internal object Ae2StorageChecks {
         net.clear()
     }
 
+    /** Cards that stay with one item of an ME network with many, on either end of the transfer. */
+    fun oneItemOfMany(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        fun block(id: String) = BuiltInRegistries.BLOCK.getValue(Identifier.parse("ae2:$id")).defaultBlockState()
+        val source = IActionSource.empty()
+        val coal = AEItemKey.of(Items.COAL)!!
+        for ((name, mode, roundRobin) in listOf(Triple("insert", TransferMode.INSERT, false), Triple("extract", TransferMode.EXTRACT, false), Triple("round-robin", TransferMode.EXTRACT, true))) {
+            val net = LiveNetwork(server, level, origin)
+            net.build(cpu = false)
+            val (from, to) = if (mode == TransferMode.INSERT) net.storagePos to net.target else net.targetPos to net.storage
+            level.removeBlock(from, false)
+            listOf("interface", "drive", "creative_energy_cell").forEachIndexed { i, id -> place(level, from.above(i), block(id)) }
+            val cells = (level.getBlockEntity(from.above()) as DriveBlockEntity).internalInventory
+            for (i in 0 until 10) cells.setItemDirect(i, ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse("ae2:item_storage_cell_64k"))))
+            fun me() = level.getCapability(AECapabilities.ME_STORAGE, from, Direction.DOWN)
+            net.runUntil(400) { me()?.insert(coal, 1, Actionable.SIMULATE, source) == 1L }
+            for (item in TransferFocusChecks.others(level, 600)) me()!!.insert(AEItemKey.of(item), 1, Actionable.MODULATE, source)
+            me()!!.insert(coal, 100_000, Actionable.MODULATE, source)
+            for (i in 0 until 26) to.setItem(i, ItemStack(Items.DIRT, 64))
+            to.setItem(26, ItemStack(Items.COAL, 1))
+            net.run(40)
+            val entries = if (mode == TransferMode.INSERT) listOf(TransferSettings.Entry("minecraft:*", 1)) else emptyList()
+            net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(mode, interval = 1, roundRobin = roundRobin, entries = entries)))
+            check("ae2 storage: $name finds the item that fits", net.runUntil(400) { to.count(Items.COAL) == 64 })
+            val moved = (0 until 400).count {
+                to.setItem(26, ItemStack(Items.COAL, 1))
+                net.run(1)
+                to.count(Items.COAL) > 1
+            }
+            check("ae2 storage: $name goes on with the item that moves", moved >= 390) { "$moved in 400 ticks" }
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            to.clearContent()
+            for (i in 2 downTo 0) level.removeBlock(from.above(i), false)
+            net.clear()
+        }
+    }
+
     /** Two Storage Meters, each with a CPU to itself, and a full cell with room for one craft at a time. */
     fun fullCell(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
         val net = LiveNetwork(server, level, origin)
