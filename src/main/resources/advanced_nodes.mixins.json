@@ -33,6 +33,7 @@
 		"MultiProcessingHandlerBlockEntityMixin",
 		"MultiProcessingHandlerBlockMixin",
 		"NetworkControllerBlockEntityMixin",
+		"OfferPassAccessor",
 		"NetworkDiscoveryMixin",
 		"NodeCardRulesMixin",
 		"NodeCardSlotMixin",

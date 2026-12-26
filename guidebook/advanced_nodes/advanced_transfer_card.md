@@ -103,14 +103,16 @@ Above the list, from left to right:
   has plenty, it runs less often, up to four times slower. It speeds up again when the block uses more.
 
 When a card has a lot to offer that isn't taken, such as everything in your network for a wall of locked
-drawers, it remembers what was refused and offers it less often. It tries each item again at least every 30
-seconds, or on each run if it runs less often than that, so it notices when you add a drawer for a new item.
-This goes for rules that match many items, and for **Extract** without rules or with such a rule. In **Insert**
-and **Stock** mode, a rule for one item never has to wait.
+drawers, it remembers what was refused and offers it less often. While searching, it retries refused items
+at least every 30 seconds, or on each run if it runs less often than that.
 
-Such a card stays with the item it is moving until there is no more of it or no room for it. That item goes first on
-each run, and the card looks for others with what is left of the run. If the same item keeps moving, the others go
-first every ninth run, so one that never runs out can't keep them waiting.
+Once a rule finds an item that moves, it tries that same item directly on each run. It only searches again
+when the item runs out or the destination stops taking it. If you keep supplying coal and there's always
+room for it, a rule that matches both coal and iron can keep moving coal indefinitely.
+
+In **Insert** and **Stock**, each rule that matches many items remembers its own item. Rules for a single
+item still run independently. **Extract** remembers one item across all its rules, even if the list is empty.
+**Round-robin** still splits transfers among Storage Cards.
 
 To keep the game smooth, such a card only searches for a short time each tick and goes on in the next one. With
 thousands of items it can take a few seconds to get to all of them.

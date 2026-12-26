@@ -19,7 +19,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
 
-/** The Advanced Transfer Card stays with the item that moves, and still gets to the others. */
+/** The Advanced Transfer Card only looks for another item when the current one stops moving. */
 internal object TransferFocusChecks {
     private const val LAST = 26
 
@@ -35,6 +35,10 @@ internal object TransferFocusChecks {
     fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
         val net = LiveNetwork(server, level, origin)
         net.build(cpu = false)
+        TransferChecks.inOneRun {
+            for (way in Way.entries) firstRun(net, way)
+            stock(net)
+        }
         for (way in Way.entries) for (micros in listOf(1, 100)) {
             val name = "${way.name.lowercase()} with $micros µs a tick"
             slowly(micros) {
@@ -91,6 +95,39 @@ internal object TransferFocusChecks {
         to.getItem(LAST).count > 1
     }
 
+    private fun firstRun(net: LiveNetwork, way: Way) {
+        val (from, to) = net.ends(way)
+        from.setItem(0, ItemStack(Items.COAL, 64))
+        from.setItem(1, ItemStack(Items.IRON_INGOT, 64))
+        from.setItem(2, ItemStack(Items.COAL, 64))
+        net.recount()
+        net.start(way)
+        net.runUntil(100) { !to.isEmpty }
+        check("$way keeps moving the first item across slots on the same run",
+            to.count(Items.COAL) == 128 && from.count(Items.IRON_INGOT) == 64) {
+            "moved ${to.count(Items.COAL)} coal and ${to.count(Items.IRON_INGOT)} iron"
+        }
+        net.stop()
+    }
+
+    private fun stock(net: LiveNetwork) {
+        net.storage.setItem(0, ItemStack(Items.COAL, 64))
+        net.storage.setItem(1, ItemStack(Items.IRON_INGOT, 64))
+        net.storage.setItem(2, ItemStack(Items.COAL, 64))
+        net.recount()
+        net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(
+            TransferMode.STOCK, interval = 1, entries = listOf(TransferSettings.Entry("minecraft:*", 80)),
+        )))
+        net.run(20)
+        check("stock keeps the first item up to its limit",
+            net.target.count(Items.COAL) == 80 && net.storage.count(Items.IRON_INGOT) == 64)
+        net.target.clearContent()
+        net.run(20)
+        check("stock fills the rest after coal runs out",
+            net.target.count(Items.COAL) == 48 && net.target.count(Items.IRON_INGOT) == 32)
+        net.stop()
+    }
+
     private fun amongRefused(net: LiveNetwork, way: Way, name: String) {
         val (from, to) = net.ends(way)
         fill(net, from, to)
@@ -115,7 +152,9 @@ internal object TransferFocusChecks {
         net.runUntil(200) { to.count(Items.COAL) == 64 }
         val moved = coalMoves(net, from, to, 400) { if (it % 10 == 0) from.setItem(25, ItemStack(Items.IRON_INGOT, from.getItem(25).count + 1)) }
         val iron = to.count(Items.IRON_INGOT) - 1
-        check("$name isn't distracted by an item that comes now and then", moved >= 390 && iron >= 20) { "coal in $moved of 400 ticks, $iron of 40 iron" }
+        check("$name leaves iron alone while coal moves", moved >= 390 && iron == 0) { "coal in $moved of 400 ticks, $iron of 40 iron" }
+        // Coal is still in the source, but its slot in the destination is now full.
+        check("$name switches when coal no longer fits", net.runUntil(200) { to.count(Items.IRON_INGOT) == 41 }) { to.count(Items.IRON_INGOT) }
         net.stop()
     }
 
@@ -127,17 +166,15 @@ internal object TransferFocusChecks {
         from.setItem(0, ItemStack(Items.COAL, 64))
         net.start(way)
         net.runUntil(200) { to.count(Items.COAL) == 64 }
-        val arrived = HashMap<Item, Int>()
-        repeat(1000) {
+        others.forEachIndexed { i, item -> from.setItem(i + 1, ItemStack(item)) }
+        val coal = (0 until 200).count {
             to.setItem(LAST, ItemStack.EMPTY)
             from.setItem(0, ItemStack(Items.COAL, 64))
-            others.forEachIndexed { i, item -> from.setItem(i + 1, ItemStack(item)) }
             net.recount()
             net.run(1)
-            to.getItem(LAST).let { if (!it.isEmpty) arrived.merge(it.item, 1, Int::plus) }
+            to.getItem(LAST).item == Items.COAL
         }
-        val coal = arrived.remove(Items.COAL) ?: 0
-        check("$name gives every item a turn beside one that never runs out", arrived.size == 24 && coal >= 800) { "$coal times coal, ${arrived.size} others ${arrived.values}" }
+        check("$name keeps the shared slot for coal", coal >= 195 && others.indices.all { !from.getItem(it + 1).isEmpty }) { "$coal times coal" }
         net.stop()
     }
 
