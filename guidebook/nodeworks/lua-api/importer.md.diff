@@ -1,0 +1,17 @@
+diff --git a/guidebook/lua-api/importer.md b/guidebook/lua-api/importer.md
+index 806c61eb50ba887a168c55998a8d31ef92a3b6ef..34ba1b1dcbbe597e6c6150012cca9d287f6ed5e7 100644
+--- a/guidebook/lua-api/importer.md
++++ b/guidebook/lua-api/importer.md
+@@ -163,8 +163,10 @@ importer
+ ```
+ </LuaCode>
+ 
+-The round robin cursor rotates one position per tick so fairness holds even
+-when the source is running thin and only some targets get items that tick.
++Each run goes on with the target whose turn is next, so it stays fair even
++when the source is running thin and only some targets get items in a run.
++A target that got only part of its share gets the rest first. A full target
++is skipped.
+ 
+ ## Wildcards in card aliases
+ 

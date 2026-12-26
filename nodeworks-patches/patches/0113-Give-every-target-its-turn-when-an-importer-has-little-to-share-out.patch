@@ -191,10 +191,10 @@ index 0000000000000000000000000000000000000000..a9cac723ac73f0112446fb0f43e20977
 +}
 diff --git a/common/src/test/kotlin/damien/nodeworks/script/preset/TargetRingTest.kt b/common/src/test/kotlin/damien/nodeworks/script/preset/TargetRingTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..d9730783ed032bde62eaa8a868b313ab91447730
+index 0000000000000000000000000000000000000000..16d9c58edbc27b39b66f425707aa077fff6cc33d
 --- /dev/null
 +++ b/common/src/test/kotlin/damien/nodeworks/script/preset/TargetRingTest.kt
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,75 @@
 +package damien.nodeworks.script.preset
 +
 +import org.junit.jupiter.api.Assertions.assertEquals
@@ -245,5 +245,28 @@ index 0000000000000000000000000000000000000000..d9730783ed032bde62eaa8a868b313ab
 +    fun `one run is one round`() {
 +        run(100, step = 4)
 +        assertEquals(listOf(4L, 4L, 4L), got.toList())
++    }
++
++    @Test
++    fun `runs that end before the round does go on where they stopped`() {
++        repeat(6) { run(4, step = 4) }
++        assertEquals(listOf(8L, 8L, 8L), got.toList())
++        repeat(3) { run(6, step = 4) }
++        assertEquals(listOf(16L, 14L, 12L), got.toList())
++    }
++
++    @Test
++    fun `a target that fills up during its share passes the turn on`() {
++        val room = listOf(3L, Long.MAX_VALUE, Long.MAX_VALUE)
++        repeat(3) { run(4, step = 4, room = room) }
++        assertEquals(listOf(3L, 4L, 4L), got.toList())
++    }
++
++    @Test
++    fun `the turn starts over when its target is gone`() {
++        repeat(2) { run(1) }
++        val asked = ArrayList<Int>()
++        ring.round(1, 1) { target, amount -> asked += target; amount }
++        assertEquals(listOf(0), asked)
 +    }
 +}
