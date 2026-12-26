@@ -42,7 +42,6 @@ import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
-import net.minecraft.core.registries.Registries
 import net.minecraft.nbt.NbtOps
 import net.minecraft.nbt.TagParser
 import net.minecraft.network.RegistryFriendlyByteBuf
@@ -216,7 +215,6 @@ internal object TransferChecks {
         rules(net)
         refusals(net)
         refusedExtracts(net)
-        oneItemAmongRefused(net)
         extractsByPriority(net)
         roundRobinTargets(net)
         net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 64))
@@ -319,47 +317,6 @@ internal object TransferChecks {
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.target.clearContent()
         net.storage.clearContent()
-        net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 64))
-        net.storage.setItem(1, ItemStack(Items.DIRT, 64))
-    }
-
-    /** What moves goes on moving at the interval, also when a search through all that is refused takes many ticks. */
-    private fun oneItemAmongRefused(net: LiveNetwork) {
-        val refused = net.level.registryAccess().lookupOrThrow(Registries.ITEM).listElements().map { it.value() }
-            .filter { it !== Items.AIR && it !== Items.COAL && it !== Items.DIRT && it !== Items.IRON_INGOT }.limit(24).toList()
-        val before = ServerPolicy.current
-        ServerPolicy.update(before.copy(transferCardSearchMicrosPerTick = 1))
-        try {
-            for ((name, mode, roundRobin) in listOf(Triple("insert", TransferMode.INSERT, false), Triple("extract", TransferMode.EXTRACT, false), Triple("round-robin", TransferMode.EXTRACT, true))) {
-                val (from, to) = if (mode == TransferMode.INSERT) net.storage to net.target else net.target to net.storage
-                refused.forEachIndexed { i, item -> from.setItem(i, ItemStack(item)) }
-                for (i in 24..25) from.setItem(i, ItemStack(Items.COAL, 64))
-                for (i in 0 until 26) to.setItem(i, ItemStack(Items.DIRT, 64))
-                to.setItem(26, ItemStack(Items.COAL, 1))
-                val entries = if (mode == TransferMode.INSERT) listOf(TransferSettings.Entry("minecraft:*", 1)) else emptyList()
-                net.node.setStack(Direction.UP, 0, card(TransferSettings(mode, interval = 1, roundRobin = roundRobin, entries = entries)))
-                check("$name finds the item that fits", net.runUntil(200) { to.count(Items.COAL) == 64 })
-                // Only coal fits, and it is used up each tick.
-                var moved = 0
-                repeat(200) {
-                    for (i in 24..25) from.setItem(i, ItemStack(Items.COAL, 64))
-                    to.setItem(26, ItemStack(Items.COAL, 1))
-                    net.recount()
-                    net.run(1)
-                    if (to.count(Items.COAL) == 64) moved++
-                }
-                check("$name goes on with the item that moves", moved >= 180) { "$moved in 200 ticks" }
-
-                // Once it is used up the others have their turn.
-                from.setItem(24, ItemStack.EMPTY)
-                from.setItem(25, ItemStack(Items.IRON_INGOT, 5))
-                to.setItem(26, ItemStack.EMPTY)
-                to.setItem(0, ItemStack(Items.IRON_INGOT, 1))
-                check("$name looks for others after it", net.runUntil(700) { to.count(Items.IRON_INGOT) == 6 }) { to.count(Items.IRON_INGOT) }
-                net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
-                for (c in listOf(from, to)) c.clearContent()
-            }
-        } finally { ServerPolicy.update(before) }
         net.storage.setItem(0, ItemStack(Items.COBBLESTONE, 64))
         net.storage.setItem(1, ItemStack(Items.DIRT, 64))
     }

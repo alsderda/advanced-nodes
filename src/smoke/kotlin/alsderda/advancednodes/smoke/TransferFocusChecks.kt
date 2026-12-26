@@ -1,0 +1,180 @@
+package alsderda.advancednodes.smoke
+
+import alsderda.advancednodes.card.TransferMode
+import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
+import alsderda.advancednodes.smoke.SmokeScenarios.check
+import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.card.StorageCard
+import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.ServerPolicy
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.core.registries.Registries
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.Container
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.Blocks
+
+/** The Advanced Transfer Card stays with the item that moves, and still gets to the others. */
+internal object TransferFocusChecks {
+    private const val LAST = 26
+
+    private enum class Way(val mode: TransferMode, val roundRobin: Boolean = false) {
+        INSERT(TransferMode.INSERT), EXTRACT(TransferMode.EXTRACT), ROUND_ROBIN(TransferMode.EXTRACT, true);
+
+        fun card(interval: Int = 1) = TransferChecks.card(TransferSettings(
+            mode, interval = interval, roundRobin = roundRobin,
+            entries = if (mode == TransferMode.INSERT) listOf(TransferSettings.Entry("minecraft:*", 1)) else emptyList(),
+        ))
+    }
+
+    fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        val net = LiveNetwork(server, level, origin)
+        net.build(cpu = false)
+        for (way in Way.entries) for (micros in listOf(1, 100)) {
+            val name = "${way.name.lowercase()} with $micros µs a tick"
+            slowly(micros) {
+                amongRefused(net, way, name)
+                besideOthers(net, way, name)
+                sharedRoom(net, way, name)
+                atAnInterval(net, way, name)
+            }
+        }
+        for (way in listOf(Way.EXTRACT, Way.ROUND_ROBIN)) {
+            slowly(5000) { fullCards(net, way, "${way.name.lowercase()} with enough time", 390) }
+            // It takes a few ticks to ask them all, and must go on where it stopped.
+            slowly(1) { fullCards(net, way, "${way.name.lowercase()} with 1 µs a tick", 60) }
+        }
+        net.clear()
+    }
+
+    fun slowly(micros: Int, block: () -> Unit) {
+        val before = ServerPolicy.current
+        ServerPolicy.update(before.copy(transferCardSearchMicrosPerTick = micros))
+        try { block() } finally { ServerPolicy.update(before) }
+    }
+
+    /** Items other than those the checks move. */
+    fun others(level: ServerLevel, count: Long): List<Item> = level.registryAccess().lookupOrThrow(Registries.ITEM).listElements().map { it.value() }
+        .filter { it !in listOf(Items.AIR, Items.COAL, Items.DIRT, Items.IRON_INGOT) }.limit(count).toList()
+
+    private fun LiveNetwork.ends(way: Way) = if (way.mode == TransferMode.INSERT) storage to target else target to storage
+
+    private fun LiveNetwork.start(way: Way, interval: Int = 1) = node.setStack(Direction.UP, 0, way.card(interval))
+
+    private fun LiveNetwork.stop() {
+        node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        storage.clearContent()
+        target.clearContent()
+        run(2)
+    }
+
+    /** 24 items that don't fit, and coal, which has its own slot in [to]. */
+    private fun fill(net: LiveNetwork, from: Container, to: Container) {
+        others(net.level, 24).forEachIndexed { i, item -> from.setItem(i, ItemStack(item)) }
+        from.setItem(24, ItemStack(Items.COAL, 64))
+        for (i in 0 until LAST) to.setItem(i, ItemStack(Items.DIRT, 64))
+        to.setItem(LAST, ItemStack(Items.COAL, 1))
+    }
+
+    /** Uses up the coal in [to] and refills it in [from] each tick. Returns in how many ticks some moved. */
+    private fun coalMoves(net: LiveNetwork, from: Container, to: Container, ticks: Int, each: (Int) -> Unit = {}): Int = (0 until ticks).count { tick ->
+        from.setItem(24, ItemStack(Items.COAL, 64))
+        to.setItem(LAST, ItemStack(Items.COAL, 1))
+        each(tick)
+        net.recount()
+        net.run(1)
+        to.getItem(LAST).count > 1
+    }
+
+    private fun amongRefused(net: LiveNetwork, way: Way, name: String) {
+        val (from, to) = net.ends(way)
+        fill(net, from, to)
+        net.start(way)
+        check("$name finds the item that fits", net.runUntil(200) { to.count(Items.COAL) == 64 })
+        val moved = coalMoves(net, from, to, 200)
+        check("$name goes on with the item that moves", moved >= 195) { "$moved in 200 ticks" }
+
+        from.setItem(24, ItemStack(Items.IRON_INGOT, 5))
+        to.setItem(LAST, ItemStack.EMPTY)
+        to.setItem(0, ItemStack(Items.IRON_INGOT, 1))
+        net.recount()
+        check("$name looks for others after it", net.runUntil(700) { to.count(Items.IRON_INGOT) == 6 }) { to.count(Items.IRON_INGOT) }
+        net.stop()
+    }
+
+    private fun besideOthers(net: LiveNetwork, way: Way, name: String) {
+        val (from, to) = net.ends(way)
+        fill(net, from, to)
+        to.setItem(0, ItemStack(Items.IRON_INGOT, 1))
+        net.start(way)
+        net.runUntil(200) { to.count(Items.COAL) == 64 }
+        val moved = coalMoves(net, from, to, 400) { if (it % 10 == 0) from.setItem(25, ItemStack(Items.IRON_INGOT, from.getItem(25).count + 1)) }
+        val iron = to.count(Items.IRON_INGOT) - 1
+        check("$name isn't distracted by an item that comes now and then", moved >= 390 && iron >= 20) { "coal in $moved of 400 ticks, $iron of 40 iron" }
+        net.stop()
+    }
+
+    /** Coal that never runs out, and only one slot for everything. */
+    private fun sharedRoom(net: LiveNetwork, way: Way, name: String) {
+        val (from, to) = net.ends(way)
+        val others = others(net.level, 24)
+        for (i in 0 until LAST) to.setItem(i, ItemStack(Items.DIRT, 64))
+        from.setItem(0, ItemStack(Items.COAL, 64))
+        net.start(way)
+        net.runUntil(200) { to.count(Items.COAL) == 64 }
+        val arrived = HashMap<Item, Int>()
+        repeat(1000) {
+            to.setItem(LAST, ItemStack.EMPTY)
+            from.setItem(0, ItemStack(Items.COAL, 64))
+            others.forEachIndexed { i, item -> from.setItem(i + 1, ItemStack(item)) }
+            net.recount()
+            net.run(1)
+            to.getItem(LAST).let { if (!it.isEmpty) arrived.merge(it.item, 1, Int::plus) }
+        }
+        val coal = arrived.remove(Items.COAL) ?: 0
+        check("$name gives every item a turn beside one that never runs out", arrived.size == 24 && coal >= 800) { "$coal times coal, ${arrived.size} others ${arrived.values}" }
+        net.stop()
+    }
+
+    /** A search that takes longer than the interval doesn't hold up what moves. */
+    private fun atAnInterval(net: LiveNetwork, way: Way, name: String) {
+        val (from, to) = net.ends(way)
+        fill(net, from, to)
+        net.start(way, interval = 10)
+        net.runUntil(400) { to.count(Items.COAL) == 64 }
+        val moved = coalMoves(net, from, to, 400)
+        check("$name moves the item at the interval", moved in 38..42) { "$moved in 400 ticks" }
+        net.stop()
+    }
+
+    /** 27 Storage Cards on full barrels, and one with room. */
+    private fun fullCards(net: LiveNetwork, way: Way, name: String, least: Int) {
+        val node = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val sides = listOf(Direction.DOWN, Direction.NORTH, Direction.SOUTH)
+        for (side in sides) {
+            val at = node.blockPos.relative(side)
+            SmokeScenarios.place(net.level, at, Blocks.BARREL.defaultBlockState())
+            val barrel = net.level.getBlockEntity(at) as Container
+            for (i in 0 until barrel.containerSize) barrel.setItem(i, ItemStack(Items.DIRT, 64))
+            for (slot in 0 until NodeBlockEntity.SLOTS_PER_SIDE) node.setStack(side, slot, ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setPriority(it, 5) })
+        }
+        net.run(5)
+        fill(net, net.target, net.storage)
+        net.start(way)
+        check("$name finds the Storage Card with room", net.runUntil(3000) { net.storage.count(Items.COAL) == 64 })
+        val moved = coalMoves(net, net.target, net.storage, 400)
+        check("$name gets past Storage Cards that are full", moved >= least) { "$moved in 400 ticks" }
+        net.stop()
+        for (side in sides) {
+            for (slot in 0 until NodeBlockEntity.SLOTS_PER_SIDE) node.setStack(side, slot, ItemStack.EMPTY)
+            (net.level.getBlockEntity(node.blockPos.relative(side)) as Container).clearContent()
+            net.level.removeBlock(node.blockPos.relative(side), false)
+        }
+        net.run(5)
+    }
+}

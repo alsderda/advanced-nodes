@@ -111,6 +111,7 @@ object SmokeScenarios {
             scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }
             scenario("cards as items") { CardItemChecks.run(level) }
             scenario("transfer card") { TransferChecks.run(server, level, base.offset(0, 0, 48)) }
+            scenario("transfer card, one item") { TransferFocusChecks.run(server, level, base.offset(0, 0, 192)) }
             scenario("transfer card fluids") { FluidChecks.run(server, level, base.offset(0, 0, 120)) }
             scenario("crafting with fluids") { FluidCraftChecks.run(server, level, base.offset(0, 0, 136)) }
             scenario("storage meter") { MeterChecks.run(server, level, base.offset(0, 0, 128)) }
@@ -120,6 +121,7 @@ object SmokeScenarios {
             scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }
             scenario("network tool") { ToolChecks.run(server, level, base.offset(0, 0, 176)) }
             if (AntennaLinks.available) scenario("ME network as storage") { Ae2StorageChecks.run(server, level, base.offset(0, 0, 112)) }
+            if (AntennaLinks.available) scenario("one item of an ME network") { Ae2StorageChecks.oneItemOfMany(server, level, base.offset(0, 0, 192)) }
             if (AntennaLinks.available) scenario("full ME network") { Ae2StorageChecks.fullCell(server, level, base.offset(0, 0, 184)) }
             scenario("random networks") { RandomChecks.run(server, level, base.offset(0, 0, 200)) }
             scenario("antenna reload setup") { AntennaChecks.leave(level, base.offset(0, 0, 88)) }
