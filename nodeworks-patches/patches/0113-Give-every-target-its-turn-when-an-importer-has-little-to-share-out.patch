@@ -1,0 +1,249 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 04:21:37 +0100
+Subject: [PATCH] Give every target its turn when an importer has little to
+ share out
+
+With :roundrobin, a target that got nothing because the source was empty lost
+its turn like one that is full, so items that arrive one at a time all went to
+the first target.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
+index 6117082e3552ce2c86c733dc820c556ee563bc15..505f8c7fa6fb5a33a9132195d171b2beb93fc35a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
+@@ -123,14 +123,7 @@ class ImporterBuilder(
+     internal var targets: List<CardRef> = emptyList()
+     internal var strategy: DistributionStrategy = DistributionStrategy.FILL
+     internal var roundRobinStep: Int = 1
+-    internal var rrCursor: Int = 0
+-
+-    /** How many items the current round robin target has received toward its
+-     *  [roundRobinStep] allotment. Carried across ticks so a target that got less
+-     *  than `step` (source ran dry) keeps priority on the next tick until its
+-     *  allotment is filled. Reset to 0 whenever the cursor advances or the
+-     *  resolved-targets list changes. */
+-    internal var rrServedToCurrent: Int = 0
++    private val itemRing = TargetRing()
+ 
+     // Flat, post-expansion resolution. One list entry per real endpoint the tick
+     // loop touches, so a single `"io_*"` CardRef becomes however many cards match.
+@@ -188,10 +181,6 @@ class ImporterBuilder(
+             if (s is ResolvedRef.Card && t is ResolvedRef.Card) livePairs += cursorKey(s, t)
+         }
+         scanCursors.keys.retainAll(livePairs)
+-        if (resolvedTargets.isNotEmpty() && rrCursor >= resolvedTargets.size) {
+-            rrCursor %= resolvedTargets.size
+-            rrServedToCurrent = 0
+-        }
+     }
+ 
+     override fun tickOnce() {
+@@ -226,50 +215,24 @@ class ImporterBuilder(
+ 
+     /** Round robin: stay on the current target until it has received its
+      *  [roundRobinStep] allotment, then advance. A target that accepts some
+-     *  but not all of its allotment (source ran dry mid-fill) holds the
+-     *  cursor so next tick tops it off. A target that accepts nothing
+-     *  (full, filter rejects, missing capability) yields the cursor
+-     *  immediately so a single dead slot doesn't stall the rotation.
++     *  but not all of its allotment (source ran dry mid-fill) keeps its turn
++     *  so the next tick tops it off. A target that accepts nothing (full,
++     *  filter rejects, missing capability) is skipped, so a single dead slot
++     *  doesn't stall the rotation. One tick is at most one full ring, so a
++     *  huge source doesn't monopolise it.
+      *
+      *  Example: 5 items, step=2, 3 targets:
+-     *    Tick 1: chest1 fills to 2, chest2 fills to 2, chest3 starts with 1/2 → stop
+-     *    Tick 2 (source gets 1 more item): chest3 fills to 2/2, cursor advances to chest1
+-     *    Tick 3 (source gets 2 items): chest1 fills to 2/2, cursor to chest2, etc. */
++     *    Tick 1: chest1 fills to 2, chest2 fills to 2, chest3 starts with 1/2, stop
++     *    Tick 2 (source gets 1 more item): chest3 fills to 2/2, chest1 is next
++     *    Tick 3 (source gets 2 items): chest1 fills to 2/2, chest2 is next, etc. */
+     private fun tickRoundRobin(
+         snapshot: NetworkSnapshot,
+         level: net.minecraft.server.level.ServerLevel,
+         filterPred: (String) -> Boolean,
+     ) {
+         if (resolvedTargets.isEmpty()) return
+-        val stepL = roundRobinStep.toLong()
+-        // Cap one tick at exactly one full ring through the resolved targets so a
+-        // huge source doesn't monopolise a tick, bulk flow still comes through
+-        // over subsequent ticks.
+-        var ringsRemaining = resolvedTargets.size
+-        while (ringsRemaining > 0) {
+-            val idx = rrCursor % resolvedTargets.size
+-            val needed = stepL - rrServedToCurrent.toLong()
+-            if (needed <= 0L) {
+-                // Current allotment already satisfied (defensive): advance and keep going.
+-                rrCursor = (rrCursor + 1) % resolvedTargets.size
+-                rrServedToCurrent = 0
+-                ringsRemaining--
+-                continue
+-            }
+-            val moved = moveIntoTarget(snapshot, level, resolvedTargets[idx], filterPred, needed)
+-            rrServedToCurrent = (rrServedToCurrent.toLong() + moved).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+-            // Advance past targets that filled cleanly OR accepted nothing.
+-            // Partial fills (moved > 0 but allotment short) hold the cursor so
+-            // the next tick can finish topping the target off when source has more.
+-            val filled = rrServedToCurrent.toLong() >= stepL
+-            val rejected = moved == 0L
+-            if (filled || rejected) {
+-                rrCursor = (rrCursor + 1) % resolvedTargets.size
+-                rrServedToCurrent = 0
+-                ringsRemaining--
+-            } else {
+-                break
+-            }
++        itemRing.round(resolvedTargets.size, roundRobinStep.toLong()) { i, amount ->
++            moveIntoTarget(snapshot, level, resolvedTargets[i], filterPred, amount)
+         }
+     }
+ 
+@@ -455,10 +418,8 @@ class ImporterBuilder(
+ 
+     // ---- Fluids ----
+ 
+-    /** Round robin position and the millibuckets served to it, kept apart from the item
+-     *  ring so the two passes rotate independently. */
+-    private var rrFluidCursor: Int = 0
+-    private var rrFluidServed: Long = 0L
++    /** Apart from the item ring, so the two passes rotate independently. */
++    private val fluidRing = TargetRing()
+ 
+     /** The fluid pass runs after the item pass under its own per-run cap. Fill pours
+      *  into each target in order, round robin serves [roundRobinStep] millibuckets per
+@@ -473,32 +434,8 @@ class ImporterBuilder(
+             DistributionStrategy.FILL -> {
+                 for (target in resolvedTargets) moveFluidIntoTarget(snapshot, level, target, fluidPred, Long.MAX_VALUE)
+             }
+-            DistributionStrategy.ROUND_ROBIN -> {
+-                val stepMb = roundRobinStep.toLong()
+-                var ringsRemaining = resolvedTargets.size
+-                if (rrFluidCursor >= resolvedTargets.size) {
+-                    rrFluidCursor = 0
+-                    rrFluidServed = 0L
+-                }
+-                while (ringsRemaining > 0) {
+-                    val idx = rrFluidCursor % resolvedTargets.size
+-                    val needed = stepMb - rrFluidServed
+-                    if (needed <= 0L) {
+-                        rrFluidCursor = (rrFluidCursor + 1) % resolvedTargets.size
+-                        rrFluidServed = 0L
+-                        ringsRemaining--
+-                        continue
+-                    }
+-                    val moved = moveFluidIntoTarget(snapshot, level, resolvedTargets[idx], fluidPred, needed)
+-                    rrFluidServed += moved
+-                    if (rrFluidServed >= stepMb || moved == 0L) {
+-                        rrFluidCursor = (rrFluidCursor + 1) % resolvedTargets.size
+-                        rrFluidServed = 0L
+-                        ringsRemaining--
+-                    } else {
+-                        break
+-                    }
+-                }
++            DistributionStrategy.ROUND_ROBIN -> fluidRing.round(resolvedTargets.size, roundRobinStep.toLong()) { i, amount ->
++                moveFluidIntoTarget(snapshot, level, resolvedTargets[i], fluidPred, amount)
+             }
+         }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/TargetRing.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/TargetRing.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a9cac723ac73f0112446fb0f43e20977833e5d13
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/TargetRing.kt
+@@ -0,0 +1,35 @@
++package damien.nodeworks.script.preset
++
++/** Whose turn it is among the targets of a round robin, and how much of its share it already got. */
++internal class TargetRing {
++    private var next = 0
++    private var served = 0L
++
++    /** One round: up to [step] for each of [targets] targets. [give] moves up to an amount into a
++     *  target and returns how much went in. */
++    fun round(targets: Int, step: Long, give: (target: Int, amount: Long) -> Long) {
++        if (next >= targets) pass(0)
++        if (served >= step) pass((next + 1) % targets)
++        var target = next
++        var got = served
++        repeat(targets) {
++            val moved = give(target, step - got)
++            got += moved
++            if (moved > 0L && got < step) {
++                next = target
++                served = got
++                return
++            }
++            target = (target + 1) % targets
++            got = 0L
++            // Nothing moved can also mean that the sources are empty, so a target that got nothing
++            // only loses its turn to one after it that does.
++            if (moved > 0L) pass(target)
++        }
++    }
++
++    private fun pass(target: Int) {
++        next = target
++        served = 0L
++    }
++}
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/preset/TargetRingTest.kt b/common/src/test/kotlin/damien/nodeworks/script/preset/TargetRingTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d9730783ed032bde62eaa8a868b313ab91447730
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/preset/TargetRingTest.kt
+@@ -0,0 +1,52 @@
++package damien.nodeworks.script.preset
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++
++class TargetRingTest {
++    private val ring = TargetRing()
++    private val got = LongArray(3)
++
++    /** One run with [items] in the source. Each target takes until it holds [room]. */
++    private fun run(items: Long, step: Long = 1, room: List<Long> = List(3) { Long.MAX_VALUE }) {
++        var left = items
++        ring.round(got.size, step) { i, amount ->
++            minOf(amount, left, room[i] - got[i]).also { got[i] += it; left -= it }
++        }
++    }
++
++    @Test
++    fun `items that come one at a time go around`() {
++        repeat(6) { run(1) }
++        assertEquals(listOf(2L, 2L, 2L), got.toList())
++    }
++
++    @Test
++    fun `runs without items change nothing`() {
++        repeat(6) { run(1); run(0) }
++        assertEquals(listOf(2L, 2L, 2L), got.toList())
++    }
++
++    @Test
++    fun `a share that was started is finished first`() {
++        run(5, step = 2)
++        assertEquals(listOf(2L, 2L, 1L), got.toList())
++        run(0, step = 2)
++        run(1, step = 2)
++        assertEquals(listOf(2L, 2L, 2L), got.toList())
++        run(2, step = 2)
++        assertEquals(listOf(4L, 2L, 2L), got.toList())
++    }
++
++    @Test
++    fun `a full target is skipped and the rest take turns`() {
++        repeat(6) { run(1, room = listOf(Long.MAX_VALUE, 0L, Long.MAX_VALUE)) }
++        assertEquals(listOf(3L, 0L, 3L), got.toList())
++    }
++
++    @Test
++    fun `one run is one round`() {
++        run(100, step = 4)
++        assertEquals(listOf(4L, 4L, 4L), got.toList())
++    }
++}

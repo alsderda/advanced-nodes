@@ -584,6 +584,23 @@ internal object ScriptChecks {
         val box = net.node.getStack(Direction.UP, 0).copy()
         net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
         net.run(2)
+        val plain = stores.getStack(Direction.DOWN, 0).copy()
+        stores.setStack(Direction.DOWN, 0, plain.copy().also { it.set(DataComponents.CUSTOM_NAME, Component.literal("second")) })
+        net.run(2)
+        for (at in listOf(net.storage, level.getBlockEntity(otherPos) as Container, net.target)) at.clearContent()
+        val problems = ArrayList<String>()
+        val importer = ScriptEngine(level, net.nodePos, net.nodePos) { message, _ -> problems += message }
+        importer.start(mapOf("main" to "importer:from('box'):to('store', 'second'):roundrobin():every(1):start()"))
+        repeat(6) {
+            net.target.setItem(0, ItemStack(Items.COBBLESTONE))
+            repeat(5) { importer.tick(PlatformServices.modState.tickCount); net.run(1) }
+        }
+        importer.stop()
+        val shares = listOf(net.storage, level.getBlockEntity(otherPos) as Container).map { it.count(Items.COBBLESTONE) }
+        check("a round-robin importer shares out items that arrive one at a time", shares == listOf(3, 3)) { "$shares, printed $problems" }
+        stores.setStack(Direction.DOWN, 0, plain)
+        net.run(2)
+
         fun run(call: String, room: Int, stored: Int, other: Int, target: Int, printed: String) {
             val second = level.getBlockEntity(otherPos) as Container
             for (at in listOf(net.storage, second, net.target)) at.clearContent()
