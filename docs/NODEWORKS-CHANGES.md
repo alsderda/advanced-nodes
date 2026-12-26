@@ -165,6 +165,10 @@ The number after each line is the patch that makes the change.
   furnace. ([0119](../nodeworks-patches/patches/0119-Only-start-an-insert-of-all-or-nothing-with-what-the-source-gives-out.patch))
 - `network:insert` only drains as much fluid as your tanks take, also with an ME network among
   them. ([0120](../nodeworks-patches/patches/0120-Drain-only-as-much-fluid-as-each-tank-of-a-network-takes.patch))
+- `card:findEach` and `card:count` can look for one variant of an item, such as one
+  potion. ([0121](../nodeworks-patches/patches/0121-List-and-count-only-the-variant-a-script-asks-a-card-for.patch))
+- `card:find` with a filter for several fluids gives the first one with its own amount. ([0122](../nodeworks-patches/patches/0122-Count-one-fluid-when-a-script-finds-one-behind-a-card.patch))
+- `network:count` counts the items on every side of a block with several Storage Cards. ([0123](../nodeworks-patches/patches/0123-Count-the-items-on-every-side-of-a-block-with-several-Storage-Cards.patch))
 - Scripts that look for one variant of an item, such as one potion, only move that variant. ([0056](../nodeworks-patches/patches/0056-Move-only-the-variant-of-an-item-a-script-asked-for.patch))
 - What a script finds in network storage is moved from every storage that has
   some. ([0094](../nodeworks-patches/patches/0094-Move-what-a-script-found-from-everywhere-it-is-stored.patch))

@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 08:06:38 +0100
+Subject: [PATCH] Count one fluid when a script finds one behind a card
+
+With a filter for several fluids, `card:find` gave the first fluid with the amount of all of them
+together, so an insert of what it found failed. It now has the amount of that fluid, as
+`network:find` does.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+index 8110e8e3d5ca6fb46b8b6e593a5eff17d0d55f6e..ac95bdc4c29333745016064e0517c4e5d6218d4b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+@@ -679,7 +679,8 @@ class CardHandle private constructor(
+                     if (storage != null) {
+                         val info = PlatformServices.storage.findFirstFluidInfo(storage) { matchesFilter(it, ResourceKind.FLUID, filter) }
+                         if (info != null) {
+-                            val totalAmount = PlatformServices.storage.countFluid(storage) { matchesFilter(it, ResourceKind.FLUID, filter) }
++                            // One fluid, though the filter may let in others too.
++                            val totalAmount = PlatformServices.storage.countFluid(storage) { it == info.fluidId }
+                             val aggregated = damien.nodeworks.platform.FluidInfo(info.fluidId, info.name, totalAmount)
+                             val fluidSource: (NetworkStorageHelper.Taking) -> FluidStorageHandle? = { self.getFluidStorage() }
+                             return ItemsHandle.toLuaTable(ItemsHandle.fromFluidInfo(aggregated, filter, fluidSource, level, self.origin()))

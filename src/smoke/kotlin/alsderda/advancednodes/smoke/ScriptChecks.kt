@@ -90,6 +90,7 @@ internal object ScriptChecks {
         busyMachine(net)
         labels(net)
         plainLua(net)
+        twoSides(net)
         pullInTime(net)
         net.clear()
     }
@@ -131,12 +132,52 @@ internal object ScriptChecks {
             val out = insert(call)
             check("$call moves the potion it was given", net.storage.holds(Potions.STRENGTH) == 1 && net.storage.holds(Potions.HEALING) == 0 && net.target.holds(Potions.HEALING) == 2) { state(out) }
         }
+        val told = insert("#network:get('box'):findEach('$STRENGTH') .. ' of ' .. network:get('box'):count('$STRENGTH') .. ' of ' .. network:get('box'):count('minecraft:potion')")
+        check("a card lists and counts only the potion asked for", told.last() == "\"1 of 1 of 3\"") { told }
         store(net, ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setNbtFilter(it, StorageCard.Companion.NbtFilter.NO_DATA) })
         for (call in listOf("network:insert(h)", "network:get('store'):insert(h)", "network:get('store'):tryInsert(h)")) {
             val out = insert(call)
             check("$call keeps it out of a card for items without data", net.storage.isEmpty && net.target.holds(Potions.STRENGTH) == 1) { state(out) }
         }
         store(net, ItemStack(ModItems.STORAGE_CARD))
+    }
+
+    /** A furnace with a Storage Card on its top, which shows what it smelts, and one on its side, which shows its fuel. */
+    private fun twoSides(net: LiveNetwork) {
+        val level = net.level
+        val stores = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val card = stores.getStack(Direction.UP, 0).copy()
+        stores.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        val furnace = net.origin.east().below()
+        val beside = net.origin.east().south()
+        SmokeScenarios.place(level, furnace, Blocks.FURNACE.defaultBlockState())
+        for (pos in listOf(beside, beside.below())) SmokeScenarios.place(level, pos, ModBlocks.NODE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        stores.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        (level.getBlockEntity(beside.below()) as NodeBlockEntity).setStack(Direction.NORTH, 0, ItemStack(ModItems.STORAGE_CARD))
+        val inside = level.getBlockEntity(furnace) as Container
+        inside.setItem(0, ItemStack(Items.STICK, 3))
+        inside.setItem(1, ItemStack(Items.COAL, 8))
+        net.run(2)
+        val out = script(net, "print(network:count('minecraft:coal') .. ' ' .. network:find('minecraft:coal').count .. ' ' .. network:count('minecraft:stick') .. ' ' .. network:count('\$item:*'))")
+        check("items count that only the second card of a furnace shows", out.last() == "\"8 8 3 11\"") { out }
+        val all = script(net, "local h = network:find('\$item:*')\nprint(h.count, network:get('box'):insert(h))")
+        check("what a script finds on two sides of a furnace moves as a whole", net.target.count(Items.STICK) == 3 && all.last().endsWith("true")) { "${net.target.count(Items.STICK)} moved, printed $all" }
+        net.target.clearContent()
+        inside.clearContent()
+        for (pos in listOf(beside.below(), beside, furnace)) level.removeBlock(pos, false)
+        stores.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+
+        val tank = TestTanks.place(level, net.targetPos)
+        with(TestTanks) {
+            tank.put(0, Fluids.WATER, 1000)
+            tank.put(1, Fluids.LAVA, 700)
+        }
+        val fluid = script(net, "print(network:get('box'):find('\$fluid:*').count)")
+        check("a card finds one fluid with its own amount", fluid.last() == "\"1000\"") { fluid }
+        SmokeScenarios.place(level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        stores.setStack(Direction.UP, 0, card)
+        net.run(2)
     }
 
     /** An Export Chest whose time is up, in front of many slots with a little in each. */
