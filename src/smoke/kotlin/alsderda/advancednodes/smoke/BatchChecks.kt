@@ -92,6 +92,14 @@ internal object BatchChecks {
         val dirt = Items.DIRT to 1
         val pots = listOf(Blocks.DECORATED_POT, Blocks.DECORATED_POT)
         val barrels = List(2) { Blocks.BARREL }
+        val pearl = Items.ENDER_PEARL to 1
+        // Three free slots stand for a machine with three inputs.
+        val hoppers = List(2) { Blocks.HOPPER }
+        val one = mapOf(Items.COBBLESTONE to 1, Items.DIRT to 1, Items.ENDER_PEARL to 1)
+        val apart = listOf(mapOf(Items.COBBLESTONE to 1), mapOf(Items.DIRT to 1))
+        val onlyTheirs: (Int, ItemStack) -> Unit = { i, card ->
+            StorageCard.setFilterRules(card, listOf(if (i == 0) "minecraft:cobblestone" else "minecraft:dirt"))
+        }
         val onlyCobble: (Int, ItemStack) -> Unit = { i, card ->
             if (i == 0) {
                 StorageCard.setPriority(card, 10)
@@ -107,9 +115,18 @@ internal object BatchChecks {
         got = machines.send(barrels, 40, cobble, dirt)
         check("$name in batches: the first machine is filled first", got.items == listOf(mapOf(Items.COBBLESTONE to 40, Items.DIRT to 40), emptyMap())) { got }
 
+        got = machines.send(pots, 1, cobble, dirt, card = onlyTheirs)
+        check("$name in batches: without a block that has cards for all, each ingredient goes to its card", got.sent == 1L && got.items == apart) { got }
+        got = machines.send(hoppers, 1, cobble, dirt, pearl, taken = listOf(4, 2))
+        check("$name in batches: a machine without room for all of a batch is skipped", got.sent == 1L && got.items == listOf(emptyMap(), one)) { got }
+        got = machines.send(hoppers, 64, cobble, dirt, pearl, taken = listOf(2, 2))
+        check("$name in batches: machines get equal parts of unequal stacks", got.sent == 32L && got.items.all { it == one.mapValues { 16 } }) { got }
+
         handler.worksInBatches = false
+        got = machines.send(hoppers, 1, cobble, dirt, pearl, taken = listOf(4, 2))
+        check("$name not in batches: a batch can be split over machines", got.sent == 1L && got.items == listOf(mapOf(Items.COBBLESTONE to 1), mapOf(Items.DIRT to 1, Items.ENDER_PEARL to 1))) { got }
         got = machines.send(pots, 1, cobble, dirt)
-        check("$name not in batches: each ingredient gets its own block", got.sent == 1L && got.items == listOf(mapOf(Items.COBBLESTONE to 1), mapOf(Items.DIRT to 1))) { got }
+        check("$name not in batches: each ingredient gets its own block", got.sent == 1L && got.items == apart) { got }
         got = machines.send(barrels, 40, cobble, dirt, card = onlyCobble)
         check("$name not in batches: a filtered card with a higher priority gets its item", got.items == listOf(mapOf(Items.COBBLESTONE to 40), mapOf(Items.DIRT to 40))) { got }
         got = machines.send(barrels, 40, cobble, dirt)
@@ -129,13 +146,19 @@ internal object BatchChecks {
             SmokeScenarios.place(level, cpuPos, ModBlocks.CRAFTING_CORE.defaultBlockState())
         }
 
-        fun send(blocks: List<Block>, batches: Long, vararg inputs: Pair<Item, Int>, card: (Int, ItemStack) -> Unit = { _, _ -> }): Sent {
+        /** [taken]: how many slots of each block hold something else already. */
+        fun send(
+            blocks: List<Block>, batches: Long, vararg inputs: Pair<Item, Int>,
+            taken: List<Int> = emptyList(), card: (Int, ItemStack) -> Unit = { _, _ -> },
+        ): Sent {
             clear()
             SmokeScenarios.place(level, front, ModBlocks.NODE.defaultBlockState())
             val node = level.getBlockEntity(front) as NodeBlockEntity
             val sides = INPUTS.take(blocks.size)
             for ((i, side) in (sides + Direction.UP).withIndex()) {
                 SmokeScenarios.place(level, front.relative(side), (blocks.getOrNull(i) ?: Blocks.BARREL).defaultBlockState())
+                val box = level.getBlockEntity(front.relative(side)) as Container
+                repeat(taken.getOrElse(i) { 0 }) { box.setItem(it, ItemStack(Items.STICK, 64)) }
                 val storage = ItemStack(ModItems.STORAGE_CARD)
                 CardChannel.set(storage, if (side == Direction.UP) DyeColor.RED else DyeColor.BLUE)
                 if (side != Direction.UP) card(i, storage)

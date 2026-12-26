@@ -77,8 +77,8 @@ The number after each line is the patch that makes the change.
 - The list of recipes a script's handler takes is always up to date, and Handler blocks come first on the network it is on now. ([0097](../nodeworks-patches/patches/0097-Ask-the-network-as-it-is-now-which-recipes-a-script-takes.patch))
 - Handlers in a script wait for a busy machine too. ([0089](../nodeworks-patches/patches/0089-Let-a-script-s-handler-wait-for-a-busy-machine-too.patch))
 - Crafts that share a machine each get their own results. ([0008](../nodeworks-patches/patches/0008-Share-one-output-collector-per-machine-between-crafts.patch))
-- The Processing Handler and the Multi-Processing Handler have a **Work in Batches** setting: on, a batch only goes
-  into a machine that takes all of its ingredients. It is off for Handlers placed before the setting existed. (part
+- The Processing Handler and the Multi-Processing Handler have a **Work in Batches** setting that keeps
+  the ingredients of a batch together in one machine. It is off for Handlers placed before the setting existed. (part
   of the add-on, not a patch)
 - If a machine has Storage Cards for all of a recipe's ingredients, each batch goes whole into one such machine
   and is never split, unless **Work in Batches** is off. Only the Advanced Multi-Processing Handler can spread batches evenly over them. ([0012](../nodeworks-patches/patches/0012-Spread-a-handler-s-batches-across-its-machines.patch))

@@ -22,9 +22,9 @@ import net.minecraft.world.level.Level
  * patched machine bank. Nodeworks' own Handlers fill one machine after the other, and with
  * Distributed off idle machines go first as well.
  *
- * A batch only goes into a machine that takes all of it: one with room for only some of its
- * ingredients would jam on them. Nodeworks' own Handlers can turn that off, and then send each
- * ingredient to any card that takes it, see [ProcessingHandlerBlockEntity.worksInBatches].
+ * If a machine has cards for all ingredients, a batch only goes into one that takes all of it:
+ * one with room for only some of them would jam. Without such a machine, or with
+ * [ProcessingHandlerBlockEntity.worksInBatches] off, each ingredient goes to any card that takes it.
  */
 object AnDispatch {
     /** [idleFirst]: the dimension of a call that puts idle machines first, else null. */
@@ -47,7 +47,7 @@ object AnDispatch {
     @JvmStatic
     fun fillFirst(): Boolean = current.get()?.distributed != true
 
-    /** Does the call on this thread only use machines that take a whole batch? */
+    /** Does the call on this thread keep the ingredients of a batch together? */
     @JvmStatic
     fun inBatches(): Boolean = current.get()?.inBatches != false
 

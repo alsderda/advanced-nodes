@@ -1,8 +1,8 @@
 package alsderda.advancednodes.bridge;
 
 /**
- * Added by Advanced Nodes' Mixin to Nodeworks' Processing Handler block entities: whether a
- * batch only goes into a machine that takes all of it, see {@link alsderda.advancednodes.policy.AnDispatch}.
+ * Added by Advanced Nodes' Mixin to Nodeworks' Processing Handler block entities: whether the
+ * ingredients of a batch stay together in one machine, see {@link alsderda.advancednodes.policy.AnDispatch}.
  */
 public interface BatchesHolder {
     boolean advancedNodesWorksInBatches();
