@@ -1,0 +1,377 @@
+package alsderda.advancednodes.card
+
+import alsderda.advancednodes.mixin.OfferPassAccessor
+import damien.nodeworks.card.StorageSideCapability
+import damien.nodeworks.card.TransferCard
+import damien.nodeworks.network.CardSnapshot
+import damien.nodeworks.platform.ItemStorageHandle
+import damien.nodeworks.platform.MoveDeadline
+import damien.nodeworks.platform.OfferPass
+import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.platform.Refusals
+import damien.nodeworks.platform.RoundRobinSpread
+import damien.nodeworks.platform.RoundRobinTarget
+import damien.nodeworks.platform.ScanCursor
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.neoforged.neoforge.capabilities.Capabilities
+
+internal class TransferItems(private val crafting: TransferCrafting) {
+    private companion object {
+        const val MAX_SLOTS_COUNTED = 256
+        const val RECOUNT_TICKS = 20L
+    }
+
+    private class Focus(val item: ItemStack) {
+        /** Extract: the slots of the block it was last seen in. */
+        var slots: Set<Int>? = null
+        /** Extract: where in them the next move starts. */
+        val cursor = ScanCursor()
+        /** Extract: the Storage Card to ask next, and how many were asked since one took it. */
+        var card = 0
+        var asked = 0
+        val matches: (ItemStack) -> Boolean = { ItemStack.isSameItemSameComponents(it, item) }
+    }
+
+    private class Search {
+        val pass = OfferPass()
+        /** The line of the first rule it isn't through with yet. */
+        private var openEntry = 0
+        private var begunAt = -1L
+
+        // Storage loops check the pass between candidates. Stop there, after the whole
+        // transfer (including any round-robin shares) has been accounted for.
+        fun found() {
+            (pass as OfferPassAccessor).advancedNodesSetUnfinished(true)
+        }
+
+        /** Whether the rule on line [entry] can still be searched for in this tick. */
+        fun isOpen(entry: Int, tick: Long): Boolean = when {
+            begunAt == tick -> !pass.unfinished && entry >= openEntry
+            pass.unfinished -> entry >= openEntry
+            else -> true
+        }
+
+        /** Only call this right before searching, what was left open is over otherwise. */
+        fun begin(tick: Long) {
+            if (begunAt == tick) return
+            begunAt = tick
+            if (!pass.unfinished) openEntry = 0
+            pass.begin(tick)
+        }
+
+        fun searched(entry: Int) {
+            if (pass.unfinished) openEntry = entry
+        }
+    }
+
+    private var settings = TransferSettings()
+    private val cursors = HashMap<Triple<Int, BlockPos, Direction?>, ScanCursor>()
+    /** Round robin: the Storage Card the next run starts at. */
+    private var nextCard = 0
+    private var search = Search()
+    private var extracting: Focus? = null
+    private val byRule = HashMap<Int, Focus>()
+    /** Extract: the time per tick for asking the Storage Cards about [extracting]. */
+    private var focusPass = OfferPass()
+    /** Extract: when a big block was last checked for [extracting]. */
+    private var slotsReadAt = -RECOUNT_TICKS
+    /** Stock: what the block held of a rule when it was last counted in this pass. */
+    private val counted = HashMap<Int, Counted>()
+    private class Counted(val held: Long, val at: Long)
+
+    val unfinished: Boolean get() = search.pass.unfinished || focusPass.unfinished
+
+    fun configure(settings: TransferSettings) {
+        this.settings = settings
+        cursors.clear()
+        search = Search()
+        extracting = null
+        byRule.clear()
+        counted.clear()
+        slotsReadAt = -RECOUNT_TICKS
+        focusPass = OfferPass()
+    }
+
+    fun dropPass() {
+        search.pass.drop()
+        focusPass.drop()
+    }
+
+    fun retainSources(used: Set<BlockPos>) {
+        cursors.keys.removeIf { (_, pos, _) -> pos !in used }
+    }
+
+    fun beginEntries() {
+        if (!search.pass.unfinished) counted.clear()
+    }
+
+    fun due(index: Int, tick: Long, direct: Boolean): Boolean =
+        if (settings.entries[index].isBroad && index !in byRule) search.isOpen(index, tick) else direct
+
+    fun bring(run: TransferRun, index: Int, matches: (ItemStack) -> Boolean) {
+        ItemTransfer(run, run.target ?: return, index, settings.entries[index], matches).move()
+    }
+
+    fun extract(run: TransferRun, matchers: List<(ItemStack) -> Boolean>, cards: List<CardSnapshot>) {
+        val focus = extracting
+        if (focus != null && !run.isOver) extractFocus(run, focus)
+        if (extracting == null && !run.isOver) findExtractItem(run, matchers, cards)
+    }
+
+    /** With the [face], a block can show other slots on each side. */
+    private fun cursor(entry: Int, pos: BlockPos, face: Direction? = null) = cursors.getOrPut(Triple(entry, pos, face)) { ScanCursor() }
+
+    /** Extracts the [focus]. Goes on next tick while [focusPass] is unfinished. */
+    private fun extractFocus(run: TransferRun, focus: Focus, alreadyMoved: Long = 0L) {
+        val storage = PlatformServices.storage
+        val item = focus.item.item
+        val registries = run.level.registryAccess()
+        val count = run.cards.size
+        val span = if (settings.roundRobin) minOf(TransferCard.ROUND_ROBIN_WINDOW, count) else 1
+        if (!focusPass.unfinished) {
+            focus.asked = 0
+            if (!settings.roundRobin) focus.card = 0
+        }
+        focusPass.begin(run.tick)
+        val source = focusSource(run, focus)
+        var there = source?.let { storage.countStacksOfItems(it, setOf(item), focus.matches) } ?: 0L
+        var moved = alreadyMoved
+        val room = LongArray(span)
+        val shares = LongArray(span)
+        while (source != null && there > 0L && focus.asked < count && !run.isOver) {
+            val stack = focus.item.copyWithCount(minOf(there, run.left, focus.item.maxStackSize.toLong()).toInt())
+            fun target(k: Int) = run.cards[(focus.card + k) % count]
+            for (k in 0 until span) {
+                val accepts = (target(k).card.capability as? StorageSideCapability)?.acceptsItem(stack, registries) != false
+                room[k] = if (accepts) target(k).storage?.let { storage.simulateInsertStack(it, stack) } ?: 0L else 0L
+            }
+            shares.fill(0L)
+            val last = RoundRobinSpread.plan(stack.count.toLong(), room, shares)
+            // Without round robin a card gets all it has room for.
+            if (last >= 0 && !settings.roundRobin) shares[0] = minOf(there, run.left)
+            var now = 0L
+            for (k in 0 until span) {
+                if (shares[k] <= 0L) continue
+                val to = target(k)
+                now += storage.moveItems(source, to.storage ?: continue, { true }, shares[k], focus.cursor, focus.matches, item) { what, n ->
+                    run.note(what, n, to.card, intoNetwork = true)
+                }
+            }
+            moved += now
+            there -= now
+            run.left -= now
+            if (now > 0L) {
+                if (settings.roundRobin) {
+                    focus.asked = 0
+                    focus.card = (focus.card + last + 1) % count
+                    nextCard = focus.card
+                }
+                continue
+            }
+            focus.asked += span
+            focus.card = (focus.card + span) % count
+            if (focus.asked < count && focusPass.mustStop()) break
+        }
+        // What moved has its next turn at the interval, only a long search for a card with room goes on.
+        if (moved > 0L) focusPass.drop()
+        else if (!focusPass.unfinished && !run.isOver) extracting = null
+    }
+
+    /** The block, or only its slots with the [focus]. Null when it has none. */
+    private fun focusSource(run: TransferRun, focus: Focus): ItemStorageHandle? {
+        val target = run.target ?: return null
+        val storage = PlatformServices.storage
+        if (storage.slotCount(target) < 0) return target
+        val block = storage.getSlottedStorage(run.level, run.pos, run.face) ?: return target
+        focus.slots?.let { slots ->
+            val known = block.filteredBySlots(slots)
+            if (storage.countStacksOfItems(known, setOf(focus.item.item), focus.matches) > 0L) return known
+        }
+        val handler = run.level.getCapability(Capabilities.Item.BLOCK, run.pos, run.face) ?: return null
+        // More of it may come in other slots. Reading them all takes long in a big block, the search finds it there too.
+        if (handler.size() > MAX_SLOTS_COUNTED) {
+            if (run.tick - slotsReadAt < RECOUNT_TICKS) return null
+            slotsReadAt = run.tick
+        }
+        val slots = (0 until handler.size()).filterTo(LinkedHashSet()) { slot ->
+            handler.getResource(slot).let { it.item === focus.item.item && focus.matches(it.toStack(1)) }
+        }
+        focus.slots = slots
+        return if (slots.isEmpty()) null else block.filteredBySlots(slots)
+    }
+
+    private fun findExtractItem(run: TransferRun, matchers: List<(ItemStack) -> Boolean>, cards: List<CardSnapshot>) {
+        val target = run.target ?: return
+        search.begin(run.tick)
+        val registries = run.level.registryAccess()
+        val wanted = { stack: ItemStack -> matchers.isEmpty() || matchers.any { it(stack) } }
+        val cursor = cursor(-1, run.pos)
+        val refusals = cursor.refusals ?: run {
+            val broad = settings.entries.isEmpty() || settings.entries.any { it.isBroad }
+            if (broad) Refusals(search.pass) else Refusals.forgetful(search.pass)
+        }.also { cursor.refusals = it }
+        refusals.movingInto(cards, null)
+        val result = PlatformServices.storage.moveItemsRoundRobin(
+            target, run.cards.size,
+            { i ->
+                val source = run.cards[i]
+                val card = source.card
+                val cap = card.capability as? StorageSideCapability
+                RoundRobinTarget({ source.storage }, cap?.let { c -> { stack: ItemStack -> c.acceptsItem(stack, registries) } }, card)
+            },
+            wanted, run.left, cursor, nextCard, TransferCard.ROUND_ROBIN_WINDOW, inOrder = !settings.roundRobin,
+        ) { to, stack, n ->
+            run.note(stack, n, to.tag as CardSnapshot, intoNetwork = true)
+            if (extracting == null) {
+                extracting = Focus(stack.copyWithCount(1))
+                search.found()
+            }
+        }
+        if (settings.roundRobin) nextCard = result.nextIndex
+        run.left -= result.moved
+        extracting?.let {
+            it.card = nextCard
+            search.pass.drop()
+            if (!run.isOver) extractFocus(run, it, result.moved)
+        }
+    }
+
+    /** One Insert or Stock rule in one run. All its sources share the same allowance. */
+    private inner class ItemTransfer(
+        val run: TransferRun,
+        val target: ItemStorageHandle,
+        val index: Int,
+        val entry: TransferSettings.Entry,
+        val matches: (ItemStack) -> Boolean,
+    ) {
+        private val storage = PlatformServices.storage
+        private val stock = settings.mode == TransferMode.STOCK
+        private var known = counted[index]?.takeIf { run.tick - it.at < RECOUNT_TICKS }
+        private var inBlock = known?.held ?: if (stock) storage.countStacksByPredicate(target, matches) else 0L
+        private var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
+        private var moved = 0L
+
+        fun move() {
+            val template = entry.item
+            val order = if (template != null) crafting.pending(run, entry.target) else null
+            val always = order != null && settings.craft == CraftMode.ALWAYS
+            if (always) wanted = minOf(wanted, order.made)
+            val takes = if (always && order.made > 0) crafting.crafted(run, order, template!!, matches) else matches
+
+            if (entry.isBroad) bringMatching()
+            else if (wanted > 0L) bringItem(template?.item()?.value(), takes)
+            finish()
+
+            if (always) order.made -= moved
+            if (order != null) crafting.requestItem(run, order, entry, inBlock, moved, matches, takes)
+        }
+
+        private fun finish() {
+            updateCount()
+            run.left -= moved
+            // Other items matching the rule say nothing about how fast the block uses this one.
+            val current = byRule[index]?.matches ?: matches
+            run.brought(moved) { enough -> if (stock) inBlock + moved else held(run, current, enough) }
+        }
+
+        private fun updateCount() {
+            if (moved > 0L) {
+                counted.remove(index)
+                return
+            }
+            // Avoid recounting a large inventory on every tick of an unfinished search.
+            if (!stock || !entry.isBroad || known != null) return
+            if (storage.slotCount(target) !in 0..MAX_SLOTS_COUNTED) counted[index] = Counted(inBlock, run.tick)
+        }
+
+        private fun bringMatching() {
+            val focus = byRule[index]
+            if (focus != null) {
+                if (wanted <= 0L) return
+                bringItem(focus)
+                if (moved > 0L || MoveDeadline.expired()) return
+                byRule.remove(index)
+            }
+            // A direct move can fail while a different rule owns the unfinished search.
+            if (run.isOver || !search.isOpen(index, run.tick)) return
+            findItem()
+            if (moved > 0L && moved < wanted && !MoveDeadline.expired()) bringItem(byRule.getValue(index))
+        }
+
+        private fun findItem() {
+            search.begin(run.tick)
+            val pass = search.pass
+            while (pass.place < run.cards.size && moved < wanted && !MoveDeadline.expired() && !pass.mustStop()) {
+                val source = run.cards[pass.place]
+                val cap = source.card.capability as? StorageSideCapability
+                if (cap != null) {
+                    val cursor = cursor(index, cap.adjacentPos, cap.defaultFace)
+                    (cursor.refusals ?: Refusals(pass).also { cursor.refusals = it }).movingInto(run.block, run.face)
+                    // Some backends check the destination's accepted types without using the pass.
+                    take(source, cursor, null, { !pass.unfinished && matches(it) }) {
+                        byRule[index] = Focus(it.copyWithCount(1))
+                        search.found()
+                    }
+                    if (moved > 0L) pass.drop()
+                    if (moved > 0L || pass.unfinished) break
+                }
+                pass.place++
+            }
+            if (!pass.unfinished) pass.place = 0
+            search.searched(index)
+        }
+
+        private fun bringItem(focus: Focus) = bringItem(focus.item.item, focus.matches, focus.item)
+
+        private fun bringItem(item: Item?, takes: (ItemStack) -> Boolean, remembered: ItemStack? = null) {
+            // Keep the search cursor and its refusals out of direct moves.
+            val place = if (remembered == null) index else -2 - index
+            for (source in run.sources(item)) {
+                if (moved >= wanted || MoveDeadline.expired()) break
+                val cap = source.card.capability as? StorageSideCapability ?: continue
+                if (remembered != null && storage.simulateInsertStack(target, remembered) <= 0L) break
+                val cursor = cursor(place, cap.adjacentPos, cap.defaultFace)
+                while (moved < wanted && !MoveDeadline.expired() && take(source, cursor, item, takes)) Unit
+            }
+        }
+
+        /** Returns whether to ask [source] again after a fresh stock count. */
+        private fun take(
+            source: TransferSource,
+            cursor: ScanCursor,
+            item: Item?,
+            takes: (ItemStack) -> Boolean,
+            onMoved: (ItemStack) -> Unit = {},
+        ): Boolean {
+            // Someone else may have brought some since it was counted. One goes, then it is counted again.
+            val most = if (known != null) 1L else wanted - moved
+            val brought = storage.moveItems(source.storage ?: return false, target, { true }, most, cursor, takes, item) { stack, n ->
+                run.note(stack, n, source.card, intoNetwork = false)
+                onMoved(stack)
+            }
+            moved += brought
+            if (brought <= 0L || known == null) return false
+            known = null
+            inBlock = storage.countStacksByPredicate(target, matches) - moved
+            wanted = moved + TransferRules.wanted(settings.mode, entry.amount, inBlock + moved, run.left - moved)
+            return true
+        }
+    }
+
+    /** How many items in the block match, counted up to [enough]. A block with a great many slots
+     *  isn't looked through to the end, that would cost more than running less often saves. */
+    private fun held(run: TransferRun, matches: (ItemStack) -> Boolean, enough: Long): Long {
+        val handler = run.level.getCapability(Capabilities.Item.BLOCK, run.pos, run.face) ?: return 0L
+        var held = 0L
+        for (slot in 0 until minOf(handler.size(), MAX_SLOTS_COUNTED)) {
+            if (held >= enough) break
+            val resource = handler.getResource(slot)
+            if (!resource.isEmpty && matches(resource.toStack(1))) held += handler.getAmountAsLong(slot)
+        }
+        return held
+    }
+
+}
