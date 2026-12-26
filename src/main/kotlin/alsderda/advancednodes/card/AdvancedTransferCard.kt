@@ -104,7 +104,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private var nextTank = 0
     private var passPace = TransferRules.Pace.SLOWER
     /** When fluids and direct transfers last ran during a long search. */
-    private var othersAt = 0L
+    private var othersAt: Long? = null
+    private var allowance = 0L
     /** The line the next run starts at, past the first if the last run ran out of time. */
     private var nextEntry = 0
 
@@ -112,6 +113,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         settings = TransferSettings.of(stack)
         channel = TransferCard.getChannelFilter(stack)
         countdown = 0
+        othersAt = null
         idle = 0
         cardsOf = null
         matchers = null
@@ -124,6 +126,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     override fun suspend() {
         transfers.dropPass()
         countdown = 0
+        othersAt = null
         idle = 0
     }
 
@@ -146,14 +149,14 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val pace = if (connected) run(level) else TransferRules.Pace.SLOWER
         passPace = maxOf(passPace, pace)
         // Goes on next tick.
-        if (transfers.unfinished) return
+        if (transfers.unfinished && allowance > 0L) return
         val wholePace = passPace
         passPace = TransferRules.Pace.SLOWER
         // One that waits for ingredients tries again soon, however little there is to move.
         val retries = crafting.retrying(level.gameTime)
         idle = if (retries) 0 else wholePace.next(idle)
         val wait = (settings.interval shl idle).coerceAtMost(TransferSettings.MAX_INTERVAL)
-        countdown = if (connected) transfers.waitTicks(PlatformServices.modState.tickCount, wait) - 1 else wait - 1
+        countdown = if (connected) transfers.waitTicks(PlatformServices.modState.tickCount, wait, othersAt) - 1 else wait - 1
     }
 
     /** Whether [type] is on and there is anything to do for it. Without rules extract takes everything. */
@@ -200,7 +203,12 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (target == null && tank == null) return TransferRules.Pace.SLOWER
         val snapshot = NetworkDiscovery.discoverNetwork(level, node.blockPos)
         val tick = PlatformServices.modState.tickCount
-        val cap = TransferCard.maxItemsPerRun()
+        val others = othersAt?.let { tick - it >= settings.interval } ?: true
+        if (others) {
+            othersAt = tick
+            allowance = TransferCard.maxItemsPerRun()
+        }
+        val cap = allowance
 
         // A Storage Card on the same block is no source or target, the card would only
         // move the block's items in circles.
@@ -223,8 +231,6 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         }
         MoveSpill.onTopOf(level, node.blockPos) { NetworkRateLimits.forTransferCards(node.networkId).timedMove(tick, atomic = false) {
             val goesOn = transfers.unfinished
-            val others = !goesOn || tick - othersAt >= settings.interval
-            if (others) othersAt = tick
             if (settings.mode == TransferMode.EXTRACT) {
                 if (others) extractFluids(run)
                 transfers.extract(run, matchers, cards)
@@ -232,6 +238,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 bringEntries(run, matchers, goesOn, others)
             }
         } }
+        allowance = run.left
         val extracted = settings.mode == TransferMode.EXTRACT && (run.left < cap || run.fluidLeft < TransferCard.MAX_FLUID_PER_RUN)
         return if (extracted) TransferRules.Pace.FULL else run.pace
     }

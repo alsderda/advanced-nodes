@@ -48,13 +48,24 @@ internal object TransferFocusChecks {
                 atAnInterval(net, way, name)
             }
         }
-        slowly(1) { withLimit(63) { mixedInterval(net) } }
+        slowly(1) {
+            withLimit(63) { mixedInterval(net) }
+            withLimit(17) { for (way in Way.entries) interrupted(net, way) }
+            trickle(net)
+            exactInterval(net)
+        }
+        slowTarget(net)
         for (way in listOf(Way.EXTRACT, Way.ROUND_ROBIN)) {
             slowly(5000) { fullCards(net, way, "${way.name.lowercase()} with enough time", 390) }
             // It takes a few ticks to ask them all, and must go on where it stopped.
             slowly(1) { fullCards(net, way, "${way.name.lowercase()} with 1 µs a tick", 60) }
         }
-        TransferChecks.inOneRun { withLimit(100) { largeSource(net) } }
+        TransferChecks.inOneRun {
+            withLimit(100) {
+                largeSource(net, 300)
+                largeSource(net, 1500)
+            }
+        }
         net.clear()
     }
 
@@ -64,18 +75,23 @@ internal object TransferFocusChecks {
         try { block() } finally { ServerPolicy.update(before) }
     }
 
-    private fun largeSource(net: LiveNetwork) {
+    private fun largeSource(net: LiveNetwork, size: Int) {
         net.level.removeBlock(net.targetPos, false)
-        val source = TestInventories.place(net.level, net.targetPos, TestInventories.Inventory(slots = 300))
+        val source = TestInventories.place(net.level, net.targetPos, TestInventories.Inventory(slots = size))
         source.put(0, Items.COAL, 4)
         source.put(1, Items.IRON_INGOT, 64)
         source.put(2, Items.GOLD_INGOT, 64)
-        source.put(299, Items.IRON_INGOT, 64)
-        net.start(Way.EXTRACT)
+        source.put(size - 1, Items.IRON_INGOT, 64)
+        net.start(Way.EXTRACT, interval = 100)
         net.runUntil(100) { !net.storage.isEmpty }
-        check("a large inventory switches after depletion and finishes the allowance on iron",
+        if (size > 512) {
+            check("a large source is scanned in slices", net.storage.count(Items.IRON_INGOT) == 0)
+            net.run(10)
+        }
+        check("a $size-slot source switches after depletion and finishes the allowance on iron",
             net.storage.count(Items.COAL) == 4 && net.storage.count(Items.IRON_INGOT) == 96 && source.count(Items.GOLD_INGOT) == 64)
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.storage.clearContent()
         net.level.removeBlock(net.targetPos, false)
         SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
     }
@@ -210,6 +226,70 @@ internal object TransferFocusChecks {
         net.runUntil(400) { to.count(Items.COAL) == 64 }
         val moved = coalMoves(net, from, to, 400)
         check("$name moves the item at the interval", moved in 38..42) { "$moved in 400 ticks" }
+        net.stop()
+    }
+
+    private fun interrupted(net: LiveNetwork, way: Way) {
+        val (from, to) = net.ends(way)
+        others(net.level, 24).forEachIndexed { index, item -> from.setItem(index, ItemStack(item)) }
+        net.recount()
+        net.start(way, interval = 100)
+        net.runUntil(100) { !to.isEmpty }
+        net.run(60)
+        val left = (0 until from.containerSize).sumOf { from.getItem(it).count }
+        check("$way continues a short search with only the unused allowance", left == 7) { "$left items left" }
+        net.stop()
+    }
+
+    private fun trickle(net: LiveNetwork) {
+        val node = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val below = node.blockPos.below()
+        SmokeScenarios.place(net.level, below, Blocks.BARREL.defaultBlockState())
+        val second = net.level.getBlockEntity(below) as Container
+        second.setItem(0, ItemStack(Items.IRON_INGOT, 1))
+        node.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setPriority(it, -5) })
+        fill(net, net.storage, net.target)
+        net.target.setItem(0, ItemStack(Items.IRON_INGOT, 1))
+        net.run(5)
+        net.start(Way.INSERT)
+        coalMoves(net, net.storage, net.target, 100)
+        check("a steady supply of coal leaves time to reach the next Storage Card", net.target.count(Items.IRON_INGOT) == 2)
+        net.stop()
+        node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        net.level.removeBlock(below, false)
+    }
+
+    private fun exactInterval(net: LiveNetwork) {
+        val rules = listOf("minecraft:iron_ingot", "/minecraft:missing/", "/minecraft:coal/").map { TransferSettings.Entry(it, 1) }
+        net.storage.setItem(26, ItemStack(Items.COAL, 64))
+        net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(TransferMode.INSERT, interval = 20, entries = rules)))
+        val times = mutableListOf<Int>()
+        repeat(200) { tick ->
+            net.storage.setItem(0, ItemStack(Items.IRON_INGOT))
+            net.storage.setItem(26, ItemStack(Items.COAL, 64))
+            net.target.clearContent()
+            net.recount()
+            net.run(1)
+            if (net.target.count(Items.IRON_INGOT) > 0) times += tick
+        }
+        check("a broad rule waking early respects the exact rule's interval",
+            times.size >= 8 && times.zipWithNext().all { (a, b) -> b - a >= 20 }) { times }
+        net.stop()
+    }
+
+    private fun slowTarget(net: LiveNetwork) {
+        net.level.removeBlock(net.storagePos, false)
+        val slow = TestInventories.place(net.level, net.storagePos, TestInventories.Inventory(slowMillis = 4))
+        net.run(5)
+        for (i in 0..5) net.target.setItem(i, ItemStack(Items.COAL, 64))
+        net.start(Way.EXTRACT, interval = 100)
+        check("the slow target accepts coal", net.runUntil(150) { slow.count(Items.COAL) > 0 })
+        val first = slow.count(Items.COAL)
+        net.run(10)
+        check("a slow successful extract waits for the interval", slow.count(Items.COAL) == first)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.level.removeBlock(net.storagePos, false)
+        SmokeScenarios.place(net.level, net.storagePos, Blocks.BARREL.defaultBlockState())
         net.stop()
     }
 

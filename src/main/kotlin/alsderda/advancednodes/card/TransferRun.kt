@@ -6,6 +6,8 @@ import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
+import alsderda.advancednodes.mixin.OfferPassAccessor
+import damien.nodeworks.platform.OfferPass
 import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.script.NetworkInventoryCache
@@ -53,19 +55,6 @@ internal class TransferRun(
     /** What stands for the block as long as it is the same one. */
     val block: Any by lazy(LazyThreadSafetyMode.NONE) { level.getBlockEntity(pos) ?: level.getBlockState(pos) }
 
-    // A run can empty several item types. Index the source once for all of them.
-    private val slots by lazy(LazyThreadSafetyMode.NONE) {
-        val handler = level.getCapability(Capabilities.Item.BLOCK, pos, face) ?: return@lazy emptyMap()
-        val byItem = HashMap<ItemResource, MutableSet<Int>>()
-        for (slot in 0 until handler.size()) {
-            val item = handler.getResource(slot)
-            if (!item.isEmpty) byItem.getOrPut(item) { LinkedHashSet() }.add(slot)
-        }
-        byItem
-    }
-
-    fun slotsFor(stack: ItemStack): Set<Int> = slots[ItemResource.of(stack)].orEmpty()
-
     /** Whether nothing more may move. */
     val isOver: Boolean get() = left <= 0L || MoveDeadline.expired()
 
@@ -102,5 +91,45 @@ internal class TransferRun(
         val signed = if (intoNetwork) amount else -amount
         inventory.onFluidMoved(card, id, signed)
         fluidCounterpart?.let { inventory.onFluidMoved(it, id, -signed) }
+    }
+}
+
+/** Slot hints only. The mover checks both the item and its components again before taking it. */
+internal class TransferSlots {
+    private val byItem = HashMap<ItemResource, MutableSet<Int>>()
+    private var block: Any? = null
+    private var next = 0
+    private var completeAt = -1L
+    private var tick = -1L
+    private var remaining = 0
+
+    fun find(run: TransferRun, stack: ItemStack, pass: OfferPass): Set<Int> {
+        val handler = run.level.getCapability(Capabilities.Item.BLOCK, run.pos, run.face) ?: return emptySet()
+        val size = handler.size()
+        val lifetime = if (size > 256) 20 else 1
+        if (block !== run.block || completeAt >= 0 && run.tick - completeAt >= lifetime) {
+            block = run.block
+            byItem.clear()
+            next = 0
+            completeAt = -1L
+        }
+        if (tick != run.tick) {
+            tick = run.tick
+            remaining = 512
+        }
+        // Large controllers can be expensive even for empty slots. Keep the position
+        // across ticks and share the work between every item found in the same block.
+        while (next < size) {
+            if (remaining == 0 || MoveDeadline.expired() || size > 256 && pass.mustStop()) {
+                (pass as OfferPassAccessor).advancedNodesSetUnfinished(true)
+                break
+            }
+            val item = handler.getResource(next)
+            if (!item.isEmpty) byItem.getOrPut(item) { LinkedHashSet() }.add(next)
+            next++
+            remaining--
+        }
+        if (next >= size && completeAt < 0L) completeAt = tick
+        return byItem[ItemResource.of(stack)].orEmpty()
     }
 }

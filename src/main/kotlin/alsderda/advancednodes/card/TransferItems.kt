@@ -36,7 +36,18 @@ internal class TransferItems(private val crafting: TransferCrafting) {
     }
 
     private class Search {
-        val pass = OfferPass()
+        private var movingNanos = 0L
+        val pass = OfferPass(clock = { System.nanoTime() - movingNanos })
+
+        // OfferPass already discounts moves inside its search. Direct moves happen outside it.
+        inline fun direct(move: () -> Unit) {
+            val start = System.nanoTime()
+            move()
+            movingNanos += System.nanoTime() - start
+        }
+
+        fun resuming(index: Int) = pass.unfinished && openEntry == index
+
         /** The line of the first rule it isn't through with yet. */
         private var openEntry = 0
         private var begunAt = -1L
@@ -76,6 +87,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
     private val byRule = HashMap<Int, Focus>()
     /** Extract: the time per tick for asking the Storage Cards about [extracting]. */
     private var focusPass = OfferPass()
+    private var slots = TransferSlots()
     /** Stock: what the block held of a rule when it was last counted in this pass. */
     private val counted = HashMap<Int, Counted>()
     private class Counted(val held: Long, val at: Long)
@@ -90,6 +102,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         byRule.clear()
         counted.clear()
         focusPass = OfferPass()
+        slots = TransferSlots()
     }
 
     fun dropPass() {
@@ -107,15 +120,21 @@ internal class TransferItems(private val crafting: TransferCrafting) {
 
     fun due(index: Int, tick: Long, direct: Boolean): Boolean {
         if (!settings.entries[index].isBroad) return direct
+        if (search.resuming(index)) return true
         val focus = byRule[index] ?: return search.isOpen(index, tick)
         return tick - focus.triedAt >= settings.interval
     }
 
     /** A search for one rule may finish between two runs of another. */
-    fun waitTicks(now: Long, wait: Int): Int {
-        val earliest = byRule.values.minOfOrNull { it.triedAt } ?: extracting?.triedAt ?: return wait
-        val elapsed = now - earliest
-        return if (elapsed in 1 until wait.toLong()) wait - elapsed.toInt() else wait
+    fun waitTicks(now: Long, wait: Int, othersAt: Long?): Int {
+        fun remaining(at: Long): Int {
+            val elapsed = now - at
+            return if (elapsed in 1 until settings.interval.toLong()) settings.interval - elapsed.toInt() else wait
+        }
+        var delay = othersAt?.let(::remaining) ?: wait
+        extracting?.let { delay = minOf(delay, remaining(it.triedAt)) }
+        for (focus in byRule.values) delay = minOf(delay, remaining(focus.triedAt))
+        return delay
     }
 
     fun bring(run: TransferRun, index: Int, matches: (ItemStack) -> Boolean) {
@@ -124,19 +143,17 @@ internal class TransferItems(private val crafting: TransferCrafting) {
 
     fun extract(run: TransferRun, matchers: List<(ItemStack) -> Boolean>, cards: List<CardSnapshot>) {
         val focus = extracting
-        if (focus != null && !run.isOver) {
-            if (!focusPass.unfinished && run.tick - focus.triedAt < settings.interval) return
+        if (focus != null && !run.isOver && (focusPass.unfinished || run.tick - focus.triedAt >= settings.interval)) {
             val before = run.left
-            extractFocus(run, focus)
+            search.direct { extractFocus(run, focus) }
             if (run.left < before) focus.triedAt = run.tick
             else if (!focusPass.unfinished) extracting = null
-        }
+        } else if (focus != null && !search.pass.unfinished) return
         while (!run.isOver && !focusPass.unfinished) {
             val found = findExtractItem(run, matchers, cards) ?: break
             extracting = found
-            if (!run.isOver) extractFocus(run, found)
+            if (!run.isOver) search.direct { extractFocus(run, found) }
         }
-        if (extracting?.triedAt == run.tick) search.pass.drop()
     }
 
     /** With the [face], a block can show other slots on each side. */
@@ -145,6 +162,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
     /** Extracts the [focus]. Goes on next tick while [focusPass] is unfinished. */
     private fun extractFocus(run: TransferRun, focus: Focus) {
         val storage = PlatformServices.storage
+        val before = run.left
         val item = focus.item.item
         val registries = run.level.registryAccess()
         val count = run.cards.size
@@ -191,8 +209,11 @@ internal class TransferItems(private val crafting: TransferCrafting) {
             focus.card = (focus.card + span) % count
             if (focus.asked < count && focusPass.mustStop()) break
         }
-        // A hard deadline can interrupt the walk before the search budget does.
-        if (there > 0L && focus.asked < count && run.left > 0L && MoveDeadline.expired()) {
+        // A slow but productive destination waits for the interval. Only an unsuccessful
+        // walk needs to resume at the next destination when time runs out.
+        if (run.isOver && (focus.triedAt == run.tick || run.left < before)) {
+            focusPass.drop()
+        } else if (there > 0L && focus.asked < count && run.left > 0L && MoveDeadline.expired()) {
             (focusPass as OfferPassAccessor).advancedNodesSetUnfinished(true)
         }
     }
@@ -207,9 +228,9 @@ internal class TransferItems(private val crafting: TransferCrafting) {
             val known = block.filteredBySlots(slots)
             if (storage.countStacksOfItems(known, setOf(focus.item.item), focus.matches) > 0L) return known
         }
-        val slots = run.slotsFor(focus.item)
-        focus.slots = slots
-        return if (slots.isEmpty()) null else block.filteredBySlots(slots)
+        val matches = slots.find(run, focus.item, focusPass)
+        focus.slots = matches
+        return if (matches.isEmpty()) null else block.filteredBySlots(matches)
     }
 
     private fun findExtractItem(run: TransferRun, matchers: List<(ItemStack) -> Boolean>, cards: List<CardSnapshot>): Focus? {
@@ -217,7 +238,11 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         var found: Focus? = null
         search.begin(run.tick)
         val registries = run.level.registryAccess()
-        val wanted = { stack: ItemStack -> matchers.isEmpty() || matchers.any { it(stack) } }
+        // A continuation can see the same slot refilled before the next interval.
+        val previous = extracting?.takeIf { it.triedAt != run.tick }
+        val wanted = { stack: ItemStack ->
+            previous?.matches(stack) != true && (matchers.isEmpty() || matchers.any { it(stack) })
+        }
         val cursor = cursor(-1, run.pos)
         val refusals = cursor.refusals ?: run {
             val broad = settings.entries.isEmpty() || settings.entries.any { it.isBroad }
@@ -244,6 +269,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         run.left -= result.moved
         return found?.also {
             it.card = nextCard
+            if (PlatformServices.storage.slotCount(target) > MAX_SLOTS_COUNTED) it.slots = setOf(cursor.slot)
             search.pass.drop()
         }
     }
@@ -298,11 +324,10 @@ internal class TransferItems(private val crafting: TransferCrafting) {
 
         private fun bringMatching() {
             val focus = byRule[index]
-            if (focus != null) {
+            if (focus != null && run.tick - focus.triedAt >= settings.interval) {
                 focus.triedAt = run.tick
-                if (wanted <= 0L) return
-                bringItem(focus)
-                if (moved == 0L && !MoveDeadline.expired()) byRule.remove(index)
+                if (wanted > 0L) search.direct { bringItem(focus) }
+                if (wanted > 0L && moved == 0L && !MoveDeadline.expired()) byRule.remove(index)
             }
             // A direct move can fail while a different rule owns the unfinished search.
             if (run.isOver || !search.isOpen(index, run.tick)) return
@@ -319,20 +344,20 @@ internal class TransferItems(private val crafting: TransferCrafting) {
                     val cursor = cursor(index, cap.adjacentPos, cap.defaultFace)
                     (cursor.refusals ?: Refusals(pass).also { cursor.refusals = it }).movingInto(run.block, run.face)
                     val before = moved
-                    take(source, cursor, null, { !pass.unfinished && matches(it) }) {
+                    val previous = byRule[index]?.takeIf { it.triedAt != run.tick }
+                    take(source, cursor, null, { !pass.unfinished && previous?.matches(it) != true && matches(it) }) {
                         byRule[index] = Focus(it.copyWithCount(1), run.tick)
                         search.found()
                     }
                     if (moved > before) {
                         pass.drop()
-                        if (moved < wanted && !MoveDeadline.expired()) bringItem(byRule.getValue(index))
+                        if (moved < wanted && !MoveDeadline.expired()) search.direct { bringItem(byRule.getValue(index)) }
                         continue
                     }
                     if (pass.unfinished) break
                 }
                 pass.place++
             }
-            if (moved > 0L) pass.drop()
             if (!pass.unfinished) pass.place = 0
             search.searched(index)
         }
