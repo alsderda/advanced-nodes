@@ -48,6 +48,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
+import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -59,6 +60,7 @@ import net.minecraft.world.item.component.Fireworks
 import net.minecraft.world.item.component.ItemContainerContents
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluids
+import net.minecraft.world.phys.AABB
 import net.neoforged.neoforge.transfer.transaction.TransactionContext
 import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler
 import net.neoforged.neoforge.transfer.item.ItemResource
@@ -91,6 +93,7 @@ internal object ScriptChecks {
         labels(net)
         plainLua(net)
         twoSides(net)
+        oldCraft(net)
         pullInTime(net)
         net.clear()
     }
@@ -178,6 +181,25 @@ internal object ScriptChecks {
         SmokeScenarios.place(level, net.targetPos, Blocks.BARREL.defaultBlockState())
         stores.setStack(Direction.UP, 0, card)
         net.run(2)
+    }
+
+    /** Such a craft can't be started any more, only what ends it is run. */
+    private fun oldCraft(net: LiveNetwork) {
+        val cpu = net.level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
+        val end = CraftingCoreBlockEntity::class.java.getDeclaredMethod("flushBufferAndRelease", ServerLevel::class.java).apply { isAccessible = true }
+        val named = ItemStack(Items.SHULKER_BOX).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("full")) }
+        fun dropped() = net.level.getEntitiesOfClass(ItemEntity::class.java, AABB(cpu.blockPos).inflate(3.0))
+        for (room in listOf(true, false)) {
+            net.storage.clearContent()
+            if (!room) for (i in 0 until net.storage.containerSize) net.storage.setItem(i, ItemStack(Items.STONE, 64))
+            cpu.clearBuffer()
+            cpu.addToBuffer(named.copy(), 1)
+            end.invoke(cpu, net.level)
+            val kept = if (room) listOf(net.storage.getItem(0)) else dropped().map { it.item }
+            check("an old craft's items keep their data ${if (room) "in storage" else "when storage is full"}", cpu.bufferUsed == 0L && kept.any { ItemStack.isSameItemSameComponents(it, named) }) { "$kept" }
+            dropped().forEach { it.discard() }
+        }
+        net.storage.clearContent()
     }
 
     /** An Export Chest whose time is up, in front of many slots with a little in each. */

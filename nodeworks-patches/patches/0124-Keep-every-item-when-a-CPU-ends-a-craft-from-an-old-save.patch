@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 08:06:39 +0100
+Subject: [PATCH] Keep every item when a CPU ends a craft from an old save
+
+A CPU that was in the middle of a craft in a world from an old version empties its buffer once the
+craft is over. That turned potions, named items and full shulker boxes into plain ones, and deleted
+what storage had no room for. They keep their data now, and what doesn't fit drops at the CPU.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
+index 6827ef0b27421b7c8b9b461c4a61aec811bfe27d..fdda01fa87bdb6055f38c06f09dbf311bc8516d0 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/CraftingCoreBlockEntity.kt
+@@ -1140,25 +1140,26 @@ class CraftingCoreBlockEntity(
+         }
+     }
+ 
+-    /** Flush all buffer contents to network storage, clear craft state, release CPU. */
++    /** Flush all buffer contents to network storage, on the ground what doesn't fit, clear craft
++     *  state, release CPU. */
+     private fun flushBufferAndRelease(lvl: ServerLevel) {
+         val snap = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(lvl, worldPosition)
+-        val leftovers = clearBuffer()
+-        for ((itemId, count) in leftovers) {
+-            val resource = damien.nodeworks.resource.ResourceTypes.of(itemId)
++        for ((key, entry) in clearBufferComponentAware()) {
++            val resource = key.resource
+             if (resource != null) {
+-                holdUntilRoom(resource, count - damien.nodeworks.script.NetworkStorageHelper.insertResource(lvl, snap, resource, count))
++                holdUntilRoom(resource, entry.count - damien.nodeworks.script.NetworkStorageHelper.insertResource(lvl, snap, resource, entry.count))
+                 continue
+             }
+-            val id = net.minecraft.resources.Identifier.tryParse(itemId) ?: continue
+-            val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id) ?: continue
+-            var remaining = count
++            if (entry.template.isEmpty) continue
++            val maxStack = entry.template.item.getDefaultMaxStackSize().toLong()
++            var remaining = entry.count
+             while (remaining > 0L) {
+-                val batch = minOf(remaining, item.getDefaultMaxStackSize().toLong()).toInt()
+-                val stack = net.minecraft.world.item.ItemStack(item, batch)
+-                val inserted = damien.nodeworks.script.NetworkStorageHelper.insertItemStack(lvl, snap, stack, null)
+-                remaining -= inserted.toLong()
+-                if (inserted == 0) break
++                val stack = entry.template.copyWithCount(minOf(remaining, maxStack).toInt())
++                remaining -= stack.count
++                val left = stack.count - damien.nodeworks.script.NetworkStorageHelper.insertItemStack(lvl, snap, stack.copy(), null)
++                if (left > 0) net.minecraft.world.Containers.dropItemStack(
++                    lvl, worldPosition.x + 0.5, worldPosition.y + 1.0, worldPosition.z + 0.5, stack.copyWithCount(left),
++                )
+             }
+         }
+         clearAllCraftState()
