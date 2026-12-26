@@ -422,6 +422,20 @@ data class StockActionPayload(
     override fun type() = TYPE
 }
 
+// ---- Nodeworks' own Handlers --------------------------------------------------
+
+/** C2S: whether the Processing Handler whose screen [containerId] is open works in batches. */
+data class SetWorkInBatchesPayload(val containerId: Int, val on: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetWorkInBatchesPayload> = type("handler_work_in_batches")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetWorkInBatchesPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeBoolean(p.on) },
+            { buf -> SetWorkInBatchesPayload(buf.readVarInt(), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 // ---- Network Controller -------------------------------------------------------
 
 /** C2S: whether the network of the Controller whose screen [containerId] is open sends crafts to the smallest CPU first. */

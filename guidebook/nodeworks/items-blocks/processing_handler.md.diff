@@ -1,0 +1,21 @@
+diff --git a/guidebook/items-blocks/processing_handler.md b/guidebook/items-blocks/processing_handler.md
+index f7522bf086cb0ad955888079bc4b2d7c03fe6281..7d41aa0bbd7fc05cdfab0e6c02020a494de00568 100644
+--- a/guidebook/items-blocks/processing_handler.md
++++ b/guidebook/items-blocks/processing_handler.md
+@@ -76,6 +76,16 @@ Different ingredients can use different colours when a single machine
+ needs them in different slots, like fuel on one side and input on
+ another.
+ 
++## Work in batches
++
++> **[Advanced Nodes](../advanced_nodes/index.md):** The button beside the window sets how ingredients are sent:
++>
++> - **On:** a batch only goes into a machine that has Storage Cards and room for all of its ingredients, so no machine
++>   jams on half a batch. If each block takes just one of the ingredients, put a chest in between.
++> - **Off:** each ingredient goes to any Storage Card that takes it, as in Nodeworks without Advanced Nodes.
++>
++> It is on for new Handlers. Handlers placed before this setting existed start with it off.
++
+ ## Compared to a scripted handler
+ 
+ A Processing Handler is the no-script equivalent of

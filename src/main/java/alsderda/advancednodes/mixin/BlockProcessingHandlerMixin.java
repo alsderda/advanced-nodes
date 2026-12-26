@@ -69,13 +69,13 @@ public abstract class BlockProcessingHandlerMixin {
         return snapshot;
     }
 
-    /** Per input card: no machine bank, so Nodeworks goes on to the pooled send below. */
+    /** Per input card, or not in batches: no machine bank, so Nodeworks goes on to the pooled send below. */
     @WrapOperation(
         method = "invokeBatches$common",
         at = @At(value = "INVOKE", target = "Ldamien/nodeworks/script/cpu/BlockProcessingHandler;machineGroups(Ljava/util/List;)Ljava/util/List;")
     )
     private List<Object> advancedNodes$noBank(BlockProcessingHandler self, List<Object> slots, Operation<List<Object>> original) {
-        return PerCardDispatch.active() ? List.of() : original.call(self, slots);
+        return PerCardDispatch.active() || !AnDispatch.inBatches() ? List.of() : original.call(self, slots);
     }
 
     /** Per input card: the pooled send, over one choice of cards at a time until one takes a batch. */

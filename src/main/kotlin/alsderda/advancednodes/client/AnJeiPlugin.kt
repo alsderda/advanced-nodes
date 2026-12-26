@@ -3,7 +3,9 @@ package alsderda.advancednodes.client
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.registry.AnItems
 import damien.nodeworks.screen.InventoryTerminalScreen
+import damien.nodeworks.screen.MultiProcessingHandlerScreen
 import damien.nodeworks.screen.NodeSideScreen
+import damien.nodeworks.screen.ProcessingHandlerScreen
 import mezz.jei.api.IModPlugin
 import mezz.jei.api.JeiPlugin
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler
@@ -44,6 +46,12 @@ class AnJeiPlugin : IModPlugin {
         registration.addGuiContainerHandler(NodeSideScreen::class.java, object : IGuiContainerHandler<NodeSideScreen> {
             override fun getGuiExtraAreas(screen: NodeSideScreen): List<Rect2i> =
                 listOfNotNull(CardPanelClient.area(screen.menu, screen.guiLeft, screen.guiTop))
+        })
+        registration.addGuiContainerHandler(ProcessingHandlerScreen::class.java, object : IGuiContainerHandler<ProcessingHandlerScreen> {
+            override fun getGuiExtraAreas(screen: ProcessingHandlerScreen): List<Rect2i> = listOf(BatchesToggle.area(screen.guiLeft, screen.guiTop))
+        })
+        registration.addGuiContainerHandler(MultiProcessingHandlerScreen::class.java, object : IGuiContainerHandler<MultiProcessingHandlerScreen> {
+            override fun getGuiExtraAreas(screen: MultiProcessingHandlerScreen): List<Rect2i> = listOf(BatchesToggle.area(screen.guiLeft, screen.guiTop))
         })
         registration.addGhostIngredientHandler(InventoryTerminalScreen::class.java, ProcessingTabDrop)
         registration.addGhostIngredientHandler(AdvancedTransferCardScreen::class.java, TransferCardDrop)

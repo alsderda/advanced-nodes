@@ -64,6 +64,8 @@ Results are rounded down. A result over the field's limit becomes the limit.
 - [Crafting with fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids): use fluids from
   network tanks in recipes and request fluids from a terminal.
 - [Recipe Sets](../items-blocks/recipe_sets.md): a **Metadata** setting, and fluids in Processing Sets.
+- [Processing Handler](../items-blocks/processing_handler.md#work-in-batches) and Multi-Processing Handler: a
+  setting that keeps the ingredients of a batch together in one machine.
 - [Inventory Terminal](../items-blocks/inventory_terminal.md): filled buckets can be emptied into the
   network, and orders have buttons for common amounts.
 - [Storage Card](../items-blocks/storage_card.md#rules): filter rules also apply to fluids.

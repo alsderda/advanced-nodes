@@ -1,5 +1,6 @@
 package alsderda.advancednodes.policy
 
+import alsderda.advancednodes.bridge.BatchesHolder
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.mixin.MachineAccessor
 import alsderda.advancednodes.mixin.SchedulerImplAccessor
@@ -19,12 +20,15 @@ import net.minecraft.world.level.Level
  *
  * Only an Advanced Multi-Processing Handler with Distributed on gets the even spread of the
  * patched machine bank. Nodeworks' own Handlers fill one machine after the other, and with
- * Distributed off idle machines go first as well. A batch stays whole either way: a machine
- * with room for only some of its ingredients would jam on them.
+ * Distributed off idle machines go first as well.
+ *
+ * A batch only goes into a machine that takes all of it: one with room for only some of its
+ * ingredients would jam on them. Nodeworks' own Handlers can turn that off, and then send each
+ * ingredient to any card that takes it, see [ProcessingHandlerBlockEntity.worksInBatches].
  */
 object AnDispatch {
     /** [idleFirst]: the dimension of a call that puts idle machines first, else null. */
-    private class Call(val distributed: Boolean, val idleFirst: ResourceKey<Level>?)
+    private class Call(val distributed: Boolean, val inBatches: Boolean, val idleFirst: ResourceKey<Level>?)
 
     private val current = ThreadLocal<Call?>()
 
@@ -33,7 +37,7 @@ object AnDispatch {
     fun begin(handler: ProcessingHandlerBlockEntity) {
         val advanced = AdvancedHandler.of(handler)
         val distributed = advanced?.distributed == true
-        current.set(Call(distributed, if (advanced != null && !distributed) handler.level?.dimension() else null))
+        current.set(Call(distributed, advanced != null || handler.worksInBatches, if (advanced != null && !distributed) handler.level?.dimension() else null))
     }
 
     @JvmStatic
@@ -42,6 +46,10 @@ object AnDispatch {
     /** Does the call on this thread fill one machine at a time? */
     @JvmStatic
     fun fillFirst(): Boolean = current.get()?.distributed != true
+
+    /** Does the call on this thread only use machines that take a whole batch? */
+    @JvmStatic
+    fun inBatches(): Boolean = current.get()?.inBatches != false
 
     /** Machine order of a call with Distributed off: idle machines first within a priority.
      *  [machines] are Nodeworks' machine groups in card priority order. */
@@ -74,3 +82,8 @@ object AnDispatch {
         return busy
     }
 }
+
+/** The Work in Batches setting of this Handler. */
+var ProcessingHandlerBlockEntity.worksInBatches: Boolean
+    get() = (this as BatchesHolder).advancedNodesWorksInBatches()
+    set(to) = (this as BatchesHolder).advancedNodesSetWorksInBatches(to)
