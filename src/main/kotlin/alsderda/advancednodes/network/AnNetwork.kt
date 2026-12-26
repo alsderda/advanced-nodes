@@ -137,7 +137,8 @@ object AnNetwork {
     /** Only for a [player] who has the Handler's screen open. */
     fun setWorkInBatches(player: ServerPlayer, payload: SetWorkInBatchesPayload) {
         val menu = player.containerMenu
-        val pos = (menu as? ProcessingHandlerMenu)?.devicePos ?: (menu as? MultiProcessingHandlerMenu)?.devicePos ?: return
+        val pos = (menu as? ProcessingHandlerMenu)?.devicePos ?: (menu as? MultiProcessingHandlerMenu)?.devicePos
+            ?: (menu as? AdvancedHandlerMenu)?.devicePos ?: return
         if (menu.containerId != payload.containerId || player.isSpectator || !menu.stillValid(player)) return
         (player.level().getBlockEntity(pos) as? ProcessingHandlerBlockEntity)?.worksInBatches = payload.on
     }

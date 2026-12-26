@@ -1,6 +1,7 @@
 package alsderda.advancednodes.mixin;
 
 import alsderda.advancednodes.bridge.BatchesHolder;
+import alsderda.advancednodes.registry.AnBlockEntities;
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -14,8 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Whether a Handler works in batches. On for one that is placed. One saved without the setting
- * was placed before there was one, and keeps Nodeworks' routing. The Advanced Handler has it too
- * but always works in batches. Clients get it with the rest of what the block entity saves.
+ * was placed before there was one, and keeps Nodeworks' routing. An Advanced Handler stays on, it
+ * never had that routing. Clients get it with the rest of what the block entity saves.
  */
 @Mixin(value = ProcessingHandlerBlockEntity.class, remap = false)
 public abstract class ProcessingHandlerBlockEntityMixin implements BatchesHolder {
@@ -44,6 +45,6 @@ public abstract class ProcessingHandlerBlockEntityMixin implements BatchesHolder
 
     @Inject(method = "loadAdditional", at = @At("TAIL"))
     private void advancedNodes$loadBatches(ValueInput input, CallbackInfo ci) {
-        advancedNodes$worksInBatches = input.getBooleanOr(ADVANCED_NODES$KEY, false);
+        advancedNodes$worksInBatches = input.getBooleanOr(ADVANCED_NODES$KEY, AnBlockEntities.INSTANCE.isAdvancedHandler(((BlockEntity) (Object) this).getType()));
     }
 }

@@ -47,7 +47,8 @@ single batch is never split.
 With it off, the Handler fills one machine before it moves on to the next, starting with one that
 isn't busy. The other Handlers always fill one machine after the other.
 
-This Handler always [works in batches](../items-blocks/processing_handler.md#work-in-batches).
+**Distributed** only works with [Work in Batches](../items-blocks/processing_handler.md#work-in-batches)
+on. On this Handler it starts on, also if you placed it before the setting existed.
 
 ## Parallel
 

@@ -53,6 +53,9 @@ class AnJeiPlugin : IModPlugin {
         registration.addGuiContainerHandler(MultiProcessingHandlerScreen::class.java, object : IGuiContainerHandler<MultiProcessingHandlerScreen> {
             override fun getGuiExtraAreas(screen: MultiProcessingHandlerScreen): List<Rect2i> = listOf(BatchesToggle.area(screen.guiLeft, screen.guiTop))
         })
+        registration.addGuiContainerHandler(AdvancedHandlerScreen::class.java, object : IGuiContainerHandler<AdvancedHandlerScreen> {
+            override fun getGuiExtraAreas(screen: AdvancedHandlerScreen): List<Rect2i> = listOf(BatchesToggle.area(screen.guiLeft, screen.guiTop))
+        })
         registration.addGhostIngredientHandler(InventoryTerminalScreen::class.java, ProcessingTabDrop)
         registration.addGhostIngredientHandler(AdvancedTransferCardScreen::class.java, TransferCardDrop)
         registration.addGhostIngredientHandler(AdvancedMeterScreen::class.java, MeterDrop)

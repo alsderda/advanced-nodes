@@ -14,7 +14,7 @@ import net.minecraft.client.renderer.Rect2i
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 
-/** The button beside the screens of Nodeworks' own Handlers that sets whether they work in batches. */
+/** The button beside a Handler's screen that sets whether they work in batches. */
 class BatchesToggle(windowLeft: Int, windowTop: Int, containerId: Int, private val pos: BlockPos) :
     SideToggle(area(windowLeft, windowTop).x, area(windowLeft, windowTop).y, Icons.FILTER_RECIPES, text("handler.batches"), { isOn(pos) }, {
         PlatformServices.clientNetworking.sendToServer(SetWorkInBatchesPayload(containerId, !isOn(pos)))

@@ -1,11 +1,13 @@
 @file:Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
 package alsderda.advancednodes.smoke
 
+import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.mixin.SchedulerImplAccessor
 import alsderda.advancednodes.network.AnNetwork
 import alsderda.advancednodes.network.SetWorkInBatchesPayload
 import alsderda.advancednodes.policy.worksInBatches
 import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.ProcessingHandlerBlock
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
@@ -35,24 +37,32 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 
-/** Work in Batches of Nodeworks' own Handlers, sending into real blocks behind real cards. */
+/** Work in Batches of the Handlers, sending into real blocks behind real cards. */
 internal object BatchChecks {
     private const val KEY = "advanced_nodes_work_in_batches"
     private val INPUTS = listOf(Direction.NORTH, Direction.SOUTH, Direction.EAST)
 
     fun run(level: ServerLevel, pos: BlockPos) {
-        for (block in listOf(ModBlocks.PROCESSING_HANDLER, ModBlocks.MULTI_PROCESSING_HANDLER)) {
+        for (block in listOf(ModBlocks.PROCESSING_HANDLER, ModBlocks.MULTI_PROCESSING_HANDLER, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER)) {
             val name = block.name.string
             SmokeScenarios.place(level, pos, block.defaultBlockState().setValue(ProcessingHandlerBlock.FACING, Direction.EAST))
             setting(level, pos, name)
+            val advanced = AdvancedHandler.of(handler(level, pos))
+            advanced?.setDistributed(false)
             sending(level, pos, name)
+            if (advanced != null) distributed(level, pos, advanced)
             level.removeBlock(pos, false)
         }
-        SmokeScenarios.place(level, pos, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER.defaultBlockState().setValue(ProcessingHandlerBlock.FACING, Direction.EAST))
-        handler(level, pos).worksInBatches = false
-        val pots = Machines(level, pos).use { it.send(listOf(Blocks.DECORATED_POT, Blocks.DECORATED_POT), 1, Items.COBBLESTONE to 1, Items.DIRT to 1) }
-        check("the Advanced Handler always works in batches", pots.sent == 0L) { pots }
-        level.removeBlock(pos, false)
+    }
+
+    private fun distributed(level: ServerLevel, pos: BlockPos, handler: AdvancedHandler) = Machines(level, pos).use { machines ->
+        handler.setDistributed(true)
+        fun send() = machines.send(List(2) { Blocks.BARREL }, 40, Items.COBBLESTONE to 1, Items.DIRT to 1)
+        var got = send()
+        check("Distributed in batches: batches are spread", got.items == List(2) { mapOf(Items.COBBLESTONE to 20, Items.DIRT to 20) }) { got }
+        handler.entity.worksInBatches = false
+        got = send()
+        check("Distributed not in batches: nothing is spread", got.items == listOf(mapOf(Items.COBBLESTONE to 40, Items.DIRT to 40), emptyMap())) { got }
     }
 
     private fun handler(level: ServerLevel, pos: BlockPos) = level.getBlockEntity(pos) as ProcessingHandlerBlockEntity
@@ -66,7 +76,8 @@ internal object BatchChecks {
         check("$name: the setting is kept", load(saved).worksInBatches)
         // As a world from before the setting has it.
         saved.remove(KEY)
-        check("a $name from before the setting doesn't work in batches", !load(saved).worksInBatches)
+        val advanced = AdvancedHandler.of(handler())
+        check("a $name from before the setting keeps its routing", load(saved).worksInBatches == (advanced != null))
         handler().worksInBatches = false
         check("$name: off is kept too", !load(handler().saveWithFullMetadata(level.registryAccess())).worksInBatches)
         check("$name: clients get the setting", !handler().getUpdateTag(level.registryAccess()).getBooleanOr(KEY, true))
@@ -76,7 +87,8 @@ internal object BatchChecks {
         player.setPos(pos.x + 0.5, pos.y + 1.0, pos.z + 0.5)
         AnNetwork.setWorkInBatches(player, SetWorkInBatchesPayload(7, true))
         check("$name: without its screen the setting can't be changed", !handler().worksInBatches)
-        player.containerMenu = (handler() as? MultiProcessingHandlerBlockEntity)?.let { MultiProcessingHandlerMenu.createServer(7, player.inventory, it) }
+        player.containerMenu = advanced?.let { AdvancedHandlerMenu(7, pos, it) }
+            ?: (handler() as? MultiProcessingHandlerBlockEntity)?.let { MultiProcessingHandlerMenu.createServer(7, player.inventory, it) }
             ?: ProcessingHandlerMenu.createServer(7, player.inventory, handler())
         AnNetwork.setWorkInBatches(player, SetWorkInBatchesPayload(6, true))
         check("$name: nor from another screen", !handler().worksInBatches)

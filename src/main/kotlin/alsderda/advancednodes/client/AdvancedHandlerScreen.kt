@@ -6,6 +6,7 @@ import alsderda.advancednodes.network.SetDistributedPayload
 import alsderda.advancednodes.network.SetParallelModePayload
 import alsderda.advancednodes.network.SetTagModePayload
 import alsderda.advancednodes.network.ToggleTagPayload
+import alsderda.advancednodes.policy.worksInBatches
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import alsderda.advancednodes.text
@@ -35,7 +36,7 @@ import net.minecraft.world.item.DyeColor
 
 /**
  * Settings of the Advanced Multi-Processing Handler: Nodeworks' Multi-Processing Handler screen
- * with Tags mode, the three-way Parallel button and the Distributed toggle.
+ * with Tags mode, the three-way Parallel button, the Distributed toggle and Work in Batches.
  *
  * In Recipes mode the list has the Processing Sets on the parent network that this Handler
  * handles or nothing handles yet, to tick. In Tags mode it has the recipe tags to pick one from,
@@ -159,6 +160,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         parallelButton.text = tr("parallel.${parallel.key}.short")
         if (handler == null) return
         distributedToggle.on = handler.distributed
+        distributedToggle.active = handler.entity.worksInBatches
         if (!inputs.expanded && inputs.currentColor != handler.entity.inputChannel) inputs.setColor(handler.entity.inputChannel)
         if (!outputs.expanded && outputs.currentColor != handler.entity.outputChannel) outputs.setColor(handler.entity.outputChannel)
     }
@@ -204,7 +206,12 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         }
         distributedToggle = add(ToggleButton(leftPos + CONTROL_X, topPos + BOTTOM_ROW_Y, tr("handler.distributed"), handler?.distributed != false) {
             send(SetDistributedPayload(menu.devicePos, it))
-        }) { trLines(if (distributedToggle.on) "handler.distributed.on.tip" else "handler.distributed.off.tip") }
+        }) { trLines(when {
+            !distributedToggle.active -> "handler.distributed.no_batches.tip"
+            distributedToggle.on -> "handler.distributed.on.tip"
+            else -> "handler.distributed.off.tip"
+        }) }
+        add(BatchesToggle(leftPos, topPos, menu.containerId, menu.devicePos))
         add(HelpButton(leftPos + WIDTH - PAD - HelpButton.SIZE, topPos + BOTTOM_ROW_Y + (CONTROL_H - HelpButton.SIZE) / 2, text("handler.guide")) {
             PlatformServices.guidebook.open(GUIDE_PAGE)
         }) { trLines("handler.guide") }

@@ -24,7 +24,8 @@ import net.minecraft.world.level.Level
  *
  * If a machine has cards for all ingredients, a batch only goes into one that takes all of it:
  * one with room for only some of them would jam. Without such a machine, or with
- * [ProcessingHandlerBlockEntity.worksInBatches] off, each ingredient goes to any card that takes it.
+ * [ProcessingHandlerBlockEntity.worksInBatches] off, each ingredient goes to any card that takes it,
+ * and Distributed has no batches to spread.
  */
 object AnDispatch {
     /** [idleFirst]: the dimension of a call that puts idle machines first, else null. */
@@ -37,7 +38,7 @@ object AnDispatch {
     fun begin(handler: ProcessingHandlerBlockEntity) {
         val advanced = AdvancedHandler.of(handler)
         val distributed = advanced?.distributed == true
-        current.set(Call(distributed, advanced != null || handler.worksInBatches, if (advanced != null && !distributed) handler.level?.dimension() else null))
+        current.set(Call(distributed, handler.worksInBatches, if (advanced != null && !distributed) handler.level?.dimension() else null))
     }
 
     @JvmStatic

@@ -82,6 +82,7 @@
   "gui.advanced_nodes.handler.distributed": "Distributed",
   "gui.advanced_nodes.handler.distributed.on.tip": "Distributed: On\nA craft's batches are shared out over the machines",
   "gui.advanced_nodes.handler.distributed.off.tip": "Distributed: Off\nA craft fills one machine before the next, an idle machine first",
+  "gui.advanced_nodes.handler.distributed.no_batches.tip": "Distributed\nOnly works with Work in Batches on",
   "gui.advanced_nodes.handler.batches": "Work in Batches",
   "gui.advanced_nodes.handler.batches.on.tip": "Work in Batches: On\nThe ingredients of a batch stay together in one machine, if it has Storage Cards for all of them",
   "gui.advanced_nodes.handler.batches.off.tip": "Work in Batches: Off\nEach ingredient goes to any Storage Card that takes it. Machines that share several ingredients can jam",

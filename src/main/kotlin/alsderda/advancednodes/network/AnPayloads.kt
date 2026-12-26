@@ -424,7 +424,7 @@ data class StockActionPayload(
 
 // ---- Nodeworks' own Handlers --------------------------------------------------
 
-/** C2S: whether the Processing Handler whose screen [containerId] is open works in batches. */
+/** C2S: whether the Handler whose screen [containerId] is open works in batches. */
 data class SetWorkInBatchesPayload(val containerId: Int, val on: Boolean) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<SetWorkInBatchesPayload> = type("handler_work_in_batches")
