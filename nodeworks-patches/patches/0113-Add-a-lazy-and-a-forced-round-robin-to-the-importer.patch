@@ -1,0 +1,270 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 05:12:37 +0100
+Subject: [PATCH] Add a lazy and a forced round robin to the importer
+
+:roundrobin(step, "lazy") gives a target what fits and moves on, "forced" waits until it has
+its full share. Both keep whose turn it is when the source runs empty. Without a mode a round
+robin works as before.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/api/ImporterApi.kt b/common/src/main/kotlin/damien/nodeworks/script/api/ImporterApi.kt
+index ac7d571c11b312233d387dd8fa1be90b227d6f0d..d9c2a157c7b2aade1b9920eb592b237630db3675 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/api/ImporterApi.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/api/ImporterApi.kt
+@@ -51,6 +51,7 @@ val ImporterBuilderApi: ApiSurface = api(ImporterBuilder) {
+ 
+     method("roundrobin") {
+         param("step", Number.optional(), description = "Units per target per turn: items for items, millibuckets for fluids. Defaults to 1.")
++        param("mode", RoundRobinMode.optional(), description = "`lazy` gives a target what fits and moves on, `forced` waits until each target got its full share.")
+         returns(ImporterBuilder)
+         description = "Switch to round-robin distribution across the configured targets."
+         guidebookRef = "nodeworks:lua-api/importer.md#roundrobin"
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/api/LuaStringTypes.kt b/common/src/main/kotlin/damien/nodeworks/script/api/LuaStringTypes.kt
+index f1c5171ae8cbf6ef09608a9a8c04299fb22040a4..4db5d30dd7de97c78115151a0f36f638f1d7a611 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/api/LuaStringTypes.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/api/LuaStringTypes.kt
+@@ -156,6 +156,14 @@ val UserMode: LuaType.StringEnum = LuaType.StringEnum(
+     description = "User device trigger mode. `instant` fires once per `:use()`, `hold` runs across multiple ticks until `:stop()` (or 30 s timeout).",
+ )
+ 
++/** Closed enum of the modes of `ImporterBuilder:roundrobin`. Matches
++ *  [damien.nodeworks.script.preset.RoundRobinMode]. */
++val RoundRobinMode: LuaType.StringEnum = LuaType.StringEnum(
++    name = "RoundRobinMode",
++    values = listOf("lazy", "forced"),
++    description = "How a round robin treats a target without room for its share. `lazy` gives it what fits and moves on, `forced` waits for it.",
++)
++
+ /** Variable name as defined in the Variable block. Resolves to current network's
+  *  declared variables. */
+ val VariableName: LuaType.StringDomain = LuaType.StringDomain(
+@@ -222,6 +230,7 @@ internal val ALL_STRING_TYPES: List<LuaType> = listOf(
+     PlacerAlias,
+     UserAlias,
+     UserMode,
++    RoundRobinMode,
+     VariableName,
+     DyeColor,
+     NetworkAccessorType,
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
+index 6117082e3552ce2c86c733dc820c556ee563bc15..1d2c435bb1e16e1ceb01df2ec3a577caff825bdd 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
+@@ -123,6 +123,10 @@ class ImporterBuilder(
+     internal var targets: List<CardRef> = emptyList()
+     internal var strategy: DistributionStrategy = DistributionStrategy.FILL
+     internal var roundRobinStep: Int = 1
++
++    /** Null for the plain round robin. */
++    internal var roundRobinMode: RoundRobinMode? = null
++    private val itemRing = TargetRing()
+     internal var rrCursor: Int = 0
+ 
+     /** How many items the current round robin target has received toward its
+@@ -152,10 +156,11 @@ class ImporterBuilder(
+         return this
+     }
+ 
+-    fun roundrobin(step: Int): ImporterBuilder {
++    fun roundrobin(step: Int, mode: RoundRobinMode? = null): ImporterBuilder {
+         require(step >= 1) { "importer:roundrobin(step) requires step >= 1" }
+         strategy = DistributionStrategy.ROUND_ROBIN
+         roundRobinStep = step
++        roundRobinMode = mode
+         return this
+     }
+ 
+@@ -241,6 +246,12 @@ class ImporterBuilder(
+         filterPred: (String) -> Boolean,
+     ) {
+         if (resolvedTargets.isEmpty()) return
++        roundRobinMode?.let { mode ->
++            itemRing.round(resolvedTargets.size, roundRobinStep.toLong(), mode) { i, amount ->
++                moveIntoTarget(snapshot, level, resolvedTargets[i], filterPred, amount)
++            }
++            return
++        }
+         val stepL = roundRobinStep.toLong()
+         // Cap one tick at exactly one full ring through the resolved targets so a
+         // huge source doesn't monopolise a tick, bulk flow still comes through
+@@ -459,6 +470,7 @@ class ImporterBuilder(
+      *  ring so the two passes rotate independently. */
+     private var rrFluidCursor: Int = 0
+     private var rrFluidServed: Long = 0L
++    private val fluidRing = TargetRing()
+ 
+     /** The fluid pass runs after the item pass under its own per-run cap. Fill pours
+      *  into each target in order, round robin serves [roundRobinStep] millibuckets per
+@@ -474,6 +486,12 @@ class ImporterBuilder(
+                 for (target in resolvedTargets) moveFluidIntoTarget(snapshot, level, target, fluidPred, Long.MAX_VALUE)
+             }
+             DistributionStrategy.ROUND_ROBIN -> {
++                roundRobinMode?.let { mode ->
++                    fluidRing.round(resolvedTargets.size, roundRobinStep.toLong(), mode) { i, amount ->
++                        moveFluidIntoTarget(snapshot, level, resolvedTargets[i], fluidPred, amount)
++                    }
++                    return
++                }
+                 val stepMb = roundRobinStep.toLong()
+                 var ringsRemaining = resolvedTargets.size
+                 if (rrFluidCursor >= resolvedTargets.size) {
+@@ -532,7 +550,10 @@ class ImporterBuilder(
+         t.set("roundrobin", object : VarArgFunction() {
+             override fun invoke(args: Varargs): Varargs {
+                 val step = if (args.narg() >= 2 && !args.arg(2).isnil()) args.checkint(2) else 1
+-                selfRef.roundrobin(step)
++                val mode = if (args.arg(3).isnil()) null else args.checkjstring(3).let {
++                    RoundRobinMode.of(it) ?: throw LuaError("Unknown round robin mode '$it', expected 'lazy' or 'forced'")
++                }
++                selfRef.roundrobin(step, mode)
+                 return selfRef.toLuaTable()
+             }
+         })
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/TargetRing.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/TargetRing.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..35b5b1ec8c8984d2e69630926adf306c0aaff7c7
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/TargetRing.kt
+@@ -0,0 +1,48 @@
++package damien.nodeworks.script.preset
++
++/** What a round robin does with a target that has no room for its whole share. */
++enum class RoundRobinMode {
++    /** Gives it what fits and goes on with the next. */
++    LAZY,
++
++    /** Waits until it got the rest. */
++    FORCED;
++
++    companion object {
++        fun of(name: String): RoundRobinMode? = entries.find { it.name.equals(name, ignoreCase = true) }
++    }
++}
++
++/** Whose turn it is among the targets of a round robin, and how much of its share it already got.
++ *  Neither mode takes a turn from a target because the sources ran empty. */
++internal class TargetRing {
++    private var next = 0
++    private var served = 0L
++
++    /** One round: up to [step] for each of [targets] targets. [give] moves up to an amount into a
++     *  target and returns how much went in. */
++    fun round(targets: Int, step: Long, mode: RoundRobinMode, give: (target: Int, amount: Long) -> Long) {
++        if (next >= targets) turn(0, 0L)
++        // The step can get smaller during a turn.
++        if (served >= step) turn((next + 1) % targets, 0L)
++        var target = next
++        var got = served
++        repeat(targets) {
++            val moved = give(target, step - got)
++            got += moved
++            val after = (target + 1) % targets
++            // Whether a target that got too little is full or the sources are empty can't be told
++            // from here. If one after it gets something it was full, and only then its turn is over.
++            if (got >= step) turn(after, 0L)
++            else if (mode == RoundRobinMode.FORCED) return turn(target, got)
++            else if (moved > 0L) turn(target, got)
++            target = after
++            got = 0L
++        }
++    }
++
++    private fun turn(target: Int, got: Long) {
++        next = target
++        served = got
++    }
++}
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/preset/TargetRingTest.kt b/common/src/test/kotlin/damien/nodeworks/script/preset/TargetRingTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..72f79bb34ec6dd157af8c04e8a9633820fec9600
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/preset/TargetRingTest.kt
+@@ -0,0 +1,88 @@
++package damien.nodeworks.script.preset
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++
++class TargetRingTest {
++    private val ring = TargetRing()
++    private val got = LongArray(3)
++    private val open = List(3) { Long.MAX_VALUE }
++
++    /** One run with [items] in the source. Each target takes until it holds [room]. */
++    private fun run(mode: RoundRobinMode, items: Long, step: Long = 1, room: List<Long> = open) {
++        var left = items
++        ring.round(got.size, step, mode) { i, amount ->
++            minOf(amount, left, room[i] - got[i]).also { got[i] += it; left -= it }
++        }
++    }
++
++    private fun assertGot(vararg amounts: Long) = assertEquals(amounts.toList(), got.toList())
++
++    private fun inEachMode(test: (RoundRobinMode) -> Unit) = RoundRobinMode.entries.forEach {
++        ring.round(1, 1, RoundRobinMode.LAZY) { _, amount -> amount }
++        got.fill(0)
++        test(it)
++    }
++
++    @Test
++    fun `items that come one at a time go around`() = inEachMode { mode ->
++        repeat(6) { run(mode, 1); run(mode, 0) }
++        assertGot(2, 2, 2)
++    }
++
++    @Test
++    fun `a share the source couldn't fill is finished first`() = inEachMode { mode ->
++        run(mode, 5, step = 2)
++        assertGot(2, 2, 1)
++        run(mode, 0, step = 2)
++        run(mode, 1, step = 2)
++        assertGot(2, 2, 2)
++        run(mode, 2, step = 2)
++        assertGot(4, 2, 2)
++    }
++
++    @Test
++    fun `one run is one round`() = inEachMode { mode ->
++        run(mode, 100, step = 4)
++        assertGot(4, 4, 4)
++    }
++
++    @Test
++    fun `lazy skips a full target`() {
++        repeat(6) { run(RoundRobinMode.LAZY, 1, room = listOf(Long.MAX_VALUE, 0L, Long.MAX_VALUE)) }
++        assertGot(3, 0, 3)
++    }
++
++    @Test
++    fun `lazy gives a target what fits and goes on`() {
++        for (room in 1L..3L) run(RoundRobinMode.LAZY, 100, step = 4, room = listOf(room, Long.MAX_VALUE, Long.MAX_VALUE))
++        assertGot(3, 12, 12)
++    }
++
++    @Test
++    fun `lazy waits when every target is full`() {
++        run(RoundRobinMode.LAZY, 1)
++        run(RoundRobinMode.LAZY, 5, room = listOf(1L, 0L, 0L))
++        run(RoundRobinMode.LAZY, 1)
++        assertGot(1, 1, 0)
++    }
++
++    @Test
++    fun `forced waits for a full target`() {
++        val full = listOf(Long.MAX_VALUE, 0L, Long.MAX_VALUE)
++        repeat(5) { run(RoundRobinMode.FORCED, 100, step = 4, room = full) }
++        assertGot(4, 0, 0)
++        run(RoundRobinMode.FORCED, 100, step = 4, room = listOf(Long.MAX_VALUE, 3L, Long.MAX_VALUE))
++        assertGot(4, 3, 0)
++        run(RoundRobinMode.FORCED, 100, step = 4)
++        assertGot(8, 4, 4)
++    }
++
++    @Test
++    fun `the turn starts over when its target is gone`() = inEachMode { mode ->
++        repeat(2) { run(mode, 1) }
++        val asked = ArrayList<Int>()
++        ring.round(1, 1, mode) { target, amount -> asked += target; amount }
++        assertEquals(listOf(0), asked)
++    }
++}
