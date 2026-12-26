@@ -31,6 +31,11 @@ import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.script.ScriptEngine
+import damien.nodeworks.block.entity.TerminalBlockEntity
+import damien.nodeworks.script.cpu.CraftPlan
+import damien.nodeworks.script.cpu.CraftState
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.InvTerminalChannelPrefs
 import damien.nodeworks.screen.InventoryTerminalMenu
@@ -44,6 +49,7 @@ import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.Registries
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.world.phys.AABB
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.chat.Component
 import net.minecraft.network.codec.StreamCodec
@@ -465,17 +471,77 @@ internal object StockChecks {
         // A second craft on a busy CPU takes nothing until it is its turn.
         fill()
         val first = submit(Items.STICK)
-        val second = CraftingHelper.craft("minecraft:stick", 1, net.level, NetworkDiscovery.discoverNetwork(net.level, net.freePos), cpuPos = first.cpuPos)
-        check("a queued craft waits for its turn", second != null && net.storage.count(PLANKS) == 2 && cpu(first).scheduler.queuedPlans.size == 1) { left() }
-        check("a queued craft finishes", idle() && first.pending.success && second?.pendingJob?.success == true &&
+        val second = CraftingHelper.submit("minecraft:stick", 1, net.level, NetworkDiscovery.discoverNetwork(net.level, net.freePos), cpuPos = first.cpuPos)
+        check("a queued craft waits for its turn", second.result != null && net.storage.count(PLANKS) == 2 && cpu(first).scheduler.queuedPlans.size == 1) { left() }
+        check("a queued craft finishes", idle() && first.pending.success && second.result?.pendingJob?.success == true &&
             net.storage.count(Items.STICK) == 8 && net.storage.count(PLANKS) == 0) { left() }
+
+        fill()
+        val cancelled = submit(Items.STICK)
+        val waiting = CraftingHelper.submit("minecraft:stick", 1, net.level, NetworkDiscovery.discoverNetwork(net.level, net.freePos),
+            cpuPos = cancelled.cpuPos, requesterPos = net.freePos) as CraftingHelper.Submission.Accepted
+        cpu(cancelled).cancelJob()
+        check("both callbacks see their own cancellation", cancelled.pending.outcome?.state == CraftState.CANCELLED &&
+            waiting.result.pendingJob?.outcome?.state == CraftState.CANCELLED) { left() }
+
+        fill()
+        val active = submit(Items.STICK)
+        val legacy = CompoundTag().also { active.plan.saveToNBT(it, net.level.registryAccess()) }
+        legacy.remove("orderId")
+        val migrated = CraftPlan.loadFromNBT(legacy, net.level.registryAccess())!!
+        migrated.saveToNBT(legacy, net.level.registryAccess())
+        check("an old order gets a stable identity", migrated.orderId != active.plan.orderId &&
+            CraftPlan.loadFromNBT(legacy, net.level.registryAccess())?.orderId == migrated.orderId)
+        val queued = CraftingHelper.submit("minecraft:stick", 1, net.level, NetworkDiscovery.discoverNetwork(net.level, net.freePos),
+            cpuPos = active.cpuPos, requesterPos = net.freePos) as CraftingHelper.Submission.Accepted
+        net.reload(active.cpuPos)
+        check("identical orders keep their places after reload", active.ticket.check(net.level).state == CraftState.RUNNING &&
+            queued.ticket.check(net.level).state == CraftState.QUEUED) { left() }
+        check("only the first order finished", net.runUntil(4000) { active.ticket.check(net.level).succeeded } &&
+            queued.ticket.check(net.level).state == CraftState.RUNNING) { left() }
+        cpu(active).cancelJob()
+        net.reload(active.cpuPos)
+        check("the CPU remembers both outcomes", active.ticket.check(net.level).succeeded &&
+            queued.ticket.check(net.level).state == CraftState.CANCELLED) { left() }
+
+        net.reload(active.cpuPos)
+        check("the result outlives a second reload", active.ticket.check(net.level).succeeded &&
+            queued.ticket.check(net.level).state == CraftState.CANCELLED) { left() }
+
+        val terminal = net.freePos.above(3)
+        SmokeScenarios.place(net.level, terminal, ModBlocks.TERMINAL.defaultBlockState())
+        fill()
+        fun terminalBlock() = net.level.getBlockEntity(terminal) as TerminalBlockEntity
+        terminalBlock().setScript("main", "stocker:ensure('minecraft:stick'):to(network):keep(4):every(5):start()")
+        fun stocker() = ScriptEngine(net.level, net.nodePos, terminal) { _, _ -> }.also {
+            it.start(terminalBlock().getScriptsCopy())
+        }
+        val original = stocker()
+        check("script orders sticks", net.runUntil(100) {
+            original.tick(PlatformServices.modState.tickCount)
+            plans(net).any { it.isNotEmpty() }
+        }) { left() }
+        original.stop()
+        net.reload(terminal)
+        val restarted = stocker()
+        repeat(30) { restarted.tick(PlatformServices.modState.tickCount); net.run(1) }
+        restarted.stop()
+        val savedOrders = terminalBlock().saveWithoutMetadata(net.level.registryAccess()).getListOrEmpty("stockOrders")
+        net.level.removeBlock(terminal, false)
+        val drops = net.level.getEntitiesOfClass(ItemEntity::class.java, AABB(terminal).inflate(1.0))
+            .filter { it.item.`is`(ModBlocks.TERMINAL.asItem()) }
+        val carried = drops.singleOrNull()?.item?.get(DataComponents.BLOCK_ENTITY_DATA)
+        check("a broken Terminal keeps its script and leaves its pending batch behind",
+            savedOrders.size == 1 && carried != null && carried.contains("scripts") && !carried.contains("stockOrders")) { "$savedOrders, $carried" }
+        drops.forEach(ItemEntity::discard)
+        check("restarting a stocker with a second CPU free makes just one batch", idle() && net.storage.count(Items.STICK) == 4) { left() }
 
         // Its plan is older than its start, so what it counted on can be gone.
         fill()
         val running = submit(Items.STICK)
-        val stale = CraftingHelper.craft("minecraft:crafting_table", 1, net.level, NetworkDiscovery.discoverNetwork(net.level, net.freePos), cpuPos = running.cpuPos)
+        val stale = CraftingHelper.submit("minecraft:crafting_table", 1, net.level, NetworkDiscovery.discoverNetwork(net.level, net.freePos), cpuPos = running.cpuPos)
         net.storage.setItem(1, ItemStack(PLANKS, 1))
-        check("a craft that comes up short fails and gives back what it took", idle() && running.pending.success && stale?.pendingJob?.success == false &&
+        check("a craft that comes up short fails and gives back what it took", idle() && running.pending.success && stale.result?.pendingJob?.success == false &&
             net.storage.count(PLANKS) == 1) { left() }
 
         fill()

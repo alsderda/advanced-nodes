@@ -41,9 +41,9 @@ internal object CpuOrderChecks {
             net.storage.clearContent()
             net.storage.setItem(0, ItemStack(LOG, 1))
             net.recount()
-            val craft = CraftingHelper.craft("minecraft:oak_planks", 4, level, NetworkDiscovery.discoverNetwork(level, origin))
+            val craft = CraftingHelper.submit("minecraft:oak_planks", 4, level, NetworkDiscovery.discoverNetwork(level, origin))
             val busy = listOf(small, large).filter { cpu(it).isCrafting || !cpu(it).scheduler.isIdle }
-            check(what, craft != null && busy == listOf(expected)) { "${CraftingHelper.lastFailReason}, busy $busy" }
+            check(what, craft.result != null && busy == listOf(expected)) { "${craft.reason}, busy $busy" }
             net.runUntil(3000) { listOf(small, large).all { cpu(it).scheduler.isIdle && !cpu(it).isCrafting } }
         }
 

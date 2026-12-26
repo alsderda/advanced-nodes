@@ -1,8 +1,18 @@
 diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
-index b16ce70c6918dd6521fdebe89be95b00d0ce026a..be1575bd6c2d58dd92139cf1f54d09fc725dc564 100644
+index b16ce70c6918dd6521fdebe89be95b00d0ce026a..4b823bd8b19a1e29e5a896c415f295958d42fe65 100644
 --- a/guidebook/lua-api/stocker.md
 +++ b/guidebook/lua-api/stocker.md
-@@ -71,9 +71,9 @@ Stocker:craft(itemId: string): StockerBuilder
+@@ -16,6 +16,9 @@ The `stocker` global builds level maintainers. You set a target container, a
+ tops the target up whenever it dips below the watermark. It never extracts
+ once the watermark is reached, if the player dumps extras in, they stay.
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** When the same script starts again after a reload,
++> the stocker counts batches it already ordered that are still being crafted.
++
+ ## Three source modes
+ 
+ A stocker chain starts with one of three factory methods, depending on where
+@@ -71,9 +74,9 @@ Stocker:craft(itemId: string): StockerBuilder
  ```
  </LuaCode>
  
@@ -15,7 +25,7 @@ index b16ce70c6918dd6521fdebe89be95b00d0ce026a..be1575bd6c2d58dd92139cf1f54d09fc
  
  <LuaCode>
  ```lua
-@@ -81,6 +81,27 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
+@@ -81,6 +84,27 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
  ```
  </LuaCode>
  
@@ -43,7 +53,7 @@ index b16ce70c6918dd6521fdebe89be95b00d0ce026a..be1575bd6c2d58dd92139cf1f54d09fc
  ## Required methods
  
  ### to
-@@ -168,6 +189,21 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
+@@ -168,6 +192,21 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
  The target can temporarily exceed `:keep(n)` by the batch leftover, subsequent
  ticks do nothing until the stock drops below the watermark again.
  

@@ -4,7 +4,7 @@ import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.craft.CraftTarget
-import alsderda.advancednodes.craft.PlanWatch
+import damien.nodeworks.script.cpu.CraftTicket
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
@@ -123,9 +123,7 @@ private data class Made(val target: CraftTarget, val count: Long) {
     }
 }
 
-/** One Advanced Transfer Card at work. Craft orders under way are only remembered while
- *  loaded, after a reload they are found on the CPUs. What was made and still waits in
- *  storage is saved with the node. */
+/** One Advanced Transfer Card at work. */
 private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private val side: Direction) : CardRuntime {
     private companion object {
         const val MAX_SLOTS_COUNTED = 256
@@ -205,8 +203,6 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         var data: DataComponentPatch? = null
         /** Whether [job] counts for [made]. One from another mode may have been brought over already. */
         var counts = false
-        /** An order from before a reload, and the CPU it is on, while it runs. */
-        var earlier: Pair<BlockPos, PlanWatch>? = null
         val wait = CpuWait()
     }
 
@@ -293,21 +289,26 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     }
 
     override fun save(output: ValueOutput) {
+        val jobs = output.list("craftOrders", CraftOrder.CODEC)
+        orders.values.forEach { order -> order.job?.let { jobs.add(it.copy(counts = order.counts)) } }
         if (orders.values.none { it.made > 0L }) return
         val list = output.list("made", Made.CODEC)
         orders.forEach { (target, order) -> if (order.made > 0L) list.add(Made(target, order.made)) }
     }
 
     override fun load(input: ValueInput) {
-        if (settings.craft != CraftMode.ALWAYS || settings.mode == TransferMode.EXTRACT) return
+        if (settings.craft == CraftMode.NEVER || settings.mode == TransferMode.EXTRACT) return
         val targets = craftable()
+        for (job in input.listOrEmpty("craftOrders", CraftOrder.CODEC)) if (job.target in targets) {
+            val order = orders.getOrPut(job.target) { Order() }
+            order.job = job
+            order.counts = job.counts && settings.craft == CraftMode.ALWAYS
+        }
+        if (settings.craft != CraftMode.ALWAYS) return
         for ((target, count) in input.listOrEmpty("made", Made.CODEC)) if (target in targets) orders.getOrPut(target) { Order() }.made = count
     }
 
-    override fun ordered(plan: CraftPlan): Boolean {
-        val level = node.level as? ServerLevel ?: return false
-        return orders.values.any { it.job?.owns(plan, level) == true || it.earlier?.second?.plan === plan }
-    }
+    override fun ordered(plan: CraftPlan) = orders.values.any { it.job?.owns(plan) == true }
 
     override fun problem(): Problem? = orders.firstNotNullOfOrNull { (target, order) ->
         order.problem?.let { Problem(text("transfer_card.item_problem", target.name(), it.title), it.details) }
@@ -858,32 +859,27 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     /** Takes note of an order that ended. */
     private fun settle(run: Run, order: Order) {
         val job = order.job ?: return
-        val gone = job.cpuIsGone(run.level)
-        // A CPU that loaded anew finishes the craft but tells nobody, so it is done once the CPU no longer has it.
-        val reloaded = !job.isComplete && !gone && job.isLost(run.level)
-        if (!job.isComplete && !gone && (!reloaded || job.goesOn(run.level))) return
+        val result = job.check(run.level)
+        if (result.waiting) return
         order.job = null
-        if (job.success || reloaded) {
+        node.level?.blockEntityChanged(node.blockPos)
+        if (result.succeeded) {
             order.failures = 0
-            // One nobody saw finish may have been cancelled, and what is in storage isn't this card's then.
-            if (order.counts && (job.success || job.finishedLater)) order.made += job.makes
-        } else fail(order, run.level.gameTime, if (gone) CraftProblems.CPU_REMOVED else job.problem)
+            if (order.counts) order.made += job.makes
+        } else fail(order, run.level.gameTime, job.problem)
     }
 
     /** Craft what is still missing, one order per item or fluid at a time. */
     private fun order(run: Run, order: Order, target: CraftTarget, supply: Supply, amount: Long, moved: Long) {
         val now = run.level.gameTime
         if (order.job != null || amount <= moved) return
-        // After a reload only the CPU knows of an order.
+        // Older saves only recorded orders on the CPU.
         val plans = CraftOrder.plansByCpu(run.level, NetworkDiscovery.discoverNetwork(run.level, node.blockPos), node.blockPos)
-        order.earlier?.let { (cpu, watch) ->
-            if (!run.level.isLoaded(cpu) || plans.any { it.second === watch.plan }) return
-            order.earlier = null
-            if (watch.succeeded && settings.craft == CraftMode.ALWAYS) order.made += watch.makes
-        }
         // Each is waited for by one card only, or two would take what one craft made.
         plans.firstOrNull { (_, plan) -> CraftOrder.isFor(plan, target) && !node.ordered(plan) }?.let { (cpu, plan) ->
-            order.earlier = cpu to PlanWatch.on(plan)
+            order.job = CraftOrder(target, CraftTicket(cpu, plan.orderId), plan.rootCount)
+            order.counts = settings.craft == CraftMode.ALWAYS
+            run.level.blockEntityChanged(node.blockPos)
             return
         }
         if (!node.settled || now < order.retryAt) return
@@ -907,7 +903,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             else BlockCraftSubmitter.submit(run.level, node.blockPos, target.stack(), count, channel, confirm)
         when (result) {
             is BlockCraftSubmitter.Result.Submitted -> {
-                order.job = CraftOrder(run.level, target, result)
+                order.job = CraftOrder(target, result)
+                run.level.blockEntityChanged(node.blockPos)
                 order.counts = always
                 order.problem = null
             }
@@ -919,7 +916,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             BlockCraftSubmitter.Result.NoCpu -> fail(order, now, CraftProblems.NO_CPU)
             is BlockCraftSubmitter.Result.Failed -> {
                 val reason = CraftProblems.explain(result.reason, nameOf = CraftOrder::nameOf)
-                if (result.reason == CraftingHelper.ALL_CPUS_BUSY) {
+                if (result.kind == CraftingHelper.Refusal.BUSY) {
                     // Nothing is wrong, others are first.
                     order.problem = reason
                     order.wait.start(run.level, run.network, now)

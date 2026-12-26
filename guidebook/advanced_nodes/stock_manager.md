@@ -35,6 +35,9 @@ didn't fit into storage, it waits until there is room before it crafts that item
 
 For fluids, both numbers are in buckets.
 
+The Stock Manager waits for an order even if its CPU is unloaded or disconnected. Reconnect
+the CPU to resume the craft or cancel the order at the CPU so another one can take it.
+
 A craft can start a second or two after the stock drops below **Keep**.
 
 > **Note:** After you change **Keep**, **Batch** or the channel, it takes 5 seconds before anything

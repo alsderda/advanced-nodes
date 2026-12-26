@@ -40,7 +40,6 @@ import damien.nodeworks.screen.NodeBackedSource
 import damien.nodeworks.screen.ProcessingSetOpenData
 import damien.nodeworks.screen.ProcessingSetScreenHandler
 import damien.nodeworks.script.BlockCraftSubmitter
-import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.RecipeIngredient
 import damien.nodeworks.script.ScriptEngine
@@ -103,7 +102,7 @@ internal object FluidCraftChecks {
 
     private fun state() = with(TestTanks) {
         "network: water ${tank.count(WATER)}, lava ${tank.count(LAVA)}, ${items(net.storage)}; machine: water ${machine.count(WATER)}, lava ${machine.count(LAVA)}, ${items(net.target)}; " +
-            "CPU ${cpu.bufferUsed} points ${cpu.bufferState.contentsByItemId()}; ${CraftingHelper.lastFailReason}, ${cpu.scheduler.currentFailureReason}"
+            "CPU ${cpu.bufferUsed} points ${cpu.bufferState.contentsByItemId()}; ${cpu.scheduler.currentFailureReason}"
     }
 
     private fun items(at: Container) = (0 until at.containerSize).map(at::getItem).filter { !it.isEmpty }

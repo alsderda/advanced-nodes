@@ -192,7 +192,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
     /** An order on a CPU that just unloaded is only in memory, one from before a reload only on its CPU.
      *  One whose CPU is gone doesn't count, also while its group is off and nobody looks at it. */
     private fun count(level: ServerLevel, plans: List<CraftPlan>): Int =
-        plans.size + statuses.values.count { s -> s.job?.let { job -> !job.isComplete && !job.isLost(level) && plans.none { it === job.plan } } == true }
+        plans.size + statuses.values.count { s -> s.job?.let { job -> job.check(level).waiting && plans.none(job::owns) } == true }
 
     /** Looks after one item. True when it tried to order it. */
     private fun look(level: ServerLevel, snapshot: NetworkSnapshot, cache: NetworkInventoryCache, entry: Entry, plans: List<CraftPlan>, now: Long): Boolean {
@@ -201,18 +201,14 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         val status = entry.status
         status.stored = entry.stored(cache, settings.channel)
         status.job?.let { job ->
-            if (!job.isComplete && !job.isLost(level)) {
+            val result = job.check(level)
+            if (result.waiting) {
                 status.state = StockState.CRAFTING
                 return false
             }
             status.job = null
-            when {
-                job.cpuIsGone(level) -> fail(status, now, CraftProblems.CPU_REMOVED)
-                // The CPU loaded anew and goes on with it, its plan is found below.
-                !job.isComplete -> {}
-                job.success -> status.failures = 0
-                else -> fail(status, now, job.problem)
-            }
+            setChanged()
+            if (result.succeeded) status.failures = 0 else fail(status, now, job.problem)
         }
         if (plans.any { CraftOrder.isFor(it, item) }) {
             status.state = StockState.CRAFTING
@@ -248,7 +244,8 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         }
         when (result) {
             is BlockCraftSubmitter.Result.Submitted -> {
-                status.job = CraftOrder(level, item, result)
+                status.job = CraftOrder(item, result)
+                setChanged()
                 status.state = StockState.CRAFTING
                 running++
             }
@@ -256,7 +253,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
             BlockCraftSubmitter.Result.NoNetwork -> fail(status, now, CraftProblems.NO_CONTROLLER)
             BlockCraftSubmitter.Result.NoCpu -> fail(status, now, CraftProblems.NO_CPU)
             is BlockCraftSubmitter.Result.Failed ->
-                if (result.reason == CraftingHelper.ALL_CPUS_BUSY) {
+                if (result.kind == CraftingHelper.Refusal.BUSY) {
                     // Nothing is wrong, others are first.
                     status.state = StockState.WAITING
                     status.wait.start(level, snapshot, now)
@@ -344,6 +341,8 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         output.putBlockPosList("connections", connections)
         networkId?.let { output.putString("networkId", it.toString()) }
         if (blockedPipes != 0) output.putInt("forcedPipeBlocked", blockedPipes)
+        val jobs = output.list("craftOrders", CraftOrder.CODEC)
+        statuses.values.forEach { it.job?.let(jobs::add) }
         output.store("stock", StockSettings.CODEC, settings)
     }
 
@@ -354,12 +353,14 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : BlockEntity(An
         networkId = input.getStringOrNull("networkId")?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         blockedPipes = input.getIntOr("forcedPipeBlocked", 0) and 0x3F
         if (level != null) NetworkSettingsRegistry.notifyBlockSynced(worldPosition)
+        statuses.clear()
+        for (job in input.listOrEmpty("craftOrders", CraftOrder.CODEC)) statuses.getOrPut(job.target) { Status() }.job = job
         settings = input.read("stock", StockSettings.CODEC).orElse(StockSettings())
         startOver()
         revision++
     }
 
     /** What clients draw. The groups go to whoever has the screen open. */
-    override fun getUpdateTag(registries: HolderLookup.Provider): CompoundTag = saveWithoutMetadata(registries).also { it.remove("stock") }
+    override fun getUpdateTag(registries: HolderLookup.Provider): CompoundTag = saveWithoutMetadata(registries).also { it.remove("stock"); it.remove("craftOrders") }
     override fun getUpdatePacket(): Packet<ClientGamePacketListener> = ClientboundBlockEntityDataPacket.create(this)
 }

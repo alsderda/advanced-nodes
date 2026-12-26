@@ -217,7 +217,7 @@ internal object TerminalChecks {
         check("the recipe is saved while the terminal is open", countOf(player, ModItems.INSTRUCTION_SET) == 0)
         menu.handleCraftRequest(player, "minecraft:stick", 4)
         check("the same terminal can order it", net.runUntil(4000) { net.storage.countItem(Items.STICK) == 4 } && net.storage.countItem(Items.OAK_PLANKS) == 6) {
-            "${net.storage.countItem(Items.STICK)} sticks, ${damien.nodeworks.script.CraftingHelper.lastFailReason}"
+            "${net.storage.countItem(Items.STICK)} sticks"
         }
         // The same items make both, only their data differs.
         val sets = level.getBlockEntity(net.freePos.below()) as InstructionStorageBlockEntity

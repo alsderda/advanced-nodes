@@ -185,7 +185,8 @@ internal object NodeworksChecks {
         val player = FakePlayerFactory.getMinecraft(net.level)
         val menu = InventoryTerminalMenu.createServer(93, player.inventory, net.level, NodeBackedSource(net.level.dimension(), net.nodePos), net.nodePos)
         menu.handleCraftRequest(player, "minecraft:oak_planks", 5000)
-        check("an order for thousands says what is missing", "1250" in CraftingHelper.lastFailReason.orEmpty()) { CraftingHelper.lastFailReason }
+        val large = CraftingHelper.submit("minecraft:oak_planks", 5000, net.level, NetworkDiscovery.discoverNetwork(net.level, net.nodePos))
+        check("an order for thousands says what is missing", "1250" in large.reason.orEmpty()) { large.reason }
         menu.removed(player)
     }
 
@@ -288,7 +289,7 @@ internal object NodeworksChecks {
         val cpu = level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
         fun fails(what: String, active: () -> Boolean, errors: () -> List<String>) {
             check("$what orders", net.runUntil(200, active), errors)
-            CraftingHelper.craft("minecraft:bedrock", 1, level, NetworkDiscovery.discoverNetwork(level, net.nodePos))
+            CraftingHelper.submit("minecraft:bedrock", 1, level, NetworkDiscovery.discoverNetwork(level, net.nodePos))
             cpu.cancelJob()
             check("$what says why its own craft failed", net.runUntil(5) { errors().isNotEmpty() } && errors().single().let { "Cancelled" in it && "bedrock" !in it }, errors)
             level.removeBlock(net.freePos.above(), false)
@@ -377,25 +378,30 @@ internal object NodeworksChecks {
         set(1, List(9) { "minecraft:iron_nugget" }, "minecraft:iron_ingot", 1)
         set(2, listOf("minecraft:iron_ingot") + List(8) { "" }, "minecraft:iron_nugget", 9)
         net.run(5)
-        fun order(item: String, count: Int) = CraftingHelper.craft(item, count, net.level, NetworkDiscovery.discoverNetwork(net.level, net.nodePos)) != null
+        var failure: CraftingHelper.Submission.Rejected? = null
+        fun order(item: String, count: Int): Boolean {
+            val attempt = CraftingHelper.submit(item, count, net.level, NetworkDiscovery.discoverNetwork(net.level, net.nodePos))
+            failure = attempt as? CraftingHelper.Submission.Rejected
+            return attempt.result != null
+        }
         for (item in listOf("minecraft:iron_ingot", "minecraft:iron_nugget")) {
-            check("$item isn't made from itself", !order(item, 1) && CraftingHelper.isMissingIngredients(CraftingHelper.lastFailReason.orEmpty())) { CraftingHelper.lastFailReason }
+            check("$item isn't made from itself", !order(item, 1) && failure?.kind == CraftingHelper.Refusal.MISSING) { failure?.reason }
         }
         net.storage.setItem(0, ItemStack(Items.IRON_NUGGET, 5))
-        check("a part of what it takes isn't enough either", !order("minecraft:iron_ingot", 1)) { CraftingHelper.lastFailReason }
+        check("a part of what it takes isn't enough either", !order("minecraft:iron_ingot", 1)) { failure?.reason }
         net.storage.setItem(0, ItemStack(Items.IRON_INGOT))
-        check("with the other in storage it is made", order("minecraft:iron_nugget", 9) && net.runUntil(3000) { net.storage.count(Items.IRON_NUGGET) == 9 }) { CraftingHelper.lastFailReason }
+        check("with the other in storage it is made", order("minecraft:iron_nugget", 9) && net.runUntil(3000) { net.storage.count(Items.IRON_NUGGET) == 9 }) { failure?.reason }
         net.storage.clearContent()
         net.storage.setItem(0, ItemStack(Items.IRON_BLOCK, 2))
-        check("without another recipe there is nothing to make it from", !order("minecraft:iron_ingot", 9)) { CraftingHelper.lastFailReason }
+        check("without another recipe there is nothing to make it from", !order("minecraft:iron_ingot", 9)) { failure?.reason }
         set(3, listOf("minecraft:iron_block") + List(8) { "" }, "minecraft:iron_ingot", 9)
         net.run(5)
         net.runUntil(1000) { cpu(net).scheduler.isIdle && !cpu(net).isCrafting }
-        check("a later recipe is used when the first can't be made", order("minecraft:iron_ingot", 9) && net.runUntil(3000) { net.storage.count(Items.IRON_INGOT) == 9 }) { CraftingHelper.lastFailReason }
+        check("a later recipe is used when the first can't be made", order("minecraft:iron_ingot", 9) && net.runUntil(3000) { net.storage.count(Items.IRON_INGOT) == 9 }) { failure?.reason }
         net.storage.clearContent()
         net.storage.setItem(0, ItemStack(Items.IRON_BLOCK, 1))
         net.runUntil(1000) { cpu(net).scheduler.isIdle && !cpu(net).isCrafting }
-        check("so are those of its ingredients", order("minecraft:iron_nugget", 81) && net.runUntil(3000) { net.storage.count(Items.IRON_NUGGET) == 81 }) { CraftingHelper.lastFailReason }
+        check("so are those of its ingredients", order("minecraft:iron_nugget", 81) && net.runUntil(3000) { net.storage.count(Items.IRON_NUGGET) == 81 }) { failure?.reason }
         for (slot in 1..3) sets.setItem(slot, ItemStack.EMPTY)
         net.storage.clearContent()
         net.run(40)
@@ -450,7 +456,8 @@ internal object NodeworksChecks {
             net.storage.setItem(0, ItemStack(LOG))
             net.recount()
             net.runUntil(3000) { !cpu().isCrafting }
-            check("a craft starts before $what", CraftingHelper.craft("minecraft:oak_planks", 4, level, NetworkDiscovery.discoverNetwork(level, net.nodePos)) != null) { CraftingHelper.lastFailReason }
+            val started = CraftingHelper.submit("minecraft:oak_planks", 4, level, NetworkDiscovery.discoverNetwork(level, net.nodePos))
+            check("a craft starts before $what", started.result != null) { started.reason }
             change()
             net.run(3000) // longer than the craft takes
             check("the craft waits when $what", cpu().isCrafting && net.storage.count(PLANKS) == 0) { "${cpu().lastFailureReason}, ${net.storage.count(PLANKS)}" }

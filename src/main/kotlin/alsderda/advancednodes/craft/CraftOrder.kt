@@ -1,13 +1,17 @@
 package alsderda.advancednodes.craft
 
 import alsderda.advancednodes.bridge.OrderedItem
+import com.mojang.serialization.Codec
+import com.mojang.serialization.codecs.RecordCodecBuilder
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.resource.ResourceTypes
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.cpu.CraftState
+import damien.nodeworks.script.cpu.CraftStatus
+import damien.nodeworks.script.cpu.CraftTicket
 import damien.nodeworks.script.cpu.CraftPlan
-import damien.nodeworks.script.cpu.Operation
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
@@ -15,61 +19,41 @@ import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
 
-/** A craft of [target] that a block or card just ordered and waits for. */
-class CraftOrder(level: ServerLevel, private val target: CraftTarget, submitted: BlockCraftSubmitter.Result.Submitted) {
-    val plan: CraftPlan? = CraftingHelper.currentPlan?.also { (it as Any as OrderedItem).advancedNodesOrdered = target.item }
-    private val pending = submitted.pending
-    private val cpu = submitted.cpuPos?.let { level.getBlockEntity(it) as? CraftingCoreBlockEntity }
+data class CraftOrder(val target: CraftTarget, val ticket: CraftTicket, val makes: Long, val counts: Boolean = false) {
+    private var outcome: CraftStatus? = null
 
-    /** How many it makes, in mB for a fluid: a recipe only runs whole, so it can be more than was asked for. */
-    val makes: Long = plan?.rootCount ?: 0L
-
-    /** Why it failed. Only the CPU knows, and only until its next craft, so it is asked right then. */
-    var problem: Problem = CraftProblems.explain(null)
-        private set
-
-    val isComplete get() = pending.isComplete
-    val success get() = pending.success
-
-    init {
-        pending.onCompleteCallback = { ok -> if (!ok) problem = ask() }
+    constructor(target: CraftTarget, submitted: BlockCraftSubmitter.Result.Submitted, counts: Boolean = false) :
+        this(target, submitted.ticket, submitted.plan.rootCount, counts) {
+        (submitted.plan as Any as OrderedItem).advancedNodesOrdered = target.item
+        pending = submitted.pending
     }
 
-    private fun ask(): Problem {
-        val scheduler = cpu?.scheduler ?: return problem
-        val reason = scheduler.currentFailureReason
-        val step = scheduler.currentPlan?.ops?.filterIsInstance<Operation.Process>()
-            ?.firstOrNull { it.processingApiName.isNotEmpty() && reason?.contains(it.processingApiName) == true }
-        return CraftProblems.explain(reason, step?.processingApiName, step?.outputs?.firstOrNull()?.let { nameOf(it.first) }, ::nameOf)
+    private var pending: CraftingHelper.PendingHandlerJob? = null
+
+    // Keep the result while a tool waits for delivery, even if the CPU is reused or removed.
+    fun check(level: ServerLevel): CraftStatus = outcome ?: (pending?.outcome ?: ticket.check(level)).also {
+        if (!it.waiting) outcome = it
     }
 
-    /** Nobody will hear of it again: its CPU was broken, or loaded anew with its chunk. */
-    fun isLost(level: ServerLevel): Boolean = !isComplete && cpu != null && cpu.isRemoved && level.isLoaded(cpu.blockPos)
+    fun owns(plan: CraftPlan) = ticket.id == plan.orderId
 
-    fun cpuIsGone(level: ServerLevel): Boolean = isLost(level) && level.getBlockEntity(cpu!!.blockPos) !is CraftingCoreBlockEntity
-
-    /** After [isLost]: the CPU loaded anew and still has this craft. */
-    fun goesOn(level: ServerLevel): Boolean {
-        val scheduler = (level.getBlockEntity(cpu?.blockPos ?: return false) as? CraftingCoreBlockEntity)?.scheduler ?: return false
-        val same = (listOfNotNull(scheduler.currentPlan) + scheduler.queuedPlans).filter {
-            it.requester == plan?.requester && isFor(it, target) && it.rootCount == plan?.rootCount
-        }
-        if (same.any { it === resumed?.plan }) return true
-        // One that something else waits for already is another order for the same.
-        resumed = PlanWatch.on(same.firstOrNull { !PlanWatch.isWatched(it) } ?: return false)
-        return true
+    val problem: Problem get() {
+        val result = outcome
+        if (result?.state == CraftState.REMOVED) return CraftProblems.CPU_REMOVED
+        return CraftProblems.explain(result?.reason, result?.process, result?.output?.let(::nameOf), ::nameOf)
     }
-
-    /** Whether [other] is this order, also after its CPU loaded anew. */
-    fun owns(other: CraftPlan, level: ServerLevel): Boolean = other === plan || (isLost(level) && goesOn(level) && other === resumed?.plan)
-
-    /** The craft as the CPU loaded it again. */
-    private var resumed: PlanWatch? = null
-
-    /** Whether it was seen to finish after its CPU loaded anew. */
-    val finishedLater get() = resumed?.succeeded == true
 
     companion object {
+        val CODEC: Codec<CraftOrder> = RecordCodecBuilder.create { i ->
+            i.group(
+                CraftTarget.CODEC.fieldOf("target").forGetter(CraftOrder::target),
+                BlockPos.CODEC.fieldOf("cpu").forGetter { it.ticket.cpu },
+                net.minecraft.core.UUIDUtil.CODEC.fieldOf("id").forGetter { it.ticket.id },
+                Codec.LONG.fieldOf("makes").forGetter(CraftOrder::makes),
+                Codec.BOOL.fieldOf("counts").forGetter(CraftOrder::counts),
+            ).apply(i) { target, cpu, id, makes, counts -> CraftOrder(target, CraftTicket(cpu, id), makes, counts) }
+        }
+
         /** Whether [plan] was ordered for [target], and not for a variant of it. One from an old version only knows the item. */
         fun isFor(plan: CraftPlan, target: CraftTarget): Boolean {
             val item = target.item ?: return plan.rootItemId == target.id
