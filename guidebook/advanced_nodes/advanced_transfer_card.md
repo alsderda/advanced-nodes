@@ -117,7 +117,7 @@ item still run independently. **Extract** remembers one item across all its rule
 To keep the game smooth, such a card only searches for a short time each tick and goes on in the next one. With
 thousands of items it can take a few seconds to get to all of them.
 
-Server owners can change both in the Nodeworks server config: `refusedItemRetryTicks` and
+Server owners can change both in `config/advanced_nodes-server.toml`: `refusedItemRetryTicks` and
 `transferCardSearchMicrosPerTick`.
 
 When a network has more Transfer Cards and Export Chests than it has time for in a tick, they take turns.

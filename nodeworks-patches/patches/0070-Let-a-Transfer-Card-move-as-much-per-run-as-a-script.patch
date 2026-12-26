@@ -306,10 +306,10 @@ index 70ee4a3fd0a7544dc4ad89711b11ae908ec77502..e91cb501a4ca63d845ceda1265dc687b
 +    }
  }
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt b/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
-index 3cec96fd4c48d7e47fbc30f628ee8f12813bc2a0..fd21af53ff1d0e8d97de7f754ec03869529366cc 100644
+index 6c9dafda62660217d71cf13c37152613bd08155a..17b27ab793028d370be43f6336858743ef32635c 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/config/NodeworksServerConfig.kt
-@@ -264,8 +264,8 @@ object NodeworksServerConfig {
+@@ -262,8 +262,8 @@ object NodeworksServerConfig {
  
          MAX_ITEMS_PER_PRESET_RUN = builder
              .comment(
