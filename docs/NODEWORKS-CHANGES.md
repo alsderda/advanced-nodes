@@ -104,6 +104,12 @@ The number after each line is the patch that makes the change.
 - Transfer Cards move up to 8,192 items and 8,192 buckets of fluid per run. Round-robin splits fluids evenly. ([0090](../nodeworks-patches/patches/0090-Let-a-Transfer-Card-move-as-much-per-run-as-a-script.patch))
 - Stockers and importers don't count moves into the storage an item is already in. ([0067](../nodeworks-patches/patches/0067-Don-t-count-moving-items-into-the-storage-they-are-in.patch))
 - An Export Chest only takes items out of storage that it has room for. ([0114](../nodeworks-patches/patches/0114-Only-take-what-an-Export-Chest-has-room-for.patch))
+- Importers and Transfer Cards put exactly as many items into their targets as they take out of an ME
+  network. ([0115](../nodeworks-patches/patches/0115-Import-from-an-ME-network-only-what-it-gives-out.patch))
+- Moves into a full ME network leave the items where they are. Items that fit nowhere drop at the Scripting Terminal
+  or Node that moved them. ([0116](../nodeworks-patches/patches/0116-Ask-an-ME-network-for-room-before-taking-items-for-it.patch))
+- A Transfer Card on an ME network doesn't move items into another ME Interface of the same
+  network. ([0117](../nodeworks-patches/patches/0117-Don-t-let-a-Transfer-Card-move-an-ME-network-s-contents-into-itself.patch))
 
 ## Networks and chunk loading
 

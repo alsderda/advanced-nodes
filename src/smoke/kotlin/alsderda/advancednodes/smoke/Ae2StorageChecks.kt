@@ -24,7 +24,11 @@ import damien.nodeworks.compat.ae2.Ae2ItemStorageHandle
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
+import alsderda.advancednodes.registry.AnBlocks
 import damien.nodeworks.card.InstructionSet
+import damien.nodeworks.card.StorageCard
+import damien.nodeworks.card.TransferCard
+import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.platform.MoveDeadline
@@ -119,6 +123,70 @@ internal object Ae2StorageChecks {
         net.runUntil(1200) { offer(); false }
         val often = offered - before
         check("ae2 storage: what a block never takes is rarely offered, but always again", often in 1..5) { "$often of 1200 runs" }
+        // From below it takes fuel and doesn't give it back.
+        net.target.clearContent()
+        storage.countStacksByPredicate(from) { true }
+        me()!!.insert(log, 20, Actionable.MODULATE, source)
+        pass.begin(PlatformServices.modState.tickCount)
+        storage.moveItemsRoundRobin(from, 1, { damien.nodeworks.platform.RoundRobinTarget({ storage.getItemStorage(level, net.targetPos, Direction.DOWN) }, null) },
+            { stack -> AEItemKey.of(stack) == log }, 64L, ScanCursor().also { it.refusals = Refusals(pass) }, 0)
+        check("ae2 storage: a round robin right after items came in takes as many as it puts", net.target.count(LOG) > 0 && net.target.count(LOG) + has(log) == 36L) { "${net.target.count(LOG)} and ${has(log)}" }
+        net.target.clearContent()
+        me()!!.extract(log, has(log), Actionable.MODULATE, source)
+        me()!!.insert(log, 16, Actionable.MODULATE, source)
+        net.run(5)
+        // Two ways into one block, each promising the 16 logs in it.
+        var inside = 16L
+        val twice = object : MEStorage {
+            override fun getDescription() = Component.literal("two ways in")
+            override fun getAvailableStacks(out: KeyCounter) { if (inside > 0L) out.add(log, inside * 2) }
+            override fun extract(what: AEKey, amount: Long, mode: Actionable, source: IActionSource): Long {
+                if (what != log) return 0L
+                return if (mode == Actionable.SIMULATE) minOf(amount, inside * 2) else minOf(amount, inside).also { inside -= it }
+            }
+        }
+        net.run(1)
+        for (inOrder in listOf(false, true)) {
+            inside = 16L
+            net.target.clearContent()
+            pass.begin(PlatformServices.modState.tickCount)
+            val moved = storage.moveItemsRoundRobin(Ae2ItemStorageHandle(twice, null), 1, { damien.nodeworks.platform.RoundRobinTarget({ storage.getItemStorage(level, net.targetPos, Direction.DOWN) }, null) },
+                { true }, 64L, ScanCursor().also { it.refusals = Refusals(pass) }, 0, inOrder = inOrder).moved
+            check("ae2 storage: items a network promises twice arrive once${if (inOrder) " in order" else ""}", net.target.count(LOG) == 16 && inside == 0L && moved == 16L) { "$moved moved, ${net.target.count(LOG)} arrived, $inside left" }
+        }
+        val throws = object : MEStorage {
+            override fun getDescription() = Component.literal("throws")
+            override fun insert(what: AEKey, amount: Long, mode: Actionable, source: IActionSource): Long = if (mode == Actionable.SIMULATE) amount else error("a broken storage")
+        }
+        var spilled = 0
+        inside = 16L
+        net.run(1)
+        pass.begin(PlatformServices.modState.tickCount)
+        val thrown = runCatching {
+            damien.nodeworks.platform.MoveSpill.around({ spilled += it.count }) {
+                storage.moveItemsRoundRobin(Ae2ItemStorageHandle(twice, null), 1, { damien.nodeworks.platform.RoundRobinTarget({ Ae2ItemStorageHandle(throws, null) }, null) },
+                    { true }, 16L, ScanCursor().also { it.refusals = Refusals(pass) }, 0)
+            }
+        }.isFailure
+        check("ae2 storage: a storage that throws loses nothing", thrown && spilled + inside == 16L) { "$spilled dropped, $inside left" }
+        val giver = object : MEStorage {
+            override fun getDescription() = Component.literal("gives and then throws")
+            override fun insert(what: AEKey, amount: Long, mode: Actionable, source: IActionSource) = throws.insert(what, amount, mode, source)
+            override fun getAvailableStacks(out: KeyCounter) = twice.getAvailableStacks(out)
+            override fun extract(what: AEKey, amount: Long, mode: Actionable, source: IActionSource) = twice.extract(what, amount, mode, source)
+        }
+        spilled = 0
+        inside = 16L
+        net.run(1)
+        pass.begin(PlatformServices.modState.tickCount)
+        runCatching {
+            damien.nodeworks.platform.MoveSpill.around({ spilled += it.count }) {
+                storage.moveItemsRoundRobin(Ae2ItemStorageHandle(giver, null), 1, { damien.nodeworks.platform.RoundRobinTarget({ Ae2ItemStorageHandle(throws, null) }, null) },
+                    { true }, 16L, ScanCursor().also { it.refusals = Refusals(pass) }, 0)
+            }
+        }
+        check("ae2 storage: nor when the source throws as well", spilled + inside == 16L) { "$spilled dropped, $inside left" }
+        net.target.clearContent()
         level.removeBlock(net.targetPos, false)
         place(level, net.targetPos, barrel)
 
@@ -172,6 +240,8 @@ internal object Ae2StorageChecks {
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         net.target.clearContent()
         with(TestTanks) { fluids(net, node.above(2)) }
+        twoInterfaces(net, node)
+        fullNetwork(net, node.above(2))
         shapelessThroughBus(net, node.above(2))
         for (i in parts.indices) level.removeBlock(node.above(i), false)
         net.clear()
@@ -231,6 +301,78 @@ internal object Ae2StorageChecks {
         for ((pos, _) in meters + cpus) level.removeBlock(pos, false)
         for (i in parts.indices) level.removeBlock(node.above(i), false)
         net.clear()
+    }
+
+    private fun meCard(net: LiveNetwork) = (net.level.getBlockEntity(net.origin.south()) as NodeBlockEntity).let { it to it.getStack(Direction.UP, 0).copy() }
+
+    /** Transfer Cards on one ME Interface with a Storage Card on another of the same ME network, which comes first. */
+    private fun twoInterfaces(net: LiveNetwork, node: BlockPos) {
+        val level = net.level
+        val (first, card) = meCard(net)
+        first.setStack(Direction.UP, 0, card.copy().also { StorageCard.setPriority(it, 5) })
+        val second = node.east()
+        place(level, second, AnBlocks.ADVANCED_NODE.defaultBlockState())
+        place(level, second.above(), BuiltInRegistries.BLOCK.getValue(Identifier.parse("ae2:interface")).defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        val source = IActionSource.empty()
+        fun me() = level.getCapability(AECapabilities.ME_STORAGE, second.above(), Direction.DOWN)
+        val bricks = AEItemKey.of(Items.BRICK)!!
+        net.runUntil(200) { me()?.insert(bricks, 16, Actionable.SIMULATE, source) == 16L }
+        val plain = ItemStack(ModItems.TRANSFER_CARD).also { TransferCard.setTickInterval(it, 1); TransferCard.setMode(it, TransferCard.Companion.Mode.IMPORT); TransferCard.setFilterRules(it, listOf("minecraft:brick")) }
+        val advanced = TransferChecks.card(TransferSettings(TransferMode.EXTRACT, interval = 1, entries = listOf(TransferSettings.Entry(ItemStackTemplate(Items.BRICK), 1))))
+        for ((name, transfer) in listOf("a Transfer Card" to plain, "an Advanced Transfer Card" to advanced)) {
+            net.storage.clearContent()
+            me()!!.insert(bricks, 40, Actionable.MODULATE, source)
+            val cache = NetworkInventoryCache.getOrCreate(level, net.origin)
+            net.run(25)
+            net.recount()
+            val before = cache.count("minecraft:brick")
+            (level.getBlockEntity(second) as NodeBlockEntity).setStack(Direction.UP, 0, transfer)
+            net.runUntil(100) { net.storage.count(Items.BRICK) == 40 }
+            val counted = cache.count("minecraft:brick")
+            check("ae2 storage: what $name takes out of an ME network counts once", before == 40L && counted == 40L) { "$before before, $counted after" }
+            check("ae2 storage: $name doesn't fill the ME network it empties", net.storage.count(Items.BRICK) == 40) { "${net.storage.count(Items.BRICK)} in the barrel" }
+            (level.getBlockEntity(second) as NodeBlockEntity).setStack(Direction.UP, 0, ItemStack.EMPTY)
+            me()!!.extract(bricks, 1000, Actionable.MODULATE, source)
+        }
+        net.storage.clearContent()
+        for (pos in listOf(second.above(), second)) level.removeBlock(pos, false)
+        first.setStack(Direction.UP, 0, card)
+        net.run(5)
+    }
+
+    /** An ME network without a cell comes first, and what is moved can't go back where it was. */
+    private fun fullNetwork(net: LiveNetwork, drive: BlockPos) {
+        val level = net.level
+        val inventory = (level.getBlockEntity(drive) as DriveBlockEntity).internalInventory
+        val cells = List(2) { inventory.getStackInSlot(it).copy() }
+        for (slot in 0..1) inventory.setItemDirect(slot, ItemStack.EMPTY)
+        val (node, card) = meCard(net)
+        node.setStack(Direction.UP, 0, card.copy().also { StorageCard.setPriority(it, 5) })
+        net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
+        fun script(text: String) = ScriptChecks.script(net, text)
+        val stores = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val barrelCard = stores.getStack(Direction.UP, 0).copy()
+        place(level, net.targetPos, Blocks.FURNACE.defaultBlockState())
+        net.run(5)
+        for (barrel in listOf(true, false)) for (how in listOf("insert", "tryInsert")) {
+            stores.setStack(Direction.UP, 0, if (barrel) barrelCard.copy() else ItemStack.EMPTY)
+            net.storage.clearContent()
+            net.target.setItem(2, ItemStack(Items.IRON_INGOT, 20))
+            net.run(2)
+            val out = script("print(network:$how(network:get('box'):find('minecraft:iron_ingot')))")
+            check("ae2 storage: $how from a furnace past a full ME network ${if (barrel) "into a barrel" else "with no other storage"}",
+                net.storage.count(Items.IRON_INGOT) == (if (barrel) 20 else 0) && net.target.count(Items.IRON_INGOT) == (if (barrel) 0 else 20)) {
+                "${net.storage.count(Items.IRON_INGOT)} stored, ${net.target.count(Items.IRON_INGOT)} in the furnace, printed $out"
+            }
+        }
+        net.target.clearContent()
+        place(level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        stores.setStack(Direction.UP, 0, barrelCard)
+        node.setStack(Direction.UP, 0, card)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        for (slot in 0..1) inventory.setItemDirect(slot, cells[slot])
+        net.run(5)
     }
 
     /** An ME network whose only storage is a barrel behind a Storage Bus, and the only storage of the network. */

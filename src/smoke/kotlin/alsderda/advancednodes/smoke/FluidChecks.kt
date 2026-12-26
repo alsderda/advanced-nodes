@@ -113,6 +113,7 @@ internal object FluidChecks {
         val net = LiveNetwork(server, level, origin)
         net.build(cpu = false)
         with(TestTanks) {
+            splitTank(net)
             moves(net)
             hugeTanks(net)
         }
@@ -295,6 +296,35 @@ internal object FluidChecks {
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         level.removeBlock(second, false)
+    }
+
+    /** A tank of two blocks, one in storage and one in front of a Transfer Card, falls apart. */
+    private fun TestTanks.splitTank(net: LiveNetwork) {
+        val level = net.level
+        val stored = place(level, net.storagePos)
+        place(level, net.targetPos)
+        val cache = NetworkInventoryCache.getOrCreate(level, net.nodePos)
+        val plain = ItemStack(ModItems.TRANSFER_CARD).also {
+            TransferCard.setMode(it, TransferCard.Companion.Mode.IMPORT)
+            TransferCard.setFilterRules(it, listOf("\$fluid:minecraft:water"))
+            TransferCard.setTickInterval(it, 1)
+        }
+        val advanced = TransferChecks.card(TransferSettings(TransferMode.EXTRACT, interval = 1, entries = listOf(rule("\$fluid:minecraft:water")), types = ALL))
+        for ((name, card) in listOf("a Transfer Card" to plain, "an Advanced Transfer Card" to advanced)) {
+            stored.empty()
+            set(net.targetPos, stored)
+            net.node.setStack(Direction.UP, 0, card)
+            net.run(35)
+            val apart = TestTanks.Tank()
+            set(net.targetPos, apart)
+            net.recount()
+            apart.put(0, WATER, 500)
+            net.runUntil(60) { stored.count(WATER) > 0 }
+            check("what $name takes out of a tank that was split counts", stored.count(WATER) == 500 && cache.fluidAmount("minecraft:water") == 500L) { "${stored.count(WATER)} stored, ${cache.fluidAmount("minecraft:water")} counted" }
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            net.run(3)
+        }
+        for (pos in listOf(net.storagePos, net.targetPos)) level.removeBlock(pos, false)
     }
 
     private fun TestTanks.moves(net: LiveNetwork) {
