@@ -19,7 +19,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
 
-/** The Advanced Transfer Card stays with the item that moves, and still gets to the others. */
+/** The Advanced Transfer Card only looks for another item when the current one stops moving. */
 internal object TransferFocusChecks {
     private const val LAST = 26
 
@@ -35,21 +35,65 @@ internal object TransferFocusChecks {
     fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
         val net = LiveNetwork(server, level, origin)
         net.build(cpu = false)
+        TransferChecks.inOneRun {
+            for (way in Way.entries) firstRun(net, way)
+            stock(net)
+        }
         for (way in Way.entries) for (micros in listOf(1, 100)) {
             val name = "${way.name.lowercase()} with $micros µs a tick"
             slowly(micros) {
                 amongRefused(net, way, name)
-                besideOthers(net, way, name)
+                withLimit(63) { besideOthers(net, way, name) }
                 sharedRoom(net, way, name)
                 atAnInterval(net, way, name)
             }
         }
+        slowly(1) {
+            withLimit(63) { mixedInterval(net) }
+            withLimit(17) { for (way in Way.entries) interrupted(net, way) }
+            trickle(net)
+            exactInterval(net)
+        }
+        slowTarget(net)
         for (way in listOf(Way.EXTRACT, Way.ROUND_ROBIN)) {
             slowly(5000) { fullCards(net, way, "${way.name.lowercase()} with enough time", 390) }
             // It takes a few ticks to ask them all, and must go on where it stopped.
             slowly(1) { fullCards(net, way, "${way.name.lowercase()} with 1 µs a tick", 60) }
         }
+        TransferChecks.inOneRun {
+            withLimit(100) {
+                largeSource(net, 300)
+                largeSource(net, 1500)
+            }
+        }
         net.clear()
+    }
+
+    private fun withLimit(limit: Long, block: () -> Unit) {
+        val before = ServerPolicy.current
+        ServerPolicy.update(before.copy(maxItemsPerPresetRun = limit))
+        try { block() } finally { ServerPolicy.update(before) }
+    }
+
+    private fun largeSource(net: LiveNetwork, size: Int) {
+        net.level.removeBlock(net.targetPos, false)
+        val source = TestInventories.place(net.level, net.targetPos, TestInventories.Inventory(slots = size))
+        source.put(0, Items.COAL, 4)
+        source.put(1, Items.IRON_INGOT, 64)
+        source.put(2, Items.GOLD_INGOT, 64)
+        source.put(size - 1, Items.IRON_INGOT, 64)
+        net.start(Way.EXTRACT, interval = 100)
+        net.runUntil(100) { !net.storage.isEmpty }
+        if (size > 512) {
+            check("a large source is scanned in slices", net.storage.count(Items.IRON_INGOT) == 0)
+            net.run(10)
+        }
+        check("a $size-slot source switches after depletion and finishes the allowance on iron",
+            net.storage.count(Items.COAL) == 4 && net.storage.count(Items.IRON_INGOT) == 96 && source.count(Items.GOLD_INGOT) == 64)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.storage.clearContent()
+        net.level.removeBlock(net.targetPos, false)
+        SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
     }
 
     fun slowly(micros: Int, block: () -> Unit) {
@@ -91,6 +135,39 @@ internal object TransferFocusChecks {
         to.getItem(LAST).count > 1
     }
 
+    private fun firstRun(net: LiveNetwork, way: Way) {
+        val (from, to) = net.ends(way)
+        from.setItem(0, ItemStack(Items.COAL, 64))
+        from.setItem(1, ItemStack(Items.IRON_INGOT, 64))
+        from.setItem(2, ItemStack(Items.COAL, 64))
+        net.recount()
+        net.start(way)
+        net.runUntil(100) { !to.isEmpty }
+        check("$way uses the spare allowance after the first item runs out",
+            to.count(Items.COAL) == 128 && to.count(Items.IRON_INGOT) == 64 && from.isEmpty) {
+            "moved ${to.count(Items.COAL)} coal and ${to.count(Items.IRON_INGOT)} iron"
+        }
+        net.stop()
+    }
+
+    private fun stock(net: LiveNetwork) {
+        net.storage.setItem(0, ItemStack(Items.COAL, 64))
+        net.storage.setItem(1, ItemStack(Items.IRON_INGOT, 64))
+        net.storage.setItem(2, ItemStack(Items.COAL, 64))
+        net.recount()
+        net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(
+            TransferMode.STOCK, interval = 1, entries = listOf(TransferSettings.Entry("minecraft:*", 80)),
+        )))
+        net.run(20)
+        check("stock keeps the first item up to its limit",
+            net.target.count(Items.COAL) == 80 && net.storage.count(Items.IRON_INGOT) == 64)
+        net.target.clearContent()
+        net.runUntil(20) { !net.target.isEmpty }
+        check("stock fills the rest after coal runs out",
+            net.target.count(Items.COAL) == 48 && net.target.count(Items.IRON_INGOT) == 32)
+        net.stop()
+    }
+
     private fun amongRefused(net: LiveNetwork, way: Way, name: String) {
         val (from, to) = net.ends(way)
         fill(net, from, to)
@@ -115,7 +192,9 @@ internal object TransferFocusChecks {
         net.runUntil(200) { to.count(Items.COAL) == 64 }
         val moved = coalMoves(net, from, to, 400) { if (it % 10 == 0) from.setItem(25, ItemStack(Items.IRON_INGOT, from.getItem(25).count + 1)) }
         val iron = to.count(Items.IRON_INGOT) - 1
-        check("$name isn't distracted by an item that comes now and then", moved >= 390 && iron >= 20) { "coal in $moved of 400 ticks, $iron of 40 iron" }
+        check("$name leaves iron alone while coal moves", moved >= 390 && iron == 0) { "coal in $moved of 400 ticks, $iron of 40 iron" }
+        // Coal is still in the source, but its slot in the destination is now full.
+        check("$name switches when coal no longer fits", net.runUntil(200) { to.count(Items.IRON_INGOT) == 41 }) { to.count(Items.IRON_INGOT) }
         net.stop()
     }
 
@@ -127,17 +206,15 @@ internal object TransferFocusChecks {
         from.setItem(0, ItemStack(Items.COAL, 64))
         net.start(way)
         net.runUntil(200) { to.count(Items.COAL) == 64 }
-        val arrived = HashMap<Item, Int>()
-        repeat(1000) {
+        others.forEachIndexed { i, item -> from.setItem(i + 1, ItemStack(item)) }
+        val coal = (0 until 200).count {
             to.setItem(LAST, ItemStack.EMPTY)
             from.setItem(0, ItemStack(Items.COAL, 64))
-            others.forEachIndexed { i, item -> from.setItem(i + 1, ItemStack(item)) }
             net.recount()
             net.run(1)
-            to.getItem(LAST).let { if (!it.isEmpty) arrived.merge(it.item, 1, Int::plus) }
+            to.getItem(LAST).item == Items.COAL
         }
-        val coal = arrived.remove(Items.COAL) ?: 0
-        check("$name gives every item a turn beside one that never runs out", arrived.size == 24 && coal >= 800) { "$coal times coal, ${arrived.size} others ${arrived.values}" }
+        check("$name keeps the shared slot for coal", coal >= 195 && others.indices.all { !from.getItem(it + 1).isEmpty }) { "$coal times coal" }
         net.stop()
     }
 
@@ -149,6 +226,80 @@ internal object TransferFocusChecks {
         net.runUntil(400) { to.count(Items.COAL) == 64 }
         val moved = coalMoves(net, from, to, 400)
         check("$name moves the item at the interval", moved in 38..42) { "$moved in 400 ticks" }
+        net.stop()
+    }
+
+    private fun interrupted(net: LiveNetwork, way: Way) {
+        val (from, to) = net.ends(way)
+        others(net.level, 24).forEachIndexed { index, item -> from.setItem(index, ItemStack(item)) }
+        net.recount()
+        net.start(way, interval = 100)
+        net.runUntil(100) { !to.isEmpty }
+        net.run(60)
+        val left = (0 until from.containerSize).sumOf { from.getItem(it).count }
+        check("$way continues a short search with only the unused allowance", left == 7) { "$left items left" }
+        net.stop()
+    }
+
+    private fun trickle(net: LiveNetwork) {
+        val node = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        val below = node.blockPos.below()
+        SmokeScenarios.place(net.level, below, Blocks.BARREL.defaultBlockState())
+        val second = net.level.getBlockEntity(below) as Container
+        second.setItem(0, ItemStack(Items.IRON_INGOT, 1))
+        node.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setPriority(it, -5) })
+        fill(net, net.storage, net.target)
+        net.target.setItem(0, ItemStack(Items.IRON_INGOT, 1))
+        net.run(5)
+        net.start(Way.INSERT)
+        coalMoves(net, net.storage, net.target, 100)
+        check("a steady supply of coal leaves time to reach the next Storage Card", net.target.count(Items.IRON_INGOT) == 2)
+        net.stop()
+        node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        net.level.removeBlock(below, false)
+    }
+
+    private fun exactInterval(net: LiveNetwork) {
+        val rules = listOf("minecraft:iron_ingot", "/minecraft:missing/", "/minecraft:coal/").map { TransferSettings.Entry(it, 1) }
+        net.storage.setItem(26, ItemStack(Items.COAL, 64))
+        net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(TransferMode.INSERT, interval = 20, entries = rules)))
+        val times = mutableListOf<Int>()
+        repeat(200) { tick ->
+            net.storage.setItem(0, ItemStack(Items.IRON_INGOT))
+            net.storage.setItem(26, ItemStack(Items.COAL, 64))
+            net.target.clearContent()
+            net.recount()
+            net.run(1)
+            if (net.target.count(Items.IRON_INGOT) > 0) times += tick
+        }
+        check("a broad rule waking early respects the exact rule's interval",
+            times.size >= 8 && times.zipWithNext().all { (a, b) -> b - a >= 20 }) { times }
+        net.stop()
+    }
+
+    private fun slowTarget(net: LiveNetwork) {
+        net.level.removeBlock(net.storagePos, false)
+        val slow = TestInventories.place(net.level, net.storagePos, TestInventories.Inventory(slowMillis = 4))
+        net.run(5)
+        for (i in 0..5) net.target.setItem(i, ItemStack(Items.COAL, 64))
+        net.start(Way.EXTRACT, interval = 100)
+        check("the slow target accepts coal", net.runUntil(150) { slow.count(Items.COAL) > 0 })
+        val first = slow.count(Items.COAL)
+        net.run(10)
+        check("a slow successful extract waits for the interval", slow.count(Items.COAL) == first)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.level.removeBlock(net.storagePos, false)
+        SmokeScenarios.place(net.level, net.storagePos, Blocks.BARREL.defaultBlockState())
+        net.stop()
+    }
+
+    private fun mixedInterval(net: LiveNetwork) {
+        fill(net, net.storage, net.target)
+        val rules = listOf(TransferSettings.Entry("/minecraft:missing/", 1), TransferSettings.Entry("/minecraft:coal/", 1))
+        net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(TransferMode.INSERT, interval = 10, entries = rules)))
+        check("mixed rules find coal", net.runUntil(200) { net.target.count(Items.COAL) == 64 })
+        val moves = coalMoves(net, net.storage, net.target, 400)
+        check("a long search on another rule preserves the coal interval", moves in 38..42) { "$moves in 400 ticks" }
         net.stop()
     }
 

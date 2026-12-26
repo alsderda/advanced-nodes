@@ -39,6 +39,7 @@
 		"NodeQuickPlaceMixin",
 		"NodeSideMenuFactoryMixin",
 		"NodeSideScreenHandlerMixin",
+		"OfferPassAccessor",
 		"OperationCompanionMixin",
 		"ProcessingHandlerBlockEntityMixin",
 		"ProcessingHandlerServerLogicMixin",

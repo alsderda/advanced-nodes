@@ -38,7 +38,7 @@ internal object TestInventories {
     private val BLOCK: Block = Blocks.LODESTONE
     private val inventories = HashMap<BlockPos, Inventory>()
 
-    class Inventory(private val slowMillis: Long = 0L, private val takes: Boolean = true, private val wholeStacks: Boolean = false, private val gives: Boolean = true) : ItemStacksResourceHandler(3) {
+    class Inventory(private val slowMillis: Long = 0L, private val takes: Boolean = true, private val wholeStacks: Boolean = false, private val gives: Boolean = true, slots: Int = 3) : ItemStacksResourceHandler(slots) {
         /** Whether anything was asked for. */
         var asked = false
 
