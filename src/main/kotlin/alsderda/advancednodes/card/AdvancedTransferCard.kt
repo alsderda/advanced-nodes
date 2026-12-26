@@ -10,7 +10,6 @@ import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
 import alsderda.advancednodes.node.NodeCardEdit
-import alsderda.advancednodes.node.distinctInventories
 import alsderda.advancednodes.node.sameInventory
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.text
@@ -398,6 +397,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private var cardsOf: NetworkSnapshot? = null
     private var cardsExclude: Set<BlockPos> = emptySet()
     private var cardsItems: Any? = null
+    private var cardsFluids: Any? = null
 
     /** A Storage Card on the block the card faces, or on another block of the same inventory. */
     private var itemCounterpart: CardSnapshot? = null
@@ -406,8 +406,9 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private fun CardSnapshot.at(places: Set<BlockPos>) = (capability as? StorageSideCapability)?.adjacentPos in places
 
     private fun cards(level: ServerLevel, snapshot: NetworkSnapshot, exclude: Set<BlockPos>, items: Any?, fluids: Any?): List<CardSnapshot> {
-        if (cardsOf !== snapshot || cardsExclude != exclude || cardsItems != items) {
+        if (cardsOf !== snapshot || cardsExclude != exclude || cardsItems != items || cardsFluids != fluids) {
             cardsItems = items
+            cardsFluids = fluids
             val same = snapshot.storageCards.firstOrNull { it.at(exclude) }
             val shared = PlatformServices.storage
             itemCounterpart = same ?: items?.let { own -> snapshot.storageCards.firstOrNull { NetworkStorageHelper.getStorage(level, it)?.let(shared::sharedInventory) == own } }
@@ -834,13 +835,24 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
 
     /** Counted in [from], by default only where the item was last seen. */
     private fun stored(run: Run, template: ItemStackTemplate, matches: (ItemStack) -> Boolean, from: List<Source> = sources(run, template.item().value())): Long =
-        distinctInventories(run.level, from.mapNotNull { source -> source.storage?.let { source.card to it } }).sumOf { (_, storage) -> PlatformServices.storage.countStacksOfItems(storage, setOf(template.item().value()), matches) }
+        from.mapNotNull { source -> source.storage?.let { source.card to it } }
+            .groupBy { (card, storage) -> NetworkStorageHelper.inventoryOf(run.level, card, storage) }.values
+            .sumOf { sides ->
+                val variants = HashSet<DataComponentPatch>()
+                fun count(storage: ItemStorageHandle, matches: (ItemStack) -> Boolean) =
+                    PlatformServices.storage.countStacksOfItems(storage, setOf(template.item().value()), matches)
+                val most = sides.maxOf { (_, storage) -> count(storage) { stack -> matches(stack).also { if (it) variants.add(stack.componentsPatch) } } }
+                // Each side of a block may hold another variant, but what two sides both show can be the same item.
+                if (sides.size == 1 || variants.size < 2) most
+                else variants.sumOf { variant -> sides.maxOf { (_, storage) -> count(storage) { it.componentsPatch == variant && matches(it) } } }
+            }
 
     /** How much of [resource] the cards of the run store, a tank behind several of them once. */
     private fun stored(run: Run, resource: Resource): Long {
         val counted = HashSet<Any>()
-        return run.cards.mapNotNull { NetworkStorageHelper.open(run.level, it.card, resource.type) }
-            .filter { tank -> tank.inventory?.let(counted::add) ?: true }.sumOf { it.amount(resource.id) }
+        return run.cards.mapNotNull { source -> NetworkStorageHelper.open(run.level, source.card, resource.type)?.let { source.pos to it } }
+            .filter { (_, tank) -> tank.inventory?.let(counted::add) ?: true }
+            .groupBy({ it.first }) { it.second.amount(resource.id) }.values.sumOf { it.max() }
     }
 
     /** Takes note of an order that ended. */

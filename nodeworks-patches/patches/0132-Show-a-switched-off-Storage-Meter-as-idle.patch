@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 13:34:31 +0100
+Subject: [PATCH] Show a switched off Storage Meter as idle
+
+One that was set to 0 while its craft ran kept saying it was crafting, also long after the craft
+was done.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
+index 57118b7aaca92a1e8a36074f9cf31f6e9d910434..b7f912aa3eb44892ec0d6c034b56c13d2d12c852 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
+@@ -183,6 +183,7 @@ class StorageMeterBlockEntity(
+                 belowThresholdSinceTick = -1L
+                 aboveThresholdSinceTick = -1L
+             }
++            setHasActiveJob(false, level)
+             if (hadErrors) errorLines.clear()
+             if (wasBelow) {
+                 setChanged()
+@@ -296,10 +297,12 @@ class StorageMeterBlockEntity(
+      *  so the next submit waits for the delivered items to be counted. */
+     private fun refreshJobState(level: ServerLevel, snapshot: damien.nodeworks.network.NetworkSnapshot, tick: Long) {
+         val running = jobStillRunning(level, snapshot)
+-        if (hasActiveJob && !running) {
++        // One that was switched off meanwhile isn't active, but still knows the CPU.
++        if ((hasActiveJob || jobCpu != null) && !running) {
+             jobCpu = null
+             pendingJob = null
+             lastJobAttemptTick = tick
++            setChanged()
+             setHasActiveJob(false, level)
+         } else if (!hasActiveJob && running) {
+             setHasActiveJob(true, level)

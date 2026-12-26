@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 13:59:33 +0100
+Subject: [PATCH] Send long names to the client without a disconnect
+
+A craft tree names the network a recipe comes from as "subnet: " and the name, which
+is up to 32 characters and did not fit in the 32 the packet allows. A handler name in a
+script and the name of a modded item can be longer than the Diagnostic Tool's packet
+allows as well. Writing past the limit throws, which disconnects the player.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt b/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
+index 268748c9383f8659a25e0d66bfb595ce36f3b01e..89e2703ac3078ca326a54106d012282df2ed2414 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
+@@ -792,11 +792,11 @@ data class CraftPreviewResponsePayload(val containerId: Int, val tree: damien.no
+         private fun writeNode(buf: FriendlyByteBuf, node: damien.nodeworks.script.CraftTreeBuilder.CraftTreeNode) {
+             val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+             buf.writeUtf(node.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+-            buf.writeUtf(node.itemName, 128)
++            damien.nodeworks.screen.DiagnosticOpenData.writeCut(buf, node.itemName, 128)
+             buf.writeVarInt(node.count)
+             buf.writeUtf(node.source, 32)
+             buf.writeUtf(node.templateName, 1024)
+-            buf.writeUtf(node.resolvedBy, 32)
++            buf.writeUtf(node.resolvedBy, 64)
+             buf.writeVarInt(node.inStorage)
+             buf.writeVarInt(node.nodeId)
+             val patch = node.componentsPatch
+@@ -814,7 +814,7 @@ data class CraftPreviewResponsePayload(val containerId: Int, val tree: damien.no
+             val count = buf.readVarInt()
+             val source = buf.readUtf(32)
+             val templateName = buf.readUtf(1024)
+-            val resolvedBy = buf.readUtf(32)
++            val resolvedBy = buf.readUtf(64)
+             val inStorage = buf.readVarInt()
+             val nodeId = buf.readVarInt()
+             val hasPatch = buf.readBoolean()
+@@ -869,11 +869,11 @@ data class CraftingCpuTreePayload(
+         private fun writeNode(buf: FriendlyByteBuf, node: damien.nodeworks.script.CraftTreeBuilder.CraftTreeNode) {
+             val regBuf = buf as net.minecraft.network.RegistryFriendlyByteBuf
+             buf.writeUtf(node.itemId, damien.nodeworks.resource.ResourceTypes.MAX_KEY)
+-            buf.writeUtf(node.itemName, 128)
++            damien.nodeworks.screen.DiagnosticOpenData.writeCut(buf, node.itemName, 128)
+             buf.writeVarInt(node.count)
+             buf.writeUtf(node.source, 32)
+             buf.writeUtf(node.templateName, 1024)
+-            buf.writeUtf(node.resolvedBy, 32)
++            buf.writeUtf(node.resolvedBy, 64)
+             buf.writeVarInt(node.inStorage)
+             buf.writeVarInt(node.nodeId)
+             val patch = node.componentsPatch
+@@ -891,7 +891,7 @@ data class CraftingCpuTreePayload(
+             val count = buf.readVarInt()
+             val source = buf.readUtf(32)
+             val templateName = buf.readUtf(1024)
+-            val resolvedBy = buf.readUtf(32)
++            val resolvedBy = buf.readUtf(64)
+             val inStorage = buf.readVarInt()
+             val nodeId = buf.readVarInt()
+             val hasPatch = buf.readBoolean()
+@@ -1470,7 +1470,7 @@ data class DiagnosticTopologyChunkPayload(
+                         buf.writeUtf(card.adjacentBlockId, 128)
+                     }
+                     buf.writeVarInt(block.details.size)
+-                    for (detail in block.details) buf.writeUtf(detail, 256)
++                    for (detail in block.details) damien.nodeworks.screen.DiagnosticOpenData.writeCut(buf, detail, 256)
+                 }
+             },
+             { buf ->
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticOpenData.kt b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticOpenData.kt
+index b2ef944b2a20647afee27d45c774be5f54463865..addc8a2e6628be43fe642f357afe9be547e699d0 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticOpenData.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticOpenData.kt
+@@ -68,6 +68,12 @@ data class DiagnosticOpenData(
+         /** Longest detail line on the wire. The tool item keeps its lines under this. */
+         const val MAX_DETAIL_CHARS = 256
+ 
++        /** writeUtf throws past its cap and the throw drops the player, so a text a script or
++         *  a mod made longer is cut instead. */
++        fun writeCut(buf: FriendlyByteBuf, text: String, max: Int) {
++            buf.writeUtf(text.take(max), max)
++        }
++
+         val STREAM_CODEC: StreamCodec<FriendlyByteBuf, DiagnosticOpenData> = object : StreamCodec<FriendlyByteBuf, DiagnosticOpenData> {
+             override fun decode(buf: FriendlyByteBuf): DiagnosticOpenData {
+                 val blockCount = buf.readVarInt()
+@@ -133,9 +139,7 @@ data class DiagnosticOpenData(
+                     }
+                     buf.writeVarInt(block.details.size)
+                     for (detail in block.details) {
+-                        // writeUtf throws past its cap and the throw drops the player, so a
+-                        // line that grew past it, a long filter rule, is cut instead.
+-                        buf.writeUtf(if (detail.length > MAX_DETAIL_CHARS) detail.take(MAX_DETAIL_CHARS) else detail, MAX_DETAIL_CHARS)
++                        writeCut(buf, detail, MAX_DETAIL_CHARS)
+                     }
+                 }
+                 buf.writeUtf(data.networkName, 64)
+@@ -149,7 +153,7 @@ data class DiagnosticOpenData(
+                     buf.writeVarLong(cpu.bufferUsed)
+                     buf.writeVarLong(cpu.bufferCapacity)
+                     buf.writeBoolean(cpu.isCrafting)
+-                    buf.writeUtf(cpu.currentCraftItem, 64)
++                    writeCut(buf, cpu.currentCraftItem, 64)
+                     buf.writeBoolean(cpu.isFormed)
+                 }
+                 buf.writeVarInt(data.terminalInfos.size)
+@@ -157,15 +161,15 @@ data class DiagnosticOpenData(
+                     buf.writeBlockPos(term.pos)
+                     buf.writeBoolean(term.isRunning)
+                     buf.writeVarInt(term.scriptNames.size)
+-                    for (s in term.scriptNames) buf.writeUtf(s, 64)
++                    for (s in term.scriptNames) writeCut(buf, s, 64)
+                     buf.writeVarInt(term.handlers.size)
+-                    for (h in term.handlers) buf.writeUtf(h, 64)
++                    for (h in term.handlers) writeCut(buf, h, 64)
+                     buf.writeBoolean(term.autoRun)
+                 }
+                 buf.writeVarInt(data.recentErrors.size)
+                 for (err in data.recentErrors) {
+                     buf.writeBlockPos(err.terminalPos)
+-                    buf.writeUtf(err.message, 512)
++                    writeCut(buf, err.message, 512)
+                     buf.writeVarInt(err.tickAge)
+                 }
+             }

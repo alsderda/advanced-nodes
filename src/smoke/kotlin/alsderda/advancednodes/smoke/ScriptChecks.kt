@@ -29,8 +29,10 @@ import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.BufferKey
 import damien.nodeworks.script.BufferSource
 import damien.nodeworks.script.CardHandle
+import damien.nodeworks.script.CraftTreeBuilder
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.ItemsHandle
+import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkRateLimits
 import damien.nodeworks.script.ProcessingJob
 import damien.nodeworks.script.RecipeIngredient
@@ -43,6 +45,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.Holder
 import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
@@ -61,6 +64,7 @@ import net.minecraft.world.item.component.ItemContainerContents
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluids
 import net.minecraft.world.phys.AABB
+import java.util.UUID
 import net.neoforged.neoforge.transfer.transaction.TransactionContext
 import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler
 import net.neoforged.neoforge.transfer.item.ItemResource
@@ -167,6 +171,38 @@ internal object ScriptChecks {
         val all = script(net, "local h = network:find('\$item:*')\nprint(h.count, network:get('box'):insert(h))")
         check("what a script finds on two sides of a furnace moves as a whole", net.target.count(Items.STICK) == 3 && all.last().endsWith("true")) { "${net.target.count(Items.STICK)} moved, printed $all" }
         net.target.clearContent()
+        inside.clearContent()
+
+        inside.setItem(0, ItemStack(Items.STICK, 3))
+        inside.setItem(1, ItemStack(Items.OAK_LOG, 8))
+        net.recount()
+        val network = NetworkDiscovery.discoverNetwork(level, net.nodePos)
+        val cache = NetworkInventoryCache.getOrCreate(level, net.nodePos)
+        fun counted(id: String) = cache.count(id) to cache.channelCount(DyeColor.WHITE, id)
+        check("a terminal shows what both sides of a furnace show, once", counted("minecraft:oak_log") == 8L to 8L && counted("minecraft:stick") == 3L to 3L) {
+            "logs ${counted("minecraft:oak_log")}, sticks ${counted("minecraft:stick")}"
+        }
+        val sticks = ItemStack(Items.STICK).componentsPatch
+        for ((source, from) in mapOf("storage" to CraftTreeBuilder.StockSource.Storage, "what was seen" to CraftTreeBuilder.StockSource.WhereSeen(cache))) {
+            val tree = CraftTreeBuilder.buildCraftTree("minecraft:oak_planks", 32, level, network, stock = from)
+            check("a craft planned from $source finds its items on the second side of a furnace", tree.children.map { it.itemId to it.source } == listOf("minecraft:oak_log" to "storage")) { tree }
+        }
+        for ((item, n) in listOf(Items.OAK_LOG to 5, Items.STICK to 2)) {
+            val id = BuiltInRegistries.ITEM.getKey(item).toString()
+            val taken = NetworkStorageHelper.extractVariantAcrossNetwork(level, network, id, sticks, n.toLong()).sumOf { it.count }
+            check("$n $id come out of whichever side shows them", taken == n) { taken }
+        }
+        check("what was taken is no longer counted", counted("minecraft:oak_log") == 3L to 3L && counted("minecraft:stick") == 1L to 1L) {
+            "logs ${counted("minecraft:oak_log")}, sticks ${counted("minecraft:stick")}"
+        }
+        net.run(2)
+        inside.setItem(0, ItemStack.EMPTY)
+        inside.setItem(1, ItemStack(Items.COAL, 2))
+        net.recount()
+        check("nor what is gone from either side", counted("minecraft:oak_log") == 0L to 0L && counted("minecraft:stick") == 0L to 0L && counted("minecraft:coal") == 2L to 2L) { counted("minecraft:coal") }
+        stores.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        net.recount()
+        check("the side that is left still counts", counted("minecraft:coal") == 2L to 2L) { counted("minecraft:coal") }
         inside.clearContent()
         for (pos in listOf(beside.below(), beside, furnace)) level.removeBlock(pos, false)
         stores.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
@@ -926,9 +962,9 @@ internal object ScriptChecks {
         val io = ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) }
         box(io.copy())
         val sets = level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity
-        fun set(slot: Int, from: Item, to: Item, label: String) {
+        fun set(slot: Int, from: Item, to: Item, label: String, serial: Boolean = false) {
             val set = ItemStack(AnItems.ADVANCED_PROCESSING_SET)
-            ProcessingSet.setRecipe(set, "", listOf(RecipeIngredient(ItemStack(from), 1)), listOf(RecipeIngredient(ItemStack(to), 1)), 0, registryAccess = level.registryAccess())
+            ProcessingSet.setRecipe(set, "", listOf(RecipeIngredient(ItemStack(from), 1)), listOf(RecipeIngredient(ItemStack(to), 1)), 0, serial = serial, registryAccess = level.registryAccess())
             AdvancedProcessingSet.setRecipeTag(set, label)
             sets.setItem(slot, set)
         }
@@ -995,6 +1031,18 @@ internal object ScriptChecks {
         check("so is a recipe added later", net.runUntil(1000) { net.target.count(Items.SAND) == 1 }) { "$later, ${terminal.lastError}" }
         net.target.setItem(0, ItemStack(Items.GLASS))
         net.runUntil(1000) { net.storage.count(Items.GLASS) == 1 }
+
+        set(4, Items.CLAY_BALL, Items.BRICK, "smelting", serial = true)
+        net.storage.setItem(6, ItemStack(Items.CLAY_BALL))
+        net.run(40)
+        val elsewhere = CraftingHelper.SerialRecipe(UUID.randomUUID(), ProcessingSet.computeRecipeId(sets.getItem(4), level.registryAccess()))
+        CraftingHelper.addActiveSerialJob(elsewhere)
+        net.runUntil(1000) { order(Items.BRICK).also { later = it } is BlockCraftSubmitter.Result.Submitted }
+        check("a serial recipe doesn't wait for another network that runs it", net.runUntil(1000) { net.target.count(Items.CLAY_BALL) == 1 }) { "$later, ${terminal.lastError}" }
+        check("but holds back others on its own", CraftingHelper.activeSerialJobsView.any { it != elsewhere && it.name == elsewhere.name }) { CraftingHelper.activeSerialJobsView }
+        net.target.setItem(0, ItemStack(Items.BRICK))
+        check("until it is done", net.runUntil(1000) { net.storage.count(Items.BRICK) == 1 } && CraftingHelper.activeSerialJobsView == setOf(elsewhere)) { CraftingHelper.activeSerialJobsView }
+        CraftingHelper.removeActiveSerialJob(elsewhere)
         PlatformServices.modState.stopScript(level, net.freePos)
 
         box(ItemStack(AnItems.ADVANCED_CRAFTING_CARD).also { CraftingCardSettings.set(it, CraftingCardSettings(tagMode = true, tag = "smelting")) })

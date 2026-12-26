@@ -41,7 +41,9 @@ import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
+import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.RecipeIngredient
+import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
 import net.minecraft.core.component.DataComponentPatch
@@ -285,7 +287,55 @@ internal object Ae2AntennaChecks {
         check("ae2: and all of it comes out", grid.extract(lava, 9000, Actionable.SIMULATE) == 5000L && grid.extract(lava, 9000) == 5000L && grid.stored(lava) == 0L) { grid.stored(lava) }
         for (side in listOf(Direction.DOWN, Direction.NORTH)) node.setStack(side, 0, ItemStack.EMPTY)
         net.level.removeBlock(second, false)
+        sides(grid, node, tank)
         net.level.removeBlock(tank, false)
+    }
+
+    /** A machine that shows other items and fluids on its top than on its side. */
+    private fun sides(grid: IGrid, node: NodeBlockEntity, machine: BlockPos) {
+        val beside = machine.north()
+        val above = beside.above()
+        for (pos in listOf(beside, above)) place(net.level, pos, ModBlocks.NODE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
+        node.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        (net.level.getBlockEntity(beside) as NodeBlockEntity).setStack(Direction.SOUTH, 0, ItemStack(ModItems.STORAGE_CARD))
+
+        place(net.level, machine, Blocks.FURNACE.defaultBlockState())
+        val inside = net.level.getBlockEntity(machine) as Container
+        inside.setItem(0, ItemStack(Items.EMERALD, 3))
+        inside.setItem(1, ItemStack(Items.COAL, 8))
+        net.run(2)
+        net.recount()
+        for ((item, n) in listOf(Items.EMERALD to 3L, Items.COAL to 8L)) {
+            val key = AEItemKey.of(item)
+            check("ae2: $item in one side of a furnace is listed and comes out", grid.stored(key) == n && grid.extract(key, 64, Actionable.SIMULATE) == n && grid.extract(key, 64) == n) {
+                "${grid.stored(key)} listed, ${inside.countItem(item)} left"
+            }
+        }
+        inside.clearContent()
+
+        with(TestTanks) {
+            place(net.level, machine, TestTanks.MACHINE).put(0, Fluids.LAVA, 700)
+            sides[machine to Direction.NORTH] = TestTanks.Tank().also {
+                it.put(0, Fluids.LAVA, 700)
+                it.put(1, Fluids.WATER, 300)
+            }
+        }
+        net.run(2)
+        net.recount()
+        val lava = AEFluidKey.of(Fluids.LAVA)
+        val water = AEFluidKey.of(Fluids.WATER)
+        check("ae2: fluids on two sides of a machine are listed once", grid.stored(lava) == 700L && grid.stored(water) == 300L) { "${grid.stored(lava)} lava, ${grid.stored(water)} water" }
+        check("ae2: a fluid only the second side shows comes out", grid.extract(water, 300, Actionable.SIMULATE) == 300L && grid.extract(water, 300) == 300L)
+        val network = NetworkDiscovery.discoverNetwork(net.level, net.origin)
+        fun amount(fluid: net.minecraft.world.level.material.Fluid) = NetworkStorageHelper.amountOf(net.level, network, FluidRules.resource(fluid))
+        TestTanks.sides.getValue(machine to Direction.NORTH).set(1, FluidResource.of(Fluids.WATER), 300)
+        check("a craft counts them the same", amount(Fluids.LAVA) == 700L && amount(Fluids.WATER) == 300L) { "${amount(Fluids.LAVA)} lava, ${amount(Fluids.WATER)} water" }
+        TestTanks.sides.remove(machine to Direction.NORTH)
+
+        node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        for (pos in listOf(above, beside)) net.level.removeBlock(pos, false)
+        net.run(2)
     }
 
     // ---- Crafting ------------------------------------------------------------

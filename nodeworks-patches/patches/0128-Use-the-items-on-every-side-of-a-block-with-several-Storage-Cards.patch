@@ -1,0 +1,337 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 13:25:12 +0100
+Subject: [PATCH] Use the items on every side of a block with several Storage
+ Cards
+
+A furnace shows its fuel at the side and what it smelts at the top. With a Storage Card on each, the
+terminal, meters and everything else that uses the shared count only showed the first one's items, a
+craft was planned without the others, and taking one exact variant never looked at them. Fluids were
+counted from every side by the terminal, but not while planning a craft. Every side counts now, and
+what two of them show counts once.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index 109ee51ff726ef1f39ae48fd162ecea428d6d3c6..4d24902f5c3a57bc5ab1e8fd9f524b42884c2826 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -764,28 +764,45 @@ object CraftTreeBuilder {
+ 
+         private val byItem = HashMap<String, Stock>()
+         private val byBareResource = HashMap<String, Map<String, Long>>()
+-        private val read = HashMap<Any, Contents?>()
++        private val read = HashMap<Pair<Any, net.minecraft.core.Direction>, Contents?>()
+         private val everywhere by lazy(LazyThreadSafetyMode.NONE) { contentsOf(NetworkStorageHelper.getStorageCards(snapshot)) }
+ 
+         /** The inventories behind [cards], each once. */
+         private fun contentsOf(cards: List<damien.nodeworks.network.CardSnapshot>): List<Contents> {
+-            val out = LinkedHashMap<Any, Contents>()
+-            val seen = HashSet<net.minecraft.core.BlockPos>()
++            val views = LinkedHashMap<Any, LinkedHashMap<net.minecraft.core.Direction, Contents?>>()
++            val whole = HashSet<net.minecraft.core.BlockPos>()
+             for (card in cards) {
+                 val cap = card.capability as? damien.nodeworks.card.StorageSideCapability ?: continue
+-                if (!seen.add(cap.adjacentPos)) continue
++                if (cap.adjacentPos in whole) continue
+                 val storage = NetworkStorageHelper.getStorage(level, card) ?: continue
++                if (!NetworkStorageHelper.differsBySide(level, cap.adjacentPos, storage)) whole.add(cap.adjacentPos)
+                 val inventory = NetworkStorageHelper.inventoryOf(level, cap.adjacentPos, storage)
+-                val contents = if (inventory in read) read[inventory] else {
+-                    // One that throws part way adds nothing.
+-                    val fresh = try {
+-                        Contents(storage, PlatformServices.storage.variantsByItem(storage))
+-                    } catch (_: Exception) { null }
+-                    fresh.also { read[inventory] = it }
+-                }
+-                if (contents != null) out.putIfAbsent(inventory, contents)
++                val sides = views.getOrPut(inventory) { LinkedHashMap(1) }
++                if (cap.defaultFace in sides || (sides.isNotEmpty() && cap.adjacentPos in whole)) continue
++                sides[cap.defaultFace] = contents(inventory to cap.defaultFace, storage)
++            }
++            return views.values.mapNotNull { sides -> together(sides.values.filterNotNull()) }
++        }
++
++        private fun contents(view: Pair<Any, net.minecraft.core.Direction>, storage: damien.nodeworks.platform.ItemStorageHandle): Contents? {
++            if (view in read) return read[view]
++            // One that throws part way adds nothing.
++            val fresh = try {
++                Contents(storage, PlatformServices.storage.variantsByItem(storage))
++            } catch (_: Exception) { null }
++            read[view] = fresh
++            return fresh
++        }
++
++        /** The sides of one block as one. They may share slots, so each variant counts from the first that shows it. */
++        private fun together(sides: List<Contents>): Contents? {
++            if (sides.size < 2) return sides.firstOrNull()
++            val all = HashMap<net.minecraft.world.item.Item, MutableMap<net.minecraft.core.component.DataComponentPatch, Long>>()
++            for (side in sides) for ((item, variants) in side.byItem ?: return side) {
++                val counted = all.getOrPut(item) { LinkedHashMap() }
++                for ((patch, count) in variants) counted.putIfAbsent(patch, count)
+             }
+-            return ArrayList(out.values)
++            return Contents(sides[0].storage, all)
+         }
+ 
+         private fun stockOf(itemId: String): Stock = byItem.getOrPut(itemId) { Stock(variantCounts(itemId)) }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+index 37fe2022f667a9b94f12ba9fe8190ddea2ba9893..42cba92c04bebde4ef0ac8584980a29709f99f87 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+@@ -136,9 +136,16 @@ class NetworkInventoryCache(
+         /** Channels of every Storage Card looking at it. */
+         var channels: Set<DyeColor> = emptySet()
+ 
+-        /** What inventory its items are in. Storages with an equal one show the same items and count once. */
++        /** What inventory its items are in. Storages with an equal one show the same items and count once,
++         *  unless they are [sided]. */
+         var inventory: Any = key.pos
+ 
++        /** Whether another face of the block may show other items. */
++        var sided = false
++
++        /** Set when several storages look at different sides of its block, which then counts instead of it. */
++        var sides: Sides? = null
++
+         // What it counts for, see [assignCounting].
+         var inTotal = false
+         var inChannels: Set<DyeColor> = emptySet()
+@@ -163,6 +170,16 @@ class NetworkInventoryCache(
+         var memo: Any? = null
+     }
+ 
++    /** One block through several faces that may show other items. Each variant counts once, from the
++     *  first of its storages that shows it. */
++    private class Sides(val members: List<Storage>) {
++        val channels: List<Set<DyeColor>> = members.map { it.channels }
++
++        // What it counts for right now, in the network's total and in every channel.
++        val total = HashMap<BufferKey.Key, ItemInfo>()
++        val inChannels = HashMap<DyeColor, HashMap<BufferKey.Key, Long>>()
++    }
++
+     /** Storages showing the same fluids, or some of them, see [groupFluids]. */
+     private class FluidGroup {
+         /** By priority. */
+@@ -178,6 +195,7 @@ class NetworkInventoryCache(
+     private var byPos: Map<BlockPos, Storage> = emptyMap()
+ 
+     private var fluidGroups: Collection<FluidGroup> = emptyList()
++    private var sided: List<Sides> = emptyList()
+ 
+     /** How many storages show each [Storage.tank]. */
+     private val tankUsers = HashMap<Any, Int>()
+@@ -505,14 +523,21 @@ class NetworkInventoryCache(
+         val byInventory = LinkedHashMap<Any, ArrayList<Storage>>()
+         for (storage in storages.values) byInventory.getOrPut(storage.inventory) { ArrayList(1) }.add(storage)
+         val changes = ArrayList<Triple<Storage, Boolean, Set<DyeColor>>>()
++        val nowSided = ArrayList<Sides>()
+         for (group in byInventory.values) {
+             val counted = HashSet<DyeColor>()
++            val sides = if (group.size > 1 && group.any { it.sided }) {
++                val before = group[0].sides
++                if (before != null && before.members == group && before.channels == group.map { it.channels }) before else Sides(ArrayList(group))
++            } else null
++            if (sides != null) nowSided.add(sides)
+             // One not read yet would show nothing for what the others know.
+-            group.sortBy { !it.wasRead }
++            else group.sortBy { !it.wasRead }
+             for ((i, storage) in group.withIndex()) {
+                 storage.siblings = if (group.size == 1) emptyList() else group.filter { it !== storage }
+-                val inChannels = storage.channels.filterTo(LinkedHashSet()) { counted.add(it) }
+-                val inTotal = i == 0
++                storage.sides = sides
++                val inChannels = if (sides != null) emptySet() else storage.channels.filterTo(LinkedHashSet()) { counted.add(it) }
++                val inTotal = sides == null && i == 0
+                 if (inTotal != storage.inTotal || inChannels != storage.inChannels) changes.add(Triple(storage, inTotal, inChannels))
+             }
+         }
+@@ -520,6 +545,13 @@ class NetworkInventoryCache(
+         for ((storage, inTotal, inChannels) in changes) {
+             count(storage, inTotal && !storage.inTotal, inChannels - storage.inChannels, 1L)
+         }
++        val before = sided.toHashSet()
++        val now = nowSided.toHashSet()
++        val new = nowSided.filter { it !in before }
++        for (sides in new) for (key in sides.members.flatMapTo(HashSet()) { it.items.entries.keys }) countSides(sides, key)
++        for (sides in new) count(sides, 1L)
++        for (sides in sided) if (sides !in now) count(sides, -1L)
++        sided = nowSided
+         for ((storage, inTotal, inChannels) in changes) {
+             count(storage, storage.inTotal && !inTotal, storage.inChannels - inChannels, -1L)
+             storage.inTotal = inTotal
+@@ -535,6 +567,23 @@ class NetworkInventoryCache(
+         }
+     }
+ 
++    private fun count(sides: Sides, sign: Long) {
++        for ((key, info) in sides.total) addToTotal(key, info.count * sign, info)
++        for ((channel, counts) in sides.inChannels) for ((key, count) in counts) addToChannel(channelItems, channel, key, count * sign)
++    }
++
++    /** Sets what [sides] counts for with one variant, as [countFluid] does for a fluid. */
++    private fun countSides(sides: Sides, key: BufferKey.Key) {
++        val info = sides.members.firstNotNullOfOrNull { it.items[key] }
++        if (info != null) sides.total[key] = info else sides.total.remove(key)
++        val seen = HashSet<DyeColor>()
++        for (member in sides.members) {
++            val count = member.items[key]?.count ?: continue
++            for (channel in member.channels) if (seen.add(channel)) sides.inChannels.getOrPut(channel) { HashMap() }[key] = count
++        }
++        for ((channel, counts) in sides.inChannels) if (channel !in seen) counts.remove(key)
++    }
++
+     /** Puts storages together whose fluids may be the same: faces of one block, and blocks that
+      *  share a tank. The faces of a machine may each show another fluid, so what counts once in a
+      *  group is each fluid, not each storage. */
+@@ -636,7 +685,10 @@ class NetworkInventoryCache(
+         // One that is gone must not keep standing for what the others still show, such as the
+         // other half of a double chest.
+         val inventory = if (handle != null) NetworkStorageHelper.inventoryOf(level, storage.key.pos, handle) else storage.key.pos
+-        if (inventory != storage.inventory) {
++        val sided = if (handle != null) NetworkStorageHelper.differsBySide(level, storage.key.pos, handle) else storage.sided
++        val sharesBlock = sided != storage.sided && storage.siblings.isNotEmpty()
++        storage.sided = sided
++        if (inventory != storage.inventory || sharesBlock) {
+             storage.inventory = inventory
+             assignCounting()
+         }
+@@ -725,7 +777,7 @@ class NetworkInventoryCache(
+         // Called while items are on their way, where an exception would lose them.
+         try {
+             val key = keyOf(itemId, componentsPatch)
+-            forInventory(card) { storage ->
++            forInventory(card, key) { storage ->
+                 storage.items.move(key, delta, level.gameTime, { describe(itemId, componentsPatch) }) { k, before, after ->
+                     itemChanged(storage, k, before, after)
+                 }
+@@ -762,15 +814,18 @@ class NetworkInventoryCache(
+     /** [change] for the storage [card] looks at and for every other way into the same
+      *  inventory. [card] may be any card, one that is no Storage Card counts when a Storage
+      *  Card looks at the same block. */
+-    private fun forInventory(card: CardSnapshot, change: (Storage) -> Unit) {
++    private fun forInventory(card: CardSnapshot, item: BufferKey.Key, change: (Storage) -> Unit) {
+         val key = keyOf(card) ?: return
+         // One not known yet is read whole when it is found.
+         val exact = storages[key]
+         val storage = exact ?: byPos[key.pos] ?: return
+-        change(storage)
++        val sides = storage.sides
++        // Sides that don't show the item don't change. A card that is none of them can't say which do.
++        val elsewhere = exact == null && sides != null && storage.items[item] == null && storage.siblings.any { it.items[item] != null }
++        if (!elsewhere) change(storage)
+         if (exact == null && storage.inventory is BlockPos) lookAgain(storage)
+         for (sibling in storage.siblings) {
+-            change(sibling)
++            if (sides == null || sibling.items[item] != null) change(sibling)
+             if (sibling.inventory is BlockPos) lookAgain(sibling)
+         }
+     }
+@@ -805,11 +860,24 @@ class NetworkInventoryCache(
+     private fun itemChanged(storage: Storage, key: BufferKey.Key, before: ItemInfo?, after: ItemInfo?) {
+         if (before == null && after != null) holders.getOrPut(key.itemId) { HashMap(2) }.merge(storage, 1, Int::plus)
+         if (before != null && after == null) removeHolder(key.itemId, storage)
++        storage.sides?.let { return sidesChanged(it, key, after ?: before ?: return) }
+         val delta = (after?.count ?: 0L) - (before?.count ?: 0L)
+         if (storage.inTotal) addToTotal(key, delta, after ?: before ?: return)
+         for (channel in storage.inChannels) addToChannel(channelItems, channel, key, delta)
+     }
+ 
++    private fun sidesChanged(sides: Sides, key: BufferKey.Key, sample: ItemInfo) {
++        val total = sides.total[key]?.count ?: 0L
++        val inChannels = sides.inChannels.mapValues { it.value[key] ?: 0L }
++        countSides(sides, key)
++        val delta = (sides.total[key]?.count ?: 0L) - total
++        if (delta != 0L) addToTotal(key, delta, sample)
++        for ((channel, counts) in sides.inChannels) {
++            val change = (counts[key] ?: 0L) - (inChannels[channel] ?: 0L)
++            if (change != 0L) addToChannel(channelItems, channel, key, change)
++        }
++    }
++
+     private fun fluidChanged(storage: Storage, id: String, before: FluidInfo?, after: FluidInfo?) {
+         val group = storage.fluidGroup
+         val total = group.total[id]
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index b9d427e9ea51136d68781d59c1240c1b5ae1bdd5..7f900c5bc03cbe6a6691c318e610a34788727afb 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -85,7 +85,7 @@ object NetworkStorageHelper {
+             val cap = card.capability as? StorageSideCapability ?: continue
+             val storage = getStorage(level, card) ?: continue
+             val same = views.getOrPut(inventoryOf(level, cap.adjacentPos, storage)) { ArrayList(1) }
+-            if (same.isEmpty() || (same.none { it.first == cap.defaultFace } && PlatformServices.storage.sharedInventory(storage) == null && hasSides(level, cap.adjacentPos))) {
++            if (same.isEmpty() || (same.none { it.first == cap.defaultFace } && differsBySide(level, cap.adjacentPos, storage))) {
+                 same.add(cap.defaultFace to storage)
+             }
+         }
+@@ -115,8 +115,9 @@ object NetworkStorageHelper {
+         return total
+     }
+ 
+-    /** Whether the block may show other items on another side. A plain container never does. */
+-    private fun hasSides(level: ServerLevel, pos: BlockPos): Boolean {
++    /** Whether the block, seen as [storage] from one side, may show other items on another. A plain container never does. */
++    fun differsBySide(level: ServerLevel, pos: BlockPos, storage: ItemStorageHandle): Boolean {
++        if (PlatformServices.storage.sharedInventory(storage) != null) return false
+         val entity = level.getBlockEntity(pos)
+         return entity !is net.minecraft.world.Container || entity is net.minecraft.world.WorldlyContainer
+     }
+@@ -340,12 +341,10 @@ object NetworkStorageHelper {
+         val out = mutableListOf<net.minecraft.world.item.ItemStack>()
+         val cache = NetworkInventoryCache.existing(snapshot)
+         var remaining = maxCount
+-        val visited = HashSet<BlockPos>()
++        // Every card, as another side of the same block may give other items.
+         for (card in getStorageCards(snapshot)) {
+             if (remaining <= 0L) break
+             if (!channel.matches(card.channel)) continue
+-            val cap = card.capability as? StorageSideCapability ?: continue
+-            if (!visited.add(cap.adjacentPos)) continue
+             val storage = getStorage(level, card) ?: continue
+             val pulled = PlatformServices.storage.extractStacksByPredicate(storage, { stack ->
+                 val sid = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.item)?.toString()
+@@ -368,31 +367,35 @@ object NetworkStorageHelper {
+ 
+     /** How much of [resource] the network holds, each container once. */
+     fun amountOf(level: ServerLevel, snapshot: NetworkSnapshot, resource: Resource, channel: ChannelFilter = ChannelFilter.All): Long {
+-        var total = 0L
+-        eachContainer(level, snapshot, resource.type, channel) { total += it.amount(resource.id) }
+-        return total
++        return containers(level, snapshot, resource.type, channel).sumOf { sides ->
++            sides.firstNotNullOfOrNull { side -> side.amount(resource.id).takeIf { it > 0L } } ?: 0L
++        }
+     }
+ 
+     /** How much the network holds of each [Resource.key] that is [bare] whatever data it has. */
+     fun variantsOf(level: ServerLevel, snapshot: NetworkSnapshot, bare: Resource): Map<String, Long> {
+         val out = LinkedHashMap<String, Long>()
+-        eachContainer(level, snapshot, bare.type, ChannelFilter.All) { container ->
+-            for ((id, amount) in container.variantsOf(bare.id)) out.merge(bare.type.prefix + id, amount, Long::plus)
++        for (sides in containers(level, snapshot, bare.type, ChannelFilter.All)) {
++            val held = HashMap<String, Long>()
++            for (side in sides) for ((id, amount) in side.variantsOf(bare.id)) held.putIfAbsent(id, amount)
++            for ((id, amount) in held) out.merge(bare.type.prefix + id, amount, Long::plus)
+         }
+         return out
+     }
+ 
+-    private inline fun eachContainer(level: ServerLevel, snapshot: NetworkSnapshot, type: ResourceType, channel: ChannelFilter, action: (ResourceContainer) -> Unit) {
+-        val visited = HashSet<BlockPos>()
++    /** What the cards see, together for each block: its sides may show different things, but what
++     *  several show is the same, so it counts from the first. */
++    private fun containers(level: ServerLevel, snapshot: NetworkSnapshot, type: ResourceType, channel: ChannelFilter): Collection<List<ResourceContainer>> {
++        val blocks = LinkedHashMap<BlockPos, ArrayList<ResourceContainer>>()
+         val counted = HashSet<Any>()
+         for (card in getStorageCards(snapshot)) {
+             val cap = card.capability as? StorageSideCapability ?: continue
+             if (!channel.matches(card.channel)) continue
+-            if (!visited.add(cap.adjacentPos)) continue
+             val container = open(level, card, type) ?: continue
+             if (container.inventory?.let { !counted.add(it) } == true) continue
+-            action(container)
++            blocks.getOrPut(cap.adjacentPos) { ArrayList(1) }.add(container)
+         }
++        return blocks.values
+     }
+ 
+     /** Fills the containers whose card lets [resource] in, highest priority first. Returns
