@@ -31,7 +31,27 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-          cache: gradle
+      # setup-java's own Gradle cache gets a new key with every mod_version and has no fallback, so a PR opened
+      # before the development build of the last merge is done would start from nothing. PRs use the caches
+      # development-build.yml saves on main, so its cache steps have to be the same.
+      - name: Name the Gradle cache
+        id: gradle
+        run: |
+          echo "home=$HOME/.gradle" >> "$GITHUB_OUTPUT"
+          echo "properties=$(grep -v '^mod_version=' gradle.properties | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ${{ steps.gradle.outputs.home }}/caches
+          key: gradle-caches-${{ steps.gradle.outputs.properties }}-${{ hashFiles('*.gradle.kts', 'nodeworks-patches/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          # The newest other cache still has most of it. The second line finds the ones setup-java saved.
+          restore-keys: |
+            gradle-caches-
+            setup-java-Linux-x64-gradle-
+      - uses: actions/cache@v6
+        with:
+          path: ${{ steps.gradle.outputs.home }}/wrapper
+          key: gradle-wrapper-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: setup-java-Linux-x64-gradle-wrapper-
 
       - name: Build and unit tests
         run: ./gradlew build
