@@ -280,10 +280,10 @@ index c10bce337ea50067f99db7a4e3b1308b8221e2dc..b2915c3035a41a855cee6980644355f1
          traceLog?.invoke(
              "[craft] Planned '$identifier' × $amount: ${plan.ops.size} operations on CPU at ${cpu.blockPos}"
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
-index 190e29a2bf28a0bbd6924e3b5c68a3589bd5ca2b..982cd9069946507af25136f26f84f79793d78149 100644
+index 95c0a0e5a3c6821b2a4eb69fd84c7240ba99a980..f85d3de5556bf264668593e1aa3bdae629c71c8a 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
-@@ -405,6 +405,26 @@ object NetworkStorageHelper {
+@@ -413,6 +413,26 @@ object NetworkStorageHelper {
          return room
      }
  
@@ -311,7 +311,7 @@ index 190e29a2bf28a0bbd6924e3b5c68a3589bd5ca2b..982cd9069946507af25136f26f84f797
      fun extractResource(level: ServerLevel, snapshot: NetworkSnapshot, resource: Resource, amount: Long): Long {
          var remaining = amount
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
-index cabf6828b3a752dbf9154728bd35efb6adea06d6..343ab5f6c5357a020ade97551d126290581d08bf 100644
+index e5d59776584bbc80598c22709d23db8cc50fb482..2408deb86f065fa0e535a3002c8bed4f691a9977 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
 @@ -8,6 +8,7 @@ import damien.nodeworks.resource.FluidResourceType
@@ -416,7 +416,7 @@ index c702bafd10bf323b13cd1697740dfbdfc5318ff4..0eeaa2644c6050809144a3fef363956d
  
      override fun countStacksByPredicate(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean): Long {
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-index 554f5793a67cb0bc906cb88a8b7d43a38c0d2ea6..b559c5c7df5105a85e2b18abb4de7e668ca179e5 100644
+index 0a9f98e480b4ec325fd06c9cff4ded255afb1488..69abb0365323686b4d0aa9f39fe8333f1dbe6c53 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 @@ -504,12 +504,26 @@ class NeoForgeStorageService : StorageService {

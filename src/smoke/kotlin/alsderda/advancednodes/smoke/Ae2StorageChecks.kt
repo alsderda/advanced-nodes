@@ -16,7 +16,11 @@ import appeng.api.parts.IPartItem
 import appeng.api.parts.PartHelper
 import appeng.api.stacks.AEFluidKey
 import appeng.api.stacks.AEItemKey
+import appeng.api.stacks.AEKey
+import appeng.api.stacks.KeyCounter
+import appeng.api.storage.MEStorage
 import appeng.blockentity.storage.DriveBlockEntity
+import damien.nodeworks.compat.ae2.Ae2ItemStorageHandle
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.StorageMeterBlockEntity
@@ -87,6 +91,14 @@ internal object Ae2StorageChecks {
         val second = tryOne()
         check("ae2 storage: timed moves resume after a rejected variant", setOf(first, second) == setOf(log, named))
         net.target.clearContent()
+
+        val locked = object : MEStorage {
+            override fun getDescription() = Component.literal("locked logs")
+            override fun getAvailableStacks(out: KeyCounter) { out.add(log, 5); out.add(named, 5) }
+            override fun extract(what: AEKey, amount: Long, mode: Actionable, source: IActionSource) = if (what == log) 0L else minOf(amount, 5L)
+        }
+        val peeked = List(2) { storage.peekStack(Ae2ItemStorageHandle(locked, null), { true }, ScanCursor().also { at -> if (it == 1) at.key = log }) }
+        check("ae2 storage: what a network lists and doesn't give out isn't planned for", peeked.all { it != null && AEItemKey.of(it) == named }) { peeked }
 
         // The side of a furnace only takes fuel.
         val barrel = level.getBlockState(net.targetPos)

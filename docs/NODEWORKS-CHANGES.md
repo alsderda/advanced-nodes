@@ -103,6 +103,7 @@ The number after each line is the patch that makes the change.
 - Transfer Cards can use the white channel. ([0076](../nodeworks-patches/patches/0076-Let-a-Transfer-Card-use-the-white-channel.patch))
 - Transfer Cards move up to 8,192 items and 8,192 buckets of fluid per run. Round-robin splits fluids evenly. ([0090](../nodeworks-patches/patches/0090-Let-a-Transfer-Card-move-as-much-per-run-as-a-script.patch))
 - Stockers and importers don't count moves into the storage an item is already in. ([0067](../nodeworks-patches/patches/0067-Don-t-count-moving-items-into-the-storage-they-are-in.patch))
+- An Export Chest only takes items out of storage that it has room for. ([0114](../nodeworks-patches/patches/0114-Only-take-what-an-Export-Chest-has-room-for.patch))
 
 ## Networks and chunk loading
 
