@@ -1,0 +1,612 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 08:06:38 +0100
+Subject: [PATCH] Only start an insert of all or nothing that can be finished
+
+:insert moves everything or nothing, but what it checked beforehand wasn't what then happened.
+Items were moved and put back on every try, refused although there was room, or lost when the
+source takes nothing back, as the output slot of a furnace. It now asks
+
+- for the exact item with its data, not the plain one, in network:insert and card:insert,
+- only storages whose card lets the item in, all in one simulation, so two cards on one
+  inventory or tank count once,
+- the source what it would give out, as the bottom of a furnace also shows its fuel,
+- some slots of a block (card:slots) what they have room for, as a whole block.
+
+With an ME network among the tanks, network:insert drained the source of everything first and
+then shared it out. Nothing is drained now unless a tank takes it, also when an ME network
+reaches the same tank as a card.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index d39f316992c1837e98e97657f6331ef34b6d5981..8803fe438b711f097e786aafd979fd8818144343 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -237,6 +237,9 @@ interface StorageService {
+     /** [joinItems] for fluids. */
+     fun joinFluids(storages: List<FluidStorageHandle>): FluidStorageHandle? = storages.firstOrNull()
+ 
++    /** The part of a joined [source] that can take part in [moveFluidTogether], null for none. */
++    fun tanksOf(source: FluidStorageHandle): FluidStorageHandle? = source
++
+     /** What [storage] is a view of when several blocks show the same contents (every way into
+      *  one ME network), the same object for each of them. Null for a storage of its own. */
+     fun sharedInventory(storage: ItemStorageHandle): Any? = null
+@@ -670,6 +673,12 @@ interface StorageService {
+      */
+     fun simulateInsertItem(dest: ItemStorageHandle, item: net.minecraft.world.item.Item, maxCount: Long): Long = 0L
+ 
++    /** What an extract of up to [maxCount] items matching [filter] would take, in the order it
++     *  would, with the count of each kind in one stack. Leaves out what the storage shows but
++     *  doesn't give out. With [maxEach], up to that many of each kind instead, ending once the
++     *  first kind has that many, so a huge storage isn't asked for everything it has. */
++    fun previewExtract(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, maxEach: Long = Long.MAX_VALUE): List<ItemStack>
++
+     /** Dry run of a move of up to [maxCount] items matching [filter], touching neither
+      *  side. Lets callers refuse a move that cannot fit before extracting anything, which
+      *  is both faster and never puts items in flight. Null when it can't be predicted. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+index ebdfe79ec2f7af1ddfc21b60dc82292b6582875f..8110e8e3d5ca6fb46b8b6e593a5eff17d0d55f6e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+@@ -394,7 +394,9 @@ class CardHandle private constructor(
+             // so an under-capacity destination leaves both sides untouched.
+             val maxStack = item.getDefaultMaxStackSize().toLong()
+             val capacity = try {
+-                PlatformServices.storage.simulateInsertItem(destStorage, item, requested)
++                PlatformServices.storage.simulateInsertStack(
++                    destStorage, capturedTemplate.copyWithCount(minOf(requested, Int.MAX_VALUE.toLong()).toInt()),
++                )
+             } catch (_: Exception) { 0L }
+             if (capacity < requested) {
+                 reportFailure("space", "card:insert into '${card.effectiveAlias}' moved nothing: not enough space, only $capacity of the $requested items fit.")
+@@ -500,8 +502,8 @@ class CardHandle private constructor(
+             val preview = preview(sourceStorage, destStorage, requested, filter = predicate)
+             if (preview != null) {
+                 if (preview.available < requested) {
+-                    val where = if (destCap != null) "in the source that this card's filter allows" else "in the source"
+-                    reportFailure("source", "card:insert into '$alias' moved nothing: only ${preview.available} of the $requested items are $where.")
++                    val where = if (destCap != null) "are allowed by this card's filter and can be taken out of the source" else "can be taken out of the source"
++                    reportFailure("source", "card:insert into '$alias' moved nothing: only ${preview.available} of the $requested items $where.")
+                     return 0L
+                 }
+                 val fits = preview.fits
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 40a074a777f7ca4c25703cf613c62de092be52c9..ac5203f859340b188d10922ffe98402c570a622f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -404,11 +404,17 @@ object NetworkStorageHelper {
+     ): Long {
+         var room = 0L
+         val simulation = ResourceSimulation()
++        // Some blocks make a new handler each time they are asked, like a cauldron. One without a
++        // block entity is the same from every side.
++        val opened = HashMap<Any, damien.nodeworks.resource.ResourceContainer?>()
+         for (card in getStorageCards(snapshot)) {
+             if (room >= limit) break
+             if (!channel.matches(card.channel)) continue
+-            if ((card.capability as? StorageSideCapability)?.accepts(resource) == false) continue
+-            room += simulation.insert(open(level, card, resource.type) ?: continue, resource.id, limit - room)
++            val cap = card.capability as? StorageSideCapability ?: continue
++            if (!cap.accepts(resource)) continue
++            val side = if (level.getBlockEntity(cap.adjacentPos) == null) null else cap.defaultFace
++            val container = opened.getOrPut(cap.adjacentPos to side) { open(level, card, resource.type) } ?: continue
++            room += simulation.insert(container, resource.id, limit - room)
+         }
+         return room
+     }
+@@ -569,8 +575,8 @@ object NetworkStorageHelper {
+      * amount lands, or the source is left untouched.
+      *
+      * **Sim-first, then commit.** We never touch the source until we've verified, via
+-     * non-mutating [PlatformServices.StorageService.simulateInsertItem] calls, that every
+-     * matching item type the filter picks has enough network-wide capacity. If the probe
++     * non-mutating [PlatformServices.StorageService.simulateInserts] calls, that every
++     * matching variant the filter picks has enough network-wide capacity. If the probe
+      * shows insufficient space for any single type, we return false with zero mutation,
+      * no extract, no rollback, no chance to dupe or lose items on a partial commit.
+      *
+@@ -592,48 +598,54 @@ object NetworkStorageHelper {
+     ): Boolean {
+         if (requested <= 0L) return true
+ 
+-        // Pin the per-type demand from source: scan item types matching the filter and
+-        // allocate `requested` across them in source-iteration order. If source doesn't
+-        // actually hold `requested` matching items, demand sums short and we fail fast.
+-        val demand = LinkedHashMap<String, Long>()
++        // Pin the demand from source: allocate `requested` across the variants it gives out, each
++        // whole before the next, as [insertItems] moves them. If source doesn't give out that many,
++        // fail fast. Per variant, since a card's rules and the stacks already in storage tell them
++        // apart.
++        val demand = LinkedHashMap<BufferKey.Key, Pair<net.minecraft.world.item.ItemStack, Long>>()
+         var remainingDemand = requested
+         val variant = parsedVariantInfo(filter)?.let { BufferKey.componentsHash(it.second) }
+-        for (info in PlatformServices.storage.findAllItemInfo(source) { CardHandle.matchesFilter(it, filter) }) {
++        val wanted = { stack: net.minecraft.world.item.ItemStack ->
++            CardHandle.matchesFilter(BuiltInRegistries.ITEM.getKey(stack.item).toString(), filter) &&
++                (variant == null || BufferKey.componentsHash(stack.componentsPatch) == variant)
++        }
++        for (stack in PlatformServices.storage.previewExtract(source, wanted, Long.MAX_VALUE, maxEach = requested)) {
+             if (remainingDemand <= 0L) break
+-            if (variant != null && BufferKey.componentsHash(info.componentsPatch) != variant) continue
+-            val take = minOf(remainingDemand, info.count)
+-            if (take > 0L) {
+-                demand.merge(info.itemId, take, Long::plus)
+-                remainingDemand -= take
+-            }
++            val key = BufferKey.Key(BuiltInRegistries.ITEM.getKey(stack.item).toString(), BufferKey.componentsHash(stack.componentsPatch))
++            val take = minOf(remainingDemand, stack.count.toLong())
++            demand[key] = stack to (demand[key]?.second ?: 0L) + take
++            remainingDemand -= take
+         }
+         if (remainingDemand > 0L) {
+-            onFail?.invoke("source", "network:insert moved nothing: only ${requested - remainingDemand} of the $requested items are in the source.")
++            onFail?.invoke("source", "network:insert moved nothing: only ${requested - remainingDemand} of the $requested items can be taken out of the source.")
+             return false
+         }
+ 
+-        // Capacity probe, per item type. Each type checks independently against the full
+-        // network, a storage card's free slots are consumed by the first type we probe,
+-        // but subsequent probes aren't affected because probes don't mutate. In the rare
+-        // real-world case where capacity is tight enough that two types compete for the
+-        // same slot, routing at commit time handles the allocation, worst-case we trip the
+-        // shortfall guard below and return false without a bad partial state.
++        // Capacity probe, all in one simulation, so an inventory behind two cards and a slot
++        // two variants want are counted once. A storage that can't join is asked on its own,
++        // which can read high, the shortfall guard below then unwinds.
+         val storageCards = getStorageCards(snapshot).filter { channel.matches(it.channel) }
+-        for ((itemId, need) in demand) {
+-            val id = net.minecraft.resources.Identifier.tryParse(itemId) ?: return false
+-            val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id) ?: return false
+-            var capacity = 0L
+-            for (card in storageCards) {
+-                if (capacity >= need) break
+-                val dest = getStorage(level, card) ?: continue
+-                capacity += try {
+-                    PlatformServices.storage.simulateInsertItem(dest, item, need - capacity)
+-                } catch (_: Exception) { 0L }
+-            }
+-            if (capacity < need) {
+-                onFail?.invoke("space", "network:insert moved nothing: not enough space for $itemId, only $capacity of $need fit.")
+-                return false
++        val registries = level.registryAccess()
++        val short = PlatformServices.storage.simulateInserts { sim ->
++            for ((key, wanted) in demand) {
++                val (stack, need) = wanted
++                var capacity = 0L
++                for (card in storageCards) {
++                    if (capacity >= need) break
++                    if ((card.capability as? StorageSideCapability)?.acceptsItem(stack, registries) == false) continue
++                    val dest = getStorage(level, card) ?: continue
++                    val ask = stack.copyWithCount(minOf(need - capacity, Int.MAX_VALUE.toLong()).toInt())
++                    capacity += try {
++                        sim.insert(dest, ask) ?: PlatformServices.storage.simulateInsertStack(dest, ask)
++                    } catch (_: Exception) { 0L }
++                }
++                if (capacity < need) return@simulateInserts "not enough space for ${key.itemId}, only $capacity of $need fit."
+             }
++            null
++        }
++        if (short != null) {
++            onFail?.invoke("space", "network:insert moved nothing: $short")
++            return false
+         }
+ 
+         // Sim said it fits, commit. Under single-threaded server execution this should
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index 77d6972fa4d9dd9afa7bf73884d35940a2352a39..41a0db68e46329562d6dc2ecdcc80946b421d440 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -1624,13 +1624,11 @@ class ScriptEngine(
+     /**
+      * Fluid insert path.
+      *
+-     * Atomic mode: first sim the network capacity via [NetworkStorageHelper.tryInsertFluidAcrossNetwork]
+-     *, which itself runs sim-first, so source is never drained unless the full amount is
+-     * known to fit. Draining from the handle's source is the last step, if the network
+-     * commit diverges from the sim, unwinds push fluid back.
++     * Atomic mode: first sim the network capacity via [NetworkStorageHelper.roomFor], so
++     * source is never drained unless the full amount is known to fit. If the network then takes
++     * less than it said, what went in is moved back.
+      *
+-     * Best-effort: drain-then-place, push unused back to source. Fluids are never destroyed
+-     * on overflow.
++     * Best-effort: moves what fits, and drains no more than that.
+      */
+     private fun invokeFluid(
+         snapshot: NetworkSnapshot,
+@@ -1662,68 +1660,39 @@ class ScriptEngine(
+             return if (atomic) LuaValue.valueOf(moved >= requested) else LuaValue.valueOf(moved.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+         }
+ 
+-        // One of them can't take part in a move as a whole, an ME network.
+-        if (atomic) {
+-            // Capacity probe BEFORE touching source: sum simulate across cards.
+-            val storageCards = NetworkStorageHelper.getStorageCards(snapshot)
+-            var capacity = 0L
+-            for (card in storageCards) {
+-                if (capacity >= requested) break
+-                if (!channel.matches(card.channel)) continue
+-                if (!NetworkStorageHelper.acceptsFluid(card, itemsHandle.itemId)) continue
+-                val dest = NetworkStorageHelper.getFluidStorage(level, card) ?: continue
+-                capacity += try {
+-                    damien.nodeworks.platform.PlatformServices.storage.simulateInsertFluid(
+-                        dest, itemsHandle.itemId, requested - capacity
+-                    )
+-                } catch (_: Exception) { 0L }
+-            }
+-            if (capacity < requested) return LuaValue.FALSE
+-            // A tank may show what it doesn't give out, or not take back what it gave.
+-            if (damien.nodeworks.platform.PlatformServices.storage.simulateExtractFluid(sourceFluid, itemsHandle.itemId, requested) < requested) {
+-                return LuaValue.FALSE
+-            }
+-
+-            val drained = damien.nodeworks.platform.PlatformServices.storage.extractFluid(
+-                sourceFluid, { it == itemsHandle.itemId }, requested
+-            )
+-            if (drained < requested) {
+-                // Source turned out short after the probe passed, refund and bail.
+-                if (drained > 0L) {
+-                    damien.nodeworks.platform.PlatformServices.storage.insertFluid(
+-                        sourceFluid, itemsHandle.itemId, drained
+-                    )
+-                }
+-                return LuaValue.FALSE
+-            }
+-            val placed = NetworkStorageHelper.insertFluidAcrossNetwork(
+-                level, snapshot, itemsHandle.itemId, drained, inventoryCache, channel
+-            )
+-            if (placed < drained) {
+-                // Commit diverged from sim, refund the shortfall to source.
+-                damien.nodeworks.platform.PlatformServices.storage.insertFluid(
+-                    sourceFluid, itemsHandle.itemId, drained - placed
+-                )
+-                return LuaValue.FALSE
+-            }
+-            return LuaValue.TRUE
++        // One of them can't take part in a move as a whole, an ME network. It can reach the same tank
++        // as another, so the sum of what they promise only rules an insert out. Nothing is drained
++        // unless one of them takes it, as it may have no way back.
++        val storage = PlatformServices.storage
++        val same: (String) -> Boolean = { it == itemsHandle.itemId }
++        if (atomic && (NetworkStorageHelper.roomFor(level, snapshot, fluid, requested, channel) < requested ||
++                storage.simulateExtractFluid(sourceFluid, itemsHandle.itemId, requested) < requested)) return LuaValue.FALSE
++
++        val placed = ArrayList<Triple<damien.nodeworks.network.CardSnapshot, damien.nodeworks.platform.FluidStorageHandle, Long>>()
++        fun place(target: Pair<damien.nodeworks.network.CardSnapshot, damien.nodeworks.platform.FluidStorageHandle>, moved: Long): Long {
++            if (moved <= 0L) return 0L
++            inventoryCache?.onFluidMoved(target.first, itemsHandle.itemId, moved)
++            placed += Triple(target.first, target.second, moved)
++            return moved
+         }
+-
+-        // Best-effort: drain what fits, then place it. Whatever is refused after all goes back,
+-        // which a tank that only gives out wouldn't take.
+-        val drained = damien.nodeworks.platform.PlatformServices.storage.extractFluid(
+-            sourceFluid, { it == itemsHandle.itemId }, NetworkStorageHelper.roomFor(level, snapshot, fluid, requested, channel)
+-        )
+-        if (drained <= 0L) return LuaValue.valueOf(0)
+-        val placed = NetworkStorageHelper.insertFluidAcrossNetwork(
+-            level, snapshot, itemsHandle.itemId, drained, inventoryCache, channel
+-        )
+-        if (placed < drained) {
+-            damien.nodeworks.platform.PlatformServices.storage.insertFluid(
+-                sourceFluid, itemsHandle.itemId, drained - placed
+-            )
++        var left = requested
++        for (target in into) if (left > 0L) left -= place(target, storage.moveFluid(sourceFluid, target.second, same, left))
++        val from = if (left > 0L) storage.tanksOf(sourceFluid) else null
++        if (from != null) {
++            // A cauldron only gives a whole bucket, which several tanks may have to share.
++            val tanks = into.filter { storage.moveFluidTogether(from, listOf(it.second), itemsHandle.itemId, 0L, all = false) != null }
++            if (tanks.size > 1) storage.moveFluidTogether(from, tanks.map { it.second }, itemsHandle.itemId, left, all = atomic)
++                ?.forEachIndexed { i, moved -> place(tanks[i], moved) }
+         }
+-        return LuaValue.valueOf(placed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
++        val moved = placed.sumOf { it.third }
++        if (!atomic) return LuaValue.valueOf(moved.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
++        if (moved >= requested) return LuaValue.TRUE
++        // What the source doesn't take back stays delivered.
++        for ((card, tank, count) in placed) {
++            val back = storage.moveFluid(tank, sourceFluid, same, count)
++            if (back > 0L) inventoryCache?.onFluidMoved(card, itemsHandle.itemId, -back)
++        }
++        return LuaValue.FALSE
+     }
+ 
+     /**
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+index 4fb13a4867bec25f9c261f5016d94a7d041431a7..cc709452cf09c6e9febd1b1ae83c024e7e3deabc 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+@@ -402,7 +402,8 @@ object Ae2Storage {
+             if (remaining <= 0L) return out to false
+             if (!filter(key.readOnlyStack)) return@forEachItemKey
+             if (out.size >= maxStacks) return out to false
+-            val take = minOf(remaining, available, Int.MAX_VALUE.toLong())
++            val take = h.me.extract(key, minOf(remaining, available, Int.MAX_VALUE.toLong()), Actionable.SIMULATE, source)
++            if (take <= 0L) return@forEachItemKey
+             out += key.toStack(take.toInt())
+             remaining -= take
+         }
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index 13a182894682e8e8061ffdcc463412a15ca5818c..03c43dd649485049ca16a6ad4ed66f4935657c3a 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -62,6 +62,9 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+ 
+     override fun joinFluids(storages: List<FluidStorageHandle>): FluidStorageHandle? = if (storages.isEmpty()) null else JoinedFluids(storages)
+ 
++    override fun tanksOf(source: FluidStorageHandle): FluidStorageHandle? =
++        joinFluids((if (source is JoinedFluids) source.parts else listOf(source)).filter { ae2(it) == null })
++
+     /** Asks each for what the ones before it left of [amount]. One that throws ends it: what the
+      *  ones before it did has happened, and the caller has to hear of it. */
+     private inline fun <T> Iterable<T>.upTo(amount: Long, take: (T, Long) -> Long): Long {
+@@ -528,6 +531,13 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         return MovePreview(available, fits, sawAll)
+     }
+ 
++    override fun previewExtract(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, maxEach: Long): List<ItemStack> {
++        if (storage is JoinedItems && maxEach != Long.MAX_VALUE) return storage.parts.flatMap { previewExtract(it, filter, maxCount, maxEach) }
++        // An ME network lists each kind once, so the first ones make up the amount.
++        if (ae2(storage) != null) return previewStacks(storage, filter, minOf(maxCount, maxEach), Int.MAX_VALUE).first
++        return if (storage is JoinedItems) previewStacks(storage, filter, maxCount, Int.MAX_VALUE).first else base.previewExtract(storage, filter, maxCount, maxEach)
++    }
++
+     private fun previewStacks(source: ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, maxStacks: Int): Pair<List<ItemStack>, Boolean> {
+         if (source is JoinedItems) {
+             val stacks = ArrayList<ItemStack>()
+@@ -550,7 +560,8 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+      *  backend, the base version regroups stacks by item and strips their components. */
+     override fun tryMoveAll(source: ItemStorageHandle, dest: ItemStorageHandle, filter: (ItemStack) -> Boolean, count: Long): Boolean {
+         if (count <= 0L) return true
+-        if (countStacksByPredicate(source, filter) < count) return false
++        // What the source shows but doesn't give out would make this fall short halfway.
++        if (previewExtract(source, filter, count).sumOf { it.count.toLong() } < count) return false
+ 
+         val taken = extractStacksByPredicate(source, filter, count)
+         if (taken.sumOf { it.count.toLong() } < count) {
+@@ -705,13 +716,49 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+ 
+     // Fluids are count-based end to end, no stacks exist, so no round limits are needed.
+     override fun moveFluid(source: FluidStorageHandle, dest: FluidStorageHandle, filter: (String) -> Boolean, maxAmount: Long): Long {
+-        if (source is JoinedFluids) return source.parts.upTo(maxAmount) { part, left -> moveFluid(part, dest, filter, left) }
+-        if (!crossesBackend(source, dest)) return base.moveFluid(source, dest, filter, maxAmount)
+         if (maxAmount <= 0L) return 0L
++        // Back to where it came from, the others may have rules against it.
++        if (dest is JoinedFluids) {
++            return dest.gave.keys.toList().upTo(maxAmount) { part, left ->
++                val had = dest.gave[part] ?: 0L
++                moveFluid(source, part, filter, minOf(left, had)).also { dest.gave[part] = had - it }
++            }
++        }
++        if (source is JoinedFluids) {
++            val fluidId = findFirstFluidInfo(source, filter)?.fluidId ?: return 0L
++            // All of them at once, a cauldron only takes a whole bucket.
++            val had = source.parts.map { part -> countFluid(part) { it == fluidId } }
++            moveFluidTogether(source, listOf(dest), fluidId, maxAmount, all = false)?.let { moved ->
++                for ((i, part) in source.parts.withIndex()) {
++                    val gave = had[i] - countFluid(part) { it == fluidId }
++                    if (gave > 0L) source.gave.merge(part, gave, Long::plus)
++                }
++                return moved.sum()
++            }
++            // An ME network can reach the same tank as another part, so each is asked anew after the
++            // ones before it. Then what the others only give together.
++            val same: (String) -> Boolean = { it == fluidId }
++            val moved = source.parts.upTo(maxAmount) { part, left ->
++                moveFluid(part, dest, same, left).also { if (it > 0L) source.gave.merge(part, it, Long::plus) }
++            }
++            val tanks = source.parts.filter { ae2(it) == null }
++            if (moved >= maxAmount || tanks.size < 2 || ae2(dest) != null) return moved
++            val together = JoinedFluids(tanks)
++            val rest = moveFluid(together, dest, same, maxAmount - moved)
++            for ((part, gave) in together.gave) source.gave.merge(part, gave, Long::plus)
++            return moved + rest
++        }
++        if (!crossesBackend(source, dest)) return base.moveFluid(source, dest, filter, maxAmount)
+         val info = findFirstFluidInfo(source, filter) ?: return 0L
+-        val room = simulateInsertFluid(dest, info.fluidId, minOf(maxAmount, info.amount))
+-        if (room <= 0L) return 0L
+-        val drained = extractFluid(source, { it == info.fluidId }, room)
++        // Only an amount both sides agree on, as what was drained may have no way back.
++        var amount = minOf(maxAmount, info.amount)
++        for (attempt in 0..3) {
++            if (amount <= 0L || attempt == 3) return 0L
++            val fits = simulateInsertFluid(dest, info.fluidId, simulateExtractFluid(source, info.fluidId, amount))
++            if (fits == amount) break
++            amount = fits
++        }
++        val drained = extractFluid(source, { it == info.fluidId }, amount)
+         val filled = fillOrReturn(source, dest, info.fluidId, drained)
+         if (filled < drained) returnFluid(source, info.fluidId, drained - filled)
+         return filled
+@@ -725,7 +772,16 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         // A tank may show what it doesn't give out, or not take back what it gave.
+         if (info.amount < amount || simulateExtractFluid(source, info.fluidId, amount) < amount) return false
+         if (simulateInsertFluid(dest, info.fluidId, amount) < amount) return false
+-        val drained = extractFluid(source, { it == info.fluidId }, amount)
++        val same: (String) -> Boolean = { it == info.fluidId }
++        if (source is JoinedFluids) {
++            // Their sum can count a tank twice, so nothing is drained on the strength of it.
++            val moved = moveFluid(source, dest, same, amount)
++            if (moved >= amount) return true
++            // What isn't taken back stays delivered.
++            moveFluid(dest, source, same, moved)
++            return false
++        }
++        val drained = extractFluid(source, same, amount)
+         if (drained < amount) {
+             returnFluid(source, info.fluidId, drained)
+             return false
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 0a33c9be5dad6b6f09bf65802435d0b48527d257..bfd6dcac5214654ddc4897e6150b165fdf4ab6b3 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -449,31 +449,48 @@ class NeoForgeStorageService : StorageService {
+     override fun insertItemStack(storage: ItemStorageHandle, stack: ItemStack): Int =
+         insertInto(storage as NeoForgeItemStorageHandle, stack, simulate = false)
+ 
++    override fun previewExtract(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, maxEach: Long): List<ItemStack> =
++        previewStacks(storage, filter, maxCount, Int.MAX_VALUE, maxEach).first
++
+     /** What an extract of [maxCount] matching items would return, merged to one stack per
+      *  distinct item and components with the total as its count, at most [maxStacks] of
+-     *  them. Read-only. The flag is true when every slot was looked at. */
+-    fun previewStacks(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, maxStacks: Int): Pair<List<ItemStack>, Boolean> {
+-        val handler = (storage as NeoForgeItemStorageHandle).handler
++     *  them. Changes nothing. The flag is true when every slot was looked at. */
++    fun previewStacks(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, maxStacks: Int, maxEach: Long = Long.MAX_VALUE): Pair<List<ItemStack>, Boolean> {
++        val handle = storage as NeoForgeItemStorageHandle
++        // One transaction, never committed, so slots that give out the same items count them once.
++        if (handle.routed != null) return Transaction.openRoot().use { tx -> previewStacks(handle, filter, maxCount, maxStacks, maxEach, tx) }
++        return previewStacks(handle, filter, maxCount, maxStacks, maxEach, null)
++    }
++
++    private fun previewStacks(handle: NeoForgeItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, maxStacks: Int, maxEach: Long, tx: Transaction?): Pair<List<ItemStack>, Boolean> {
++        val handler = handle.handler
+         val merged = LinkedHashMap<ItemResource, ItemStack>()
+         var remaining = maxCount
+         for (slot in 0 until handler.slots) {
+             if (remaining <= 0L) return ArrayList(merged.values) to false
+             val stack = handler.getStackInSlot(slot)
+             if (stack.isEmpty || !filter(stack)) continue
+-            val take = minOf(remaining, stack.count.toLong()).toInt()
+             val key = ItemResource.of(stack)
+             val existing = merged[key]
+-            if (existing == null) {
+-                if (merged.size >= maxStacks) return ArrayList(merged.values) to false
+-                merged[key] = stack.copyWithCount(take)
+-            } else {
+-                existing.grow(take)
+-            }
++            if (existing == null && merged.size >= maxStacks) return ArrayList(merged.values) to false
++            val want = minOf(remaining, stack.count.toLong(), minOf(maxEach, Int.MAX_VALUE.toLong()) - (existing?.count ?: 0)).toInt()
++            if (want <= 0) continue
++            val take = if (tx == null) (if (handler.extractItem(slot, want, true).isEmpty) 0 else want) else takeFrom(handle.routed!!, slot, key, want, tx)
++            if (take <= 0) continue
++            if (existing == null) merged[key] = key.toStack(take) else existing.grow(take)
+             remaining -= take
++            if (merged.values.first().count >= maxEach) return ArrayList(merged.values) to false
+         }
+         return ArrayList(merged.values) to (remaining > 0L)
+     }
+ 
++    /** Asks until it has [want] or gets nothing, a slot may give out a stack at a time. */
++    private fun takeFrom(slots: ResourceHandler<ItemResource>, slot: Int, resource: ItemResource, want: Int, tx: Transaction): Int {
++        var got = 0
++        while (got < want) got += slots.extract(slot, resource, want - got, tx).takeIf { it > 0 } ?: break
++        return got
++    }
++
+     /** The item types [dest] can still take, as one-item templates, when it is a plain
+      *  inventory with no empty slot: only what is already in it. Null when it might take
+      *  anything, because it has an empty slot or routes inserts itself. */
+@@ -493,7 +510,7 @@ class NeoForgeStorageService : StorageService {
+ 
+     /** How many of [stacks] [dest] would accept, all simulated in one transaction that is
+      *  never committed, so each stack sees the space the earlier ones used. Null when
+-     *  [dest] is a slot view with no handler to simulate against. */
++     *  [dest] has no handler to simulate against. */
+     fun simulateInsertStacks(dest: ItemStorageHandle, stacks: List<ItemStack>): Long? {
+         val routed = (dest as NeoForgeItemStorageHandle).routed ?: return null
+         val routes = routesInsert(routed)
+@@ -739,7 +756,7 @@ class NeoForgeStorageService : StorageService {
+ 
+     override fun getSlottedStorage(level: ServerLevel, pos: BlockPos, face: Direction): SlottedItemStorageHandle? {
+         val resourceHandler = level.getCapability(Capabilities.Item.BLOCK, pos, face) ?: return null
+-        return NeoForgeSlottedStorageHandle(IItemHandler.of(resourceHandler))
++        return NeoForgeSlottedStorageHandle(resourceHandler)
+     }
+ 
+     // --- Energy side ---
+@@ -873,6 +890,15 @@ class NeoForgeStorageService : StorageService {
+ 
+     override fun moveFluid(source: FluidStorageHandle, dest: FluidStorageHandle, filter: (String) -> Boolean, maxAmount: Long): Long {
+         if (maxAmount <= 0L) return 0L
++        if ((source as NeoForgeFluidStorageHandle).routed != null && (dest as NeoForgeFluidStorageHandle).routed != null) {
++            // Drained and filled in one transaction, as the source may not take anything back.
++            var left = maxAmount
++            for (fluid in findAllFluidInfo(source, filter)) {
++                if (left <= 0L) break
++                left -= moveFluidTogether(source, listOf(dest), fluid.fluidId, left, all = false)?.sum() ?: 0L
++            }
++            return maxAmount - left
++        }
+         val src = (source as NeoForgeFluidStorageHandle).handler
+         val dst = (dest as NeoForgeFluidStorageHandle).handler
+         var moved = 0L
+@@ -1061,7 +1087,7 @@ fun forEachSlot(slots: ResourceHandler<ItemResource>, wanted: (net.minecraft.wor
+ }
+ 
+ /** [routed] is the storage's own handler when it was resolved from a capability, used by
+- *  [NeoForgeStorageService] for inserts the storage can route itself. Null for slot views. */
++ *  [NeoForgeStorageService] for inserts the storage can route itself. Null for a plain container. */
+ class NeoForgeItemStorageHandle(
+     val handler: IItemHandler,
+     val routed: ResourceHandler<ItemResource>? = null,
+@@ -1074,48 +1100,26 @@ class NeoForgeFluidStorageHandle(
+ ) : FluidStorageHandle
+ 
+ class NeoForgeSlottedStorageHandle(
+-    val handler: IItemHandler
++    private val handler: ResourceHandler<ItemResource>,
+ ) : SlottedItemStorageHandle {
+-    override val slotCount: Int get() = handler.slots
++    override val slotCount: Int get() = handler.size()
+ 
+     override fun filteredBySlots(slots: Set<Int>): ItemStorageHandle {
+-        return NeoForgeItemStorageHandle(SlotFilteredItemHandler(handler, slots))
++        val view = SomeSlots(handler, slots.filter { it in 0 until handler.size() }.sorted())
++        return NeoForgeItemStorageHandle(IItemHandler.of(view), view)
+     }
+ }
+ 
+-/**
+- * Wraps an IItemHandler to only expose specific slot indices.
+- */
+-private class SlotFilteredItemHandler(
+-    private val backing: IItemHandler,
+-    private val allowedSlots: Set<Int>
+-) : IItemHandler {
+-    private val slotList = allowedSlots.filter { it in 0 until backing.slots }.sorted()
+-
+-    override fun getSlots(): Int = slotList.size
+-
+-    override fun getStackInSlot(slot: Int): ItemStack {
+-        if (slot < 0 || slot >= slotList.size) return ItemStack.EMPTY
+-        return backing.getStackInSlot(slotList[slot])
+-    }
+-
+-    override fun insertItem(slot: Int, stack: ItemStack, simulate: Boolean): ItemStack {
+-        if (slot < 0 || slot >= slotList.size) return stack
+-        return backing.insertItem(slotList[slot], stack, simulate)
+-    }
+-
+-    override fun extractItem(slot: Int, amount: Int, simulate: Boolean): ItemStack {
+-        if (slot < 0 || slot >= slotList.size) return ItemStack.EMPTY
+-        return backing.extractItem(slotList[slot], amount, simulate)
+-    }
+-
+-    override fun getSlotLimit(slot: Int): Int {
+-        if (slot < 0 || slot >= slotList.size) return 0
+-        return backing.getSlotLimit(slotList[slot])
+-    }
+-
+-    override fun isItemValid(slot: Int, stack: ItemStack): Boolean {
+-        if (slot < 0 || slot >= slotList.size) return false
+-        return backing.isItemValid(slotList[slot], stack)
+-    }
++/** Only [slots] of [backing]. It has transactions as the whole storage does, so a move into it can
++ *  be tried first. */
++private class SomeSlots(private val backing: ResourceHandler<ItemResource>, private val slots: List<Int>) : ResourceHandler<ItemResource> {
++    override fun size(): Int = slots.size
++    override fun getResource(index: Int): ItemResource = backing.getResource(slots[index])
++    override fun getAmountAsLong(index: Int): Long = backing.getAmountAsLong(slots[index])
++    override fun getCapacityAsLong(index: Int, resource: ItemResource): Long = backing.getCapacityAsLong(slots[index], resource)
++    override fun isValid(index: Int, resource: ItemResource): Boolean = backing.isValid(slots[index], resource)
++    override fun insert(index: Int, resource: ItemResource, amount: Int, transaction: TransactionContext): Int =
++        backing.insert(slots[index], resource, amount, transaction)
++    override fun extract(index: Int, resource: ItemResource, amount: Int, transaction: TransactionContext): Int =
++        backing.extract(slots[index], resource, amount, transaction)
+ }

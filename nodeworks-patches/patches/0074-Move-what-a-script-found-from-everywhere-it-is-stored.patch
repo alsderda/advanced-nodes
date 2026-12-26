@@ -1,0 +1,1111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:36:05 +0100
+Subject: [PATCH] Move what a script found from everywhere it is stored
+
+A script that found something in network storage got the amount of all storages together, but
+its insert only took from the first of them, so all of it at once never fit. It now takes from
+each until it has the amount. The storage it moves into is left out.
+
+For a filter that matches several fluids the amount was that of all of them, though only the
+first was moved. Now it is the amount of that one.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index 92d971cb5b53ceb956af0cf47c027cd548155ac4..6a9b3f1aa3cd62b459e48d7aaca13845a9483a75 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -230,6 +230,13 @@ interface StorageService {
+     /** Find ALL unique item types in storage matching the filter, with full metadata. */
+     fun findAllItemInfo(storage: ItemStorageHandle, filter: (String) -> Boolean): List<ItemInfo>
+ 
++    /** [storages] as one to take from, in their order. Only as the source of a move, for reading
++     *  what is in it and for putting back what was taken. Null for none. */
++    fun joinItems(storages: List<ItemStorageHandle>): ItemStorageHandle? = storages.firstOrNull()
++
++    /** [joinItems] for fluids. */
++    fun joinFluids(storages: List<FluidStorageHandle>): FluidStorageHandle? = storages.firstOrNull()
++
+     /** What [storage] is a view of when several blocks show the same contents (every way into
+      *  one ME network), the same object for each of them. Null for a storage of its own. */
+     fun sharedInventory(storage: ItemStorageHandle): Any? = null
+@@ -664,6 +671,15 @@ interface StorageService {
+     /** Extract up to [maxAmount] mB matching [filter] from [storage]. Returns amount actually removed. */
+     fun extractFluid(storage: FluidStorageHandle, filter: (String) -> Boolean, maxAmount: Long): Long = 0L
+ 
++    /** Moves [amount] of [fluidId] from [source] into [targets], the first ones first, or with [all]
++     *  off as much of it as fits. It happens as a whole or not at all, so nothing ever has to be put
++     *  back. Returns how much each got, null when one of the storages can't take part in that. */
++    fun moveFluidTogether(source: FluidStorageHandle, targets: List<FluidStorageHandle>, fluidId: String, amount: Long, all: Boolean): LongArray? = null
++
++    /** How much of [fluidId], up to [maxAmount], [storage] would give out now. */
++    fun simulateExtractFluid(storage: FluidStorageHandle, fluidId: String, maxAmount: Long): Long =
++        minOf(maxAmount, countFluid(storage) { it == fluidId })
++
+     // --- Energy side (read only, default no-op to keep non-implementing loaders compiling) ---
+ 
+     /** Stored energy and capacity of the block at [pos] as seen from [face], null when it
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+index 0a33794159bde67ec6a4a626911aa2a4c538a3b1..71500480627cf7e58e660f41c2f64b4b1abf8b04 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+@@ -313,13 +313,17 @@ class CardHandle private constructor(
+         return if (atomic) 0L else inserted
+     }
+ 
++    /** This card's block isn't where the handle takes from. A craft's result may already be in it, though. */
++    private fun into(handle: ItemsHandle, items: ItemStorageHandle? = null, tank: FluidStorageHandle? = null) =
++        if (handle.origin !is ItemsHandle.Origin.Pool) null else NetworkStorageHelper.Destination(card.capability.adjacentPos, items, tank, face = effectiveFace(), someSlots = slotFilter != null)
++
+     private fun moveFluidToDest(
+         itemsHandle: ItemsHandle,
+         destStorage: FluidStorageHandle,
+         requested: Long,
+         atomic: Boolean
+     ): Long {
+-        val sourceStorage = itemsHandle.fluidSourceStorage() ?: return 0L
++        val sourceStorage = itemsHandle.fluidSourceStorage(NetworkStorageHelper.Taking(itemsHandle.itemId, into(itemsHandle, tank = destStorage))) ?: return 0L
+         val fluidId = itemsHandle.itemId
+         if (!NetworkStorageHelper.acceptsFluid(card, fluidId)) {
+             if (atomic) reportFailure("source", "card:insert into '${card.effectiveAlias}' moved nothing: this card's filter doesn't allow $fluidId.")
+@@ -479,7 +483,7 @@ class CardHandle private constructor(
+         requested: Long,
+         atomic: Boolean
+     ): Long {
+-        val sourceStorage = itemsHandle.sourceStorage() ?: return 0L
++        val sourceStorage = itemsHandle.sourceStorage(NetworkStorageHelper.Taking(itemsHandle.filter, into(itemsHandle, items = destStorage))) ?: return 0L
+         // When the destination is a Storage Card with configured filter rules,
+         // gate the insert on its [acceptsItem] check too. Direct `card:insert`
+         // calls respect the card's configuration so a script dumping a mixed
+@@ -682,7 +686,7 @@ class CardHandle private constructor(
+                         if (info != null) {
+                             val totalCount = narrowed.sumOf { it.count }
+                             val aggregatedInfo = info.copy(count = totalCount)
+-                            val sourceStorage: () -> damien.nodeworks.platform.ItemStorageHandle? = { self.getItemStorage() }
++                            val sourceStorage: (NetworkStorageHelper.Taking) -> damien.nodeworks.platform.ItemStorageHandle? = { self.getItemStorage() }
+                             return ItemsHandle.toLuaTable(ItemsHandle.fromItemInfo(aggregatedInfo, filter, sourceStorage, level, self.origin()))
+                         }
+                     }
+@@ -694,7 +698,7 @@ class CardHandle private constructor(
+                         if (info != null) {
+                             val totalAmount = PlatformServices.storage.countFluid(storage) { matchesFilter(it, ResourceKind.FLUID, filter) }
+                             val aggregated = damien.nodeworks.platform.FluidInfo(info.fluidId, info.name, totalAmount)
+-                            val fluidSource: () -> FluidStorageHandle? = { self.getFluidStorage() }
++                            val fluidSource: (NetworkStorageHelper.Taking) -> FluidStorageHandle? = { self.getFluidStorage() }
+                             return ItemsHandle.toLuaTable(ItemsHandle.fromFluidInfo(aggregated, filter, fluidSource, level, self.origin()))
+                         }
+                     }
+@@ -714,9 +718,9 @@ class CardHandle private constructor(
+                     val storage = self.getItemStorage()
+                     if (storage != null) {
+                         val items = PlatformServices.storage.findAllItemInfo(storage) { matchesFilter(it, ResourceKind.ITEM, filter) }
+-                        val sourceStorage: () -> damien.nodeworks.platform.ItemStorageHandle? = { self.getItemStorage() }
++                        val sourceStorage: (NetworkStorageHelper.Taking) -> damien.nodeworks.platform.ItemStorageHandle? = { self.getItemStorage() }
+                         for (info in items) {
+-                            val handle = ItemsHandle.fromItemInfo(info, info.itemId, sourceStorage, level, self.origin())
++                            val handle = ItemsHandle.fromItemInfo(info, info.itemId, sourceStorage, level, self.origin(), exact = true)
+                             result.set(idx++, ItemsHandle.toLuaTable(handle))
+                         }
+                     }
+@@ -725,7 +729,7 @@ class CardHandle private constructor(
+                     val storage = self.getFluidStorage()
+                     if (storage != null) {
+                         val fluids = PlatformServices.storage.findAllFluidInfo(storage) { matchesFilter(it, ResourceKind.FLUID, filter) }
+-                        val fluidSource: () -> FluidStorageHandle? = { self.getFluidStorage() }
++                        val fluidSource: (NetworkStorageHelper.Taking) -> FluidStorageHandle? = { self.getFluidStorage() }
+                         for (info in fluids) {
+                             val handle = ItemsHandle.fromFluidInfo(info, "\$fluid:${info.fluidId}", fluidSource, level, self.origin())
+                             result.set(idx++, ItemsHandle.toLuaTable(handle))
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt
+index ff4d98e09457e442c1263c0e466b322e2c18b505..d3f8444652488f9ca58e51456e8ba5603409177f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ItemsHandle.kt
+@@ -111,18 +111,27 @@ class ItemsHandle(
+     val count: Int,
+     val maxStackSize: Int,
+     val hasData: Boolean,
+-    val filter: String,
+-    val sourceStorage: () -> ItemStorageHandle?,
++    filter: String,
++    /** Where the items are taken from. */
++    val sourceStorage: (NetworkStorageHelper.Taking) -> ItemStorageHandle?,
+     val level: ServerLevel,
+     val bufferSource: BufferSource? = null,
+     val kind: ResourceKind = ResourceKind.ITEM,
+-    val fluidSourceStorage: () -> FluidStorageHandle? = { null },
++    val fluidSourceStorage: (NetworkStorageHelper.Taking) -> FluidStorageHandle? = { null },
+     /** Where the items live, so an insert can refuse to move them back into the same
+      *  place. Null when unknown (craft results, buffers). */
+     val origin: Origin? = null,
+     /** What a handle to anything but items in a CPU buffer holds. [kind] is never ITEM then. */
+     val resource: Resource? = null,
++    /** Narrows [filter], an item's id, to the ones with exactly these components. */
++    variant: net.minecraft.core.component.DataComponentPatch? = null,
+ ) {
++    /** Which items the handle stands for. Only a move asks, and components take a while to write out. */
++    val filter: String by lazy(LazyThreadSafetyMode.NONE) {
++        // One that can't be written out goes by its id.
++        if (variant == null) filter else FilterRule.formatData(variant, level.registryAccess(), strict = true)?.let { filter + it } ?: filter
++    }
++
+     val stackable: Boolean get() = kind == ResourceKind.ITEM && maxStackSize > 1
+ 
+     sealed interface Origin {
+@@ -138,9 +147,11 @@ class ItemsHandle(
+         fun fromItemInfo(
+             info: ItemInfo,
+             filter: String,
+-            sourceStorage: () -> ItemStorageHandle?,
++            sourceStorage: (NetworkStorageHelper.Taking) -> ItemStorageHandle?,
+             level: ServerLevel,
+             origin: Origin? = null,
++            /** Only the variant [info] is of, not all that pass [filter]. */
++            exact: Boolean = false,
+         ): ItemsHandle {
+             return ItemsHandle(
+                 itemId = info.itemId,
+@@ -152,6 +163,7 @@ class ItemsHandle(
+                 sourceStorage = sourceStorage,
+                 level = level,
+                 origin = origin,
++                variant = if (exact) info.componentsPatch else null,
+             )
+         }
+ 
+@@ -159,7 +171,7 @@ class ItemsHandle(
+         fun fromFluidInfo(
+             info: FluidInfo,
+             filter: String,
+-            fluidSourceStorage: () -> FluidStorageHandle?,
++            fluidSourceStorage: (NetworkStorageHelper.Taking) -> FluidStorageHandle?,
+             level: ServerLevel,
+             origin: Origin? = null,
+         ): ItemsHandle {
+@@ -199,16 +211,17 @@ class ItemsHandle(
+         )
+ 
+         /** Create an ItemsHandle for crafting results (no stack in storage yet). */
+-        fun forCraftResult(itemId: String, itemName: String, count: Int, stack: net.minecraft.world.item.ItemStack, sourceStorage: () -> ItemStorageHandle?, level: ServerLevel): ItemsHandle {
++        fun forCraftResult(itemId: String, itemName: String, count: Int, stack: net.minecraft.world.item.ItemStack, sourceStorage: (NetworkStorageHelper.Taking) -> ItemStorageHandle?, level: ServerLevel): ItemsHandle {
+             return ItemsHandle(
+                 itemId = itemId,
+                 itemName = itemName,
+                 count = count,
+                 maxStackSize = stack.maxStackSize,
+                 hasData = !stack.componentsPatch.isEmpty,
+-                filter = FilterRule.format(stack, level.registryAccess()),
++                filter = itemId,
+                 sourceStorage = sourceStorage,
+-                level = level
++                level = level,
++                variant = stack.componentsPatch,
+             )
+         }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 35bff219c5deac2f52a271fe016dc69565cc46f7..079e6272aaa845ce41a0bbe16691818de006b30f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -89,6 +89,103 @@ object NetworkStorageHelper {
+     fun inventoryOf(level: ServerLevel, card: CardSnapshot, handle: ItemStorageHandle? = getStorage(level, card)): Any =
+         if (handle == null) card.capability.adjacentPos else inventoryOf(level, card.capability.adjacentPos, handle)
+ 
++    /** What a move puts something into: the block at [pos], through one of the two, or all storage
++     *  on [channel]. */
++    class Destination(
++        val pos: BlockPos? = null,
++        val items: ItemStorageHandle? = null,
++        val tank: FluidStorageHandle? = null,
++        val channel: ChannelFilter? = null,
++        /** The side of the block [items] are seen from. */
++        val face: net.minecraft.core.Direction? = null,
++        /** Whether [items] are only some of the block's slots. */
++        val someSlots: Boolean = false,
++    ) {
++        /** Whether [card] sees another part of the same block, so something can go from there to here. */
++        fun isOtherPart(level: ServerLevel, card: CardSnapshot): Boolean {
++            if (items == null || card.capability.adjacentPos != pos) return false
++            return someSlots || (level.getBlockEntity(pos) is net.minecraft.world.WorldlyContainer &&
++                (card.capability as? StorageSideCapability)?.defaultFace != face)
++        }
++
++        /** The Storage Cards it goes into. */
++        fun cards(snapshot: NetworkSnapshot): List<CardSnapshot> =
++            if (channel == null) emptyList() else getStorageCards(snapshot).filter { channel.matches(it.channel) }
++    }
++
++    /** What a handle to something in network storage is asked for: storage to take [what] from, the
++     *  handle's filter or its fluid's id, that isn't [into]. */
++    class Taking(val what: String, val into: Destination?)
++
++    /** All storage on [channel] as one to take what passes [wanted] from, each inventory once and
++     *  [into] left out. Null when there is none. */
++    fun itemPool(
++        level: ServerLevel,
++        snapshot: NetworkSnapshot,
++        channel: ChannelFilter,
++        into: Destination?,
++        wanted: (net.minecraft.world.item.ItemStack) -> Boolean,
++    ): ItemStorageHandle? {
++        val storage = PlatformServices.storage
++        val left = HashSet<Any>()
++        into?.pos?.let { left.add(if (into.items == null) it else inventoryOf(level, it, into.items)) }
++        into?.cards(snapshot)?.mapTo(left) { inventoryOf(level, it) }
++        val views = LinkedHashMap<Any, ArrayList<ItemStorageHandle>>()
++        for (card in getStorageCards(snapshot)) {
++            if (!channel.matches(card.channel)) continue
++            val view = getStorage(level, card) ?: continue
++            val inventory = inventoryOf(level, card, view)
++            if (inventory in left && into?.isOtherPart(level, card) != true) continue
++            val same = views.getOrPut(inventory) { ArrayList(1) }
++            if (same.isEmpty() || storage.sharedInventory(view) == null) same.add(view)
++        }
++        val parts = views.values.map { oneView(it) { view -> storage.countStacksByPredicate(view, wanted) > 0L } }
++        return parts.singleOrNull() ?: storage.joinItems(parts)
++    }
++
++    /** [itemPool] for fluids. */
++    fun fluidPool(
++        level: ServerLevel,
++        snapshot: NetworkSnapshot,
++        channel: ChannelFilter,
++        into: Destination?,
++        wanted: (String) -> Boolean,
++    ): FluidStorageHandle? {
++        val parts = fluidParts(level, snapshot, channel, into, wanted)
++        return parts.singleOrNull() ?: PlatformServices.storage.joinFluids(parts)
++    }
++
++    /** The tanks of a [fluidPool]. */
++    fun fluidParts(
++        level: ServerLevel,
++        snapshot: NetworkSnapshot,
++        channel: ChannelFilter,
++        into: Destination?,
++        wanted: (String) -> Boolean,
++    ): List<FluidStorageHandle> {
++        val storage = PlatformServices.storage
++        val left = HashSet<Any>()
++        into?.pos?.let(left::add)
++        into?.tank?.let(storage::sharedInventory)?.let(left::add)
++        for (card in into?.cards(snapshot).orEmpty()) {
++            left.add(card.capability.adjacentPos)
++            getFluidStorage(level, card)?.let(storage::sharedInventory)?.let(left::add)
++        }
++        val views = LinkedHashMap<BlockPos, ArrayList<FluidStorageHandle>>()
++        for (card in getStorageCards(snapshot)) {
++            if (!channel.matches(card.channel) || card.capability.adjacentPos in left) continue
++            views.getOrPut(card.capability.adjacentPos) { ArrayList(1) }.add(getFluidStorage(level, card) ?: continue)
++        }
++        return views.values.filter { it.isNotEmpty() }
++            .map { oneView(it) { view -> storage.countFluid(view, wanted) > 0L } }
++            .filter { storage.sharedInventory(it)?.let(left::add) != false }
++    }
++
++    /** The one of several [views] of a block to take from. The sides of a machine may each show
++     *  something else, and taking all of them would count twice what two of them show. */
++    private inline fun <T> oneView(views: List<T>, has: (T) -> Boolean): T =
++        if (views.size == 1) views[0] else views.firstOrNull(has) ?: views[0]
++
+     /** A move from one part of network storage into another: the cards it takes from, and the
+      *  blocks it must not put anything into. */
+     class PoolMove(val sources: List<CardSnapshot>, val exclude: Set<BlockPos>)
+@@ -382,22 +479,7 @@ object NetworkStorageHelper {
+         snapshot: NetworkSnapshot,
+         predicate: (String) -> Boolean,
+         channel: ChannelFilter = ChannelFilter.All,
+-    ): Long {
+-        var total = 0L
+-        val visited = HashSet<BlockPos>()
+-        val counted = HashSet<Any>()
+-        for (card in getStorageCards(snapshot)) {
+-            if (!channel.matches(card.channel)) continue
+-            val cap = card.capability as? StorageSideCapability ?: continue
+-            // Same dedup reasoning as [countItems]. No vanilla equivalent of
+-            // [Container] for fluids, so we accept the face-restricted view.
+-            if (!visited.add(cap.adjacentPos)) continue
+-            val storage = getFluidStorage(level, card) ?: continue
+-            if (PlatformServices.storage.sharedInventory(storage)?.let { !counted.add(it) } == true) continue
+-            total += PlatformServices.storage.countFluid(storage, predicate)
+-        }
+-        return total
+-    }
++    ): Long = findAllFluidInfoAcrossNetwork(level, snapshot, predicate, channel).sumOf { (info, _) -> info.amount }
+ 
+     /**
+      * Count items + fluids matching [filter] across the network.
+@@ -622,15 +704,25 @@ object NetworkStorageHelper {
+         snapshot: NetworkSnapshot,
+         filter: String,
+         channel: ChannelFilter = ChannelFilter.All,
++    ): List<Pair<FluidInfo, CardSnapshot>> =
++        findAllFluidInfoAcrossNetwork(level, snapshot, { id: String -> CardHandle.matchesFilter(id, ResourceKind.FLUID, filter) }, channel)
++
++    private fun findAllFluidInfoAcrossNetwork(
++        level: ServerLevel,
++        snapshot: NetworkSnapshot,
++        predicate: (String) -> Boolean,
++        channel: ChannelFilter,
+     ): List<Pair<FluidInfo, CardSnapshot>> {
+         val aggregated = LinkedHashMap<String, Pair<FluidInfo, CardSnapshot>>()
++        val visited = HashSet<Any>()
+         for (card in getStorageCards(snapshot)) {
+             if (!channel.matches(card.channel)) continue
+             val storage = getFluidStorage(level, card) ?: continue
+-            val fluids = PlatformServices.storage.findAllFluidInfo(storage) {
+-                CardHandle.matchesFilter(it, ResourceKind.FLUID, filter)
+-            }
++            if (PlatformServices.storage.sharedInventory(storage)?.let { !visited.add(it) } == true) continue
++            val fluids = PlatformServices.storage.findAllFluidInfo(storage, predicate)
+             for (info in fluids) {
++                // The sides of a machine may each show something else, what two of them show counts once.
++                if (!visited.add(card.capability.adjacentPos to info.fluidId)) continue
+                 val existing = aggregated[info.fluidId]
+                 if (existing != null) {
+                     val merged = existing.first.copy(amount = existing.first.amount + info.amount)
+@@ -699,7 +791,8 @@ object NetworkStorageHelper {
+         return rule.itemId to patch
+     }
+ 
+-    /** Find all unique item types across all Storage Cards matching the filter, with their source cards.
++    /** Find all unique item types across all Storage Cards matching the filter, with how many the
++     *  network has and the first card that has some.
+      *  Dedups by component-aware [BufferKey.Key] so component-bearing variants
+      *  (different potions, dyed armor, enchanted books) each return as a
+      *  distinct entry. The previous `"$itemId:$hasData"` boolean key collapsed
+@@ -711,13 +804,16 @@ object NetworkStorageHelper {
+         filter: String,
+         channel: ChannelFilter = ChannelFilter.All,
+     ): List<Pair<ItemInfo, CardSnapshot>> {
+-        val results = mutableListOf<Pair<ItemInfo, CardSnapshot>>()
+-        val seen = mutableSetOf<damien.nodeworks.script.BufferKey.Key>()
++        val results = LinkedHashMap<BufferKey.Key, Pair<ItemInfo, CardSnapshot>>()
++        val seen = HashSet<Any>()
++        val countedIn = HashMap<Pair<Any, BufferKey.Key>, ItemStorageHandle>()
+         val variantPatch = parsedVariantPatch(filter)
+         val wantHash = variantPatch?.let { damien.nodeworks.script.BufferKey.componentsHash(it) }
+         for (card in getStorageCards(snapshot)) {
+             if (!channel.matches(card.channel)) continue
+             val storage = getStorage(level, card) ?: continue
++            val inventory = inventoryOf(level, card, storage)
++            if (!seen.add(inventory) && PlatformServices.storage.sharedInventory(storage) != null) continue
+             val items = PlatformServices.storage.findAllItemInfo(storage) { CardHandle.matchesFilter(it, filter) }
+             for (info in items) {
+                 if (wantHash != null && damien.nodeworks.script.BufferKey.componentsHash(info.componentsPatch) != wantHash) continue
+@@ -725,12 +821,13 @@ object NetworkStorageHelper {
+                     info.itemId,
+                     damien.nodeworks.script.BufferKey.componentsHash(info.componentsPatch),
+                 )
+-                if (seen.add(key)) {
+-                    results.add(Pair(info, card))
+-                }
++                // The sides of a machine may each show something else, what two of them show counts once.
++                if ((countedIn.putIfAbsent(inventory to key, storage) ?: storage) !== storage) continue
++                val found = results[key]
++                results[key] = if (found == null) info to card else found.first.copy(count = found.first.count + info.count) to found.second
+             }
+         }
+-        return results
++        return results.values.toList()
+     }
+ 
+     fun findItem(level: ServerLevel, snapshot: NetworkSnapshot, filter: String): CardSnapshot? {
+@@ -939,7 +1036,7 @@ object NetworkStorageHelper {
+                     routeRemaining -= moved
+                 }
+                 if (routeRemaining > 0L && routeTable != null) {
+-                    val overflow = routeTable.insertDefault(source, itemId, routeRemaining, cache, sourceCard)
++                    val overflow = routeTable.insertDefault(source, itemId, routeRemaining, cache, sourceCard, variantPred)
+                     totalMoved += overflow
+                     remaining -= overflow
+                 }
+@@ -959,7 +1056,7 @@ object NetworkStorageHelper {
+                 if (moved < toMove) {
+                     // Callback target full, fall to open storages or all storages
+                     val fallbackMoved = if (routeTable != null) {
+-                        routeTable.insertDefault(source, itemId, toMove - moved, cache, sourceCard)
++                        routeTable.insertDefault(source, itemId, toMove - moved, cache, sourceCard, variantPred)
+                     } else {
+                         insertItemsDefault(level, snapshot, source, itemId, toMove - moved, cache, channel, stackPred, sourceCard)
+                     }
+@@ -971,7 +1068,7 @@ object NetworkStorageHelper {
+ 
+             // 3. No route or callback match, use open storages (or all if no routes)
+             val defaultMoved = if (routeTable != null) {
+-                routeTable.insertDefault(source, itemId, toMove, cache, sourceCard)
++                routeTable.insertDefault(source, itemId, toMove, cache, sourceCard, variantPred)
+             } else {
+                 insertItemsDefault(level, snapshot, source, itemId, toMove, cache, channel, stackPred, sourceCard)
+             }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/RouteTable.kt b/common/src/main/kotlin/damien/nodeworks/script/RouteTable.kt
+index ca1d3b9e1201b2853eb3fc16a210f2a34ff9af4d..7b51c719425642cb3bb6dd9db28a0b832e1ae73f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/RouteTable.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/RouteTable.kt
+@@ -132,6 +132,8 @@ class RouteTable(
+         cache: NetworkInventoryCache? = null,
+         /** The card [source] is behind, if any. */
+         sourceCard: CardSnapshot? = null,
++        /** Which stacks of [filter] to take. */
++        wanted: ((net.minecraft.world.item.ItemStack) -> Boolean)? = null,
+     ): Long {
+         var totalMoved = 0L
+         var remaining = maxCount
+@@ -142,6 +144,7 @@ class RouteTable(
+             val cap = card.capability as? damien.nodeworks.card.StorageSideCapability
+             val accepts: (net.minecraft.world.item.ItemStack) -> Boolean = { stack ->
+                 CardHandle.matchesFilter(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.item).toString(), filter) &&
++                    (wanted == null || wanted(stack)) &&
+                     (cap == null || cap.acceptsItem(stack, registries))
+             }
+             val moved = try {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index c845b1814bad933673a711ee68a168323c1dc5c1..db6dbfb9a8e1e905f9d4893080a717277af6aaf7 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -1350,40 +1350,16 @@ class ScriptEngine(
+                         val (info, _) = itemResult
+                         val totalCount = NetworkStorageHelper.countItems(level, snapshot(), filter, channelFilter)
+                         val aggregated = info.copy(count = totalCount)
+-                        val sourceStorage: () -> damien.nodeworks.platform.ItemStorageHandle? = {
+-                            NetworkStorageHelper.getStorageCards(snapshot())
+-                                .filter { channelFilter.matches(it.channel) }
+-                                .firstNotNullOfOrNull { card ->
+-                                    val storage = NetworkStorageHelper.getStorage(level, card)
+-                                    if (storage != null) {
+-                                        val has = damien.nodeworks.platform.PlatformServices.storage.countItems(storage) {
+-                                            CardHandle.matchesFilter(it, damien.nodeworks.platform.ResourceKind.ITEM, filter)
+-                                        }
+-                                        if (has > 0) storage else null
+-                                    } else null
+-                                }
+-                        }
+-                        return ItemsHandle.toLuaTable(ItemsHandle.fromItemInfo(aggregated, filter, sourceStorage, level, ItemsHandle.Origin.Pool(color)))
++                        return ItemsHandle.toLuaTable(ItemsHandle.fromItemInfo(aggregated, filter, itemPool(channelFilter), level, ItemsHandle.Origin.Pool(color)))
+                     }
+                 }
+                 if (kindGate == null || kindGate == damien.nodeworks.platform.ResourceKind.FLUID) {
+                     val fluidResult = NetworkStorageHelper.findFirstFluidInfoAcrossNetwork(level, snapshot(), filter, channelFilter)
+                     if (fluidResult != null) {
+                         val (info, _) = fluidResult
+-                        val totalAmount = NetworkStorageHelper.countFluid(level, snapshot(), filter, channelFilter)
++                        val totalAmount = NetworkStorageHelper.countFluid(level, snapshot(), { id: String -> id == info.fluidId }, channelFilter)
+                         val aggregated = damien.nodeworks.platform.FluidInfo(info.fluidId, info.name, totalAmount)
+-                        val fluidSource: () -> damien.nodeworks.platform.FluidStorageHandle? = {
+-                            NetworkStorageHelper.getStorageCards(snapshot())
+-                                .filter { channelFilter.matches(it.channel) }
+-                                .firstNotNullOfOrNull { card ->
+-                                    val storage = NetworkStorageHelper.getFluidStorage(level, card)
+-                                    if (storage != null) {
+-                                        val has = damien.nodeworks.platform.PlatformServices.storage.countFluid(storage) { it == info.fluidId }
+-                                        if (has > 0) storage else null
+-                                    } else null
+-                                }
+-                        }
+-                        return ItemsHandle.toLuaTable(ItemsHandle.fromFluidInfo(aggregated, filter, fluidSource, level, ItemsHandle.Origin.Pool(color)))
++                        return ItemsHandle.toLuaTable(ItemsHandle.fromFluidInfo(aggregated, filter, fluidPool(channelFilter), level, ItemsHandle.Origin.Pool(color)))
+                     }
+                 }
+                 return LuaValue.NIL
+@@ -1405,18 +1381,7 @@ class ScriptEngine(
+                         )
+                     }
+                     for ((info, _) in allItems) {
+-                        val sourceStorage: () -> damien.nodeworks.platform.ItemStorageHandle? = {
+-                            NetworkStorageHelper.getStorageCards(snapshot())
+-                                .filter { channelFilter.matches(it.channel) }
+-                                .firstNotNullOfOrNull { card ->
+-                                    val storage = NetworkStorageHelper.getStorage(level, card)
+-                                    if (storage != null) {
+-                                        val has = damien.nodeworks.platform.PlatformServices.storage.countItems(storage) { it == info.itemId }
+-                                        if (has > 0) storage else null
+-                                    } else null
+-                                }
+-                        }
+-                        val handle = ItemsHandle.fromItemInfo(info, info.itemId, sourceStorage, level, ItemsHandle.Origin.Pool(color))
++                        val handle = ItemsHandle.fromItemInfo(info, info.itemId, itemPool(channelFilter), level, ItemsHandle.Origin.Pool(color), exact = true)
+                         result.set(idx++, ItemsHandle.toLuaTable(handle))
+                     }
+                 }
+@@ -1429,18 +1394,7 @@ class ScriptEngine(
+                         )
+                     }
+                     for ((info, _) in allFluids) {
+-                        val fluidSource: () -> damien.nodeworks.platform.FluidStorageHandle? = {
+-                            NetworkStorageHelper.getStorageCards(snapshot())
+-                                .filter { channelFilter.matches(it.channel) }
+-                                .firstNotNullOfOrNull { card ->
+-                                    val storage = NetworkStorageHelper.getFluidStorage(level, card)
+-                                    if (storage != null) {
+-                                        val has = damien.nodeworks.platform.PlatformServices.storage.countFluid(storage) { it == info.fluidId }
+-                                        if (has > 0) storage else null
+-                                    } else null
+-                                }
+-                        }
+-                        val handle = ItemsHandle.fromFluidInfo(info, "\$fluid:${info.fluidId}", fluidSource, level, ItemsHandle.Origin.Pool(color))
++                        val handle = ItemsHandle.fromFluidInfo(info, "\$fluid:${info.fluidId}", fluidPool(channelFilter), level, ItemsHandle.Origin.Pool(color))
+                         result.set(idx++, ItemsHandle.toLuaTable(handle))
+                     }
+                 }
+@@ -1558,6 +1512,24 @@ class ScriptEngine(
+         return list
+     }
+ 
++    /** What a handle to items in network storage takes them from: all of it on [channel], as it
++     *  is when they are moved. */
++    private fun itemPool(channel: damien.nodeworks.network.ChannelFilter = damien.nodeworks.network.ChannelFilter.All):
++        (NetworkStorageHelper.Taking) -> damien.nodeworks.platform.ItemStorageHandle? =
++        { taking ->
++            NetworkStorageHelper.itemPool(level, currentNetworkSnapshot(), channel, taking.into) { CardHandle.matchesFilter(it, taking.what, level.registryAccess()) }
++        }
++
++    /** [itemPool] for fluids. */
++    private fun fluidPool(channel: damien.nodeworks.network.ChannelFilter = damien.nodeworks.network.ChannelFilter.All):
++        (NetworkStorageHelper.Taking) -> damien.nodeworks.platform.FluidStorageHandle? =
++        { taking -> NetworkStorageHelper.fluidPool(level, currentNetworkSnapshot(), channel, taking.into) { it == taking.what } }
++
++    /** Storage that is on both channels has nothing to move from one to the other. A craft's result
++     *  has no channel, it may already be where it should go. */
++    private fun into(itemsHandle: ItemsHandle, channel: damien.nodeworks.network.ChannelFilter): NetworkStorageHelper.Destination? =
++        if (itemsHandle.origin is ItemsHandle.Origin.Pool) NetworkStorageHelper.Destination(channel = channel) else null
++
+     /**
+      * Backs both `network:insert` (atomic=true → boolean) and `network:tryInsert`
+      * (atomic=false → number). Structured identically to [CardHandle]'s insert pair so
+@@ -1630,9 +1602,20 @@ class ScriptEngine(
+             return if (atomic) LuaValue.valueOf(placed >= requested)
+                 else LuaValue.valueOf(placed.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+         }
+-        val sourceFluid = itemsHandle.fluidSourceStorage()
++        val fluid = damien.nodeworks.resource.Resource(damien.nodeworks.resource.FluidResourceType, itemsHandle.itemId)
++        val sourceFluid = itemsHandle.fluidSourceStorage(NetworkStorageHelper.Taking(itemsHandle.itemId, into(itemsHandle, channel)))
+             ?: return if (atomic) LuaValue.FALSE else LuaValue.valueOf(0)
+ 
++        val into = NetworkStorageHelper.getStorageCards(snapshot)
++            .filter { channel.matches(it.channel) && NetworkStorageHelper.acceptsFluid(it, itemsHandle.itemId) }
++            .mapNotNull { card -> NetworkStorageHelper.getFluidStorage(level, card)?.let { card to it } }
++        PlatformServices.storage.moveFluidTogether(sourceFluid, into.map { it.second }, itemsHandle.itemId, requested, all = atomic)?.let { placed ->
++            for ((i, target) in into.withIndex()) if (placed[i] > 0L) inventoryCache?.onFluidMoved(target.first, itemsHandle.itemId, placed[i])
++            val moved = placed.sum()
++            return if (atomic) LuaValue.valueOf(moved >= requested) else LuaValue.valueOf(moved.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
++        }
++
++        // One of them can't take part in a move as a whole, an ME network.
+         if (atomic) {
+             // Capacity probe BEFORE touching source: sum simulate across cards.
+             val storageCards = NetworkStorageHelper.getStorageCards(snapshot)
+@@ -1649,6 +1632,10 @@ class ScriptEngine(
+                 } catch (_: Exception) { 0L }
+             }
+             if (capacity < requested) return LuaValue.FALSE
++            // A tank may show what it doesn't give out, or not take back what it gave.
++            if (damien.nodeworks.platform.PlatformServices.storage.simulateExtractFluid(sourceFluid, itemsHandle.itemId, requested) < requested) {
++                return LuaValue.FALSE
++            }
+ 
+             val drained = damien.nodeworks.platform.PlatformServices.storage.extractFluid(
+                 sourceFluid, { it == itemsHandle.itemId }, requested
+@@ -1675,9 +1662,10 @@ class ScriptEngine(
+             return LuaValue.TRUE
+         }
+ 
+-        // Best-effort: drain then place what fits, return unused to source.
++        // Best-effort: drain what fits, then place it. Whatever is refused after all goes back,
++        // which a tank that only gives out wouldn't take.
+         val drained = damien.nodeworks.platform.PlatformServices.storage.extractFluid(
+-            sourceFluid, { it == itemsHandle.itemId }, requested
++            sourceFluid, { it == itemsHandle.itemId }, NetworkStorageHelper.roomFor(level, snapshot, fluid, requested, channel)
+         )
+         if (drained <= 0L) return LuaValue.valueOf(0)
+         val placed = NetworkStorageHelper.insertFluidAcrossNetwork(
+@@ -1710,7 +1698,7 @@ class ScriptEngine(
+         if (bufSrc != null) {
+             return invokeItemsFromBuffer(snapshot, bufSrc, requested, atomic, channel)
+         }
+-        val sourceStorage = itemsHandle.sourceStorage()
++        val sourceStorage = itemsHandle.sourceStorage(NetworkStorageHelper.Taking(itemsHandle.filter, into(itemsHandle, channel)))
+             ?: return if (atomic) LuaValue.FALSE else LuaValue.valueOf(0)
+ 
+         // Per-network items-moved budget: clamp the request to whatever's left
+@@ -2036,36 +2024,16 @@ class ScriptEngine(
+                         val (info, _) = itemResult
+                         val totalCount = NetworkStorageHelper.countItems(level, snapshot(), filter)
+                         val aggregatedInfo = info.copy(count = totalCount)
+-                        val sourceStorage: () -> damien.nodeworks.platform.ItemStorageHandle? = {
+-                            NetworkStorageHelper.getStorageCards(snapshot()).firstNotNullOfOrNull { card ->
+-                                val storage = NetworkStorageHelper.getStorage(level, card)
+-                                if (storage != null) {
+-                                    val has = damien.nodeworks.platform.PlatformServices.storage.countItems(storage) {
+-                                        CardHandle.matchesFilter(it, damien.nodeworks.platform.ResourceKind.ITEM, filter)
+-                                    }
+-                                    if (has > 0) storage else null
+-                                } else null
+-                            }
+-                        }
+-                        return ItemsHandle.toLuaTable(ItemsHandle.fromItemInfo(aggregatedInfo, filter, sourceStorage, level, ItemsHandle.Origin.Pool(null)))
++                        return ItemsHandle.toLuaTable(ItemsHandle.fromItemInfo(aggregatedInfo, filter, itemPool(), level, ItemsHandle.Origin.Pool(null)))
+                     }
+                 }
+                 if (kindGate == null || kindGate == damien.nodeworks.platform.ResourceKind.FLUID) {
+                     val fluidResult = NetworkStorageHelper.findFirstFluidInfoAcrossNetwork(level, snapshot(), filter)
+                     if (fluidResult != null) {
+                         val (info, _) = fluidResult
+-                        val totalAmount = NetworkStorageHelper.countFluid(level, snapshot(), filter)
++                        val totalAmount = NetworkStorageHelper.countFluid(level, snapshot(), { id: String -> id == info.fluidId })
+                         val aggregated = damien.nodeworks.platform.FluidInfo(info.fluidId, info.name, totalAmount)
+-                        val fluidSource: () -> damien.nodeworks.platform.FluidStorageHandle? = {
+-                            NetworkStorageHelper.getStorageCards(snapshot()).firstNotNullOfOrNull { card ->
+-                                val storage = NetworkStorageHelper.getFluidStorage(level, card)
+-                                if (storage != null) {
+-                                    val has = damien.nodeworks.platform.PlatformServices.storage.countFluid(storage) { it == info.fluidId }
+-                                    if (has > 0) storage else null
+-                                } else null
+-                            }
+-                        }
+-                        return ItemsHandle.toLuaTable(ItemsHandle.fromFluidInfo(aggregated, filter, fluidSource, level, ItemsHandle.Origin.Pool(null)))
++                        return ItemsHandle.toLuaTable(ItemsHandle.fromFluidInfo(aggregated, filter, fluidPool(), level, ItemsHandle.Origin.Pool(null)))
+                     }
+                 }
+                 return LuaValue.NIL
+@@ -2091,16 +2059,7 @@ class ScriptEngine(
+                     }
+                     for (pair in allItems) {
+                         val (info, _) = pair
+-                        val sourceStorage: () -> damien.nodeworks.platform.ItemStorageHandle? = {
+-                            NetworkStorageHelper.getStorageCards(snapshot()).firstNotNullOfOrNull { card ->
+-                                val storage = NetworkStorageHelper.getStorage(level, card)
+-                                if (storage != null) {
+-                                    val has = damien.nodeworks.platform.PlatformServices.storage.countItems(storage) { it == info.itemId }
+-                                    if (has > 0) storage else null
+-                                } else null
+-                            }
+-                        }
+-                        val handle = ItemsHandle.fromItemInfo(info, info.itemId, sourceStorage, level, ItemsHandle.Origin.Pool(null))
++                        val handle = ItemsHandle.fromItemInfo(info, info.itemId, itemPool(), level, ItemsHandle.Origin.Pool(null), exact = true)
+                         result.set(idx++, ItemsHandle.toLuaTable(handle))
+                     }
+                 }
+@@ -2115,16 +2074,7 @@ class ScriptEngine(
+                         )
+                     }
+                     for ((info, _) in allFluids) {
+-                        val fluidSource: () -> damien.nodeworks.platform.FluidStorageHandle? = {
+-                            NetworkStorageHelper.getStorageCards(snapshot()).firstNotNullOfOrNull { c ->
+-                                val s = NetworkStorageHelper.getFluidStorage(level, c)
+-                                if (s != null) {
+-                                    val has = damien.nodeworks.platform.PlatformServices.storage.countFluid(s) { it == info.fluidId }
+-                                    if (has > 0) s else null
+-                                } else null
+-                            }
+-                        }
+-                        val handle = ItemsHandle.fromFluidInfo(info, "\$fluid:${info.fluidId}", fluidSource, level, ItemsHandle.Origin.Pool(null))
++                        val handle = ItemsHandle.fromFluidInfo(info, "\$fluid:${info.fluidId}", fluidPool(), level, ItemsHandle.Origin.Pool(null))
+                         result.set(idx++, ItemsHandle.toLuaTable(handle))
+                     }
+                 }
+@@ -2464,25 +2414,12 @@ class ScriptEngine(
+                 val result = ShapelessCraftHelper.craft(ingredients, level, snapshot(), cache = inventoryCache)
+                     ?: return LuaValue.NIL
+ 
+-                val storageCards2 = NetworkStorageHelper.getStorageCards(snapshot())
+-                val sourceStorage2: () -> damien.nodeworks.platform.ItemStorageHandle? = {
+-                    storageCards2.firstNotNullOfOrNull { card ->
+-                        val storage = NetworkStorageHelper.getStorage(level, card)
+-                        if (storage != null) {
+-                            val has = damien.nodeworks.platform.PlatformServices.storage.countStacksByPredicate(storage) {
+-                                net.minecraft.world.item.ItemStack.isSameItemSameComponents(it, result.stack)
+-                            }
+-                            if (has > 0) storage else null
+-                        } else null
+-                    }
+-                }
+-
+                 return ItemsHandle.toLuaTable(ItemsHandle.forCraftResult(
+                     stack = result.stack,
+                     itemId = result.outputItemId,
+                     itemName = result.outputName,
+                     count = result.count,
+-                    sourceStorage = sourceStorage2,
++                    sourceStorage = itemPool(),
+                     level = level
+                 ))
+             }
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+index 04f755d6d5f42b43c658fbdef28aaf725faf700d..d874a8598f4ab94ba4434146a5a11c57c04edee3 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+@@ -642,13 +642,13 @@ object Ae2Storage {
+         return true
+     }
+ 
+-    fun extractFluid(h: Ae2FluidStorageHandle, filter: (String) -> Boolean, maxMb: Long): Long {
++    fun extractFluid(h: Ae2FluidStorageHandle, filter: (String) -> Boolean, maxMb: Long, simulate: Boolean = false): Long {
+         var remaining = maxMb
+         var total = 0L
+         forEachFluid(h, filter) { key, availableMb ->
+             if (remaining <= 0L) return total
+-            val gotAe = h.me.extract(key, toAe(minOf(remaining, availableMb)), Actionable.MODULATE, source)
+-            noteChange(h.me, key, -gotAe)
++            val gotAe = h.me.extract(key, toAe(minOf(remaining, availableMb)), if (simulate) Actionable.SIMULATE else Actionable.MODULATE, source)
++            if (!simulate) noteChange(h.me, key, -gotAe)
+             val got = toMb(gotAe)
+             total += got
+             remaining -= got
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index 8bc5c0e770c0293d0d3a8e38b9f601ac28bdb6a6..f98163debe916e29691f7794b6ec2f22166a2ad0 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -32,6 +32,53 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     private fun ae2(h: FluidStorageHandle): Ae2FluidStorageHandle? =
+         if (Ae2Compat.isLoaded) h as? Ae2FluidStorageHandle else null
+ 
++    /** Remembers what each gave for the one move it is made for. What comes back goes there and
++     *  nowhere else, the others may have rules against it. */
++    private class JoinedItems(val parts: List<ItemStorageHandle>) : ItemStorageHandle {
++        class Gave(val part: ItemStorageHandle, var count: Long)
++
++        val gave = HashMap<net.neoforged.neoforge.transfer.item.ItemResource, ArrayList<Gave>>()
++
++        fun took(part: ItemStorageHandle, stack: ItemStack, count: Long = stack.count.toLong()) {
++            if (count <= 0L || stack.isEmpty) return
++            val from = gave.getOrPut(net.neoforged.neoforge.transfer.item.ItemResource.of(stack)) { ArrayList(1) }
++            val last = from.lastOrNull()
++            if (last != null && last.part === part) last.count += count else from += Gave(part, count)
++        }
++
++        /** [onMoved] that also remembers what left [part]. */
++        fun noting(part: ItemStorageHandle, onMoved: ((ItemStack, Long) -> Unit)?): (ItemStack, Long) -> Unit = { stack, count ->
++            took(part, stack, count)
++            onMoved?.invoke(stack, count)
++        }
++    }
++
++    /** As [JoinedItems]. A move is of one fluid. */
++    private class JoinedFluids(val parts: List<FluidStorageHandle>) : FluidStorageHandle {
++        val gave = LinkedHashMap<FluidStorageHandle, Long>()
++    }
++
++    override fun joinItems(storages: List<ItemStorageHandle>): ItemStorageHandle? = if (storages.isEmpty()) null else JoinedItems(storages)
++
++    override fun joinFluids(storages: List<FluidStorageHandle>): FluidStorageHandle? = if (storages.isEmpty()) null else JoinedFluids(storages)
++
++    /** Asks each for what the ones before it left of [amount]. One that throws ends it: what the
++     *  ones before it did has happened, and the caller has to hear of it. */
++    private inline fun <T> Iterable<T>.upTo(amount: Long, take: (T, Long) -> Long): Long {
++        var left = amount
++        for (part in this) {
++            if (left <= 0L) break
++            try {
++                left -= take(part, left)
++            } catch (e: Exception) {
++                if (left == amount) throw e
++                logger.warn("A storage threw, going on with what the ones before it did", e)
++                break
++            }
++        }
++        return amount - left
++    }
++
+     private fun idOf(stack: ItemStack): String = BuiltInRegistries.ITEM.getKey(stack.item).toString()
+ 
+     // ---- lookup ----
+@@ -57,6 +104,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     // ---- items, single handle ----
+ 
+     override fun countItems(storage: ItemStorageHandle, filter: (String) -> Boolean): Long {
++        if (storage is JoinedItems) return storage.parts.sumOf { countItems(it, filter) }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.countItems(a, filter) else base.countItems(storage, filter)
+     }
+@@ -72,6 +120,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     }
+ 
+     override fun findAllItemInfo(storage: ItemStorageHandle, filter: (String) -> Boolean): List<ItemInfo> {
++        if (storage is JoinedItems) return storage.parts.flatMap { findAllItemInfo(it, filter) }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.findAllItemInfo(a, filter) else base.findAllItemInfo(storage, filter)
+     }
+@@ -125,6 +174,13 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     }
+ 
+     override fun extractStacksByPredicate(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, cursor: ScanCursor?): List<ItemStack> {
++        if (storage is JoinedItems) {
++            val out = ArrayList<ItemStack>()
++            storage.parts.upTo(maxCount) { part, left ->
++                extractStacksByPredicate(part, filter, left).onEach { storage.took(part, it) }.also(out::addAll).sumOf { it.count.toLong() }
++            }
++            return out
++        }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.extractStacksByPredicate(a, filter, maxCount, cursor)
+         else base.extractStacksByPredicate(storage, filter, maxCount, cursor)
+@@ -151,6 +207,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         }
+ 
+     override fun countStacksByPredicate(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean): Long {
++        if (storage is JoinedItems) return storage.parts.sumOf { countStacksByPredicate(it, filter) }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.countStacksByPredicate(a, filter) else base.countStacksByPredicate(storage, filter)
+     }
+@@ -170,6 +227,14 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     }
+ 
+     override fun insertItemStack(storage: ItemStorageHandle, stack: ItemStack): Int {
++        if (storage is JoinedItems) {
++            val from = storage.gave[net.neoforged.neoforge.transfer.item.ItemResource.of(stack)] ?: return 0
++            return from.upTo(stack.count.toLong()) { gave, left ->
++                val back = insertItemStack(gave.part, stack.copyWithCount(minOf(left, gave.count).toInt())).toLong()
++                gave.count -= back
++                back
++            }.toInt()
++        }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.insertItemStack(a, stack) else base.insertItemStack(storage, stack)
+     }
+@@ -187,7 +252,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     // ---- items, two handles ----
+ 
+     private fun crossesBackend(source: ItemStorageHandle, dest: ItemStorageHandle): Boolean =
+-        ae2(source) != null || ae2(dest) != null
++        ae2(source) != null || ae2(dest) != null || dest is JoinedItems
+ 
+     /** Loss-free move on the routed primitives: whatever dest rejects goes back to source. */
+     private fun moveStacks(
+@@ -310,6 +375,11 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         item: Item?,
+         onMoved: ((ItemStack, Long) -> Unit)?,
+     ): Long {
++        if (source is JoinedItems) {
++            return source.parts.upTo(maxCount) { part, left ->
++                if (MoveDeadline.expired()) 0L else moveItems(part, dest, filter, left, null, accept, item, source.noting(part, onMoved))
++            }
++        }
+         if (!crossesBackend(source, dest)) return base.moveItems(source, dest, filter, maxCount, cursor, accept, item, onMoved)
+         if (maxCount <= 0L) return 0L
+         val pred: (ItemStack) -> Boolean = { (item == null || it.item === item) && filter(idOf(it)) && (accept == null || accept(it)) }
+@@ -386,21 +456,24 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         source: ItemStorageHandle, dest: ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long,
+         onMoved: ((ItemStack, Long) -> Unit)?,
+     ): Long {
++        if (source is JoinedItems) {
++            return source.parts.upTo(maxCount) { part, left ->
++                if (MoveDeadline.expired()) 0L else moveItemsByStackPredicate(part, dest, filter, left, source.noting(part, onMoved))
++            }
++        }
+         if (!crossesBackend(source, dest)) return base.moveItemsByStackPredicate(source, dest, filter, maxCount, onMoved)
+         if (maxCount <= 0L) return 0L
+         val s = ae2(source)
+         val d = ae2(dest)
+         if (s != null && d != null) return Ae2Storage.moveKeys(s, d, filter, maxCount, onMoved)
+-        if (s != null) return moveFromMe(s, dest, filter, maxCount, onMoved = onMoved)
++        if (s != null && dest !is JoinedItems) return moveFromMe(s, dest, filter, maxCount, onMoved = onMoved)
+         return moveInRounds(source, dest, maxCount, onMoved) { extractStacksByPredicate(source, filter, it) }
+     }
+ 
+     /** Reads the source and simulates the destination, so the cost is a source scan plus
+      *  one simulated insert per distinct item, with nothing extracted. */
+     override fun previewMove(source: ItemStorageHandle, dest: ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, maxStacks: Int): MovePreview {
+-        val s = ae2(source)
+-        val (stacks, sawAll) = if (s != null) Ae2Storage.previewStacks(s, filter, maxCount, maxStacks)
+-            else base.previewStacks(source, filter, maxCount, maxStacks)
++        val (stacks, sawAll) = previewStacks(source, filter, maxCount, maxStacks)
+         val available = stacks.sumOf { it.count.toLong() }
+         // A capped run that stopped early can't rule the move out, so don't pay for asking dest.
+         if (maxStacks != Int.MAX_VALUE && !sawAll) return MovePreview(available, null, false)
+@@ -409,6 +482,23 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         return MovePreview(available, fits, sawAll)
+     }
+ 
++    private fun previewStacks(source: ItemStorageHandle, filter: (ItemStack) -> Boolean, maxCount: Long, maxStacks: Int): Pair<List<ItemStack>, Boolean> {
++        if (source is JoinedItems) {
++            val stacks = ArrayList<ItemStack>()
++            var left = maxCount
++            for (part in source.parts) {
++                if (left <= 0L || stacks.size >= maxStacks) return stacks to false
++                val (more, sawAll) = previewStacks(part, filter, left, maxStacks - stacks.size)
++                stacks += more
++                left -= more.sumOf { it.count.toLong() }
++                if (!sawAll) return stacks to false
++            }
++            return stacks to true
++        }
++        val s = ae2(source)
++        return if (s != null) Ae2Storage.previewStacks(s, filter, maxCount, maxStacks) else base.previewStacks(source, filter, maxCount, maxStacks)
++    }
++
+     /** Atomic. A request larger than one extraction can materialize fails cleanly
+      *  (everything goes back) rather than allocating without bound. Used for every
+      *  backend, the base version regroups stacks by item and strips their components. */
+@@ -477,21 +567,37 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     // ---- fluids ----
+ 
+     override fun countFluid(storage: FluidStorageHandle, filter: (String) -> Boolean): Long {
++        if (storage is JoinedFluids) return storage.parts.sumOf { countFluid(it, filter) }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.countFluid(a, filter) else base.countFluid(storage, filter)
+     }
+ 
+     override fun findFirstFluidInfo(storage: FluidStorageHandle, filter: (String) -> Boolean): FluidInfo? {
++        if (storage is JoinedFluids) {
++            val first = storage.parts.firstNotNullOfOrNull { findFirstFluidInfo(it, filter) } ?: return null
++            return first.copy(amount = countFluid(storage) { it == first.fluidId })
++        }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.findFirstFluidInfo(a, filter) else base.findFirstFluidInfo(storage, filter)
+     }
+ 
+     override fun findAllFluidInfo(storage: FluidStorageHandle, filter: (String) -> Boolean): List<FluidInfo> {
++        if (storage is JoinedFluids) {
++            return storage.parts.flatMap { findAllFluidInfo(it, filter) }.groupBy { it.fluidId }.values
++                .map { same -> same.first().copy(amount = same.sumOf { it.amount }) }
++        }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.findAllFluidInfo(a, filter) else base.findAllFluidInfo(storage, filter)
+     }
+ 
+     override fun insertFluid(dest: FluidStorageHandle, fluidId: String, amount: Long): Long {
++        if (dest is JoinedFluids) {
++            return dest.gave.entries.upTo(amount) { gave, left ->
++                val back = insertFluid(gave.key, fluidId, minOf(left, gave.value))
++                gave.setValue(gave.value - back)
++                back
++            }
++        }
+         val a = ae2(dest)
+         return if (a != null) Ae2Storage.insertFluid(a, fluidId, amount) else base.insertFluid(dest, fluidId, amount)
+     }
+@@ -503,7 +609,16 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+ 
+     /** An ME network takes each fluid whatever else goes in, short of its last free bytes. */
+     override fun simulateInsertFluids(dest: FluidStorageHandle, parts: List<Pair<String, Long>>): List<Long> =
+-        if (ae2(dest) != null) parts.map { (fluidId, amount) -> simulateInsertFluid(dest, fluidId, amount) }
++        if (ae2(dest) != null) {
++            val before = HashMap<String, Long>()
++            parts.map { (fluidId, amount) ->
++                // Each is asked on top of what went in before it.
++                val had = before[fluidId] ?: 0L
++                val took = (simulateInsertFluid(dest, fluidId, had + amount) - had).coerceAtLeast(0L)
++                before[fluidId] = had + took
++                took
++            }
++        }
+         else base.simulateInsertFluids(dest, parts)
+ 
+     override fun bucketOf(fluidId: String): ItemStack? = base.bucketOf(fluidId)
+@@ -522,15 +637,29 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     }
+ 
+     override fun extractFluid(storage: FluidStorageHandle, filter: (String) -> Boolean, maxAmount: Long): Long {
++        if (storage is JoinedFluids) {
++            return storage.parts.upTo(maxAmount) { part, left -> extractFluid(part, filter, left).also { storage.gave.merge(part, it, Long::plus) } }
++        }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.extractFluid(a, filter, maxAmount) else base.extractFluid(storage, filter, maxAmount)
+     }
+ 
++    override fun moveFluidTogether(source: FluidStorageHandle, targets: List<FluidStorageHandle>, fluidId: String, amount: Long, all: Boolean): LongArray? =
++        base.moveFluidTogether(if (source is JoinedFluids) source.parts else listOf(source), targets, fluidId, amount, all)
++
++    override fun simulateExtractFluid(storage: FluidStorageHandle, fluidId: String, maxAmount: Long): Long {
++        if (storage is JoinedFluids) return storage.parts.upTo(maxAmount) { part, left -> simulateExtractFluid(part, fluidId, left) }
++        val a = ae2(storage)
++        return if (a != null) Ae2Storage.extractFluid(a, { it == fluidId }, maxAmount, simulate = true)
++        else base.simulateExtractFluid(storage, fluidId, maxAmount)
++    }
++
+     private fun crossesBackend(source: FluidStorageHandle, dest: FluidStorageHandle): Boolean =
+-        ae2(source) != null || ae2(dest) != null
++        ae2(source) != null || ae2(dest) != null || source is JoinedFluids
+ 
+     // Fluids are count-based end to end, no stacks exist, so no round limits are needed.
+     override fun moveFluid(source: FluidStorageHandle, dest: FluidStorageHandle, filter: (String) -> Boolean, maxAmount: Long): Long {
++        if (source is JoinedFluids) return source.parts.upTo(maxAmount) { part, left -> moveFluid(part, dest, filter, left) }
+         if (!crossesBackend(source, dest)) return base.moveFluid(source, dest, filter, maxAmount)
+         if (maxAmount <= 0L) return 0L
+         val info = findFirstFluidInfo(source, filter) ?: return 0L
+@@ -543,10 +672,12 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     }
+ 
+     override fun tryMoveAllFluid(source: FluidStorageHandle, dest: FluidStorageHandle, filter: (String) -> Boolean, amount: Long): Boolean {
+-        if (!crossesBackend(source, dest)) return base.tryMoveAllFluid(source, dest, filter, amount)
+         if (amount <= 0L) return true
+         val info = findFirstFluidInfo(source, filter) ?: return false
+-        if (info.amount < amount) return false
++        moveFluidTogether(source, listOf(dest), info.fluidId, amount, all = true)?.let { return it.sum() == amount }
++        if (!crossesBackend(source, dest)) return base.tryMoveAllFluid(source, dest, filter, amount)
++        // A tank may show what it doesn't give out, or not take back what it gave.
++        if (info.amount < amount || simulateExtractFluid(source, info.fluidId, amount) < amount) return false
+         if (simulateInsertFluid(dest, info.fluidId, amount) < amount) return false
+         val drained = extractFluid(source, { it == info.fluidId }, amount)
+         if (drained < amount) {
+@@ -555,8 +686,9 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         }
+         val filled = fillOrReturn(source, dest, info.fluidId, drained)
+         if (filled < drained) {
+-            extractFluid(dest, { it == info.fluidId }, filled)
+-            returnFluid(source, info.fluidId, drained)
++            // What can't be pulled back stays delivered, returning it too would duplicate it.
++            val back = try { extractFluid(dest, { it == info.fluidId }, filled) } catch (e: Exception) { 0L }
++            returnFluid(source, info.fluidId, drained - filled + back)
+             return false
+         }
+         return true
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 4e6b9b06d02423462f9115577e89d8a7e9dc7f06..40a8570f7ad79ecd6ac4304534ea15528415f30b 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -946,6 +946,56 @@ class NeoForgeStorageService : StorageService {
+         return true
+     }
+ 
++    override fun moveFluidTogether(source: FluidStorageHandle, targets: List<FluidStorageHandle>, fluidId: String, amount: Long, all: Boolean): LongArray? =
++        moveFluidTogether(listOf(source), targets, fluidId, amount, all)
++
++    private inline fun <T> attempt(block: (Transaction) -> T): T = Transaction.open(Transaction.getCurrentOpenedTransaction()).use(block)
++
++    fun moveFluidTogether(sources: List<FluidStorageHandle>, targets: List<FluidStorageHandle>, fluidId: String, amount: Long, all: Boolean): LongArray? {
++        val from = sources.map { (it as? NeoForgeFluidStorageHandle)?.routed ?: return null }
++        val to = targets.map { (it as? NeoForgeFluidStorageHandle)?.routed ?: return null }
++        val nothing = LongArray(targets.size)
++        val fluid = FluidResource.of(FluidStacks.of(fluidId, 1) ?: return nothing)
++        fun take(wanted: Long, tx: Transaction): Long {
++            var left = wanted
++            for (tank in from) if (left > 0L) left -= tank.extract(fluid, minOf(left, Int.MAX_VALUE.toLong()).toInt(), tx)
++            return wanted - left
++        }
++        fun put(wanted: Long, tx: Transaction, got: LongArray? = null): Long {
++            var left = wanted
++            for ((i, tank) in to.withIndex()) {
++                if (left <= 0L) break
++                val went = tank.insert(fluid, minOf(left, Int.MAX_VALUE.toLong()).toInt(), tx).toLong()
++                got?.set(i, went)
++                left -= went
++            }
++            return wanted - left
++        }
++        var moving = amount
++        // Again when a storage did less than it said it would.
++        repeat(if (all) 1 else 3) {
++            if (!all) {
++                moving = attempt { take(moving, it) }
++                moving = attempt { put(moving, it) }
++            }
++            if (moving <= 0L) return nothing
++            attempt { tx ->
++                val got = LongArray(targets.size)
++                if (take(moving, tx) == moving && put(moving, tx, got) == moving) {
++                    tx.commit()
++                    return got
++                }
++            }
++        }
++        return nothing
++    }
++
++    override fun simulateExtractFluid(storage: FluidStorageHandle, fluidId: String, maxAmount: Long): Long {
++        if (maxAmount <= 0L) return 0L
++        val stack = FluidStacks.of(fluidId, minOf(maxAmount, Int.MAX_VALUE.toLong()).toInt()) ?: return 0L
++        return (storage as NeoForgeFluidStorageHandle).handler.drain(stack, IFluidHandler.FluidAction.SIMULATE).amount.toLong()
++    }
++
+     override fun extractFluid(storage: FluidStorageHandle, filter: (String) -> Boolean, maxAmount: Long): Long {
+         if (maxAmount <= 0L) return 0L
+         val handler = (storage as NeoForgeFluidStorageHandle).handler

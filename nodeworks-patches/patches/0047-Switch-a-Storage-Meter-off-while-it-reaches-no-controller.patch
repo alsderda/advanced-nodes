@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 02:51:06 +0100
+Subject: [PATCH] Switch a Storage Meter off while it reaches no controller
+
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
+index cc4d57c9d3acb1c3523b3a8d9d3d1ca9a0b61a13..01396e694034cf8869fb257fb406772f7555eaca 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/StorageMeterBlockEntity.kt
+@@ -120,6 +120,11 @@ class StorageMeterBlockEntity(
+     var hasActiveJob: Boolean = false
+         private set
+ 
++    /** Whether the meter reaches a controller. Without one, also while its chunk is unloaded, the
++     *  meter is off: no count, no signal, no crafts and nothing on its front. */
++    var hasController: Boolean = true
++        private set
++
+     // Initialised to -COOLDOWN so the first check passes without overflow.
+     @Transient
+     internal var lastJobAttemptTick: Long = -JOB_COOLDOWN_TICKS
+@@ -129,8 +134,13 @@ class StorageMeterBlockEntity(
+     internal var wasConnected: Boolean = false
+ 
+     fun serverTick(level: ServerLevel) {
++        val nowConnected = networkId != null && NetworkDiscovery.discoverNetwork(level, worldPosition).hasController
++        if (nowConnected != hasController) {
++            hasController = nowConnected
++            setChanged()
++            level.sendBlockUpdated(worldPosition, blockState, blockState, Block.UPDATE_CLIENTS)
++        }
+         // Rising edge of network attachment drops stale errors.
+-        val nowConnected = networkId != null
+         if (nowConnected && !wasConnected && errorLines.isNotEmpty()) {
+             errorLines.clear()
+             setChanged()
+@@ -148,6 +158,8 @@ class StorageMeterBlockEntity(
+                 aboveThresholdSinceTick = -1L
+             }
+             if (countChanged) displayCount = 0L
++            // By the time there is a controller again, the last reason a craft failed is another one's.
++            if (pendingJob?.isComplete == true) pendingJob = null
+             if (wasBelow) {
+                 setChanged()
+                 notifyRedstoneChange(level)
+@@ -411,6 +423,7 @@ class StorageMeterBlockEntity(
+         if (displayCount != 0L) output.putLong("count", displayCount)
+         if (isBelowThreshold) output.putBoolean("low", true)
+         if (hasActiveJob) output.putBoolean("active", true)
++        if (!hasController) output.putBoolean("noController", true)
+         jobCpu?.let { output.putLong("jobCpu", it.asLong()) }
+         if (errorLines.isNotEmpty()) {
+             output.store(
+@@ -436,6 +449,7 @@ class StorageMeterBlockEntity(
+         displayCount = input.getLongOrNull("count") ?: 0L
+         isBelowThreshold = input.getBooleanOr("low", false)
+         hasActiveJob = input.getBooleanOr("active", false)
++        hasController = !input.getBooleanOr("noController", false)
+         jobCpu = input.getLongOrNull("jobCpu")?.let { BlockPos.of(it) }
+         errorLines.clear()
+         val loaded = input.read(
+diff --git a/common/src/main/kotlin/damien/nodeworks/render/NodeConnectionRenderer.kt b/common/src/main/kotlin/damien/nodeworks/render/NodeConnectionRenderer.kt
+index e105c6fd42ec014c74b7cce93ffa6d03b5af97d3..0b38f70cd9d61d0916a7c38a4acb8b96a32988d8 100644
+--- a/common/src/main/kotlin/damien/nodeworks/render/NodeConnectionRenderer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/render/NodeConnectionRenderer.kt
+@@ -343,7 +343,7 @@ object NodeConnectionRenderer {
+ 
+             if (!level.isLoaded(pos)) continue
+             val be = level.getBlockEntity(pos) as? damien.nodeworks.block.entity.StorageMeterBlockEntity ?: continue
+-            if (be.target.isEmpty || be.threshold <= 0) continue
++            if (be.target.isEmpty || be.threshold <= 0 || !be.hasController) continue
+ 
+             val facing = be.blockState.getValue(damien.nodeworks.block.StorageMeterBlock.FACING)
+             val text = "${formatMonitorCount(be.displayCount)}/${formatMonitorCount(be.threshold.toLong())}"
+diff --git a/common/src/main/kotlin/damien/nodeworks/render/StorageMeterRenderer.kt b/common/src/main/kotlin/damien/nodeworks/render/StorageMeterRenderer.kt
+index 0977f45fdafbb0d86074e6d8a95097461760ed2b..e01eb83cceda94469310248f5cf55b0defe98951 100644
+--- a/common/src/main/kotlin/damien/nodeworks/render/StorageMeterRenderer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/render/StorageMeterRenderer.kt
+@@ -26,8 +26,8 @@ import org.joml.Quaternionf
+  *  1. Emissive overlay tinted with the network colour, baked quads from
+  *     `storage_meter_emissive.json`. Skipped when disconnected.
+  *  2. Redstone-active overlay, drawn when below threshold. Untinted.
+- *  3. Target item icon on the front face. Count text is rendered on top by
+- *     [NodeConnectionRenderer.renderStorageMeterText].
++ *  3. Target item icon on the front face, unless there is no controller. Count text
++ *     is rendered on top by [NodeConnectionRenderer.renderStorageMeterText].
+  */
+ class StorageMeterRenderer(context: BlockEntityRendererProvider.Context) :
+     ConnectableBER<StorageMeterBlockEntity, StorageMeterRenderer.MeterState>(context) {
+@@ -69,7 +69,7 @@ class StorageMeterRenderer(context: BlockEntityRendererProvider.Context) :
+         state.isBelowThreshold = blockEntity.isBelowThreshold
+ 
+         val target = blockEntity.target
+-        if (target.isEmpty) {
++        if (target.isEmpty || !blockEntity.hasController) {
+             state.hasItem = false
+         } else {
+             itemModelResolver.updateForTopItem(
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt
+index f24a24c60469446c8f84b9e6c06bc24b9a091f07..9bd3b1e03978305228a6dfc84f41f577840e8e1c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt
+@@ -159,7 +159,7 @@ class StorageMeterScreen(
+         // meter's state mid-edit.
+         val be = Minecraft.getInstance().level?.getBlockEntity(menu.devicePos)
+             as? damien.nodeworks.block.entity.StorageMeterBlockEntity
+-        jobIndicator?.setConnected(be?.networkId != null)
++        jobIndicator?.setConnected(be?.hasController == true)
+         jobIndicator?.setActive(be?.hasActiveJob == true)
+         jobIndicator?.setErrors(be?.errorLines ?: emptyList())
+         jobIndicator?.setEmittingSignal(be?.isBelowThreshold == true)

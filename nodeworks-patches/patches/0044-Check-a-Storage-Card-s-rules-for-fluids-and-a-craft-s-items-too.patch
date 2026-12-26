@@ -1,0 +1,193 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 22:44:35 +0100
+Subject: [PATCH] Check a Storage Card's rules for fluids and a craft's items
+ too
+
+The filter rules of a Storage Card were checked for items, but a fluid went into any tank with
+room: from Transfer Cards, scripts, presets and terminals. A craft's ingredients or results got
+past them as well when a script put them in with card:insert. Now every way in checks them.
+Fluid that was just taken out and can't be used after all goes back whatever the rules say, or
+it would be lost.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index 66811b07a4ca5ee0914b7da41a29931dfed2c5dc..650cd0222d00220005d07260c2d839f944065121 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -723,7 +723,8 @@ open class NodeBlockEntity(
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+                 val storage = damien.nodeworks.script.NetworkStorageHelper.getFluidStorage(level, dest) ?: continue
+                 val allowance = if (config.roundRobin) minOf(remaining, damien.nodeworks.card.TransferCard.BUCKET_MB) else remaining
+-                remaining -= moveFluids(source, storage, matches, allowance) { id, n -> noteFluidMoved(cache, id, n, dest, counterpart) }
++                val accepted: (String) -> Boolean = { matches(it) && damien.nodeworks.script.NetworkStorageHelper.acceptsFluid(dest, it) }
++                remaining -= moveFluids(source, storage, accepted, allowance) { id, n -> noteFluidMoved(cache, id, n, dest, counterpart) }
+             }
+         }
+         return damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN - remaining
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index c2c0ff60b52d07dd791153908c5e0a6f10fb41c6..a26dfb1374e5e72e94089b8e8f1772c78f78bdc6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -1223,7 +1223,7 @@ class InventoryTerminalMenu(
+         }
+         if (drained < BUCKET_MB) {
+             // Roll back partial drain, push back into any fluid storage that will accept it.
+-            if (drained > 0) NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, drained, c, channel = channel)
++            if (drained > 0) NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, drained, c, channel = channel, giveBack = true)
+             return false
+         }
+ 
+@@ -1247,7 +1247,7 @@ class InventoryTerminalMenu(
+                 if (consumed < 1L) {
+                     // Bucket vanished between pre-check and commit (another player extracted it).
+                     // Return the drained fluid and bail.
+-                    NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, BUCKET_MB, c, channel = channel)
++                    NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, BUCKET_MB, c, channel = channel, giveBack = true)
+                     return false
+                 }
+             }
+@@ -1261,7 +1261,7 @@ class InventoryTerminalMenu(
+                     setCarried(filled)
+                 } else {
+                     // Last-ditch: put the fluid back so the player can try again with space.
+-                    NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, BUCKET_MB, c, channel = channel)
++                    NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, BUCKET_MB, c, channel = channel, giveBack = true)
+                     if (bucketSource == BucketSource.CURSOR) carried.grow(1)
+                     else NetworkStorageHelper.insertItemStack(lvl, snap, ItemStack(net.minecraft.world.item.Items.BUCKET), c, channel = channel)
+                     return false
+@@ -1276,7 +1276,7 @@ class InventoryTerminalMenu(
+             } else {
+                 // Can't stack onto carried, try to put into inventory, else rollback.
+                 if (!playerInventory.add(filled)) {
+-                    NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, BUCKET_MB, channel = channel)
++                    NetworkStorageHelper.insertFluidAcrossNetwork(lvl, snap, fluidId, BUCKET_MB, channel = channel, giveBack = true)
+                     if (bucketSource == BucketSource.CURSOR) carried.grow(1)
+                     else NetworkStorageHelper.insertItemStack(lvl, snap, ItemStack(net.minecraft.world.item.Items.BUCKET), c, channel = channel)
+                     return false
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+index d6aef283a71e4be89883ff2cfee5e640ebf077db..0a33794159bde67ec6a4a626911aa2a4c538a3b1 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+@@ -289,6 +289,10 @@ class CardHandle private constructor(
+         verifyCardOnNetwork()
+         val dest = resource.type.open(level, card.capability.adjacentPos, effectiveFace()) ?: return 0L
+         if (source == null) return 0L
++        if ((card.capability as? damien.nodeworks.card.StorageSideCapability)?.accepts(resource) == false) {
++            if (atomic) reportFailure("source", "card:insert into '${card.effectiveAlias}' moved nothing: this card's filter doesn't allow ${resource.id}.")
++            return 0L
++        }
+         if (atomic) {
+             val room = dest.simulateInsert(resource.id, requested)
+             if (room < requested) {
+@@ -317,6 +321,10 @@ class CardHandle private constructor(
+     ): Long {
+         val sourceStorage = itemsHandle.fluidSourceStorage() ?: return 0L
+         val fluidId = itemsHandle.itemId
++        if (!NetworkStorageHelper.acceptsFluid(card, fluidId)) {
++            if (atomic) reportFailure("source", "card:insert into '${card.effectiveAlias}' moved nothing: this card's filter doesn't allow $fluidId.")
++            return 0L
++        }
+         return if (atomic) {
+             val ok = try {
+                 PlatformServices.storage.tryMoveAllFluid(
+@@ -371,6 +379,11 @@ class CardHandle private constructor(
+         val templateFn: (Int) -> net.minecraft.world.item.ItemStack = { count ->
+             capturedTemplate.copyWithCount(count)
+         }
++        val destCap = card.capability as? damien.nodeworks.card.StorageSideCapability
++        if (destCap?.acceptsItem(capturedTemplate, level.registryAccess()) == false) {
++            if (atomic) reportFailure("source", "card:insert into '${card.effectiveAlias}' moved nothing: this card's filter doesn't allow ${bufSrc.itemId}.")
++            return 0L
++        }
+ 
+         if (atomic) {
+             // Simulate the FULL requested amount before touching the buffer,
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 581b745b4cd85cc9f185d34c42e61f92f31c451c..d1ee38f654978ed850f12f1761d871a46aee02ac 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -11,6 +11,7 @@ import damien.nodeworks.platform.ItemInfo
+ import damien.nodeworks.platform.ItemStorageHandle
+ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.platform.ResourceKind
++import damien.nodeworks.resource.FluidResourceType
+ import damien.nodeworks.resource.Resource
+ import damien.nodeworks.resource.ResourceContainer
+ import damien.nodeworks.resource.ResourceSimulation
+@@ -399,6 +400,12 @@ object NetworkStorageHelper {
+         return null
+     }
+ 
++    /** Whether the rules of [card] let the fluid in. Only Storage Cards have rules. */
++    fun acceptsFluid(card: CardSnapshot, fluidId: String): Boolean =
++        (card.capability as? StorageSideCapability)?.accepts(Resource(FluidResourceType, fluidId)) != false
++
++    /** [giveBack] is for fluid that was just taken out of storage. The rules may have changed
++     *  since it went in, and refusing it now would lose it. */
+     fun insertFluidAcrossNetwork(
+         level: ServerLevel,
+         snapshot: NetworkSnapshot,
+@@ -406,12 +413,14 @@ object NetworkStorageHelper {
+         amount: Long,
+         cache: NetworkInventoryCache? = null,
+         channel: ChannelFilter = ChannelFilter.All,
++        giveBack: Boolean = false,
+     ): Long {
+         if (amount <= 0L) return 0L
+         var remaining = amount
+         for (card in getStorageCards(snapshot)) {
+             if (remaining <= 0L) break
+             if (!channel.matches(card.channel)) continue
++            if (!giveBack && !acceptsFluid(card, fluidId)) continue
+             val storage = getFluidStorage(level, card) ?: continue
+             val inserted = PlatformServices.storage.insertFluid(storage, fluidId, remaining)
+             if (inserted > 0L) cache?.onFluidMoved(card, fluidId, inserted)
+@@ -537,7 +546,7 @@ object NetworkStorageHelper {
+     ): Boolean {
+         if (amount <= 0L) return true
+ 
+-        val storageCards = getStorageCards(snapshot)
++        val storageCards = getStorageCards(snapshot).filter { acceptsFluid(it, fluidId) }
+         var capacity = 0L
+         for (card in storageCards) {
+             if (capacity >= amount) break
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index b6ef64c0747ce5398e99282264b796c4e1254a19..8ebfb79eec1e421eeed82a7341ec91377a79a9d8 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -1611,6 +1611,7 @@ class ScriptEngine(
+             for (card in storageCards) {
+                 if (capacity >= requested) break
+                 if (!channel.matches(card.channel)) continue
++                if (!NetworkStorageHelper.acceptsFluid(card, itemsHandle.itemId)) continue
+                 val dest = NetworkStorageHelper.getFluidStorage(level, card) ?: continue
+                 capacity += try {
+                     damien.nodeworks.platform.PlatformServices.storage.simulateInsertFluid(
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
+index c17e928831422d758bb6dded3c58142cf0e875ac..14138003294cb2b43f48e0c9e51d46633b977ed7 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Importer.kt
+@@ -535,6 +535,7 @@ class ImporterBuilder(
+                         var remaining = maxMb
+                         for (info in PlatformServices.storage.findAllFluidInfo(src, fluidPred)) {
+                             if (remaining <= 0L) break
++                            if (!NetworkStorageHelper.acceptsFluid(target.snapshot, info.fluidId)) continue
+                             val moved = PlatformServices.storage.moveFluid(src, dst, { it == info.fluidId }, remaining)
+                             if (moved <= 0L) continue
+                             cache?.onFluidMoved(source.snapshot, info.fluidId, -moved)
+@@ -587,6 +588,7 @@ class ImporterBuilder(
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+                 if (!channel.matches(card.channel)) continue
+                 if (fromPool && sameBlock(card, from)) continue
++                if (!NetworkStorageHelper.acceptsFluid(card, fluidId)) continue
+                 val dst = NetworkStorageHelper.getFluidStorage(level, card) ?: continue
+                 val moved = PlatformServices.storage.moveFluid(src, dst, { it == fluidId }, remaining)
+                 if (moved <= 0L) continue
+@@ -620,6 +622,7 @@ class ImporterBuilder(
+             for (info in PlatformServices.storage.findAllFluidInfo(src, fluidPred)) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+                 val fluidId = info.fluidId
++                if (!NetworkStorageHelper.acceptsFluid(target.snapshot, fluidId)) continue
+                 val moved = PlatformServices.storage.moveFluid(src, dst, { it == fluidId }, remaining)
+                 if (moved <= 0L) continue
+                 cache?.onFluidMoved(poolCard, fluidId, -moved)

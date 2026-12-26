@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 16:40:27 +0100
+Subject: [PATCH] Ask the network as it is now which recipes a script takes
+
+A script with only recipe handlers kept the network it started on. Its :sets() left out recipes
+added since, and it looked for the Handler blocks that come before it on a network it may have left.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index db6dbfb9a8e1e905f9d4893080a717277af6aaf7..d2a5d581a42b474e4337846eb155c891ac6868cf 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -227,7 +227,7 @@ class ScriptEngine(
+             override fun call(selfArg: LuaValue): LuaValue {
+                 val out = LuaTable()
+                 if (!rule.active) return out
+-                val snapshot = networkSnapshot ?: return out
++                val snapshot = currentNetworkSnapshot()
+                 var i = 1
+                 for (storage in snapshot.processingApis) {
+                     // A set pulled in over an antenna is handled on the network it came from.
+@@ -336,7 +336,7 @@ class ScriptEngine(
+     fun handlerFor(apiName: String, api: damien.nodeworks.block.entity.ProcessingStorageBlockEntity.ProcessingApiInfo?): ResolvedHandler? {
+         processingHandlers[apiName]?.let { return ResolvedHandler(it, null) }
+         if (api == null || recipeRules.isEmpty()) return null
+-        if (damien.nodeworks.script.cpu.BlockHandlerRegistry.find(networkSnapshot?.networkId, apiName) != null) return null
++        if (damien.nodeworks.script.cpu.BlockHandlerRegistry.find(currentNetworkSnapshot().networkId, apiName) != null) return null
+         val registries = level.registryAccess()
+         for (rule in recipeRules) {
+             if (rule.active && rule.matches(api, registries)) return ResolvedHandler(rule.handler, rule)

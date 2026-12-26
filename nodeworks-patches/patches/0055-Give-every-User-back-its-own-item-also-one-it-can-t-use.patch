@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 06:35:09 +0100
+Subject: [PATCH] Give every User back its own item, also one it can't use
+
+The Users of one owner share a hand. When one started while another was still holding its
+item, the first took the second one's item out of the hand at the end and both gave it back:
+one item was gone and the other there twice. An item that broke or was used up right at the
+end of a hold came back as well.
+
+An item a User may not use was stored like a new one and lost when no Storage Card takes it. It
+now goes back into its own storage, and if even that fails onto the ground.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
+index 85f25f8e91cbe9443d79492155f792b915a32206..5196af313018a3c3570fe8d75cbad45a43cdde32 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/UserBlockEntity.kt
+@@ -164,6 +164,15 @@ class UserBlockEntity(
+      *  ground if the network is unreachable). */
+     var heldStack: ItemStack = ItemStack.EMPTY
+ 
++    /** The stack this User put into the hand of the FakePlayer, which it shares with every
++     *  other device of its owner. While the hand holds another one, what is there is not
++     *  this User's to take. */
++    @Transient
++    private var inHand: ItemStack? = null
++
++    private fun hasHand(fp: net.minecraft.server.level.ServerPlayer): Boolean =
++        inHand != null && fp.getItemInHand(InteractionHand.MAIN_HAND) === inHand
++
+     /** Tick count since startUsingItem fired. Compared against
+      *  NodeworksServerConfig.userHoldTimeoutTicks for the auto-stop. */
+     @Transient
+@@ -269,9 +278,11 @@ class UserBlockEntity(
+             // forced finishRetract). Skipping the drain on chunk-unload
+             // lets the post-load serverTick resume the cycle cleanly.
+             if (blockDestroyed) {
+-                if (fp(lvl).isUsingItem) fp(lvl).releaseUsingItem()
+-                drainFakePlayerInventoryExceptMainHand(lvl, fp(lvl))
+-                fp(lvl).setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
++                if (hasHand(fp(lvl))) {
++                    if (fp(lvl).isUsingItem) fp(lvl).releaseUsingItem()
++                    drainFakePlayerInventoryExceptMainHand(lvl, fp(lvl))
++                    fp(lvl).setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
++                }
+                 if (!heldStack.isEmpty) {
+                     val snapshot = damien.nodeworks.network.NetworkDiscovery.discoverNetwork(lvl, worldPosition)
+                     val inserted = if (snapshot.networkId != null) {
+@@ -452,11 +463,11 @@ class UserBlockEntity(
+         if (filterRule.isEmpty()) {
+             heldStack = ItemStack.EMPTY
+         } else {
+-            val pulled = pullStackFromNetwork(level, snapshot) ?: return false
++            val (from, pulled) = pullStackFromNetwork(level, snapshot) ?: return false
+             if (UserDenyList.isDenied(pulled, level)) {
+                 // Silent no-op: refund the pull so a misconfigured filter
+                 // doesn't strand the item between snapshots.
+-                NetworkStorageHelper.insertItemStack(level, snapshot, pulled)
++                NetworkStorageHelper.putBack(level, snapshot, pulled, from, worldPosition)
+                 return false
+             }
+             heldStack = pulled
+@@ -485,6 +496,9 @@ class UserBlockEntity(
+ 
+         val fp = PlatformServices.fakePlayer.get(level, ownerUuid)
+         positionFakePlayer(fp)
++        // Another User of the same owner may be holding something. It sees that its stack is
++        // gone from the hand and ends its use.
++        if (fp.isUsingItem) fp.stopUsingItem()
+         fp.setItemInHand(InteractionHand.MAIN_HAND, heldStack)
+ 
+         val target = resolveTarget(level)
+@@ -500,6 +514,7 @@ class UserBlockEntity(
+             // any non-main-hand inventory immediately (drops the item already
+             // produced, e.g. shears + sheep wool) so they're not pinned to
+             // the FP across our hold's lifetime.
++            inHand = fp.getItemInHand(InteractionHand.MAIN_HAND)
+             heldStack = fp.getItemInHand(InteractionHand.MAIN_HAND).copy()
+             holdingTicks = 0
+             drainFakePlayerInventoryExceptMainHand(level, fp)
+@@ -634,7 +649,7 @@ class UserBlockEntity(
+     private fun tickHold(level: ServerLevel) {
+         val fp = PlatformServices.fakePlayer.get(level, ownerUuid)
+         val current = fp.getItemInHand(InteractionHand.MAIN_HAND)
+-        if (current.isEmpty || current.item != heldStack.item) {
++        if (!hasHand(fp) || current.isEmpty || current.item != heldStack.item) {
+             // Item broke or another system hijacked the FP's hand. Clean exit.
+             endHold(level)
+             return
+@@ -676,6 +691,7 @@ class UserBlockEntity(
+         // Copy so we own the BE-side mirror; without this, a Lua script that
+         // swaps the shared FakePlayer's hand mid-hold would mutate our snapshot
+         // by reference and the BE's view goes out of sync with the live FP stack.
++        inHand = fp.getItemInHand(InteractionHand.MAIN_HAND)
+         heldStack = fp.getItemInHand(InteractionHand.MAIN_HAND).copy()
+     }
+ 
+@@ -690,27 +706,23 @@ class UserBlockEntity(
+     fun endHold(level: ServerLevel): Boolean {
+         if (heldStack.isEmpty) return false
+         val fp = PlatformServices.fakePlayer.get(level, ownerUuid)
+-        if (fp.isUsingItem) fp.releaseUsingItem()
+-
+-        // Capture the post-hold stack. If the FP's hand was hijacked or the
+-        // item broke, fall back to the BE's last-known mirror so we never
+-        // forget what was reserved.
+-        val current = fp.getItemInHand(InteractionHand.MAIN_HAND)
+-        val resolved = when {
+-            !current.isEmpty -> current.copy()
+-            else -> heldStack.copy()
++        if (hasHand(fp)) {
++            if (fp.isUsingItem) fp.releaseUsingItem()
++            // Empty when the item broke or was used up.
++            heldStack = fp.getItemInHand(InteractionHand.MAIN_HAND).copy()
++            // Drain non-main-hand inventory now (drops produced during the hold).
++            // Main hand is cleared so a future apex on the shared FakePlayer
++            // doesn't see a leftover stack.
++            drainFakePlayerInventoryExceptMainHand(level, fp)
++            fp.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
+         }
+-
+-        // Drain non-main-hand inventory now (drops produced during the hold).
+-        // Main hand is cleared so a future apex on the shared FakePlayer
+-        // doesn't see a leftover stack.
+-        drainFakePlayerInventoryExceptMainHand(level, fp)
+-        fp.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY)
++        // Without the hand, after a reload or once another User took it, the last known
++        // stack is what was reserved.
++        inHand = null
+ 
+         // Reserve the post-hold result for the retract animation. The item
+         // stays on this BE -- still invisible to other Users querying the
+         // network -- until [finishRetract] drains it at retract end.
+-        heldStack = resolved
+         holdingTicks = 0
+         animEndTick = level.gameTime
+         markDirtyAndSync()
+@@ -725,7 +737,7 @@ class UserBlockEntity(
+     private fun pullStackFromNetwork(
+         level: ServerLevel,
+         snapshot: damien.nodeworks.network.NetworkSnapshot,
+-    ): ItemStack? {
++    ): Pair<damien.nodeworks.network.CardSnapshot, ItemStack>? {
+         val registries = level.registryAccess()
+         val filterPred: (ItemStack) -> Boolean = { stack -> CardHandle.matchesFilter(stack, filterRule, registries) }
+         for (card in NetworkStorageHelper.getStorageCards(snapshot)) {
+@@ -735,7 +747,7 @@ class UserBlockEntity(
+             for (stack in stacks) {
+                 if (stack.isEmpty) continue
+                 damien.nodeworks.script.NetworkInventoryCache.existing(snapshot)?.onMoved(card, stack, -stack.count.toLong())
+-                return stack
++                return card to stack
+             }
+         }
+         return null
