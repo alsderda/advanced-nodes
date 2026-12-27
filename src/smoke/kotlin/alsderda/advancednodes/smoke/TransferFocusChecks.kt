@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Container
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
 
@@ -67,7 +68,32 @@ internal object TransferFocusChecks {
             }
         }
         TransferChecks.withMoveTime(searchMicros = 1) { interruptedStock(net) }
+        fullList(net)
         net.clear()
+    }
+
+    /** A wall of full drawers with a rule for each, where only the last one has room. */
+    private fun fullList(net: LiveNetwork) {
+        val items = others(net.level, 600)
+        val listed = items.take(TransferSettings.MAX_RULES - 1)
+        val rules = listed.map { TransferSettings.Entry(ItemStackTemplate(it), 64) } + TransferSettings.Entry(ItemStackTemplate(Items.COAL), 64)
+        for (mode in listOf(TransferMode.INSERT, TransferMode.STOCK)) {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            net.level.removeBlock(net.targetPos, false)
+            net.level.removeBlock(net.storagePos, false)
+            val from = TestInventories.place(net.level, net.storagePos, TestInventories.Inventory(slots = 601))
+            val to = TestInventories.place(net.level, net.targetPos, TestInventories.Inventory(slots = TransferSettings.MAX_RULES))
+            items.forEachIndexed { i, item -> from.put(i, item, 1) }
+            from.put(600, Items.COAL, 24)
+            listed.forEachIndexed { i, item -> to.put(i, item, item.defaultMaxStackSize) }
+            to.put(listed.size, Items.COAL, 40)
+            net.run(30)
+            net.recount()
+            net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(mode, interval = 1, entries = rules)))
+            val done = net.runUntil(400) { to.count(Items.COAL) == 64 }
+            check("${mode.name.lowercase()} gets to the last rule of a full list", done) { to.count(Items.COAL) }
+        }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
     }
 
     private fun interruptedStock(net: LiveNetwork) {

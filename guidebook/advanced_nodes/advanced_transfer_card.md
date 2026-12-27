@@ -41,7 +41,7 @@ If you turn one off, its rules are greyed out and do nothing until you turn it b
 
 ## Rules
 
-Rules decide what the card moves. A card can have up to 32. To add one, do any of these:
+Rules decide what the card moves. A card can have up to 512. To add one, do any of these:
 
 - Click **+ Add rule**. A menu opens where you type the rule or drop an item in.
 - Click the list with an item in your hand.

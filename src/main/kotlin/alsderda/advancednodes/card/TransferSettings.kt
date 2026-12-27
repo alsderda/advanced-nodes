@@ -146,7 +146,8 @@ data class TransferSettings(
     )
 
     companion object {
-        const val MAX_RULES = 32
+        /** Enough for a wall of drawers with a rule each. Clients send the list, so it needs an end. */
+        const val MAX_RULES = 512
         /** Behind an id for the item without any data. */
         const val NO_DATA = "[]"
         const val MAX_AMOUNT = 9999
