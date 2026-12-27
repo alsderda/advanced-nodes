@@ -278,7 +278,12 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         // The list may have changed since the server looked.
         val new = found.filter { rule -> rows.none { it.text.trim() == rule } }
         for (rule in new) {
-            val amount = if (FluidRules.isFluid(rule)) FluidRules.BUCKET else TYPED_AMOUNT
+            val amount = when {
+                // The player sets how much to keep, more could empty the network into the block before that.
+                settings.mode == TransferMode.STOCK -> 1
+                FluidRules.isFluid(rule) -> FluidRules.BUCKET
+                else -> TYPED_AMOUNT
+            }
             val blank = rows.indexOfFirst { it.text.isBlank() }
             when {
                 blank >= 0 -> { fill(rows[blank], rule, amount); showRow(blank) }
@@ -404,7 +409,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         shown.forEach(::showName)
 
         val full = rows.size >= TransferSettings.MAX_RULES
-        val detects = settings.mode == TransferMode.EXTRACT
+        val detects = settings.mode != TransferMode.INSERT
         val addX = leftPos + (WIDTH - if (detects) 2 * ADD_W + ADD_GAP else ADD_W) / 2
         add(ChoiceButton(addX, topPos + ADD_Y, ADD_W, 14, tr(if (full) "transfer_card.rules_full" else "transfer_card.add_rule")) {
             commit()
@@ -418,7 +423,11 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
             commit()
             PlatformServices.clientNetworking.sendToServer(DetectRulesPayload(menu.containerId))
         }.also { it.active = menu.data.inNode && !full }) {
-            trLines(if (menu.data.inNode) "transfer_card.detect.tip" else "transfer_card.detect.in_hand.tip")
+            trLines(when {
+                !menu.data.inNode -> "transfer_card.detect.in_hand.tip"
+                settings.mode == TransferMode.STOCK -> "transfer_card.detect.stock.tip"
+                else -> "transfer_card.detect.tip"
+            })
         }
     }
 
