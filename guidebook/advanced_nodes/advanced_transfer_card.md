@@ -43,7 +43,7 @@ If you turn one off, its rules are greyed out and do nothing until you turn it b
 
 Rules decide what the card moves. A card can have up to 32. To add one, do any of these:
 
-- Click **+ Add rule** and type it. You get suggestions as you type.
+- Click **+ Add rule**. A menu opens where you type the rule or drop an item in.
 - Click the list with an item in your hand.
 - Shift-click an item in your inventory.
 - Drag an item or a fluid in from JEI.
@@ -54,7 +54,7 @@ the node. Items that stack and have their own data, such as the tiers of some mo
 variant. If the block also holds a plain one, only that is added, as its rule matches all variants. Tools and other items
 that don't stack always get the plain rule. In **Stock** mode the new rules start with an amount of 1, so set the amounts you want afterwards.
 
-You can type the same rules as on an Import or Export Chest:
+Click a rule in the list to change it. You can type the same rules as on an Export Chest:
 
 | Rule                   | What it matches                      |
 | ---------------------- | ------------------------------------ |
@@ -66,6 +66,18 @@ You can type the same rules as on an Import or Export Chest:
 | `$fluid:*`             | all fluids                           |
 
 A rule for a plain item also matches damaged or enchanted ones.
+
+In the menu of a rule you can also set:
+
+- **#**: choose one of the item's tags.
+- **Except**: leave this out of what the other rules match. With only exceptions on the list, **Extract** takes
+  everything else. **Insert** and **Stock** move nothing.
+- **Exact data**: only this variant of the item. **Ignore** skips its durability, enchantments, name or anvil cost.
+  If the data field is empty, only the plain item matches.
+- **Enchanted**, **Damaged** and **Renamed**: click to switch between *or not*, *only* and *not*.
+- **Keep**: how many always stay in the network. If the rule matches several items, they count together. If several
+  rules keep the same item, the first one counts. **Always craft** doesn't take from storage, so it ignores this.
+- **Amount**: how many to stock in the block, or to craft at a time.
 
 If you remove a mod, a rule for one of its items stays on the list with `[?]` after it and matches nothing. Delete it, or
 add the item again when the mod is back.
@@ -84,7 +96,7 @@ In **Insert** and **Stock** mode, the card can order crafts from your
 options:
 
 - **Don't craft**: only use what's in storage.
-- **Craft missing**: use what's in storage first and craft the rest.
+- **Craft missing**: use what's in storage first and craft the rest. What a rule keeps in the network isn't used.
 - **Always craft**: craft everything and leave what's in storage alone.
 
 The card only starts a craft when the block has room for the whole result. Finished items go to

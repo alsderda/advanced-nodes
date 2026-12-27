@@ -77,6 +77,21 @@ internal class TransferRun(
         return if (holding.isEmpty()) emptyList() else cards.filter { it.pos in holding }
     }
 
+    /** How much the Storage Cards have of what a rule [matches] beyond the number it keeps there. */
+    fun toSpare(entry: TransferSettings.Entry, matches: (String) -> Boolean): Long =
+        MoveDeadline.aside { spare(entry, storedFluid(matches)) }
+
+    fun storedFluid(matches: (String) -> Boolean): Long =
+        NetworkStorageHelper.countFluid(level, network, matches, cards = cards.filter { it.tank != null }.map { it.card })
+
+    /** Read once for all rules of a run: what one of them keeps, no other moves. */
+    private val contents by lazy(LazyThreadSafetyMode.NONE) { NetworkStorageHelper.contentsOf(level, cards.filter { it.storage != null }.map { it.card }) }
+
+    fun itemsToSpare(entry: TransferSettings.Entry, matches: (ItemStack) -> Boolean): Long =
+        MoveDeadline.aside { spare(entry, contents.count(entry.single?.let { setOf(it.item().value()) }, matches)) }
+
+    private fun spare(entry: TransferSettings.Entry, stored: Long) = (stored - entry.options.keep).coerceAtLeast(0L)
+
     /** Keeps the network's counts in step, as Nodeworks' Transfer Card does. */
     fun note(stack: ItemStack, count: Long, card: CardSnapshot, intoNetwork: Boolean) {
         val inventory = cache ?: return

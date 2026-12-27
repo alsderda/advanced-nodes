@@ -61,7 +61,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         /** Whether the rule on line [entry] can still be searched for in this tick. */
         fun isOpen(entry: Int, tick: Long): Boolean = when {
             begunAt == tick -> !pass.unfinished && entry >= openEntry
-            pass.unfinished -> entry >= openEntry
+            pass.unfinished -> entry == openEntry
             else -> true
         }
 
@@ -82,6 +82,8 @@ internal class TransferItems(private val crafting: TransferCrafting) {
     private val cursors = HashMap<Triple<Int, BlockPos, Direction?>, ScanCursor>()
     /** Round robin: the Storage Card the next run starts at. */
     private var nextCard = 0
+    /** A slow refusal can use the entire move budget before the next storage is reached. */
+    private val nextSource = HashMap<Int, Int>()
     private var search = Search()
     private var extracting: Focus? = null
     private val byRule = HashMap<Int, Focus>()
@@ -97,6 +99,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
     fun configure(settings: TransferSettings) {
         this.settings = settings
         cursors.clear()
+        nextSource.clear()
         search = Search()
         extracting = null
         byRule.clear()
@@ -245,7 +248,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         }
         val cursor = cursor(-1, run.pos)
         val refusals = cursor.refusals ?: run {
-            val broad = settings.entries.isEmpty() || settings.entries.any { it.isBroad }
+            val broad = settings.wanted.isEmpty() || settings.entries.any { it.isBroad }
             if (broad) Refusals(search.pass) else Refusals.forgetful(search.pass)
         }.also { cursor.refusals = it }
         refusals.movingInto(cards, null)
@@ -288,20 +291,31 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         private var inBlock = known?.held ?: if (stock) storage.countStacksByPredicate(target, matches) else 0L
         private var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
         private var moved = 0L
+        /** What the rule keeps in storage isn't for this run. Counted before anything moves. */
+        private val spare: Long by lazy(LazyThreadSafetyMode.NONE) { run.itemsToSpare(entry, matches) }
+
+        private fun leaveWhatItKeeps() {
+            if (wanted > 0L && entry.options.keep > 0) wanted = minOf(wanted, spare)
+        }
 
         fun move() {
-            val template = entry.item
-            val order = if (template != null) crafting.pending(run, entry.target) else null
+            val template = entry.single
+            val misfit = template != null && crafting.isMisfit(run, entry) { data -> matches(template.create().also { it.applyComponents(data) }) }
+            val order = if (template != null && !misfit) crafting.pending(run, entry.target) else null
             val always = order != null && settings.craft == CraftMode.ALWAYS
+            // What was crafted for the card came on top of what was there.
             if (always) wanted = minOf(wanted, order.made)
-            val takes = if (always) order.crafted(template!!) else matches
+            else if (misfit && settings.craft == CraftMode.ALWAYS) wanted = 0L
+            else leaveWhatItKeeps()
+            val made = if (always) order.crafted(template!!) else matches
+            val takes: (ItemStack) -> Boolean = if (always) { stack -> made(stack) && matches(stack) } else matches
 
             if (entry.isBroad) bringMatching()
             else if (wanted > 0L) bringItem(template?.item()?.value(), takes)
             finish()
 
             if (always) order.collected(moved)
-            if (order != null) crafting.requestItem(run, order, entry, inBlock, moved, matches, takes)
+            if (order != null) crafting.requestItem(run, order, entry, inBlock, moved, matches, made)
         }
 
         private fun finish() {
@@ -367,8 +381,15 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         private fun bringItem(item: Item?, takes: (ItemStack) -> Boolean, remembered: ItemStack? = null) {
             // Keep the search cursor and its refusals out of direct moves.
             val place = if (remembered == null) index else -2 - index
-            for (source in run.sources(item)) {
-                if (moved >= wanted || MoveDeadline.expired()) break
+            val sources = run.sources(item)
+            val start = nextSource.remove(place)?.takeIf { it in sources.indices } ?: 0
+            for (at in start until sources.size) {
+                if (moved >= wanted) break
+                if (MoveDeadline.expired()) {
+                    if (moved == 0L) nextSource[place] = at
+                    break
+                }
+                val source = sources[at]
                 val cap = source.card.capability as? StorageSideCapability ?: continue
                 if (remembered != null && storage.simulateInsertStack(target, remembered) <= 0L) break
                 val cursor = cursor(place, cap.adjacentPos, cap.defaultFace)
@@ -404,6 +425,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
                 known = null
                 inBlock = storage.countStacksByPredicate(target, matches)
                 wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
+                leaveWhatItKeeps()
             }
             return wanted > 0L
         }

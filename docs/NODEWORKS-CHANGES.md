@@ -125,6 +125,9 @@ The number after each line is the patch that makes the change.
 - A move only puts as many items into a block as the other one really gave out, also from a block that gives out whole
   stacks only. ([0097](../nodeworks-patches/patches/0097-Don-t-duplicate-what-a-storage-only-gives-out-whole.patch))
 - When a network has more Transfer Cards and Export Chests than it has time for in a tick, they take turns. ([0098](../nodeworks-patches/patches/0098-Give-every-Transfer-Card-and-Export-Chest-of-a-network-its-turn.patch))
+- Rules of Storage Cards, Transfer Cards and Export Chests can leave items out, ask for enchanted, damaged or renamed
+  items, and ignore parts of an item's data. ([0105](../nodeworks-patches/patches/0105-Leave-items-out-of-a-rule-list-and-match-by-wear-enchantments-or-name.patch))
+- Transfer Cards and Export Chests can always keep an amount of an item or fluid in the network. ([0105](../nodeworks-patches/patches/0105-Leave-items-out-of-a-rule-list-and-match-by-wear-enchantments-or-name.patch))
 
 ## Networks and chunk loading
 
@@ -150,6 +153,8 @@ The number after each line is the patch that makes the change.
 
 ## Screens and settings
 
+- Each filter rule of a Storage Card, Transfer Card or Export Chest opens in a menu of its own, where an item, one of its
+  tags and all options can be chosen. The list shows items by name. ([0106](../nodeworks-patches/patches/0106-Edit-each-filter-rule-in-a-menu-of-its-own.patch))
 - Text you typed in a Scripting Terminal is saved when you die or get pushed away from it. ([0063](../nodeworks-patches/patches/0063-Save-a-script-when-the-server-closes-the-Terminal.patch))
 - A recipe is always saved into the set you opened, also if you swap the item in your hand with a hotbar
   key. ([0064](../nodeworks-patches/patches/0064-Save-a-recipe-into-the-set-it-was-opened-from.patch))

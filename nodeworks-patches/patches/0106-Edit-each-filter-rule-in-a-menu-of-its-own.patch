@@ -1,0 +1,3673 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 10:37:15 +0100
+Subject: [PATCH] Edit each filter rule in a menu of its own
+
+The rule lists of the Storage Card, the Transfer Card and the Export Chest show each rule by
+name. A click opens it in a menu with a field for the item, tag or pattern, one for its data,
+and buttons for everything that can go with a rule, so none of it has to be typed. The three
+screens share one list and one menu.
+
+A rule was cut off at 256 characters, which an item with a few enchantments has more of.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+index fc8920da18b6450aeff169050fdf85e24686df6c..e390dc94d447d8e9826ce0cd65116e9cd609e472 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+@@ -75,6 +75,29 @@ class ExportChestBlockEntity(
+         /** The same with a rule that keeps some in the network. More of an item it already has
+          *  can be enough to go on, and the cache only tells of new ones. */
+         private const val KEEP_LIVE_SCAN_TICKS = 40L
++
++        /** A saved string can't be longer than 65,535 bytes, and a character takes up to three. */
++        private const val MAX_SAVED_LENGTH = 65_535 / 3
++
++        /** The rules are one string with a line for each. What doesn't fit goes on in `filterRules1` and so on. */
++        fun writeRules(rules: List<String>, put: (String, String) -> Unit) {
++            val parts = arrayListOf(StringBuilder())
++            for (line in rules) {
++                // Each is one line, or it would be more rules when read again.
++                val rule = line.replace('\n', ' ')
++                if (parts.last().isNotEmpty() && parts.last().length + 1 + rule.length > MAX_SAVED_LENGTH) parts.add(StringBuilder())
++                val part = parts.last()
++                if (part.isNotEmpty()) part.append('\n')
++                part.append(rule)
++            }
++            parts.forEachIndexed { i, part -> put(if (i == 0) "filterRules" else "filterRules$i", part.toString()) }
++        }
++
++        fun readRules(get: (String) -> String?): List<String> =
++            generateSequence(0) { it + 1 }.map { get(if (it == 0) "filterRules" else "filterRules$it") }
++                .takeWhile { it != null }.flatMap { it!!.split("\n") }.filter { it.isNotEmpty() }
++                .take(damien.nodeworks.screen.StorageCardOpenData.MAX_RULES).toList()
++
+         /** How long remembered rule matches are kept, so a reload that changes tag
+          *  contents is noticed within this many ticks. */
+         private const val MATCH_MEMO_TICKS = 1200L
+@@ -791,7 +814,7 @@ class ExportChestBlockEntity(
+             redstoneMode != REDSTONE_IGNORED || tickInterval != DEFAULT_TICK_INTERVAL
+         if (!configured) return null
+         val tag = CompoundTag()
+-        tag.putString("filterRules", filterRules.joinToString("\n"))
++        writeRules(filterRules, tag::putString)
+         tag.putInt("channel", channel.toNbtInt())
+         pushFace?.let { tag.putString("pushFace", it.name) }
+         tag.putInt("redstoneMode", redstoneMode)
+@@ -802,9 +825,7 @@ class ExportChestBlockEntity(
+     override fun saveAdditional(output: ValueOutput) {
+         super.saveAdditional(output)
+         ContainerHelper.saveAllItems(output, items)
+-        // Filter rules persist as a newline-joined string, simpler than wiring
+-        // a list codec and bounded by [SetExportChestFilterRulesPayload.MAX_RULES].
+-        output.putString("filterRules", filterRules.joinToString("\n"))
++        writeRules(filterRules, output::putString)
+         output.putInt("channel", channel.toNbtInt())
+         pushFace?.let { output.putString("pushFace", it.name) }
+         output.putInt("redstoneMode", redstoneMode)
+@@ -817,10 +838,7 @@ class ExportChestBlockEntity(
+         super.loadAdditional(input)
+         items.clear()
+         ContainerHelper.loadAllItems(input, items)
+-        filterRules = input.getStringOrNull("filterRules")
+-            ?.split("\n")
+-            ?.filter { it.isNotEmpty() }
+-            ?: emptyList()
++        filterRules = readRules { input.getStringOrNull(it) }
+         channel = ChannelFilter.fromNbtInt(input.getIntOr("channel", -1))
+         pushFace = input.getStringOrNull("pushFace")?.let {
+             runCatching { Direction.valueOf(it) }.getOrNull()?.takeIf { dir -> dir.axis.isHorizontal || dir.axis.isVertical }
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/StorageCard.kt b/common/src/main/kotlin/damien/nodeworks/card/StorageCard.kt
+index 5196c065a38621f1d8c87c43f2efaf7fccbb65d9..6b41637da9d1b135f01d6a77d15fff749e244741 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/StorageCard.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/StorageCard.kt
+@@ -91,7 +91,7 @@ class StorageCard(properties: Properties) : NodeCard(properties) {
+             val visible = rules.take(MAX_TOOLTIP_RULES)
+             for (rule in visible) {
+                 tooltip.accept(
+-                    Component.literal("    $rule").withStyle(ChatFormatting.DARK_GRAY),
++                    Component.literal("    ").append(context.registries()?.let { damien.nodeworks.script.RuleText.line(rule, it) } ?: Component.literal(rule)).withStyle(ChatFormatting.DARK_GRAY),
+                 )
+             }
+             if (rules.size > MAX_TOOLTIP_RULES) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
+index 4a957abde76ddc69ba54ffd5862dd941ec5a30ec..0d73d1e6d0235d7dca10e7d208c0982f560c3264 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
+@@ -78,7 +78,7 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
+         if (rules.isNotEmpty()) {
+             tooltip.accept(Component.literal("Rules:").withStyle(ChatFormatting.GRAY))
+             for (rule in rules.take(MAX_TOOLTIP_RULES)) {
+-                tooltip.accept(Component.literal("    $rule").withStyle(ChatFormatting.DARK_GRAY))
++                tooltip.accept(Component.literal("    ").append(context.registries()?.let { damien.nodeworks.script.RuleText.line(rule, it) } ?: Component.literal(rule)).withStyle(ChatFormatting.DARK_GRAY))
+             }
+             if (rules.size > MAX_TOOLTIP_RULES) {
+                 tooltip.accept(Component.literal("    ...").withStyle(ChatFormatting.DARK_GRAY))
+diff --git a/common/src/main/kotlin/damien/nodeworks/item/ChestBlockItem.kt b/common/src/main/kotlin/damien/nodeworks/item/ChestBlockItem.kt
+index 25151788141fd386290989475c2bbdeaa5cac4a1..3445b3d84cf2cae3537228f17737827fe5905e87 100644
+--- a/common/src/main/kotlin/damien/nodeworks/item/ChestBlockItem.kt
++++ b/common/src/main/kotlin/damien/nodeworks/item/ChestBlockItem.kt
+@@ -60,7 +60,7 @@ class ChestBlockItem(
+         }
+ 
+         fun describeExport(tag: CompoundTag): List<String> {
+-            val rules = tag.getStringOr("filterRules", "").split("\n").filter { it.isNotEmpty() }
++            val rules = ExportChestBlockEntity.readRules { key -> tag.getString(key).orElse(null) }
+             return listOfNotNull(
+                 when (rules.size) {
+                     0 -> null
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt b/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
+index 89e2703ac3078ca326a54106d012282df2ed2414..c9f92e1e6e532efc84042f6c3ed5d3341a45a95a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
+@@ -1032,7 +1032,7 @@ class DebugInventoryTerminalPayload : CustomPacketPayload {
+  * which doesn't fit through that channel. Full-list semantics keep the protocol
+  * trivially simple, the list is bounded at
+  * [damien.nodeworks.screen.StorageCardOpenData.MAX_RULES] entries so packets
+- * stay small (~32 × 256 bytes worst case = 8 KB, well under the 2 MiB ceiling).
++ * stay small (~32 × 2 KB worst case = 64 KB, well under the 2 MiB ceiling).
+  */
+ data class SetStorageCardFilterRulesPayload(val containerId: Int, val rules: List<String>) : CustomPacketPayload {
+     companion object {
+@@ -1040,7 +1040,7 @@ data class SetStorageCardFilterRulesPayload(val containerId: Int, val rules: Lis
+             Identifier.fromNamespaceAndPath("nodeworks", "set_storage_card_filter_rules")
+         )
+         const val MAX_RULES = 32
+-        const val MAX_RULE_LENGTH = 256
++        const val MAX_RULE_LENGTH = damien.nodeworks.screen.StorageCardOpenData.MAX_RULE_LENGTH
+         val CODEC: StreamCodec<FriendlyByteBuf, SetStorageCardFilterRulesPayload> = CustomPacketPayload.codec(
+             { p, buf ->
+                 buf.writeVarInt(p.containerId)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
+index f4a721ab4ee2ee91accbf57b171a6da440e42e17..06669eae2c18e2ce55df8a9ef2b5491e909c7d64 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
+@@ -1748,6 +1748,7 @@ class DiagnosticScreen(
+                         val rule = row.text.removePrefix("__rule:")
+                         val registries = net.minecraft.client.Minecraft.getInstance().level?.registryAccess()
+                         val example = if (registries != null) damien.nodeworks.screen.widget.FilterRuleIcons.exampleStack(rule, registries) else ItemStack.EMPTY
++                        val name = if (registries != null) damien.nodeworks.script.RuleText.line(rule, registries).string else rule
+                         var x = textX
+                         if (!example.isEmpty) {
+                             graphics.pose().pushMatrix()
+@@ -1758,11 +1759,11 @@ class DiagnosticScreen(
+                             if (mouseInBody && mouseY >= curY && mouseY < curY + lineH && mouseX >= x && mouseX < x + 8) hoverStack = example
+                         }
+                         x += 10
+-                        val overflow = font.width(rule) - (textRight - x)
++                        val overflow = font.width(name) - (textRight - x)
+                         val hovered = mouseInBody && mouseY >= curY && mouseY < curY + lineH
+                         val shift = marqueeShift("$absRow:${row.text}", hovered, overflow)
+                         if (overflow > 0) graphics.enableScissor(x, curY, textRight, curY + lineH)
+-                        graphics.drawString(font, rule, x - shift, textY, DIM, false)
++                        graphics.drawString(font, name, x - shift, textY, DIM, false)
+                         if (overflow > 0) graphics.disableScissor()
+                     } else if (row.text.startsWith("__alias:")) {
+                         // Format: __alias:<rgbInt>:<text>. Renders "Name:" in the
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
+index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6d9e1ff15c396316210ad6a72ee82009d2d1cb31 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
+@@ -8,29 +8,25 @@ import damien.nodeworks.compat.keyCode
+ import damien.nodeworks.compat.mouseX
+ import damien.nodeworks.compat.mouseY
+ import damien.nodeworks.compat.renderComponentTooltip
+-import damien.nodeworks.compat.renderItem
+ import damien.nodeworks.network.ChannelFilter
+ import damien.nodeworks.network.SetExportChestFilterRulesPayload
+ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.screen.widget.ChannelPickerWidget
+ import damien.nodeworks.screen.widget.FacePickerWidget
+-import damien.nodeworks.screen.widget.FilterRuleAutocomplete
++import damien.nodeworks.screen.widget.FilterRuleEditor
++import damien.nodeworks.screen.widget.FilterRuleList
+ import damien.nodeworks.screen.widget.RedstoneCycleButton
+ import damien.nodeworks.screen.widget.RelDir
+ import net.minecraft.client.Minecraft
+ import net.minecraft.client.gui.GuiGraphicsExtractor
+-import net.minecraft.client.gui.components.EditBox
+ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
++import net.minecraft.client.input.CharacterEvent
+ import net.minecraft.client.input.KeyEvent
+ import net.minecraft.client.input.MouseButtonEvent
+ import net.minecraft.core.Direction
+-import net.minecraft.core.registries.BuiltInRegistries
+ import net.minecraft.network.chat.Component
+-import net.minecraft.resources.Identifier
+ import net.minecraft.world.entity.player.Inventory
+ import net.minecraft.world.item.DyeColor
+-import net.minecraft.world.item.Item
+-import net.minecraft.world.item.ItemStack
+ 
+ /**
+  * Two-panel GUI for the Export Chest. Top panel hosts the 1×9 chest grid, a
+@@ -49,8 +45,6 @@ class ExportChestScreen(
+     companion object {
+         private const val LABEL_COLOR = 0xFFAAAAAA.toInt()
+         private const val WHITE = 0xFFFFFFFF.toInt()
+-        private const val EMPTY_OVERLAY_BG = 0x80000000.toInt()
+-        private const val NO_RULES_TEXT = "No Rules"
+ 
+         private const val FRAME_W = 176
+         // Top panel hosts the 20-px title bar, 18-px chest grid, 16-px
+@@ -83,35 +77,10 @@ class ExportChestScreen(
+         private const val RULE_PANEL_X = 4
+         private const val RULE_PANEL_Y = 64
+         private const val RULE_PANEL_W = FRAME_W - 8
+-        private const val ROW_H = 18
+         private const val VISIBLE_ROWS = 3
+-        private const val RULE_PANEL_INNER_PAD = 2
+-        private const val RULE_PANEL_H = VISIBLE_ROWS * ROW_H + RULE_PANEL_INNER_PAD * 2
+-
+-        /** SEPARATOR sits at the bottom of each row, the icon + delete button
+-         *  centre against the *visible* row interior so they don't drift. */
+-        private const val SEPARATOR_OVERLAP = 2
+-
+-        private const val ROW_ICON_SIZE = 16
+-        private const val ROW_ICON_PAD = 2
+-
+-        private const val SCROLL_BAR_W = 6
+-        private const val SCROLL_BAR_GAP = 2
+-
+-        private const val RULE_DELETE_SIZE = 10
+-        private const val RULE_DELETE_W = RULE_DELETE_SIZE + 1
+-        private const val RULE_DELETE_H = RULE_DELETE_SIZE + 1
+-
+-        private const val ADD_BUTTON_W = 80
+-        private const val ADD_BUTTON_H = 14
+-        private const val ADD_BUTTON_GAP = 2
+-
+-        /** Tag-icon cycle period, shared with [StorageCardScreen]. */
+-        private const val TAG_CYCLE_PERIOD_MS = 1200L
+ 
+         private const val TICK_STEP = 1
+         private const val TICK_STEP_SHIFT = 5
+-
+     }
+ 
+     private fun worldDirection(rel: RelDir, facing: Direction): Direction = when (rel) {
+@@ -145,18 +114,17 @@ class ExportChestScreen(
+     private var tickBox: NumberField? = null
+     private var lastSyncedTick: Int = -1
+ 
+-    private val localRules: MutableList<String> = menu.filterRules.toMutableList()
+-    private val ruleFields: MutableList<EditBox> = mutableListOf()
+-    private var scrollOffset: Int = 0
+-    private var draggingScrollbar: Boolean = false
+-
+-    private val autocomplete: FilterRuleAutocomplete = FilterRuleAutocomplete(font)
+-    private var autocompleteAnchorIdx: Int = -1
+-    private var lastAutocompletePartial: String? = null
+-    private val autocompleteDismissed: MutableSet<Int> = mutableSetOf()
++    private val rules = FilterRuleList(
++        font, VISIBLE_ROWS, SetExportChestFilterRulesPayload.MAX_RULES, SetExportChestFilterRulesPayload.MAX_RULE_LENGTH, menu.filterRules,
++        emptyText = { "No Rules, exports nothing" }, keeps = { true },
++    ) {
++        PlatformServices.clientNetworking.sendToServer(SetExportChestFilterRulesPayload(menu.containerId, it))
++        menu.applyFilterRulesFromServer(it)
++    }
+ 
+-    /** Tag-id → cached member items. Same shape as [StorageCardScreen]. */
+-    private val tagMemberCache: MutableMap<String, List<Item>> = mutableMapOf()
++    /** Where the mouse is, also while the slots are told it is elsewhere. */
++    private var pointerX = 0
++    private var pointerY = 0
+ 
+     private val pendingTooltipLines: MutableList<Component> = mutableListOf()
+     private var pendingTooltipX: Int = 0
+@@ -221,127 +189,8 @@ class ExportChestScreen(
+         }.also { addRenderableWidget(it) }
+         lastSyncedTick = menu.tickInterval
+ 
+-        rebuildRuleFields()
+-    }
+-
+-    // ---- Rule list management ----
+-
+-    private fun rebuildRuleFields() {
+-        for (field in ruleFields) removeWidget(field)
+-        ruleFields.clear()
+-
+-        val interiorX = leftPos + RULE_PANEL_X + RULE_PANEL_INNER_PAD
+-        val interiorY = topPos + RULE_PANEL_Y + RULE_PANEL_INNER_PAD
+-        val interiorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-        val iconColumnW = ROW_ICON_SIZE + ROW_ICON_PAD * 2
+-        val fieldW = interiorW - iconColumnW - RULE_DELETE_W - 4 - 4
+-
+-        for (visibleIdx in 0 until VISIBLE_ROWS) {
+-            val ruleIdx = scrollOffset + visibleIdx
+-            if (ruleIdx >= localRules.size) break
+-            val rowY = interiorY + visibleIdx * ROW_H
+-            val boxX = interiorX + iconColumnW
+-            val boxY = rowY + (ROW_H - SEPARATOR_OVERLAP - 12) / 2
+-            val box = EditBox(font, boxX, boxY, fieldW, 12, Component.literal("Rule"))
+-            box.setMaxLength(SetExportChestFilterRulesPayload.MAX_RULE_LENGTH)
+-            box.setHint(Component.literal("item id / tag / pattern").withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
+-            box.value = localRules[ruleIdx]
+-            box.setResponder { _ -> /* commit on blur / enter / scroll / close */ }
+-            addRenderableWidget(box)
+-            ruleFields.add(box)
+-        }
+-    }
+-
+-    private fun commitRuleField(visibleIdx: Int): Boolean {
+-        val ruleIdx = scrollOffset + visibleIdx
+-        if (ruleIdx !in localRules.indices) return false
+-        val field = ruleFields.getOrNull(visibleIdx) ?: return false
+-        if (field.value == localRules[ruleIdx]) return false
+-        localRules[ruleIdx] = field.value
+-        return true
+-    }
+-
+-    private fun commitAllRuleFields(): Boolean {
+-        var changed = false
+-        for (visibleIdx in ruleFields.indices) {
+-            if (commitRuleField(visibleIdx)) changed = true
+-        }
+-        return changed
+-    }
+-
+-    private fun sendRulesToServer() {
+-        PlatformServices.clientNetworking.sendToServer(
+-            SetExportChestFilterRulesPayload(menu.containerId, localRules.toList())
+-        )
+-        menu.applyFilterRulesFromServer(localRules.toList())
+-    }
+-
+-    private fun addRule() {
+-        if (localRules.size >= SetExportChestFilterRulesPayload.MAX_RULES) return
+-        commitAllRuleFields()
+-        localRules.add("")
+-        if (localRules.size > scrollOffset + VISIBLE_ROWS) {
+-            scrollOffset = localRules.size - VISIBLE_ROWS
+-        }
+-        rebuildRuleFields()
+-        sendRulesToServer()
+-    }
+-
+-    private fun deleteRule(ruleIdx: Int) {
+-        if (ruleIdx !in localRules.indices) return
+-        commitAllRuleFields()
+-        localRules.removeAt(ruleIdx)
+-        if (autocompleteAnchorIdx == ruleIdx) {
+-            autocomplete.unbind()
+-            autocompleteAnchorIdx = -1
+-        }
+-        autocompleteDismissed.remove(ruleIdx)
+-        scrollOffset = scrollOffset.coerceAtMost((localRules.size - VISIBLE_ROWS).coerceAtLeast(0))
+-        rebuildRuleFields()
+-        sendRulesToServer()
+-    }
+-
+-    /** JEI ghost-ingredient drop target: the rule panel's interior. Mirrors
+-     *  [StorageCardScreen.rulePanelDropArea]. Returns null when the list is
+-     *  full so JEI hides the highlight. */
+-    fun rulePanelDropArea(): IntArray? {
+-        if (localRules.size >= SetExportChestFilterRulesPayload.MAX_RULES) return null
+-        val panelX = leftPos + RULE_PANEL_X
+-        val panelY = topPos + RULE_PANEL_Y
+-        val interiorX = panelX + RULE_PANEL_INNER_PAD
+-        val interiorY = panelY + RULE_PANEL_INNER_PAD
+-        val interiorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-        val interiorH = RULE_PANEL_H - RULE_PANEL_INNER_PAD * 2
+-        return intArrayOf(interiorX, interiorY, interiorW, interiorH)
+-    }
+-
+-    /** Drop handler for JEI's ghost ingredient API: append [itemId] as a new
+-     *  rule. Returns false when the list is already at MAX_RULES. */
+-    fun acceptGhostItem(itemId: String): Boolean = acceptGhostRule(itemId)
+-
+-    /** JEI drop entry point that preserves [DataComponentPatch] from the
+-     *  dragged stack. Builds a canonical `id[components]` filter string so
+-     *  variant-bearing stacks (potions, dyed items) produce a variant-specific
+-     *  rule rather than a bare itemId match. */
+-    fun acceptGhostStack(stack: net.minecraft.world.item.ItemStack): Boolean {
+-        if (stack.isEmpty) return false
+-        val registries = net.minecraft.client.Minecraft.getInstance().level?.registryAccess()
+-            ?: return acceptGhostItem(
+-                net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.item)?.toString() ?: return false
+-            )
+-        return acceptGhostRule(damien.nodeworks.script.FilterRule.format(stack, registries))
+-    }
+-
+-    private fun acceptGhostRule(rule: String): Boolean {
+-        if (localRules.size >= SetExportChestFilterRulesPayload.MAX_RULES) return false
+-        commitAllRuleFields()
+-        localRules.add(rule)
+-        if (localRules.size > scrollOffset + VISIBLE_ROWS) {
+-            scrollOffset = localRules.size - VISIBLE_ROWS
+-        }
+-        rebuildRuleFields()
+-        sendRulesToServer()
+-        return true
++        rules.place(leftPos + RULE_PANEL_X, topPos + RULE_PANEL_Y, RULE_PANEL_W)
++        rules.editor.place(leftPos, topPos + (TOP_PANEL_H - FilterRuleEditor.HEIGHT) / 2, FRAME_W, leftPos, topPos, FRAME_W, TOP_PANEL_H)
+     }
+ 
+     // ---- Hit-test rects ----
+@@ -375,30 +224,6 @@ class ExportChestScreen(
+         leftPos + pushPickerX(), topPos + ROW_SETTINGS_Y, ICON_BTN_SIZE, ICON_BTN_SIZE,
+     )
+ 
+-    private fun addButtonRect(): ButtonRect = ButtonRect(
+-        leftPos + RULE_PANEL_X + (RULE_PANEL_W - ADD_BUTTON_W) / 2,
+-        topPos + RULE_PANEL_Y + RULE_PANEL_H + ADD_BUTTON_GAP,
+-        ADD_BUTTON_W, ADD_BUTTON_H,
+-    )
+-
+-    private fun rulePanelOuterRect(): ButtonRect = ButtonRect(
+-        leftPos + RULE_PANEL_X,
+-        topPos + RULE_PANEL_Y,
+-        RULE_PANEL_W, RULE_PANEL_H,
+-    )
+-
+-    private fun deleteButtonRect(visibleIdx: Int): ButtonRect {
+-        val interiorX = leftPos + RULE_PANEL_X + RULE_PANEL_INNER_PAD
+-        val interiorY = topPos + RULE_PANEL_Y + RULE_PANEL_INNER_PAD
+-        val interiorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-        val rowY = interiorY + visibleIdx * ROW_H
+-        return ButtonRect(
+-            interiorX + interiorW - RULE_DELETE_W - 2,
+-            rowY + (ROW_H - SEPARATOR_OVERLAP - RULE_DELETE_SIZE) / 2,
+-            RULE_DELETE_W, RULE_DELETE_H,
+-        )
+-    }
+-
+     // ---- Rendering ----
+ 
+     override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+@@ -430,12 +255,7 @@ class ExportChestScreen(
+             pushPicker?.setFace(rel)
+             lastSyncedPushFace = serverPushOrdinal
+         }
+-        if (menu.filterRules != localRules && ruleFields.none { it.isFocused }) {
+-            localRules.clear()
+-            localRules.addAll(menu.filterRules)
+-            scrollOffset = scrollOffset.coerceAtMost((localRules.size - VISIBLE_ROWS).coerceAtLeast(0))
+-            rebuildRuleFields()
+-        }
++        rules.sync(menu.filterRules)
+ 
+         // Chest slot backplates (1×9 strip below the title bar).
+         for (col in 0 until ExportChestMenu.SLOT_COUNT) {
+@@ -448,8 +268,7 @@ class ExportChestScreen(
+         }
+ 
+         drawSettingsRow(graphics, mouseX, mouseY)
+-        drawRulePanel(graphics, mouseX, mouseY)
+-        drawAddRuleButton(graphics, mouseX, mouseY)
++        rules.render(graphics, mouseX, mouseY)
+ 
+         graphics.drawString(font, "Inventory", x + INV_X, y + INV_LABEL_Y, LABEL_COLOR)
+         NineSlice.drawPlayerInventory(graphics, x + INV_X, y + INV_GRID_Y, HOTBAR_GAP)
+@@ -501,136 +320,21 @@ class ExportChestScreen(
+         )
+     }
+ 
+-    private fun drawRulePanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+-        val panel = rulePanelOuterRect()
+-        NineSlice.PANEL_INSET.draw(graphics, panel.x, panel.y, panel.w, panel.h)
+-
+-        val interiorX = panel.x + RULE_PANEL_INNER_PAD
+-        val interiorY = panel.y + RULE_PANEL_INNER_PAD
+-        val interiorW = panel.w - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-
+-        for (visibleIdx in 0 until VISIBLE_ROWS) {
+-            val rowY = interiorY + visibleIdx * ROW_H
+-            val ruleIdx = scrollOffset + visibleIdx
+-
+-            val rowSlice = if (visibleIdx % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW
+-            rowSlice.draw(graphics, interiorX, rowY, interiorW, ROW_H)
+-            if (visibleIdx < VISIBLE_ROWS - 1) {
+-                NineSlice.SEPARATOR.draw(graphics, interiorX, rowY + ROW_H - 2, interiorW, 3)
+-            }
+-
+-            if (ruleIdx >= localRules.size) continue
+-
+-            // Slot-backed item icon on the left of the row, vertically centred
+-            // against the visible row interior. Slot is 16×16 with the icon
+-            // scaled to 14×14 so it fits inside the 16-tall row without
+-            // clipping the SEPARATOR.
+-            val slotSize = ROW_ICON_SIZE
+-            val iconDrawSize = slotSize - 2
+-            val slotX = interiorX + ROW_ICON_PAD
+-            val slotY = rowY + (ROW_H - SEPARATOR_OVERLAP - slotSize) / 2
+-            NineSlice.SLOT.draw(graphics, slotX, slotY, slotSize, slotSize)
+-            resolveRowIcon(localRules[ruleIdx])?.let { iconStack ->
+-                val scale = iconDrawSize / 16f
+-                graphics.pose().pushMatrix()
+-                graphics.pose().translate((slotX + 1).toFloat(), (slotY + 1).toFloat())
+-                graphics.pose().scale(scale, scale)
+-                graphics.renderItem(iconStack, 0, 0)
+-                graphics.pose().popMatrix()
+-            }
+-
+-            val del = deleteButtonRect(visibleIdx)
+-            val delHover = del.contains(mouseX, mouseY)
+-            (if (delHover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON)
+-                .draw(graphics, del.x, del.y, del.w, del.h)
+-            graphics.drawString(
+-                font, "x",
+-                del.x + (del.w - font.width("x")) / 2 + 1,
+-                del.y + 1, WHITE,
+-            )
+-            if (delHover) queueTooltip(mouseX, mouseY, "Delete rule")
+-        }
+-
+-        if (localRules.isEmpty()) {
+-            val overlayLeft = interiorX
+-            val overlayTop = interiorY
+-            val overlayRight = interiorX + interiorW + 1
+-            val overlayBottom = interiorY + VISIBLE_ROWS * ROW_H - SEPARATOR_OVERLAP + 2
+-            graphics.fill(overlayLeft, overlayTop, overlayRight, overlayBottom, EMPTY_OVERLAY_BG)
+-            val text = NO_RULES_TEXT
+-            val textX = overlayLeft + (overlayRight - overlayLeft - font.width(text)) / 2
+-            val textY = overlayTop + (overlayBottom - overlayTop - font.lineHeight) / 2
+-            graphics.drawString(font, text, textX, textY, WHITE)
+-        }
+-
+-        renderScrollbar(graphics, mouseX, mouseY)
+-    }
+-
+-    private fun renderScrollbar(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+-        val panel = rulePanelOuterRect()
+-        val sbX = panel.x + panel.w - RULE_PANEL_INNER_PAD - SCROLL_BAR_W
+-        val sbY = panel.y + RULE_PANEL_INNER_PAD
+-        val trackH = panel.h - RULE_PANEL_INNER_PAD * 2
+-
+-        NineSlice.SCROLLBAR_TRACK.draw(graphics, sbX, sbY, SCROLL_BAR_W, trackH)
+-
+-        if (localRules.size > VISIBLE_ROWS) {
+-            val thumbH = maxOf(12, trackH * VISIBLE_ROWS / localRules.size)
+-            val maxScroll = (localRules.size - VISIBLE_ROWS).coerceAtLeast(1)
+-            val thumbY = sbY + ((trackH - thumbH) * scrollOffset / maxScroll)
+-            val hovered = mouseX in sbX until sbX + SCROLL_BAR_W && mouseY in sbY until sbY + trackH
+-            val slice = if (hovered || draggingScrollbar) NineSlice.SCROLLBAR_THUMB_HOVER else NineSlice.SCROLLBAR_THUMB
+-            slice.draw(graphics, sbX, thumbY, SCROLL_BAR_W, thumbH)
+-        }
+-    }
+-
+-    private fun drawAddRuleButton(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+-        val rect = addButtonRect()
+-        val full = localRules.size >= SetExportChestFilterRulesPayload.MAX_RULES
+-        val hover = rect.contains(mouseX, mouseY)
+-        (if (hover && !full) NineSlice.BUTTON_HOVER else NineSlice.BUTTON)
+-            .draw(graphics, rect.x, rect.y, rect.w, rect.h)
+-        val label = if (full) "Rule list full" else "+ Add rule"
+-        graphics.drawString(
+-            font, label,
+-            rect.x + (rect.w - font.width(label)) / 2,
+-            rect.y + (rect.h - 8) / 2 + 1, WHITE,
+-        )
+-    }
+-
+     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+-        updateAutocomplete()
+-        super.extractRenderState(graphics, mouseX, mouseY, partialTick)
++        pointerX = mouseX
++        pointerY = mouseY
++        // The slots under the menu for a rule neither light up nor show their tooltips. A held item is drawn at the mouse.
++        if (rules.editor.covers(mouseX, mouseY) && menu.carried.isEmpty) super.extractRenderState(graphics, -1, -1, partialTick)
++        else super.extractRenderState(graphics, mouseX, mouseY, partialTick)
++        if (rules.editor.isOpen) return
+         picker?.renderOverlay(graphics, mouseX, mouseY)
+         pushPicker?.renderOverlay(graphics, mouseX, mouseY)
+         redstoneButton?.renderTooltip(graphics, mouseX, mouseY)
+-        autocomplete.render(graphics, mouseX, mouseY)
+         if (pendingTooltipLines.isNotEmpty()) {
+             graphics.renderComponentTooltip(font, pendingTooltipLines, pendingTooltipX, pendingTooltipY)
+         }
+     }
+ 
+-    private fun updateAutocomplete() {
+-        val focusedIdx = ruleFields.indexOfFirst { it.isFocused }
+-        if (focusedIdx < 0 || focusedIdx in autocompleteDismissed) {
+-            if (autocompleteAnchorIdx != -1) {
+-                autocomplete.unbind()
+-                autocompleteAnchorIdx = -1
+-                lastAutocompletePartial = null
+-            }
+-            return
+-        }
+-        val box = ruleFields[focusedIdx]
+-        if (focusedIdx != autocompleteAnchorIdx) {
+-            autocomplete.bindTo(box)
+-            autocompleteAnchorIdx = focusedIdx
+-            lastAutocompletePartial = box.value
+-        } else if (box.value != lastAutocompletePartial) {
+-            autocomplete.update(box.value)
+-            lastAutocompletePartial = box.value
+-        }
+-    }
+-
+     private fun queueTooltip(mouseX: Int, mouseY: Int, vararg lines: String) {
+         pendingTooltipLines.clear()
+         for (line in lines) pendingTooltipLines.add(Component.literal(line))
+@@ -638,63 +342,13 @@ class ExportChestScreen(
+         pendingTooltipY = mouseY
+     }
+ 
+-    /** Resolve [rule] to an [ItemStack] for the row's left-side icon (or null
+-     *  when the rule doesn't carry a renderable item). Same dispatch as
+-     *  [StorageCardScreen.resolveRowIcon]:
+-     *  - empty / `*` / `/regex/` / `namespace:*` / `$fluid:...` → null
+-     *  - `$item:<id>` or plain `<namespace:path>` → that item's icon
+-     *  - `#<namespace:tag>` → cycle through tag members on a shared timer */
+-    private fun resolveRowIcon(rule: String): ItemStack? {
+-        val r = rule.trim()
+-        if (r.isEmpty() || r == "*") return null
+-        if (r.startsWith("/") && r.endsWith("/") && r.length > 2) return null
+-        if (r.endsWith(":*")) return null
+-        val core = when {
+-            r.startsWith("\$item:") -> r.removePrefix("\$item:")
+-            r.startsWith("\$fluid:") -> return null
+-            else -> r
+-        }
+-        if (core.startsWith("#")) {
+-            val tagId = core.removePrefix("#")
+-            val members = tagMemberCache.getOrPut(tagId) { lookupTagMembers(tagId) }
+-            if (members.isEmpty()) return null
+-            val idx = ((net.minecraft.util.Util.getMillis() / TAG_CYCLE_PERIOD_MS) % members.size).toInt()
+-            return ItemStack(members[idx])
+-        }
+-        // Variant rule: `id[components]` resolves to a stack carrying the
+-        // actual variant so the row icon shows the real visual.
+-        if (core.contains('[')) {
+-            val registries = net.minecraft.client.Minecraft.getInstance().level?.registryAccess()
+-                ?: return null
+-            val parsed = damien.nodeworks.script.FilterRule.parse(core, registries)
+-            if (parsed is damien.nodeworks.script.FilterRule.Item) {
+-                val ident = Identifier.tryParse(parsed.itemId) ?: return null
+-                val item = BuiltInRegistries.ITEM.getValue(ident) ?: return null
+-                val stack = ItemStack(item)
+-                if (parsed.componentsPatch != null && parsed.componentsPatch.size() > 0) {
+-                    stack.applyComponents(parsed.componentsPatch)
+-                }
+-                return stack
+-            }
+-            return null
+-        }
+-        val ident = Identifier.tryParse(core) ?: return null
+-        val item = BuiltInRegistries.ITEM.getValue(ident) ?: return null
+-        return ItemStack(item)
+-    }
+-
+-    private fun lookupTagMembers(tagId: String): List<Item> {
+-        val ident = Identifier.tryParse(tagId) ?: return emptyList()
+-        val match = BuiltInRegistries.ITEM.getTags()
+-            .filter { it.key().location == ident }
+-            .findFirst()
+-            .orElse(null) ?: return emptyList()
+-        return match.stream().map { it.value() }.toList()
+-    }
+-
+     // ---- Input ----
+ 
++    /** Mouse buttons pressed in the menu for a rule. Letting go of them would put a held stack in a slot under it. */
++    private val pressedInMenu = HashSet<Int>()
++
+     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
++        pressedInMenu.remove(event.buttonNum)
+         if (picker?.expanded == true) {
+             if (picker!!.handleOverlayClick(event.mouseX, event.mouseY)) return true
+         }
+@@ -705,110 +359,18 @@ class ExportChestScreen(
+         val mx = event.mouseX.toInt()
+         val my = event.mouseY.toInt()
+ 
+-        // Autocomplete popup absorbs clicks first.
+-        if (event.buttonNum == 0 && autocomplete.isOpen && autocompleteAnchorIdx in ruleFields.indices) {
+-            val accepted = autocomplete.mouseClicked(mx, my)
+-            if (accepted != null) {
+-                val box = ruleFields[autocompleteAnchorIdx]
+-                box.value = accepted
+-                box.moveCursorToEnd(false)
+-                if (commitRuleField(autocompleteAnchorIdx)) sendRulesToServer()
+-                autocomplete.unbind()
+-                autocompleteDismissed.add(autocompleteAnchorIdx)
+-                autocompleteAnchorIdx = -1
+-                lastAutocompletePartial = null
+-                setFocused(box)
+-                return true
+-            }
+-        }
+-
+-        // Drop-on-icon: when the player holds an item on the cursor and
+-        // clicks a row's icon slot, fill that rule with the canonical filter
+-        // string for the held stack (`id` for plain, `id[components]` for
+-        // variants). Cursor stack is not consumed. Runs before the per-row
+-        // delete-button check so the icon slot wins when both overlap.
+-        val carried = menu.carried
+-        if (!carried.isEmpty) {
+-            val interiorX = leftPos + RULE_PANEL_X + RULE_PANEL_INNER_PAD
+-            val interiorY = topPos + RULE_PANEL_Y + RULE_PANEL_INNER_PAD
+-            for (visibleIdx in ruleFields.indices) {
+-                val ruleIdx = scrollOffset + visibleIdx
+-                if (ruleIdx !in localRules.indices) continue
+-                val rowY = interiorY + visibleIdx * ROW_H
+-                val slotX = interiorX + ROW_ICON_PAD
+-                val slotY = rowY + (ROW_H - SEPARATOR_OVERLAP - ROW_ICON_SIZE) / 2
+-                if (mx in slotX until slotX + ROW_ICON_SIZE &&
+-                    my in slotY until slotY + ROW_ICON_SIZE
+-                ) {
+-                    val registries = net.minecraft.client.Minecraft.getInstance().level?.registryAccess()
+-                    if (registries != null) {
+-                        val rule = damien.nodeworks.script.FilterRule.format(carried, registries)
+-                        commitAllRuleFields()
+-                        localRules[ruleIdx] = rule
+-                        rebuildRuleFields()
+-                        sendRulesToServer()
+-                        playClickSound()
+-                    }
+-                    return true
+-                }
+-            }
+-            // Drop-on-panel: held stack clicked anywhere inside the rule
+-            // panel but not on a row icon -> append as a new rule, same path
+-            // as JEI's ghost drop. Cursor stack is not consumed.
+-            val drop = rulePanelDropArea()
+-            if (drop != null &&
+-                mx in drop[0] until drop[0] + drop[2] &&
+-                my in drop[1] until drop[1] + drop[3]
+-            ) {
+-                if (acceptGhostStack(carried)) {
+-                    playClickSound()
+-                    return true
+-                }
++        if (rules.editor.isOpen) {
++            // Shift-clicking an item below chooses it, the item stays where it is.
++            val below = hoveredSlot
++            if (hasShiftDownCompat() && below != null && !rules.editor.covers(mx, my)) {
++                rules.editor.setItem(below.item)
++                return pressedInMenu.add(event.buttonNum)
+             }
++            if (rules.mouseClicked(event, doubleClick, menu.carried)) return pressedInMenu.add(event.buttonNum)
++            return super.mouseClicked(event, doubleClick)
+         }
+-
+-        // Rule list deletes.
+-        for (visibleIdx in ruleFields.indices) {
+-            if (deleteButtonRect(visibleIdx).contains(mx, my)) {
+-                playClickSound()
+-                deleteRule(scrollOffset + visibleIdx)
+-                return true
+-            }
+-        }
+-
+-        // Click into a rule field re-arms autocomplete for that field.
+-        for (visibleIdx in ruleFields.indices) {
+-            val box = ruleFields[visibleIdx]
+-            if (mx in box.x until box.x + box.width && my in box.y until box.y + box.height) {
+-                autocompleteDismissed.remove(visibleIdx)
+-                break
+-            }
+-        }
+-
+-        // Scrollbar drag-to-scroll start.
+-        if (event.buttonNum == 0 && localRules.size > VISIBLE_ROWS) {
+-            val panel = rulePanelOuterRect()
+-            val sbX = panel.x + panel.w - RULE_PANEL_INNER_PAD - SCROLL_BAR_W
+-            val sbY = panel.y + RULE_PANEL_INNER_PAD
+-            val trackH = panel.h - RULE_PANEL_INNER_PAD * 2
+-            if (mx in sbX until sbX + SCROLL_BAR_W && my in sbY until sbY + trackH) {
+-                draggingScrollbar = true
+-                val maxScroll = localRules.size - VISIBLE_ROWS
+-                val rel = ((my - sbY).toFloat() / trackH).coerceIn(0f, 1f)
+-                val newOffset = (rel * maxScroll).toInt().coerceIn(0, maxScroll)
+-                if (newOffset != scrollOffset) {
+-                    if (commitAllRuleFields()) sendRulesToServer()
+-                    scrollOffset = newOffset
+-                    rebuildRuleFields()
+-                }
+-                return true
+-            }
+-        }
+-
+-        // Add-rule button.
+-        if (addButtonRect().contains(mx, my)) {
+-            playClickSound()
+-            addRule()
++        if (rules.mouseClicked(event, doubleClick, menu.carried)) {
++            setFocused(null)
+             return true
+         }
+ 
+@@ -827,18 +389,6 @@ class ExportChestScreen(
+             return true
+         }
+ 
+-        // Click outside any focused rule field commits + defocuses it.
+-        for (idx in ruleFields.indices) {
+-            val f = ruleFields[idx]
+-            if (!f.isFocused) continue
+-            val inField = mx in f.x until f.x + f.width && my in f.y until f.y + f.height
+-            if (!inField) {
+-                if (commitRuleField(idx)) sendRulesToServer()
+-                if (focused === f) setFocused(null) else f.isFocused = false
+-                autocompleteDismissed.add(idx)
+-            }
+-        }
+-
+         // Defocus tickBox if click outside.
+         val tb = tickBox
+         if (tb != null && tb.isFocused) {
+@@ -849,76 +399,41 @@ class ExportChestScreen(
+         return super.mouseClicked(event, doubleClick)
+     }
+ 
+-    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
+-        if (draggingScrollbar && localRules.size > VISIBLE_ROWS) {
+-            val panel = rulePanelOuterRect()
+-            val sbY = panel.y + RULE_PANEL_INNER_PAD
+-            val trackH = panel.h - RULE_PANEL_INNER_PAD * 2
+-            val maxScroll = localRules.size - VISIBLE_ROWS
+-            val thumbH = maxOf(12, trackH * VISIBLE_ROWS / localRules.size)
+-            val scrollRange = trackH - thumbH
+-            if (scrollRange > 0) {
+-                val rel = ((event.mouseY.toInt() - sbY - thumbH / 2).toFloat() / scrollRange)
+-                    .coerceIn(0f, 1f)
+-                val newOffset = (rel * maxScroll).toInt().coerceIn(0, maxScroll)
+-                if (newOffset != scrollOffset) {
+-                    if (commitAllRuleFields()) sendRulesToServer()
+-                    scrollOffset = newOffset
+-                    rebuildRuleFields()
+-                }
+-            }
+-            return true
+-        }
+-        return super.mouseDragged(event, dragX, dragY)
++    /** Drop area for JEI ghost ingredients: the rule list, or the slot of the menu for a rule. */
++    fun rulePanelDropArea(): IntArray? = rules.dropArea()
++
++    /** What JEI drops there, with its data. */
++    fun acceptGhostStack(stack: net.minecraft.world.item.ItemStack): Boolean = rules.drop(stack)
++
++    /** The menu for a rule lies over everything but the item the player holds. */
++    override fun extractCarriedItem(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
++        rules.editor.render(graphics, pointerX, pointerY)
++        graphics.nextStratum()
++        super.extractCarriedItem(graphics, mouseX, mouseY)
+     }
+ 
++    override fun charTyped(event: CharacterEvent): Boolean {
++        if (rules.charTyped(event)) return true
++        return super.charTyped(event)
++    }
++
++    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean =
++        rules.mouseDragged(event, dragX, dragY) || super.mouseDragged(event, dragX, dragY)
++
+     override fun mouseReleased(event: MouseButtonEvent): Boolean {
+-        draggingScrollbar = false
+-        return super.mouseReleased(event)
++        rules.mouseReleased()
++        return pressedInMenu.remove(event.buttonNum) || super.mouseReleased(event)
+     }
+ 
++    override fun mouseScrolled(mouseX: Double, mouseY: Double, deltaX: Double, deltaY: Double): Boolean =
++        rules.mouseScrolled(mouseX, mouseY, deltaY) || super.mouseScrolled(mouseX, mouseY, deltaX, deltaY)
++
+     override fun keyPressed(event: KeyEvent): Boolean {
++        if (rules.keyPressed(event)) return true
+         if (event.keyCode == 256) {
+             tickBox?.settle()
+             return super.keyPressed(event)
+         }
+-        val focusedRule = ruleFields.indexOfFirst { it.isFocused }
+-        if (focusedRule >= 0) {
+-            if (autocomplete.isOpen) {
+-                when (val r = autocomplete.keyPressed(event.keyCode)) {
+-                    is FilterRuleAutocomplete.KeyResult.Accepted -> {
+-                        val box = ruleFields[focusedRule]
+-                        box.value = r.value
+-                        box.moveCursorToEnd(false)
+-                        if (commitRuleField(focusedRule)) sendRulesToServer()
+-                        autocomplete.unbind()
+-                        autocompleteDismissed.add(focusedRule)
+-                        autocompleteAnchorIdx = -1
+-                        lastAutocompletePartial = null
+-                        setFocused(box)
+-                        return true
+-                    }
+-
+-                    FilterRuleAutocomplete.KeyResult.Navigated -> return true
+-                    FilterRuleAutocomplete.KeyResult.Dismissed -> {
+-                        autocompleteDismissed.add(focusedRule)
+-                        autocompleteAnchorIdx = -1
+-                        lastAutocompletePartial = null
+-                        setFocused(ruleFields[focusedRule])
+-                        return true
+-                    }
+-
+-                    FilterRuleAutocomplete.KeyResult.NotHandled -> Unit
+-                }
+-            }
+-            if (event.keyCode == 257 || event.keyCode == 335) {
+-                val box = ruleFields[focusedRule]
+-                if (commitRuleField(focusedRule)) sendRulesToServer()
+-                if (focused === box) setFocused(null) else box.isFocused = false
+-                return true
+-            }
+-            return ruleFields[focusedRule].keyPressed(event)
+-        }
+         val tb = tickBox
+         if (tb != null && tb.isFocused) {
+             tb.keyPressed(event)
+@@ -927,41 +442,6 @@ class ExportChestScreen(
+         return super.keyPressed(event)
+     }
+ 
+-    override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+-        val panel = rulePanelOuterRect()
+-        if (mouseX.toInt() in panel.x until panel.x + panel.w &&
+-            mouseY.toInt() in panel.y until panel.y + panel.h
+-        ) {
+-            if (localRules.size > VISIBLE_ROWS) {
+-                val maxOffset = localRules.size - VISIBLE_ROWS
+-                val newOffset = (scrollOffset - scrollY.toInt()).coerceIn(0, maxOffset)
+-                if (newOffset != scrollOffset) {
+-                    if (commitAllRuleFields()) sendRulesToServer()
+-                    scrollOffset = newOffset
+-                    rebuildRuleFields()
+-                }
+-                return true
+-            }
+-        }
+-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+-    }
+-
+-    override fun removed() {
+-        var dirty = commitAllRuleFields()
+-        // Drop "+ Add rule" entries the player created and never typed into,
+-        // matching the Storage Card behaviour where blank rules are stripped
+-        // by the data layer on persist. Done client-side here because the
+-        // Export Chest BE has no equivalent setter-side filter.
+-        val pruned = localRules.filter { it.isNotBlank() }
+-        if (pruned.size != localRules.size) {
+-            localRules.clear()
+-            localRules.addAll(pruned)
+-            dirty = true
+-        }
+-        if (dirty) sendRulesToServer()
+-        super.removed()
+-    }
+-
+     private fun currentTickStep(): Int =
+         if (hasShiftDownCompat()) TICK_STEP_SHIFT else TICK_STEP
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/StorageCardOpenData.kt b/common/src/main/kotlin/damien/nodeworks/screen/StorageCardOpenData.kt
+index 623b6522447418989a412aef38aa7f13ecb8a074..1ae60f3bba78fb882a6f8cf8c002e5fa6afc7da7 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/StorageCardOpenData.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/StorageCardOpenData.kt
+@@ -28,10 +28,9 @@ data class StorageCardOpenData(
+     val customSideOrdinal: Int = -1,
+ ) {
+     companion object {
+-        /** Per-rule string cap. The filter syntax (`*`, `#tag`, `/regex/`,
+-         *  exact id) tops out around 64 chars in real use, 256 leaves
+-         *  headroom without inviting abuse. */
+-        const val MAX_RULE_LENGTH = 256
++        /** Per-rule string cap. An id, tag or pattern is short, but a rule can have
++         *  the data of an item with many enchantments. */
++        const val MAX_RULE_LENGTH = 2048
+ 
+         /** Per-card rule count cap. The GUI's add-row affordance tops out at
+          *  this number so the network packet stays small and the UI doesn't
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
+index 5c5582f001f391f74543b5764d1958ec8f1f0ba0..b2345740ebd5be5b6d4a6ea3393b3158f8892d86 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
+@@ -11,7 +11,6 @@ import damien.nodeworks.compat.modifierBits
+ import damien.nodeworks.compat.mouseX
+ import damien.nodeworks.compat.mouseY
+ import damien.nodeworks.compat.renderComponentTooltip
+-import damien.nodeworks.compat.renderItem
+ import damien.nodeworks.compat.scan
+ import damien.nodeworks.card.StorageCard
+ import damien.nodeworks.network.SetStorageCardFilterRulesPayload
+@@ -19,14 +18,14 @@ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.screen.widget.CardRenameRow
+ import damien.nodeworks.screen.widget.ChannelPickerWidget
+ import damien.nodeworks.screen.widget.FacePickerWidget
+-import damien.nodeworks.screen.widget.FilterRuleAutocomplete
++import damien.nodeworks.screen.widget.FilterRuleEditor
++import damien.nodeworks.screen.widget.FilterRuleList
+ import damien.nodeworks.screen.widget.RelDir
+ import net.minecraft.client.input.CharacterEvent
+ import net.minecraft.client.input.KeyEvent
+ import net.minecraft.client.input.MouseButtonEvent
+ import net.minecraft.client.Minecraft
+ import net.minecraft.client.gui.GuiGraphicsExtractor
+-import net.minecraft.client.gui.components.EditBox
+ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+ import net.minecraft.network.chat.Component
+ import net.minecraft.world.entity.player.Inventory
+@@ -73,45 +72,7 @@ class StorageCardScreen(
+         private const val RULE_PANEL_W = W - 8
+         // Rows are 18 px tall so a 16×16 item icon fits cleanly on the left
+         // (visible-interior height is `ROW_H - SEPARATOR_OVERLAP` = 16).
+-        private const val ROW_H = 18
+         private const val VISIBLE_ROWS = 6
+-        private const val RULE_PANEL_INNER_PAD = 2
+-        private const val RULE_PANEL_H = VISIBLE_ROWS * ROW_H + RULE_PANEL_INNER_PAD * 2
+-
+-        /** Height of the SEPARATOR line at the bottom of each row. The
+-         *  delete button + icon are centred against the row's *visible* area
+-         *  (`ROW_H - SEPARATOR_OVERLAP`) instead of the full row, otherwise
+-         *  they drift down because the bottom 2 px of the row is cropped by
+-         *  the separator. */
+-        private const val SEPARATOR_OVERLAP = 2
+-
+-        /** Icon column on the left of each row. 16 px to match vanilla item
+-         *  rendering, 2 px of padding to either side. */
+-        private const val ROW_ICON_SIZE = 16
+-        private const val ROW_ICON_PAD = 2
+-
+-        /** Animation period for cycling tag member icons. ~1.2 s per cycle
+-         *  looks active without being distracting. */
+-        private const val TAG_CYCLE_PERIOD_MS = 1200L
+-
+-        // Scrollbar reserved on the right of the panel, NetworkController
+-        // pattern: 6 px wide, NineSlice TRACK + THUMB.
+-        private const val SCROLL_BAR_W = 6
+-        private const val SCROLL_BAR_GAP = 2
+-
+-        // Per-row delete button on the right of each rule row. Width is 1 px
+-        // wider than the base size so the button sits flush against the
+-        // EditBox's right edge with extra padding on the left, and height
+-        // is 1 px taller so the `x` glyph clears the bottom edge.
+-        private const val RULE_DELETE_SIZE = 10
+-        private const val RULE_DELETE_W = RULE_DELETE_SIZE + 1
+-        private const val RULE_DELETE_H = RULE_DELETE_SIZE + 1
+-
+-        // Add button sits below the panel, NOT inside it. Centred on the
+-        // panel's horizontal axis. ~14 px tall to match the priority stepper.
+-        private const val ADD_BUTTON_W = 80
+-        private const val ADD_BUTTON_H = 14
+-        private const val ADD_BUTTON_GAP = 2
+ 
+         // Stepper layout, matches the existing pre-filter version. Priority
+         // sits on the left half of the top inset, channel on the right half.
+@@ -156,13 +117,6 @@ class StorageCardScreen(
+         private const val PCB_MARGIN = 24
+         private const val PCB_TEX_W = W + PCB_MARGIN * 2
+         private const val PCB_TEX_H = H + PCB_MARGIN * 2
+-
+-        /** Empty-state cue rendered over the alternating row stripes when
+-         *  the rule list is empty. 50% opaque black + centred white text
+-         *  so the player reads "the panel is empty on purpose, not broken"
+-         *  without losing the rows behind it visually. */
+-        private const val EMPTY_OVERLAY_BG = 0x80000000.toInt()
+-        private const val NO_RULES_TEXT = "No Rules"
+     }
+ 
+     private var priorityField: NumberField? = null
+@@ -180,19 +134,6 @@ class StorageCardScreen(
+     private var pickerX = 0
+     private var sidePickerX = 0
+ 
+-    /** Local mirror of the rule list. The screen mutates this and pushes the
+-     *  full list to the server via [SetStorageCardFilterRulesPayload]. */
+-    private val localRules: MutableList<String> = menu.filterRules.toMutableList()
+-
+-    /** EditBox per visible rule row, rebuilt on add / delete / scroll. */
+-    private val ruleFields: MutableList<EditBox> = mutableListOf()
+-
+-    /** Scroll offset into [localRules]. */
+-    private var scrollOffset: Int = 0
+-
+-    /** True while the player is dragging the scrollbar thumb. */
+-    private var draggingScrollbar: Boolean = false
+-
+     /** Hover-tooltip plumbing for the cycle buttons + ? help. Captured during
+      *  the background pass and rendered after super so the tooltip stays on
+      *  top of the rest of the GUI. */
+@@ -200,40 +141,23 @@ class StorageCardScreen(
+     private var pendingTooltipX: Int = 0
+     private var pendingTooltipY: Int = 0
+ 
+-    /** Filter-string autocomplete dropdown. */
+-    private val autocomplete: FilterRuleAutocomplete = FilterRuleAutocomplete(font)
+-
+-    /** Cached tag → list of member items, populated lazily the first time a
+-     *  rule references that tag. Cycling-icon rendering picks the member at
+-     *  `(time / TAG_CYCLE_PERIOD_MS) mod size` so all rows referencing the
+-     *  same tag stay in sync (and we only walk the registry once per tag). */
+-    private val tagMemberCache: MutableMap<String, List<net.minecraft.world.item.Item>> = mutableMapOf()
+-
+-    /** Visible-row index the autocomplete is currently bound to, -1 = none. */
+-    private var autocompleteAnchorIdx: Int = -1
+-    private var lastAutocompletePartial: String? = null
+-
+-    /** Tracks rule-field indices the user dismissed the autocomplete on (Esc
+-     *  or accept). The popup stays closed for that field until the user
+-     *  clicks on it again. Without this, accepting a suggestion or pressing
+-     *  Esc would just have the popup re-open the next frame because the
+-     *  field still has focus. Cleared on click-into-field. */
+-    private val autocompleteDismissed: MutableSet<Int> = mutableSetOf()
+-
+-    /** Set when the player clicks the [+ Add rule] button. The new row is
+-     *  unfocused so the autocomplete doesn't pop open before the player has
+-     *  signaled they want to type into it (per the requested behavior). */
+     init {
+         inventoryLabelY = -9999
+         titleLabelY = -9999
+     }
+ 
++    private val rules = FilterRuleList(
++        font, VISIBLE_ROWS, SetStorageCardFilterRulesPayload.MAX_RULES, SetStorageCardFilterRulesPayload.MAX_RULE_LENGTH, menu.filterRules,
++        emptyText = { "No Rules" },
++    ) { PlatformServices.clientNetworking.sendToServer(SetStorageCardFilterRulesPayload(menu.containerId, it)) }
++
+     private lateinit var renameRow: CardRenameRow
+ 
+     override fun init() {
+         super.init()
+         layoutTopInset()
+-        rebuildRuleFields()
++        rules.place(leftPos + RULE_PANEL_X, topPos + RULE_PANEL_Y, RULE_PANEL_W)
++        rules.editor.place(leftPos, topPos + (H - FilterRuleEditor.HEIGHT) / 2, W, leftPos, topPos, W, H)
+         renameRow = CardRenameRow(
+             font, leftPos, topPos, imageWidth, menu.initialName,
+             sendRename = { name ->
+@@ -312,158 +236,38 @@ class StorageCardScreen(
+         addRenderableWidget(sidePicker!!)
+     }
+ 
+-    /**
+-     * Single screen-space drop area covering the rule list panel's interior.
+-     * The JEI ghost-ingredient handler uses this as one big target instead of
+-     * per-row targets so any drag-drop onto the panel is treated as
+-     * "append a new rule." Returns `[x, y, w, h]` in screen space, or null
+-     * if the panel can't accept any more rules.
+-     */
+-    fun rulePanelDropArea(): IntArray? {
+-        if (localRules.size >= SetStorageCardFilterRulesPayload.MAX_RULES) return null
+-        val panelX = leftPos + RULE_PANEL_X
+-        val panelY = topPos + RULE_PANEL_Y
+-        val interiorX = panelX + RULE_PANEL_INNER_PAD
+-        val interiorY = panelY + RULE_PANEL_INNER_PAD
+-        val interiorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-        val interiorH = RULE_PANEL_H - RULE_PANEL_INNER_PAD * 2
+-        return intArrayOf(interiorX, interiorY, interiorW, interiorH)
+-    }
+-
+-    /**
+-     * Invoked by the JEI ghost-ingredient handler when an item is dropped on
+-     * the rule panel. Always appends a new rule with the item's id at the
+-     * end of the list. Caps at [SetStorageCardFilterRulesPayload.MAX_RULES],
+-     * returns false when full.
+-     */
+-    fun acceptGhostItem(itemId: String): Boolean = acceptGhostRule(itemId)
++    /** Drop area for JEI ghost ingredients: the rule list, or the slot of the menu for a rule. */
++    fun rulePanelDropArea(): IntArray? = rules.dropArea()
+ 
+-    /** JEI drop entry point that preserves [DataComponentPatch] from the
+-     *  dragged stack. Builds a canonical `id[components]` filter string so
+-     *  a Strength Potion dragged from JEI produces a rule that matches only
+-     *  that specific potion variant. */
+-    fun acceptGhostStack(stack: net.minecraft.world.item.ItemStack): Boolean {
+-        if (stack.isEmpty) return false
+-        val registries = net.minecraft.client.Minecraft.getInstance().level?.registryAccess()
+-            ?: return acceptGhostItem(
+-                net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.item)?.toString() ?: return false
+-            )
+-        return acceptGhostRule(damien.nodeworks.script.FilterRule.format(stack, registries))
+-    }
+-
+-    private fun acceptGhostRule(rule: String): Boolean {
+-        if (localRules.size >= SetStorageCardFilterRulesPayload.MAX_RULES) return false
+-        commitAllRuleFields()
+-        localRules.add(rule)
+-        if (localRules.size > scrollOffset + VISIBLE_ROWS) {
+-            scrollOffset = localRules.size - VISIBLE_ROWS
+-        }
+-        sendRulesToServer()
+-        rebuildRuleFields()
+-        return true
+-    }
+-
+-    private fun rebuildRuleFields() {
+-        for (field in ruleFields) removeWidget(field)
+-        ruleFields.clear()
+-
+-        val listInteriorX = leftPos + RULE_PANEL_X + RULE_PANEL_INNER_PAD
+-        val listInteriorY = topPos + RULE_PANEL_Y + RULE_PANEL_INNER_PAD
+-        val listInteriorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-
+-        // Layout: [icon][padding][EditBox][padding][delete]
+-        val iconColumnW = ROW_ICON_SIZE + ROW_ICON_PAD * 2
+-        val fieldW = listInteriorW - iconColumnW - RULE_DELETE_W - 4 - 4
+-
+-        for (visibleIdx in 0 until VISIBLE_ROWS) {
+-            val ruleIdx = scrollOffset + visibleIdx
+-            if (ruleIdx >= localRules.size) break
+-            val rowY = listInteriorY + visibleIdx * ROW_H
+-            // EditBox keeps its default border so the typable area is visibly
+-            // bounded inside the row. The row's alternating background still
+-            // shows in the gap between the EditBox and the delete button.
+-            val boxY = rowY + (ROW_H - SEPARATOR_OVERLAP - 12) / 2
+-            val boxX = listInteriorX + iconColumnW
+-            val box = EditBox(font, boxX, boxY, fieldW, 12, Component.literal("Rule"))
+-            box.setMaxLength(SetStorageCardFilterRulesPayload.MAX_RULE_LENGTH)
+-            box.setHint(Component.literal("item id / tag / pattern").withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
+-            box.value = localRules[ruleIdx]
+-            box.setResponder { _ -> /* commit on blur / enter / close */ }
+-            addRenderableWidget(box)
+-            ruleFields.add(box)
+-        }
+-    }
++    /** What JEI drops there, with its data. */
++    fun acceptGhostStack(stack: net.minecraft.world.item.ItemStack): Boolean = rules.drop(stack)
+ 
+-    private fun commitRuleField(visibleIdx: Int) {
+-        val ruleIdx = scrollOffset + visibleIdx
+-        if (ruleIdx !in localRules.indices) return
+-        val field = ruleFields.getOrNull(visibleIdx) ?: return
+-        if (field.value == localRules[ruleIdx]) return
+-        localRules[ruleIdx] = field.value
+-        sendRulesToServer()
++    /** The menu for a rule lies over everything but the item the player holds. */
++    override fun extractCarriedItem(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
++        rules.editor.render(graphics, mouseX, mouseY)
++        graphics.nextStratum()
++        super.extractCarriedItem(graphics, mouseX, mouseY)
+     }
+ 
+-    private fun commitAllRuleFields() {
+-        var changed = false
+-        for (visibleIdx in ruleFields.indices) {
+-            val ruleIdx = scrollOffset + visibleIdx
+-            if (ruleIdx !in localRules.indices) continue
+-            val field = ruleFields[visibleIdx]
+-            if (field.value != localRules[ruleIdx]) {
+-                localRules[ruleIdx] = field.value
+-                changed = true
+-            }
+-        }
+-        if (changed) sendRulesToServer()
+-    }
+-
+-    private fun sendRulesToServer() {
+-        PlatformServices.clientNetworking.sendToServer(
+-            SetStorageCardFilterRulesPayload(menu.containerId, localRules.toList())
+-        )
++    override fun charTyped(event: CharacterEvent): Boolean {
++        if (rules.charTyped(event)) return true
++        if (priorityField?.isFocused == true) return priorityField!!.charTyped(event)
++        return super.charTyped(event)
+     }
+ 
+-    private fun addRule() {
+-        if (localRules.size >= SetStorageCardFilterRulesPayload.MAX_RULES) return
+-        commitAllRuleFields()
+-        localRules.add("")
+-        // Auto-scroll so the new row is visible.
+-        if (localRules.size > scrollOffset + VISIBLE_ROWS) {
+-            scrollOffset = localRules.size - VISIBLE_ROWS
+-        }
+-        rebuildRuleFields()
+-        // Don't auto-focus the new row, the player should explicitly click
+-        // into it before the autocomplete pops open. Mirrors how a fresh
+-        // text field elsewhere in vanilla wouldn't auto-grab focus.
+-        sendRulesToServer()
+-    }
++    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean =
++        rules.mouseDragged(event, dragX, dragY) || super.mouseDragged(event, dragX, dragY)
+ 
+-    private fun deleteRule(ruleIdx: Int) {
+-        if (ruleIdx !in localRules.indices) return
+-        commitAllRuleFields()
+-        localRules.removeAt(ruleIdx)
+-        if (scrollOffset > 0 && scrollOffset >= (localRules.size - VISIBLE_ROWS + 1).coerceAtLeast(0)) {
+-            scrollOffset = (localRules.size - VISIBLE_ROWS).coerceAtLeast(0)
+-        }
+-        rebuildRuleFields()
+-        sendRulesToServer()
++    override fun mouseReleased(event: MouseButtonEvent): Boolean {
++        rules.mouseReleased()
++        return super.mouseReleased(event)
+     }
+ 
+-    override fun charTyped(event: CharacterEvent): Boolean {
+-        if (priorityField?.isFocused == true) return priorityField!!.charTyped(event)
+-        for ((idx, field) in ruleFields.withIndex()) {
+-            if (field.isFocused) {
+-                // Typing in a previously-dismissed field re-opens autocomplete
+-                // for it. The next-frame sync sees the reset entry and rebinds.
+-                autocompleteDismissed.remove(idx)
+-                return field.charTyped(event)
+-            }
+-        }
+-        return super.charTyped(event)
+-    }
++    override fun mouseScrolled(mouseX: Double, mouseY: Double, deltaX: Double, deltaY: Double): Boolean =
++        rules.mouseScrolled(mouseX, mouseY, deltaY) || super.mouseScrolled(mouseX, mouseY, deltaX, deltaY)
+ 
+     override fun keyPressed(event: KeyEvent): Boolean {
+-        if (renameRow.keyPressed(event)) return true
++        if (rules.keyPressed(event) || renameRow.keyPressed(event)) return true
+         val keyCode = event.keyCode
+         if (priorityField?.isFocused == true) {
+             if (keyCode == 256 || keyCode == 257 || keyCode == 335) {
+@@ -472,51 +276,6 @@ class StorageCardScreen(
+             }
+             return priorityField!!.keyPressed(event)
+         }
+-        for ((idx, field) in ruleFields.withIndex()) {
+-            if (!field.isFocused) continue
+-            if (autocomplete.isOpen) {
+-                when (val result = autocomplete.keyPressed(keyCode)) {
+-                    is FilterRuleAutocomplete.KeyResult.Accepted -> {
+-                        field.value = result.value
+-                        field.moveCursorToEnd(false)
+-                        commitRuleField(idx)
+-                        autocomplete.unbind()
+-                        autocompleteDismissed.add(idx)
+-                        autocompleteAnchorIdx = -1
+-                        lastAutocompletePartial = null
+-                        // Re-anchor the screen-level focus tracker to the field.
+-                        // Without this the field's `isFocused` stays true but the
+-                        // Screen's `focused` member drifts (because we skipped
+-                        // `super.mouseClicked` / `super.keyPressed`), so further
+-                        // input doesn't reach the EditBox until the player
+-                        // closes and reopens the GUI.
+-                        setFocused(field)
+-                        return true
+-                    }
+-                    FilterRuleAutocomplete.KeyResult.Dismissed -> {
+-                        autocompleteDismissed.add(idx)
+-                        autocompleteAnchorIdx = -1
+-                        lastAutocompletePartial = null
+-                        setFocused(field)
+-                        return true
+-                    }
+-                    FilterRuleAutocomplete.KeyResult.Navigated -> return true
+-                    FilterRuleAutocomplete.KeyResult.NotHandled -> { /* fall through */ }
+-                }
+-            }
+-            if (keyCode == 256) {
+-                commitRuleField(idx)
+-                if (focused === field) setFocused(null) else field.isFocused = false
+-                autocompleteDismissed.add(idx)
+-                return true
+-            }
+-            if (keyCode == 257 || keyCode == 335) {
+-                commitRuleField(idx)
+-                if (focused === field) setFocused(null) else field.isFocused = false
+-                return true
+-            }
+-            return field.keyPressed(event)
+-        }
+         return super.keyPressed(event)
+     }
+ 
+@@ -556,8 +315,7 @@ class StorageCardScreen(
+ 
+         renderTopInset(graphics, mouseX, mouseY)
+         renderFilterHeader(graphics, mouseX, mouseY)
+-        renderRulePanel(graphics, mouseX, mouseY)
+-        renderAddButton(graphics, mouseX, mouseY)
++        rules.render(graphics, mouseX, mouseY)
+     }
+ 
+     private fun renderTopInset(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+@@ -729,197 +487,6 @@ class StorageCardScreen(
+         }
+     }
+ 
+-    /** Rule list panel using NetworkController's exact style: PANEL_INSET as
+-     *  the recessed background, ROW / ROW_HIGHLIGHT alternating row stripes,
+-     *  SEPARATOR between rows. Scrollbar on the right edge inside the panel. */
+-    private fun renderRulePanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+-        val panelX = leftPos + RULE_PANEL_X
+-        val panelY = topPos + RULE_PANEL_Y
+-        NineSlice.PANEL_INSET.draw(graphics, panelX, panelY, RULE_PANEL_W, RULE_PANEL_H)
+-
+-        val interiorX = panelX + RULE_PANEL_INNER_PAD
+-        val interiorY = panelY + RULE_PANEL_INNER_PAD
+-        val interiorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-
+-        for (visibleIdx in 0 until VISIBLE_ROWS) {
+-            val rowY = interiorY + visibleIdx * ROW_H
+-            val ruleIdx = scrollOffset + visibleIdx
+-
+-            // Always draw the alternating background, even past the end of
+-            // the rule list, so the panel reads as a uniform list area
+-            // rather than empty space + a few rows. NetworkController fills
+-            // its panel the same way.
+-            val rowSlice = if (visibleIdx % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW
+-            rowSlice.draw(graphics, interiorX, rowY, interiorW, ROW_H)
+-
+-            // SEPARATOR sits at the bottom of the row, stops 2 px short of
+-            // the next row's top so adjacent separators don't double up.
+-            if (visibleIdx < VISIBLE_ROWS - 1) {
+-                NineSlice.SEPARATOR.draw(graphics, interiorX, rowY + ROW_H - 2, interiorW, 3)
+-            }
+-
+-            if (ruleIdx >= localRules.size) continue
+-
+-            // Slot-backed item icon on the left of the row, vertically centred
+-            // against the visible row interior. Slot is 16×16 with the icon
+-            // scaled to 14×14 so the slot fits inside the 16-tall row without
+-            // clipping the SEPARATOR. Slot draws regardless of whether the
+-            // rule resolves to a concrete item (`*` / `/regex/` / namespace
+-            // wildcards leave it empty), matching the User device's filter row.
+-            // Tag rules (`#minecraft:logs`) cycle members on a shared timer,
+-            // see [resolveRowIcon].
+-            val slotSize = ROW_ICON_SIZE
+-            val iconDrawSize = slotSize - 2
+-            val slotX = interiorX + ROW_ICON_PAD
+-            val slotY = rowY + (ROW_H - SEPARATOR_OVERLAP - slotSize) / 2
+-            NineSlice.SLOT.draw(graphics, slotX, slotY, slotSize, slotSize)
+-            resolveRowIcon(localRules[ruleIdx])?.let { iconStack ->
+-                val scale = iconDrawSize / 16f
+-                graphics.pose().pushMatrix()
+-                graphics.pose().translate((slotX + 1).toFloat(), (slotY + 1).toFloat())
+-                graphics.pose().scale(scale, scale)
+-                graphics.renderItem(iconStack, 0, 0)
+-                graphics.pose().popMatrix()
+-            }
+-
+-            // Delete button on the right of the row. Top edge stays anchored
+-            // to the visually-centered position computed against the base
+-            // size, so the extra height extends the bottom edge downward.
+-            val deleteX = interiorX + interiorW - RULE_DELETE_W - 2
+-            val deleteY = rowY + (ROW_H - SEPARATOR_OVERLAP - RULE_DELETE_SIZE) / 2
+-            val deleteHover = mouseX in deleteX until deleteX + RULE_DELETE_W &&
+-                mouseY in deleteY until deleteY + RULE_DELETE_H
+-            (if (deleteHover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(
+-                graphics, deleteX, deleteY, RULE_DELETE_W, RULE_DELETE_H,
+-            )
+-            graphics.drawString(
+-                font, "x",
+-                deleteX + (RULE_DELETE_W - font.width("x")) / 2 + 1,
+-                deleteY + 1,
+-                0xFFFFFFFF.toInt(),
+-            )
+-        }
+-
+-        // Empty-state overlay: when there are no rules yet, dim the rule
+-        // area and stamp "No Rules" across it so the panel doesn't look
+-        // like an unread mistake. Drawn over the alternating row stripes
+-        // so the cue overrides them, but kept inside the rule area's
+-        // bounds so the scrollbar track stays untouched.
+-        if (localRules.isEmpty()) {
+-            // Bounds extend +1 px right and +2 px down beyond the rule
+-            // interior so the dim cue covers the SEPARATOR's residual
+-            // visual weight at the bottom and the seam between the row
+-            // strip and the scrollbar track on the right.
+-            val overlayLeft = interiorX
+-            val overlayTop = interiorY
+-            val overlayRight = interiorX + interiorW + 1
+-            val overlayBottom = interiorY + VISIBLE_ROWS * ROW_H - SEPARATOR_OVERLAP + 2
+-            graphics.fill(overlayLeft, overlayTop, overlayRight, overlayBottom, EMPTY_OVERLAY_BG)
+-            val text = NO_RULES_TEXT
+-            val textX = overlayLeft + (overlayRight - overlayLeft - font.width(text)) / 2
+-            val textY = overlayTop + (overlayBottom - overlayTop - font.lineHeight) / 2
+-            graphics.drawString(font, text, textX, textY, 0xFFFFFFFF.toInt())
+-        }
+-
+-        renderScrollbar(graphics, mouseX, mouseY)
+-    }
+-
+-    private fun renderScrollbar(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+-        val panelX = leftPos + RULE_PANEL_X
+-        val panelY = topPos + RULE_PANEL_Y
+-        val sbX = panelX + RULE_PANEL_W - RULE_PANEL_INNER_PAD - SCROLL_BAR_W
+-        val sbY = panelY + RULE_PANEL_INNER_PAD
+-        val trackH = RULE_PANEL_H - RULE_PANEL_INNER_PAD * 2
+-
+-        NineSlice.SCROLLBAR_TRACK.draw(graphics, sbX, sbY, SCROLL_BAR_W, trackH)
+-
+-        if (localRules.size > VISIBLE_ROWS) {
+-            val thumbH = maxOf(12, trackH * VISIBLE_ROWS / localRules.size)
+-            val maxScroll = (localRules.size - VISIBLE_ROWS).coerceAtLeast(1)
+-            val thumbY = sbY + ((trackH - thumbH) * scrollOffset / maxScroll)
+-            val hovered = mouseX in sbX until sbX + SCROLL_BAR_W && mouseY in sbY until sbY + trackH
+-            val slice = if (hovered || draggingScrollbar) NineSlice.SCROLLBAR_THUMB_HOVER else NineSlice.SCROLLBAR_THUMB
+-            slice.draw(graphics, sbX, thumbY, SCROLL_BAR_W, thumbH)
+-        }
+-    }
+-
+-    private fun renderAddButton(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+-        val (bx, by) = addButtonPos()
+-        val hover = mouseX in bx until bx + ADD_BUTTON_W && mouseY in by until by + ADD_BUTTON_H
+-        (if (hover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, bx, by, ADD_BUTTON_W, ADD_BUTTON_H)
+-        val text = "+ Add rule"
+-        graphics.drawString(font, text, bx + (ADD_BUTTON_W - font.width(text)) / 2, by + 3, 0xFFFFFFFF.toInt())
+-    }
+-
+-    /** Add-rule button hugs the bottom of the panel + a small gap, centred
+-     *  on the panel's horizontal axis. Strictly outside the panel so the
+-     *  panel's content area is dedicated to rules. */
+-    private fun addButtonPos(): Pair<Int, Int> {
+-        val bx = leftPos + RULE_PANEL_X + (RULE_PANEL_W - ADD_BUTTON_W) / 2
+-        val by = topPos + RULE_PANEL_Y + RULE_PANEL_H + ADD_BUTTON_GAP
+-        return bx to by
+-    }
+-
+-    /** Resolve [rule] to an ItemStack to render as the row's left-side icon,
+-     *  or null when the rule doesn't carry a renderable item:
+-     *  - empty / `*` / namespace wildcard / `/regex/` / `$fluid:...` → null
+-     *  - `$item:<id>` or plain `<namespace:path>` → that item's icon
+-     *  - `#<namespace:tag>` → cycle through tag members at TAG_CYCLE_PERIOD_MS
+-     *
+-     *  The cycling timer is shared across all rows referencing the same tag,
+-     *  derived from `Util.getMillis()` so multiple rows stay in lockstep. */
+-    private fun resolveRowIcon(rule: String): net.minecraft.world.item.ItemStack? {
+-        val r = rule.trim()
+-        if (r.isEmpty() || r == "*") return null
+-        if (r.startsWith("/") && r.endsWith("/") && r.length > 2) return null
+-        if (r.endsWith(":*")) return null
+-        val core = when {
+-            r.startsWith("\$item:") -> r.removePrefix("\$item:")
+-            r.startsWith("\$fluid:") -> return null
+-            else -> r
+-        }
+-        if (core.startsWith("#")) {
+-            val tagId = core.removePrefix("#")
+-            val members = tagMemberCache.getOrPut(tagId) { lookupTagMembers(tagId) }
+-            if (members.isEmpty()) return null
+-            val idx = ((net.minecraft.util.Util.getMillis() / TAG_CYCLE_PERIOD_MS) % members.size).toInt()
+-            return net.minecraft.world.item.ItemStack(members[idx])
+-        }
+-        // Variant rule: parse via FilterRule so `id[components]` resolves to a
+-        // stack carrying the actual variant (Potion of Strength etc.) instead
+-        // of the bare item which renders as the placeholder Uncraftable form.
+-        if (core.contains('[')) {
+-            val registries = net.minecraft.client.Minecraft.getInstance().level?.registryAccess()
+-                ?: return null
+-            val parsed = damien.nodeworks.script.FilterRule.parse(core, registries)
+-            if (parsed is damien.nodeworks.script.FilterRule.Item) {
+-                val ident = net.minecraft.resources.Identifier.tryParse(parsed.itemId) ?: return null
+-                val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(ident) ?: return null
+-                val stack = net.minecraft.world.item.ItemStack(item)
+-                if (parsed.componentsPatch != null && parsed.componentsPatch.size() > 0) {
+-                    stack.applyComponents(parsed.componentsPatch)
+-                }
+-                return stack
+-            }
+-            return null
+-        }
+-        val ident = net.minecraft.resources.Identifier.tryParse(core) ?: return null
+-        val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(ident) ?: return null
+-        return net.minecraft.world.item.ItemStack(item)
+-    }
+-
+-    private fun lookupTagMembers(tagId: String): List<net.minecraft.world.item.Item> {
+-        val ident = net.minecraft.resources.Identifier.tryParse(tagId) ?: return emptyList()
+-        // 26.1's Registry exposes tags as a Stream of HolderSet.Named<T>; we
+-        // walk it to find the matching tag rather than calling the
+-        // version-volatile `Registry.get(TagKey)` overload.
+-        val match = net.minecraft.core.registries.BuiltInRegistries.ITEM.getTags()
+-            .filter { it.key().location == ident }
+-            .findFirst()
+-            .orElse(null) ?: return emptyList()
+-        return match.stream().map { it.value() }.toList()
+-    }
+-
+     /** Standard UI button-click sound, played from any of the screen's
+      *  button-style interactions (priority steppers, channel picker, filter
+      *  toggles, [+ Add rule], delete-rule [x], scrollbar drag entry).
+@@ -959,50 +526,16 @@ class StorageCardScreen(
+             lastSyncedSideOrdinal = serverSideOrdinal
+         }
+ 
+-        syncAutocompleteToFocus()
+-
++        // What lies under the menu for a rule neither lights up nor shows its tooltip.
++        if (rules.editor.covers(mouseX, mouseY)) pendingTooltipLines.clear()
+         super.extractRenderState(graphics, mouseX, mouseY, partialTick)
+         picker?.renderOverlay(graphics, mouseX, mouseY)
+         sidePicker?.renderOverlay(graphics, mouseX, mouseY)
+-        autocomplete.render(graphics, mouseX, mouseY)
+-        if (pendingTooltipLines.isNotEmpty()) {
++        if (pendingTooltipLines.isNotEmpty() && !rules.editor.isOpen) {
+             graphics.renderComponentTooltip(font, pendingTooltipLines, pendingTooltipX, pendingTooltipY)
+         }
+     }
+ 
+-    /** Rebinds / unbinds the autocomplete dropdown based on rule-field focus.
+-     *  Skips fields the user has dismissed the popup on (until a click into
+-     *  the field clears that flag) so accept / Esc actually closes the popup
+-     *  for that session of typing. */
+-    private fun syncAutocompleteToFocus() {
+-        var focusedIdx = -1
+-        for ((i, field) in ruleFields.withIndex()) {
+-            if (field.isFocused) {
+-                focusedIdx = i
+-                break
+-            }
+-        }
+-        if (focusedIdx == -1 || focusedIdx in autocompleteDismissed) {
+-            if (autocompleteAnchorIdx != -1) {
+-                autocomplete.unbind()
+-                autocompleteAnchorIdx = -1
+-                lastAutocompletePartial = null
+-            }
+-            return
+-        }
+-        if (focusedIdx != autocompleteAnchorIdx) {
+-            autocomplete.bindTo(ruleFields[focusedIdx])
+-            autocompleteAnchorIdx = focusedIdx
+-            lastAutocompletePartial = ruleFields[focusedIdx].value
+-            return
+-        }
+-        val current = ruleFields[focusedIdx].value
+-        if (current != lastAutocompletePartial) {
+-            autocomplete.update(current)
+-            lastAutocompletePartial = current
+-        }
+-    }
+-
+     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
+         if (picker?.expanded == true) {
+             if (picker!!.handleOverlayClick(event.mouseX, event.mouseY)) return true
+@@ -1010,29 +543,11 @@ class StorageCardScreen(
+         if (sidePicker?.expanded == true) {
+             if (sidePicker!!.handleOverlayClick(event.mouseX, event.mouseY)) return true
+         }
++        if (rules.editor.isOpen && rules.mouseClicked(event, doubleClick, menu.carried)) return true
+         if (renameRow.mouseClicked(event)) return true
+         val mx = event.mouseX.toInt()
+         val my = event.mouseY.toInt()
+         if (event.buttonNum == 0) {
+-            // Autocomplete row click: accept the suggestion and dismiss.
+-            if (autocomplete.isOpen && autocompleteAnchorIdx in ruleFields.indices) {
+-                val accepted = autocomplete.mouseClicked(mx, my)
+-                if (accepted != null) {
+-                    val field = ruleFields[autocompleteAnchorIdx]
+-                    field.value = accepted
+-                    field.moveCursorToEnd(false)
+-                    commitRuleField(autocompleteAnchorIdx)
+-                    autocomplete.unbind()
+-                    autocompleteDismissed.add(autocompleteAnchorIdx)
+-                    autocompleteAnchorIdx = -1
+-                    lastAutocompletePartial = null
+-                    // See keyPressed comment: re-anchor focus so the EditBox
+-                    // keeps receiving input after a popup-row click.
+-                    setFocused(field)
+-                    return true
+-                }
+-            }
+-
+             // Priority steppers. Hit-test mirrors the +1 nudge in [renderTopInset]
+             // so click bounds line up with where the buttons actually draw.
+             val stepY = topPos + TOP_INSET_Y + (TOP_INSET_H - STEPPER_BTN_SIZE) / 2 + 1
+@@ -1083,100 +598,6 @@ class StorageCardScreen(
+                 return true
+             }
+ 
+-            // Rule list interaction.
+-            val panelX = leftPos + RULE_PANEL_X
+-            val panelY = topPos + RULE_PANEL_Y
+-            val interiorX = panelX + RULE_PANEL_INNER_PAD
+-            val interiorY = panelY + RULE_PANEL_INNER_PAD
+-            val interiorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-
+-            // Drop-on-icon: when the player holds an item on the cursor and
+-            // clicks a row's icon slot, fill that rule with the canonical
+-            // filter string for the held stack. Variant-bearing stacks
+-            // produce `id[components]`, plain stacks just the id. Cursor
+-            // stack is not consumed (this is a stamp action). Runs before
+-            // the per-row delete-button check so the icon slot wins when
+-            // both happen to overlap.
+-            val carried = menu.carried
+-            if (!carried.isEmpty) {
+-                for (visibleIdx in 0 until VISIBLE_ROWS) {
+-                    val ruleIdx = scrollOffset + visibleIdx
+-                    if (ruleIdx >= localRules.size) continue
+-                    val rowY = interiorY + visibleIdx * ROW_H
+-                    val slotX = interiorX + ROW_ICON_PAD
+-                    val slotY = rowY + (ROW_H - SEPARATOR_OVERLAP - ROW_ICON_SIZE) / 2
+-                    if (mx in slotX until slotX + ROW_ICON_SIZE &&
+-                        my in slotY until slotY + ROW_ICON_SIZE
+-                    ) {
+-                        val registries = net.minecraft.client.Minecraft.getInstance().level?.registryAccess()
+-                        if (registries != null) {
+-                            val rule = damien.nodeworks.script.FilterRule.format(carried, registries)
+-                            commitAllRuleFields()
+-                            localRules[ruleIdx] = rule
+-                            rebuildRuleFields()
+-                            sendRulesToServer()
+-                            playClickSound()
+-                        }
+-                        return true
+-                    }
+-                }
+-            }
+-
+-            // Delete buttons.
+-            for (visibleIdx in 0 until VISIBLE_ROWS) {
+-                val ruleIdx = scrollOffset + visibleIdx
+-                if (ruleIdx >= localRules.size) break
+-                val rowY = interiorY + visibleIdx * ROW_H
+-                val deleteX = interiorX + interiorW - RULE_DELETE_W - 2
+-                val deleteY = rowY + (ROW_H - SEPARATOR_OVERLAP - RULE_DELETE_SIZE) / 2
+-                if (mx in deleteX until deleteX + RULE_DELETE_W &&
+-                    my in deleteY until deleteY + RULE_DELETE_H
+-                ) {
+-                    playClickSound()
+-                    deleteRule(ruleIdx)
+-                    return true
+-                }
+-            }
+-
+-            // Click into a rule field clears its dismissed flag so the
+-            // autocomplete pops open again. Click on EditBox calls
+-            // setFocused(true) via super.mouseClicked, so we just need to
+-            // pre-emptively clear the flag here based on hit test.
+-            for (visibleIdx in ruleFields.indices) {
+-                val field = ruleFields[visibleIdx]
+-                if (mx in field.x until field.x + field.width && my in field.y until field.y + field.height) {
+-                    autocompleteDismissed.remove(visibleIdx)
+-                    break
+-                }
+-            }
+-
+-            // Scrollbar drag-to-scroll.
+-            if (localRules.size > VISIBLE_ROWS) {
+-                val sbX = panelX + RULE_PANEL_W - RULE_PANEL_INNER_PAD - SCROLL_BAR_W
+-                val sbY = panelY + RULE_PANEL_INNER_PAD
+-                val trackH = RULE_PANEL_H - RULE_PANEL_INNER_PAD * 2
+-                if (mx in sbX until sbX + SCROLL_BAR_W && my in sbY until sbY + trackH) {
+-                    draggingScrollbar = true
+-                    val maxScroll = localRules.size - VISIBLE_ROWS
+-                    val rel = ((my - sbY).toFloat() / trackH).coerceIn(0f, 1f)
+-                    val newOffset = (rel * maxScroll).toInt().coerceIn(0, maxScroll)
+-                    if (newOffset != scrollOffset) {
+-                        commitAllRuleFields()
+-                        scrollOffset = newOffset
+-                        rebuildRuleFields()
+-                    }
+-                    return true
+-                }
+-            }
+-
+-            // Add button.
+-            val (bx, by) = addButtonPos()
+-            if (mx in bx until bx + ADD_BUTTON_W && my in by until by + ADD_BUTTON_H) {
+-                playClickSound()
+-                addRule()
+-                return true
+-            }
+-
+             // Click outside priority field commits it.
+             if (priorityField?.isFocused == true) {
+                 val pf = priorityField!!
+@@ -1184,97 +605,25 @@ class StorageCardScreen(
+                     leavePriorityField()
+                 }
+             }
+-
+-            // Click outside any focused rule field commits + defocuses it.
+-            // Without the explicit defocus, `EditBox.isFocused` stays true
+-            // when the player clicks empty GUI space and the autocomplete
+-            // popup keeps rebinding.
+-            //
+-            // We have to route through `setFocused(null)` rather than just
+-            // flipping `f.isFocused = false`. Vanilla's [setFocused] short-
+-            // circuits when the current focused widget already matches the
+-            // new one, so leaving `screen.focused = f` while clearing the
+-            // EditBox's local flag would make a later click on f hit that
+-            // equality check and never re-enter `setFocused(true)`. Field
+-            // ends up un-clickable until the GUI is closed and reopened.
+-            for (idx in ruleFields.indices) {
+-                if (!ruleFields[idx].isFocused) continue
+-                val f = ruleFields[idx]
+-                val inField = mx in f.x until f.x + f.width && my in f.y until f.y + f.height
+-                if (!inField) {
+-                    commitRuleField(idx)
+-                    if (focused === f) setFocused(null) else f.isFocused = false
+-                    autocompleteDismissed.add(idx)
+-                }
+-            }
+         }
+-        return super.mouseClicked(event, doubleClick)
+-    }
+-
+-    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
+-        if (draggingScrollbar && localRules.size > VISIBLE_ROWS) {
+-            val panelY = topPos + RULE_PANEL_Y
+-            val sbY = panelY + RULE_PANEL_INNER_PAD
+-            val trackH = RULE_PANEL_H - RULE_PANEL_INNER_PAD * 2
+-            val maxScroll = localRules.size - VISIBLE_ROWS
+-            val thumbH = maxOf(12, trackH * VISIBLE_ROWS / localRules.size)
+-            val scrollRange = trackH - thumbH
+-            if (scrollRange > 0) {
+-                val rel = ((event.mouseY.toInt() - sbY - thumbH / 2).toFloat() / scrollRange)
+-                    .coerceIn(0f, 1f)
+-                val newOffset = (rel * maxScroll).toInt().coerceIn(0, maxScroll)
+-                if (newOffset != scrollOffset) {
+-                    commitAllRuleFields()
+-                    scrollOffset = newOffset
+-                    rebuildRuleFields()
+-                }
+-            }
++        if (rules.mouseClicked(event, doubleClick, menu.carried)) {
++            setFocused(null)
+             return true
+         }
+-        return super.mouseDragged(event, dragX, dragY)
+-    }
+-
+-    override fun mouseReleased(event: MouseButtonEvent): Boolean {
+-        draggingScrollbar = false
+-        return super.mouseReleased(event)
+-    }
+-
+-    override fun mouseScrolled(mouseX: Double, mouseY: Double, deltaX: Double, deltaY: Double): Boolean {
+-        val panelX = leftPos + RULE_PANEL_X
+-        val panelY = topPos + RULE_PANEL_Y
+-        if (mouseX.toInt() in panelX until panelX + RULE_PANEL_W &&
+-            mouseY.toInt() in panelY until panelY + RULE_PANEL_H
+-        ) {
+-            if (localRules.size > VISIBLE_ROWS) {
+-                val maxScroll = localRules.size - VISIBLE_ROWS
+-                val direction = if (deltaY > 0) -1 else 1
+-                val newOffset = (scrollOffset + direction).coerceIn(0, maxScroll)
+-                if (newOffset != scrollOffset) {
+-                    commitAllRuleFields()
+-                    scrollOffset = newOffset
+-                    rebuildRuleFields()
+-                }
+-                return true
+-            }
+-        }
+-        return super.mouseScrolled(mouseX, mouseY, deltaX, deltaY)
++        return super.mouseClicked(event, doubleClick)
+     }
+ 
+     /** Commit before the close packet goes out. [removed] runs after
+      *  [net.minecraft.client.player.LocalPlayer.closeContainer] has already told the
+-     *  server to drop the menu, so a rule still being typed when the player hit Escape
+-     *  arrived at a closed container and was discarded. A deny card then had no rules,
+-     *  which accepts everything. */
++     *  server to drop the menu. */
+     override fun onClose() {
+         commitPriorityField()
+-        commitAllRuleFields()
+         super.onClose()
+     }
+ 
+     /** Still needed for screen swaps (guidebook, JEI) where the menu stays open. */
+     override fun removed() {
+         commitPriorityField()
+-        commitAllRuleFields()
+         super.removed()
+     }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
+index ba712f3b3a2a0de5ce5834473c1472c19c81c194..894cde5ce0a858fac3693f045722e0991a7d522e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
+@@ -11,17 +11,16 @@ import damien.nodeworks.compat.keyCode
+ import damien.nodeworks.compat.mouseX
+ import damien.nodeworks.compat.mouseY
+ import damien.nodeworks.compat.renderComponentTooltip
+-import damien.nodeworks.compat.renderItem
+ import damien.nodeworks.network.SetStorageCardFilterRulesPayload
+ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.screen.widget.CardRenameRow
+ import damien.nodeworks.screen.widget.ChannelPickerWidget
+ import damien.nodeworks.screen.widget.FacePickerWidget
+-import damien.nodeworks.screen.widget.FilterRuleAutocomplete
++import damien.nodeworks.screen.widget.FilterRuleEditor
++import damien.nodeworks.screen.widget.FilterRuleList
+ import damien.nodeworks.screen.widget.RelDir
+ import net.minecraft.client.Minecraft
+ import net.minecraft.client.gui.GuiGraphicsExtractor
+-import net.minecraft.client.gui.components.EditBox
+ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+ import net.minecraft.client.input.CharacterEvent
+ import net.minecraft.client.input.KeyEvent
+@@ -66,22 +65,7 @@ class TransferCardScreen(
+         private const val RULE_PANEL_X = 4
+         private const val RULE_PANEL_Y = FILTER_HEADER_Y + FILTER_HEADER_H + 4
+         private const val RULE_PANEL_W = W - 8
+-        private const val ROW_H = 18
+         private const val VISIBLE_ROWS = 6
+-        private const val RULE_PANEL_INNER_PAD = 2
+-        private const val RULE_PANEL_H = VISIBLE_ROWS * ROW_H + RULE_PANEL_INNER_PAD * 2
+-        private const val SEPARATOR_OVERLAP = 2
+-        private const val ROW_ICON_SIZE = 16
+-        private const val ROW_ICON_PAD = 2
+-        private const val TAG_CYCLE_PERIOD_MS = 1200L
+-        private const val SCROLL_BAR_W = 6
+-        private const val SCROLL_BAR_GAP = 2
+-        private const val RULE_DELETE_SIZE = 10
+-        private const val RULE_DELETE_W = RULE_DELETE_SIZE + 1
+-        private const val RULE_DELETE_H = RULE_DELETE_SIZE + 1
+-        private const val ADD_BUTTON_W = 80
+-        private const val ADD_BUTTON_H = 14
+-        private const val ADD_BUTTON_GAP = 2
+ 
+         private const val STEPPER_BTN_SIZE = 14
+         private const val STEPPER_GAP = 2
+@@ -106,7 +90,6 @@ class TransferCardScreen(
+         private const val PCB_TEX_W = W + PCB_MARGIN * 2
+         private const val PCB_TEX_H = H + PCB_MARGIN * 2
+ 
+-        private const val EMPTY_OVERLAY_BG = 0x80000000.toInt()
+         private const val NO_RULES_IMPORT_TEXT = "No Rules, imports everything"
+         private const val NO_RULES_EXPORT_TEXT = "No Rules, exports nothing"
+     }
+@@ -135,32 +118,28 @@ class TransferCardScreen(
+     private var pickerX = 0
+     private var sidePickerX = 0
+ 
+-    private val localRules: MutableList<String> = menu.filterRules.toMutableList()
+-    private val ruleFields: MutableList<EditBox> = mutableListOf()
+-    private var scrollOffset: Int = 0
+-    private var draggingScrollbar: Boolean = false
+-
+     private val pendingTooltipLines: MutableList<Component> = mutableListOf()
+     private var pendingTooltipX: Int = 0
+     private var pendingTooltipY: Int = 0
+ 
+-    private val autocomplete: FilterRuleAutocomplete = FilterRuleAutocomplete(font)
+-    private val tagMemberCache: MutableMap<String, List<net.minecraft.world.item.Item>> = mutableMapOf()
+-    private var autocompleteAnchorIdx: Int = -1
+-    private var lastAutocompletePartial: String? = null
+-    private val autocompleteDismissed: MutableSet<Int> = mutableSetOf()
+-
+     init {
+         inventoryLabelY = -9999
+         titleLabelY = -9999
+     }
+ 
++    private val rules = FilterRuleList(
++        font, VISIBLE_ROWS, SetStorageCardFilterRulesPayload.MAX_RULES, SetStorageCardFilterRulesPayload.MAX_RULE_LENGTH, menu.filterRules,
++        emptyText = { if (shownMode() == TransferCard.Companion.Mode.IMPORT) NO_RULES_IMPORT_TEXT else NO_RULES_EXPORT_TEXT },
++        keeps = { shownMode() == TransferCard.Companion.Mode.EXPORT },
++    ) { PlatformServices.clientNetworking.sendToServer(SetStorageCardFilterRulesPayload(menu.containerId, it)) }
++
+     private lateinit var renameRow: CardRenameRow
+ 
+     override fun init() {
+         super.init()
+         layoutTopInset()
+-        rebuildRuleFields()
++        rules.place(leftPos + RULE_PANEL_X, topPos + RULE_PANEL_Y, RULE_PANEL_W)
++        rules.editor.place(leftPos, topPos + (H - FilterRuleEditor.HEIGHT) / 2, W, leftPos, topPos, W, H)
+         renameRow = CardRenameRow(
+             font, leftPos, topPos, imageWidth, menu.initialName,
+             sendRename = { name ->
+@@ -220,129 +199,38 @@ class TransferCardScreen(
+         addRenderableWidget(sidePicker!!)
+     }
+ 
+-    /** Drop area for JEI ghost ingredients, see [StorageCardScreen.rulePanelDropArea]. */
+-    fun rulePanelDropArea(): IntArray? {
+-        if (localRules.size >= SetStorageCardFilterRulesPayload.MAX_RULES) return null
+-        val panelX = leftPos + RULE_PANEL_X
+-        val panelY = topPos + RULE_PANEL_Y
+-        val interiorX = panelX + RULE_PANEL_INNER_PAD
+-        val interiorY = panelY + RULE_PANEL_INNER_PAD
+-        val interiorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-        val interiorH = RULE_PANEL_H - RULE_PANEL_INNER_PAD * 2
+-        return intArrayOf(interiorX, interiorY, interiorW, interiorH)
+-    }
++    /** Drop area for JEI ghost ingredients: the rule list, or the slot of the menu for a rule. */
++    fun rulePanelDropArea(): IntArray? = rules.dropArea()
+ 
+-    fun acceptGhostStack(stack: net.minecraft.world.item.ItemStack): Boolean {
+-        if (stack.isEmpty) return false
+-        val registries = Minecraft.getInstance().level?.registryAccess()
+-            ?: return acceptGhostRule(
+-                net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.item)?.toString() ?: return false
+-            )
+-        return acceptGhostRule(damien.nodeworks.script.FilterRule.format(stack, registries))
+-    }
++    /** What JEI drops there, with its data. */
++    fun acceptGhostStack(stack: net.minecraft.world.item.ItemStack): Boolean = rules.drop(stack)
+ 
+-    private fun acceptGhostRule(rule: String): Boolean {
+-        if (localRules.size >= SetStorageCardFilterRulesPayload.MAX_RULES) return false
+-        commitAllRuleFields()
+-        localRules.add(rule)
+-        if (localRules.size > scrollOffset + VISIBLE_ROWS) {
+-            scrollOffset = localRules.size - VISIBLE_ROWS
+-        }
+-        sendRulesToServer()
+-        rebuildRuleFields()
+-        return true
++    /** The menu for a rule lies over everything but the item the player holds. */
++    override fun extractCarriedItem(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
++        rules.editor.render(graphics, mouseX, mouseY)
++        graphics.nextStratum()
++        super.extractCarriedItem(graphics, mouseX, mouseY)
+     }
+ 
+-    private fun rebuildRuleFields() {
+-        for (field in ruleFields) removeWidget(field)
+-        ruleFields.clear()
+-
+-        val listInteriorX = leftPos + RULE_PANEL_X + RULE_PANEL_INNER_PAD
+-        val listInteriorY = topPos + RULE_PANEL_Y + RULE_PANEL_INNER_PAD
+-        val listInteriorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-        val iconColumnW = ROW_ICON_SIZE + ROW_ICON_PAD * 2
+-        val fieldW = listInteriorW - iconColumnW - RULE_DELETE_W - 4 - 4
+-
+-        for (visibleIdx in 0 until VISIBLE_ROWS) {
+-            val ruleIdx = scrollOffset + visibleIdx
+-            if (ruleIdx >= localRules.size) break
+-            val rowY = listInteriorY + visibleIdx * ROW_H
+-            val boxY = rowY + (ROW_H - SEPARATOR_OVERLAP - 12) / 2
+-            val boxX = listInteriorX + iconColumnW
+-            val box = EditBox(font, boxX, boxY, fieldW, 12, Component.literal("Rule"))
+-            box.setMaxLength(SetStorageCardFilterRulesPayload.MAX_RULE_LENGTH)
+-            box.setHint(Component.literal("item id / tag / pattern").withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
+-            box.value = localRules[ruleIdx]
+-            box.setResponder { _ -> /* commit on blur / enter / close */ }
+-            addRenderableWidget(box)
+-            ruleFields.add(box)
+-        }
+-    }
+-
+-    private fun commitRuleField(visibleIdx: Int) {
+-        val ruleIdx = scrollOffset + visibleIdx
+-        if (ruleIdx !in localRules.indices) return
+-        val field = ruleFields.getOrNull(visibleIdx) ?: return
+-        if (field.value == localRules[ruleIdx]) return
+-        localRules[ruleIdx] = field.value
+-        sendRulesToServer()
+-    }
+-
+-    private fun commitAllRuleFields() {
+-        var changed = false
+-        for (visibleIdx in ruleFields.indices) {
+-            val ruleIdx = scrollOffset + visibleIdx
+-            if (ruleIdx !in localRules.indices) continue
+-            val field = ruleFields[visibleIdx]
+-            if (field.value != localRules[ruleIdx]) {
+-                localRules[ruleIdx] = field.value
+-                changed = true
+-            }
+-        }
+-        if (changed) sendRulesToServer()
+-    }
+-
+-    private fun sendRulesToServer() {
+-        PlatformServices.clientNetworking.sendToServer(
+-            SetStorageCardFilterRulesPayload(menu.containerId, localRules.toList())
+-        )
++    override fun charTyped(event: CharacterEvent): Boolean {
++        if (rules.charTyped(event)) return true
++        if (intervalField?.isFocused == true) return intervalField!!.charTyped(event)
++        return super.charTyped(event)
+     }
+ 
+-    private fun addRule() {
+-        if (localRules.size >= SetStorageCardFilterRulesPayload.MAX_RULES) return
+-        commitAllRuleFields()
+-        localRules.add("")
+-        if (localRules.size > scrollOffset + VISIBLE_ROWS) {
+-            scrollOffset = localRules.size - VISIBLE_ROWS
+-        }
+-        rebuildRuleFields()
+-        sendRulesToServer()
+-    }
++    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean =
++        rules.mouseDragged(event, dragX, dragY) || super.mouseDragged(event, dragX, dragY)
+ 
+-    private fun deleteRule(ruleIdx: Int) {
+-        if (ruleIdx !in localRules.indices) return
+-        commitAllRuleFields()
+-        localRules.removeAt(ruleIdx)
+-        if (scrollOffset > 0 && scrollOffset >= (localRules.size - VISIBLE_ROWS + 1).coerceAtLeast(0)) {
+-            scrollOffset = (localRules.size - VISIBLE_ROWS).coerceAtLeast(0)
+-        }
+-        rebuildRuleFields()
+-        sendRulesToServer()
++    override fun mouseReleased(event: MouseButtonEvent): Boolean {
++        rules.mouseReleased()
++        return super.mouseReleased(event)
+     }
+ 
+-    override fun charTyped(event: CharacterEvent): Boolean {
+-        if (intervalField?.isFocused == true) return intervalField!!.charTyped(event)
+-        for ((idx, field) in ruleFields.withIndex()) {
+-            if (field.isFocused) {
+-                autocompleteDismissed.remove(idx)
+-                return field.charTyped(event)
+-            }
+-        }
+-        return super.charTyped(event)
+-    }
++    override fun mouseScrolled(mouseX: Double, mouseY: Double, deltaX: Double, deltaY: Double): Boolean =
++        rules.mouseScrolled(mouseX, mouseY, deltaY) || super.mouseScrolled(mouseX, mouseY, deltaX, deltaY)
+ 
+     override fun keyPressed(event: KeyEvent): Boolean {
+-        if (renameRow.keyPressed(event)) return true
++        if (rules.keyPressed(event) || renameRow.keyPressed(event)) return true
+         val keyCode = event.keyCode
+         if (intervalField?.isFocused == true) {
+             if (keyCode == 256 || keyCode == 257 || keyCode == 335) {
+@@ -351,45 +239,6 @@ class TransferCardScreen(
+             }
+             return intervalField!!.keyPressed(event)
+         }
+-        for ((idx, field) in ruleFields.withIndex()) {
+-            if (!field.isFocused) continue
+-            if (autocomplete.isOpen) {
+-                when (val result = autocomplete.keyPressed(keyCode)) {
+-                    is FilterRuleAutocomplete.KeyResult.Accepted -> {
+-                        field.value = result.value
+-                        field.moveCursorToEnd(false)
+-                        commitRuleField(idx)
+-                        autocomplete.unbind()
+-                        autocompleteDismissed.add(idx)
+-                        autocompleteAnchorIdx = -1
+-                        lastAutocompletePartial = null
+-                        setFocused(field)
+-                        return true
+-                    }
+-                    FilterRuleAutocomplete.KeyResult.Dismissed -> {
+-                        autocompleteDismissed.add(idx)
+-                        autocompleteAnchorIdx = -1
+-                        lastAutocompletePartial = null
+-                        setFocused(field)
+-                        return true
+-                    }
+-                    FilterRuleAutocomplete.KeyResult.Navigated -> return true
+-                    FilterRuleAutocomplete.KeyResult.NotHandled -> { /* fall through */ }
+-                }
+-            }
+-            if (keyCode == 256) {
+-                commitRuleField(idx)
+-                if (focused === field) setFocused(null) else field.isFocused = false
+-                autocompleteDismissed.add(idx)
+-                return true
+-            }
+-            if (keyCode == 257 || keyCode == 335) {
+-                commitRuleField(idx)
+-                if (focused === field) setFocused(null) else field.isFocused = false
+-                return true
+-            }
+-            return field.keyPressed(event)
+-        }
+         return super.keyPressed(event)
+     }
+ 
+@@ -451,8 +300,7 @@ class TransferCardScreen(
+ 
+         renderTopInset(graphics, mouseX, mouseY)
+         renderFilterHeader(graphics, mouseX, mouseY)
+-        renderRulePanel(graphics, mouseX, mouseY)
+-        renderAddButton(graphics, mouseX, mouseY)
++        rules.render(graphics, mouseX, mouseY)
+     }
+ 
+     private fun renderTopInset(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+@@ -568,145 +416,6 @@ class TransferCardScreen(
+         }
+     }
+ 
+-    private fun renderRulePanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+-        val panelX = leftPos + RULE_PANEL_X
+-        val panelY = topPos + RULE_PANEL_Y
+-        NineSlice.PANEL_INSET.draw(graphics, panelX, panelY, RULE_PANEL_W, RULE_PANEL_H)
+-
+-        val interiorX = panelX + RULE_PANEL_INNER_PAD
+-        val interiorY = panelY + RULE_PANEL_INNER_PAD
+-        val interiorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-
+-        for (visibleIdx in 0 until VISIBLE_ROWS) {
+-            val rowY = interiorY + visibleIdx * ROW_H
+-            val ruleIdx = scrollOffset + visibleIdx
+-            val rowSlice = if (visibleIdx % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW
+-            rowSlice.draw(graphics, interiorX, rowY, interiorW, ROW_H)
+-            if (visibleIdx < VISIBLE_ROWS - 1) {
+-                NineSlice.SEPARATOR.draw(graphics, interiorX, rowY + ROW_H - 2, interiorW, 3)
+-            }
+-            if (ruleIdx >= localRules.size) continue
+-
+-            val slotSize = ROW_ICON_SIZE
+-            val iconDrawSize = slotSize - 2
+-            val slotX = interiorX + ROW_ICON_PAD
+-            val slotY = rowY + (ROW_H - SEPARATOR_OVERLAP - slotSize) / 2
+-            NineSlice.SLOT.draw(graphics, slotX, slotY, slotSize, slotSize)
+-            resolveRowIcon(localRules[ruleIdx])?.let { iconStack ->
+-                val scale = iconDrawSize / 16f
+-                graphics.pose().pushMatrix()
+-                graphics.pose().translate((slotX + 1).toFloat(), (slotY + 1).toFloat())
+-                graphics.pose().scale(scale, scale)
+-                graphics.renderItem(iconStack, 0, 0)
+-                graphics.pose().popMatrix()
+-            }
+-
+-            val deleteX = interiorX + interiorW - RULE_DELETE_W - 2
+-            val deleteY = rowY + (ROW_H - SEPARATOR_OVERLAP - RULE_DELETE_SIZE) / 2
+-            val deleteHover = mouseX in deleteX until deleteX + RULE_DELETE_W &&
+-                mouseY in deleteY until deleteY + RULE_DELETE_H
+-            (if (deleteHover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(
+-                graphics, deleteX, deleteY, RULE_DELETE_W, RULE_DELETE_H,
+-            )
+-            graphics.drawString(
+-                font, "x",
+-                deleteX + (RULE_DELETE_W - font.width("x")) / 2 + 1,
+-                deleteY + 1,
+-                0xFFFFFFFF.toInt(),
+-            )
+-        }
+-
+-        if (localRules.isEmpty()) {
+-            val overlayLeft = interiorX
+-            val overlayTop = interiorY
+-            val overlayRight = interiorX + interiorW + 1
+-            val overlayBottom = interiorY + VISIBLE_ROWS * ROW_H - SEPARATOR_OVERLAP + 2
+-            graphics.fill(overlayLeft, overlayTop, overlayRight, overlayBottom, EMPTY_OVERLAY_BG)
+-            val text = if (shownMode() == TransferCard.Companion.Mode.IMPORT) NO_RULES_IMPORT_TEXT else NO_RULES_EXPORT_TEXT
+-            val textX = overlayLeft + (overlayRight - overlayLeft - font.width(text)) / 2
+-            val textY = overlayTop + (overlayBottom - overlayTop - font.lineHeight) / 2
+-            graphics.drawString(font, text, textX, textY, 0xFFFFFFFF.toInt())
+-        }
+-
+-        renderScrollbar(graphics, mouseX, mouseY)
+-    }
+-
+-    private fun renderScrollbar(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+-        val panelX = leftPos + RULE_PANEL_X
+-        val panelY = topPos + RULE_PANEL_Y
+-        val sbX = panelX + RULE_PANEL_W - RULE_PANEL_INNER_PAD - SCROLL_BAR_W
+-        val sbY = panelY + RULE_PANEL_INNER_PAD
+-        val trackH = RULE_PANEL_H - RULE_PANEL_INNER_PAD * 2
+-        NineSlice.SCROLLBAR_TRACK.draw(graphics, sbX, sbY, SCROLL_BAR_W, trackH)
+-        if (localRules.size > VISIBLE_ROWS) {
+-            val thumbH = maxOf(12, trackH * VISIBLE_ROWS / localRules.size)
+-            val maxScroll = (localRules.size - VISIBLE_ROWS).coerceAtLeast(1)
+-            val thumbY = sbY + ((trackH - thumbH) * scrollOffset / maxScroll)
+-            val hovered = mouseX in sbX until sbX + SCROLL_BAR_W && mouseY in sbY until sbY + trackH
+-            val slice = if (hovered || draggingScrollbar) NineSlice.SCROLLBAR_THUMB_HOVER else NineSlice.SCROLLBAR_THUMB
+-            slice.draw(graphics, sbX, thumbY, SCROLL_BAR_W, thumbH)
+-        }
+-    }
+-
+-    private fun renderAddButton(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+-        val (bx, by) = addButtonPos()
+-        val hover = mouseX in bx until bx + ADD_BUTTON_W && mouseY in by until by + ADD_BUTTON_H
+-        (if (hover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, bx, by, ADD_BUTTON_W, ADD_BUTTON_H)
+-        val text = "+ Add rule"
+-        graphics.drawString(font, text, bx + (ADD_BUTTON_W - font.width(text)) / 2, by + 3, 0xFFFFFFFF.toInt())
+-    }
+-
+-    private fun addButtonPos(): Pair<Int, Int> {
+-        val bx = leftPos + RULE_PANEL_X + (RULE_PANEL_W - ADD_BUTTON_W) / 2
+-        val by = topPos + RULE_PANEL_Y + RULE_PANEL_H + ADD_BUTTON_GAP
+-        return bx to by
+-    }
+-
+-    private fun resolveRowIcon(rule: String): net.minecraft.world.item.ItemStack? {
+-        val r = rule.trim()
+-        if (r.isEmpty() || r == "*") return null
+-        if (r.startsWith("/") && r.endsWith("/") && r.length > 2) return null
+-        if (r.endsWith(":*")) return null
+-        val core = when {
+-            r.startsWith("\$item:") -> r.removePrefix("\$item:")
+-            r.startsWith("\$fluid:") -> return null
+-            else -> r
+-        }
+-        if (core.startsWith("#")) {
+-            val tagId = core.removePrefix("#")
+-            val members = tagMemberCache.getOrPut(tagId) { lookupTagMembers(tagId) }
+-            if (members.isEmpty()) return null
+-            val idx = ((net.minecraft.util.Util.getMillis() / TAG_CYCLE_PERIOD_MS) % members.size).toInt()
+-            return net.minecraft.world.item.ItemStack(members[idx])
+-        }
+-        if (core.contains('[')) {
+-            val registries = Minecraft.getInstance().level?.registryAccess() ?: return null
+-            val parsed = damien.nodeworks.script.FilterRule.parse(core, registries)
+-            if (parsed is damien.nodeworks.script.FilterRule.Item) {
+-                val ident = net.minecraft.resources.Identifier.tryParse(parsed.itemId) ?: return null
+-                val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(ident) ?: return null
+-                val stack = net.minecraft.world.item.ItemStack(item)
+-                if (parsed.componentsPatch != null && parsed.componentsPatch.size() > 0) {
+-                    stack.applyComponents(parsed.componentsPatch)
+-                }
+-                return stack
+-            }
+-            return null
+-        }
+-        val ident = net.minecraft.resources.Identifier.tryParse(core) ?: return null
+-        val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(ident) ?: return null
+-        return net.minecraft.world.item.ItemStack(item)
+-    }
+-
+-    private fun lookupTagMembers(tagId: String): List<net.minecraft.world.item.Item> {
+-        val ident = net.minecraft.resources.Identifier.tryParse(tagId) ?: return emptyList()
+-        val match = net.minecraft.core.registries.BuiltInRegistries.ITEM.getTags()
+-            .filter { it.key().location == ident }
+-            .findFirst()
+-            .orElse(null) ?: return emptyList()
+-        return match.stream().map { it.value() }.toList()
+-    }
+-
+     private fun playClickSound() {
+         Minecraft.getInstance().soundManager.play(
+             net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+@@ -742,46 +451,16 @@ class TransferCardScreen(
+             lastSyncedSideOrdinal = serverSideOrdinal
+         }
+ 
+-        syncAutocompleteToFocus()
+-
++        // What lies under the menu for a rule neither lights up nor shows its tooltip.
++        if (rules.editor.covers(mouseX, mouseY)) pendingTooltipLines.clear()
+         super.extractRenderState(graphics, mouseX, mouseY, partialTick)
+         picker?.renderOverlay(graphics, mouseX, mouseY)
+         sidePicker?.renderOverlay(graphics, mouseX, mouseY)
+-        autocomplete.render(graphics, mouseX, mouseY)
+-        if (pendingTooltipLines.isNotEmpty()) {
++        if (pendingTooltipLines.isNotEmpty() && !rules.editor.isOpen) {
+             graphics.renderComponentTooltip(font, pendingTooltipLines, pendingTooltipX, pendingTooltipY)
+         }
+     }
+ 
+-    private fun syncAutocompleteToFocus() {
+-        var focusedIdx = -1
+-        for ((i, field) in ruleFields.withIndex()) {
+-            if (field.isFocused) {
+-                focusedIdx = i
+-                break
+-            }
+-        }
+-        if (focusedIdx == -1 || focusedIdx in autocompleteDismissed) {
+-            if (autocompleteAnchorIdx != -1) {
+-                autocomplete.unbind()
+-                autocompleteAnchorIdx = -1
+-                lastAutocompletePartial = null
+-            }
+-            return
+-        }
+-        if (focusedIdx != autocompleteAnchorIdx) {
+-            autocomplete.bindTo(ruleFields[focusedIdx])
+-            autocompleteAnchorIdx = focusedIdx
+-            lastAutocompletePartial = ruleFields[focusedIdx].value
+-            return
+-        }
+-        val current = ruleFields[focusedIdx].value
+-        if (current != lastAutocompletePartial) {
+-            autocomplete.update(current)
+-            lastAutocompletePartial = current
+-        }
+-    }
+-
+     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
+         if (picker?.expanded == true) {
+             if (picker!!.handleOverlayClick(event.mouseX, event.mouseY)) return true
+@@ -789,26 +468,11 @@ class TransferCardScreen(
+         if (sidePicker?.expanded == true) {
+             if (sidePicker!!.handleOverlayClick(event.mouseX, event.mouseY)) return true
+         }
++        if (rules.editor.isOpen && rules.mouseClicked(event, doubleClick, menu.carried)) return true
+         if (renameRow.mouseClicked(event)) return true
+         val mx = event.mouseX.toInt()
+         val my = event.mouseY.toInt()
+         if (event.buttonNum == 0) {
+-            if (autocomplete.isOpen && autocompleteAnchorIdx in ruleFields.indices) {
+-                val accepted = autocomplete.mouseClicked(mx, my)
+-                if (accepted != null) {
+-                    val field = ruleFields[autocompleteAnchorIdx]
+-                    field.value = accepted
+-                    field.moveCursorToEnd(false)
+-                    commitRuleField(autocompleteAnchorIdx)
+-                    autocomplete.unbind()
+-                    autocompleteDismissed.add(autocompleteAnchorIdx)
+-                    autocompleteAnchorIdx = -1
+-                    lastAutocompletePartial = null
+-                    setFocused(field)
+-                    return true
+-                }
+-            }
+-
+             val stepY = topPos + TOP_INSET_Y + (TOP_INSET_H - STEPPER_BTN_SIZE) / 2 + 1
+             val mX = leftPos + intervalMinusX
+             val pX = leftPos + intervalPlusX
+@@ -847,159 +511,29 @@ class TransferCardScreen(
+                 }
+             }
+ 
+-            val panelX = leftPos + RULE_PANEL_X
+-            val panelY = topPos + RULE_PANEL_Y
+-            val interiorX = panelX + RULE_PANEL_INNER_PAD
+-            val interiorY = panelY + RULE_PANEL_INNER_PAD
+-            val interiorW = RULE_PANEL_W - RULE_PANEL_INNER_PAD * 2 - SCROLL_BAR_W - SCROLL_BAR_GAP
+-
+-            val carried = menu.carried
+-            if (!carried.isEmpty) {
+-                for (visibleIdx in 0 until VISIBLE_ROWS) {
+-                    val ruleIdx = scrollOffset + visibleIdx
+-                    if (ruleIdx >= localRules.size) continue
+-                    val rowY = interiorY + visibleIdx * ROW_H
+-                    val slotX = interiorX + ROW_ICON_PAD
+-                    val slotY = rowY + (ROW_H - SEPARATOR_OVERLAP - ROW_ICON_SIZE) / 2
+-                    if (mx in slotX until slotX + ROW_ICON_SIZE && my in slotY until slotY + ROW_ICON_SIZE) {
+-                        val registries = Minecraft.getInstance().level?.registryAccess()
+-                        if (registries != null) {
+-                            val rule = damien.nodeworks.script.FilterRule.format(carried, registries)
+-                            commitAllRuleFields()
+-                            localRules[ruleIdx] = rule
+-                            rebuildRuleFields()
+-                            sendRulesToServer()
+-                            playClickSound()
+-                        }
+-                        return true
+-                    }
+-                }
+-            }
+-
+-            for (visibleIdx in 0 until VISIBLE_ROWS) {
+-                val ruleIdx = scrollOffset + visibleIdx
+-                if (ruleIdx >= localRules.size) break
+-                val rowY = interiorY + visibleIdx * ROW_H
+-                val deleteX = interiorX + interiorW - RULE_DELETE_W - 2
+-                val deleteY = rowY + (ROW_H - SEPARATOR_OVERLAP - RULE_DELETE_SIZE) / 2
+-                if (mx in deleteX until deleteX + RULE_DELETE_W && my in deleteY until deleteY + RULE_DELETE_H) {
+-                    playClickSound()
+-                    deleteRule(ruleIdx)
+-                    return true
+-                }
+-            }
+-
+-            for (visibleIdx in ruleFields.indices) {
+-                val field = ruleFields[visibleIdx]
+-                if (mx in field.x until field.x + field.width && my in field.y until field.y + field.height) {
+-                    autocompleteDismissed.remove(visibleIdx)
+-                    break
+-                }
+-            }
+-
+-            if (localRules.size > VISIBLE_ROWS) {
+-                val sbX = panelX + RULE_PANEL_W - RULE_PANEL_INNER_PAD - SCROLL_BAR_W
+-                val sbY = panelY + RULE_PANEL_INNER_PAD
+-                val trackH = RULE_PANEL_H - RULE_PANEL_INNER_PAD * 2
+-                if (mx in sbX until sbX + SCROLL_BAR_W && my in sbY until sbY + trackH) {
+-                    draggingScrollbar = true
+-                    val maxScroll = localRules.size - VISIBLE_ROWS
+-                    val rel = ((my - sbY).toFloat() / trackH).coerceIn(0f, 1f)
+-                    val newOffset = (rel * maxScroll).toInt().coerceIn(0, maxScroll)
+-                    if (newOffset != scrollOffset) {
+-                        commitAllRuleFields()
+-                        scrollOffset = newOffset
+-                        rebuildRuleFields()
+-                    }
+-                    return true
+-                }
+-            }
+-
+-            val (bx, by) = addButtonPos()
+-            if (mx in bx until bx + ADD_BUTTON_W && my in by until by + ADD_BUTTON_H) {
+-                playClickSound()
+-                addRule()
+-                return true
+-            }
+-
+             if (intervalField?.isFocused == true) {
+                 val f = intervalField!!
+                 if (mx !in f.x until f.x + f.width || my !in f.y until f.y + f.height) {
+                     leaveIntervalField()
+                 }
+             }
+-
+-            for (idx in ruleFields.indices) {
+-                if (!ruleFields[idx].isFocused) continue
+-                val f = ruleFields[idx]
+-                val inField = mx in f.x until f.x + f.width && my in f.y until f.y + f.height
+-                if (!inField) {
+-                    commitRuleField(idx)
+-                    if (focused === f) setFocused(null) else f.isFocused = false
+-                    autocompleteDismissed.add(idx)
+-                }
+-            }
+         }
+-        return super.mouseClicked(event, doubleClick)
+-    }
+-
+-    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
+-        if (draggingScrollbar && localRules.size > VISIBLE_ROWS) {
+-            val panelY = topPos + RULE_PANEL_Y
+-            val sbY = panelY + RULE_PANEL_INNER_PAD
+-            val trackH = RULE_PANEL_H - RULE_PANEL_INNER_PAD * 2
+-            val maxScroll = localRules.size - VISIBLE_ROWS
+-            val thumbH = maxOf(12, trackH * VISIBLE_ROWS / localRules.size)
+-            val scrollRange = trackH - thumbH
+-            if (scrollRange > 0) {
+-                val rel = ((event.mouseY.toInt() - sbY - thumbH / 2).toFloat() / scrollRange).coerceIn(0f, 1f)
+-                val newOffset = (rel * maxScroll).toInt().coerceIn(0, maxScroll)
+-                if (newOffset != scrollOffset) {
+-                    commitAllRuleFields()
+-                    scrollOffset = newOffset
+-                    rebuildRuleFields()
+-                }
+-            }
++        if (rules.mouseClicked(event, doubleClick, menu.carried)) {
++            setFocused(null)
+             return true
+         }
+-        return super.mouseDragged(event, dragX, dragY)
+-    }
+-
+-    override fun mouseReleased(event: MouseButtonEvent): Boolean {
+-        draggingScrollbar = false
+-        return super.mouseReleased(event)
+-    }
+-
+-    override fun mouseScrolled(mouseX: Double, mouseY: Double, deltaX: Double, deltaY: Double): Boolean {
+-        val panelX = leftPos + RULE_PANEL_X
+-        val panelY = topPos + RULE_PANEL_Y
+-        if (mouseX.toInt() in panelX until panelX + RULE_PANEL_W && mouseY.toInt() in panelY until panelY + RULE_PANEL_H) {
+-            if (localRules.size > VISIBLE_ROWS) {
+-                val maxScroll = localRules.size - VISIBLE_ROWS
+-                val direction = if (deltaY > 0) -1 else 1
+-                val newOffset = (scrollOffset + direction).coerceIn(0, maxScroll)
+-                if (newOffset != scrollOffset) {
+-                    commitAllRuleFields()
+-                    scrollOffset = newOffset
+-                    rebuildRuleFields()
+-                }
+-                return true
+-            }
+-        }
+-        return super.mouseScrolled(mouseX, mouseY, deltaX, deltaY)
++        return super.mouseClicked(event, doubleClick)
+     }
+ 
+     /** Commit before the close packet goes out, the server drops payloads for a
+      *  closed container. See [StorageCardScreen.onClose]. */
+     override fun onClose() {
+         commitIntervalField()
+-        commitAllRuleFields()
+         super.onClose()
+     }
+ 
+     override fun removed() {
+         commitIntervalField()
+-        commitAllRuleFields()
+         super.removed()
+     }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleAutocomplete.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleAutocomplete.kt
+index 8c4a76a4e72f1f49a060854596546d9839f52d3e..10735585ff539f3b224415cd35e41a4b549037fc 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleAutocomplete.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleAutocomplete.kt
+@@ -40,6 +40,8 @@ class FilterRuleAutocomplete(private val font: Font) {
+     private var anchor: EditBox? = null
+     private var suggestions: List<String> = emptyList()
+     private var selectedIndex: Int = 0
++    /** The first suggestion in view. */
++    private var first: Int = 0
+ 
+     val isOpen: Boolean get() = anchor != null && suggestions.isNotEmpty()
+ 
+@@ -48,8 +50,17 @@ class FilterRuleAutocomplete(private val font: Font) {
+         update(field.value)
+     }
+ 
++    /** Shows [values] under [field] whatever is typed in it, until [unbind]. */
++    fun offer(field: EditBox, values: List<String>) {
++        anchor = field
++        suggestions = values
++        selectedIndex = 0
++        first = 0
++    }
++
+     fun unbind() {
+         anchor = null
++        first = 0
+         suggestions = emptyList()
+         selectedIndex = 0
+     }
+@@ -95,6 +106,7 @@ class FilterRuleAutocomplete(private val font: Font) {
+     }
+ 
+     private fun rebuild(query: String, pool: RegistryIdCache.SearchPool) {
++        first = 0
+         suggestions = if (query.isEmpty()) {
+             pool.values.take(MAX_VISIBLE * 4)
+         } else {
+@@ -109,15 +121,20 @@ class FilterRuleAutocomplete(private val font: Font) {
+                 .take(MAX_VISIBLE * 4)
+                 .toList()
+         }
+-        selectedIndex = selectedIndex.coerceIn(0, (suggestions.size - 1).coerceAtLeast(0))
++        selectedIndex = 0
+     }
+ 
+     /** Cheap subsequence scoring, matches the spirit of the script editor's
+      *  fuzzy matcher without depending on it: each query char must appear in
+      *  the candidate in order, contiguous matches score higher, prefix
+-     *  matches score highest. Good enough for filter strings (~50 chars). */
+-    private fun scoreFuzzy(query: String, candidate: String): Int {
+-        if (candidate.startsWith(query)) return 1000 - candidate.length
++     *  matches score highest. Good enough for filter strings (~50 chars).
++     *  What is typed is mostly the start of a name, without the mod it is from. */
++    private fun scoreFuzzy(typed: String, id: String): Int {
++        val query = typed.removePrefix("#")
++        val candidate = id.removePrefix("#")
++        if (candidate.startsWith(query)) return 10_000 - candidate.length
++        val at = candidate.indexOf(query)
++        if (at >= 0) return (if (candidate[at - 1] == ':') 8000 else 5000) - candidate.length
+         var qi = 0
+         var streak = 0
+         var score = 0
+@@ -155,10 +172,11 @@ class FilterRuleAutocomplete(private val font: Font) {
+         graphics.fill(popupX + popupW, popupY, popupX + popupW + 1, popupY + popupH, 0xFF111111.toInt())
+ 
+         for (i in 0 until visibleCount) {
++            val index = first + i
+             val rowY = popupY + 1 + i * ROW_H
+             val rowHovered = mouseX in popupX until popupX + popupW &&
+                 mouseY in rowY until rowY + ROW_H
+-            val isSelected = i == selectedIndex
++            val isSelected = index == selectedIndex
+             if (isSelected) {
+                 graphics.fill(popupX, rowY, popupX + popupW, rowY + ROW_H, 0xFF3A6FB5.toInt())
+             } else if (rowHovered) {
+@@ -168,7 +186,7 @@ class FilterRuleAutocomplete(private val font: Font) {
+             // Walk back chars one at a time until the rendered width fits,
+             // then suffix with ellipsis. Cheap and avoids the FormattedText
+             // path which ships its glyph stream as a `Lambda` toString.
+-            val raw = suggestions[i]
++            val raw = suggestions[index]
+             val text = if (font.width(raw) <= popupW - 4) {
+                 raw
+             } else {
+@@ -178,6 +196,31 @@ class FilterRuleAutocomplete(private val font: Font) {
+             }
+             graphics.drawString(font, text, popupX + 3, rowY + 2, 0xFFFFFFFF.toInt())
+         }
++        if (suggestions.size > visibleCount) {
++            val track = popupH - 2
++            val thumb = (track * visibleCount / suggestions.size).coerceAtLeast(6)
++            val thumbY = popupY + 1 + (track - thumb) * first / (suggestions.size - visibleCount)
++            graphics.fill(popupX + popupW - 2, thumbY, popupX + popupW, thumbY + thumb, 0xFF888888.toInt())
++        }
++    }
++
++    /** Whether the list is under the mouse. */
++    fun covers(mouseX: Int, mouseY: Int): Boolean {
++        val a = anchor ?: return false
++        if (suggestions.isEmpty()) return false
++        val top = a.y + a.height + 1
++        return mouseX in a.x until a.x + a.width.coerceAtLeast(140) && mouseY in top until top + suggestions.size.coerceAtMost(MAX_VISIBLE) * ROW_H + 2
++    }
++
++    /** True when the wheel was used on the list. */
++    fun scroll(mouseX: Int, mouseY: Int, delta: Double): Boolean {
++        if (!covers(mouseX, mouseY)) return false
++        first = (first - delta.toInt().coerceIn(-1, 1)).coerceIn(0, (suggestions.size - MAX_VISIBLE).coerceAtLeast(0))
++        return true
++    }
++
++    private fun showSelected() {
++        first = first.coerceIn((selectedIndex - MAX_VISIBLE + 1).coerceAtLeast(0), selectedIndex)
+     }
+ 
+     /** Outcome of routing a key press through the popup. Lets the caller
+@@ -202,10 +245,12 @@ class FilterRuleAutocomplete(private val font: Font) {
+         return when (keyCode) {
+             265 -> { // Up
+                 selectedIndex = (selectedIndex - 1).coerceAtLeast(0)
++                showSelected()
+                 KeyResult.Navigated
+             }
+             264 -> { // Down
+                 selectedIndex = (selectedIndex + 1).coerceAtMost(suggestions.size - 1)
++                showSelected()
+                 KeyResult.Navigated
+             }
+             257, 335, 258 -> { // Enter / KP-Enter / Tab
+@@ -231,7 +276,7 @@ class FilterRuleAutocomplete(private val font: Font) {
+         for (i in 0 until visibleCount) {
+             val rowY = popupY + 1 + i * ROW_H
+             if (mouseX in popupX until popupX + popupW && mouseY in rowY until rowY + ROW_H) {
+-                return suggestions[i]
++                return suggestions[first + i]
+             }
+         }
+         return null
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleEditor.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleEditor.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c8ad58bc3d5144fa38616ab30997b31d77553dc
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleEditor.kt
+@@ -0,0 +1,551 @@
++package damien.nodeworks.screen.widget
++
++import com.mojang.blaze3d.platform.InputConstants
++import damien.nodeworks.card.ItemTagLookup
++import damien.nodeworks.client.RegistryIdCache
++import damien.nodeworks.compat.buttonNum
++import damien.nodeworks.compat.drawString
++import damien.nodeworks.compat.keyCode
++import damien.nodeworks.compat.mouseX
++import damien.nodeworks.compat.mouseY
++import damien.nodeworks.compat.renderComponentTooltip
++import damien.nodeworks.compat.renderItem
++import damien.nodeworks.platform.PlatformServices
++import damien.nodeworks.platform.Refusals
++import damien.nodeworks.platform.ResourceKind
++import damien.nodeworks.resource.FluidIds
++import damien.nodeworks.resource.FluidResourceType
++import damien.nodeworks.screen.NineSlice
++import damien.nodeworks.script.FilterRule
++import damien.nodeworks.script.ItemTrait
++import damien.nodeworks.script.RuleOptions
++import damien.nodeworks.script.RuleText
++import damien.nodeworks.script.matches
++import net.minecraft.ChatFormatting
++import net.minecraft.client.Minecraft
++import net.minecraft.client.gui.Font
++import net.minecraft.client.gui.GuiGraphicsExtractor
++import net.minecraft.client.gui.components.EditBox
++import net.minecraft.client.input.CharacterEvent
++import net.minecraft.client.input.KeyEvent
++import net.minecraft.client.input.MouseButtonEvent
++import net.minecraft.client.resources.sounds.SimpleSoundInstance
++import net.minecraft.core.registries.BuiltInRegistries
++import net.minecraft.network.chat.Component
++import net.minecraft.resources.Identifier
++import net.minecraft.sounds.SoundEvents
++import net.minecraft.world.item.ItemStack
++
++/**
++ * One filter rule in a menu of its own, over the window of the screen it belongs to: what it matches,
++ * how it compares an item's data and what goes with it, see [RuleOptions]. While it [isOpen], its screen
++ * hands it all input that isn't for the player's inventory and draws it last.
++ */
++class FilterRuleEditor(
++    private val font: Font,
++    maxLength: Int,
++    /** Whether rules can say how much to keep in network storage. */
++    private val keeps: () -> Boolean,
++    private val amounts: Amounts? = null,
++    /** Whether a rule can be saved as long as it is. */
++    private val fits: (rule: String) -> Boolean = { it.length <= maxLength },
++    /** A rule was confirmed, with its amount if there are [amounts]. */
++    private val onDone: (rule: String, amount: Int) -> Unit,
++) {
++    /** A number a screen has for each of its rules besides the rule itself. */
++    interface Amounts {
++        /** The most there can be with [rule], null when it takes none. */
++        fun max(rule: String): Int?
++        /** What a new rule for a fluid starts with. */
++        val fluidStart: Int
++        /** What [amount] of items is as fluid, or back. */
++        fun convert(amount: Int, toFluid: Boolean): Int
++        /** The first line is the heading. */
++        fun tip(rule: String): List<String>
++    }
++
++    companion object {
++        /** It never gets higher. */
++        const val HEIGHT = 139
++        private const val PAD = 6
++        private const val SLOT = 18
++        private const val ROW = 13
++        private const val NUMBER_W = 46
++        private const val FLUID = "\$fluid:"
++        private const val WHITE = 0xFFFFFFFF.toInt()
++        private const val GRAY = 0xFFAAAAAA.toInt()
++        private const val OFF = 0xFF777777.toInt()
++        private const val GREEN = 0xFF80FF80.toInt()
++        private const val RED = 0xFFFF8866.toInt()
++        private const val SHADE = 0xA0000000.toInt()
++        /** Asking for an item's data only makes sense for these. An anvil's cost is nothing a player sees. */
++        private val CONDITIONS = listOf(ItemTrait.ENCHANTMENTS, ItemTrait.DAMAGE, ItemTrait.NAME)
++    }
++
++    private class Button(
++        val x: Int, val y: Int, val w: Int, val h: Int, val text: String, val color: Int = WHITE,
++        val pressed: Boolean = false, val active: Boolean = true, val tip: List<String> = emptyList(), val onClick: () -> Unit,
++    ) {
++        fun contains(mx: Int, my: Int) = mx in x until x + w && my in y until y + h
++    }
++
++    var isOpen = false
++        private set
++
++    private var x = 0
++    private var y = 0
++    private var w = 0
++    /** What is dimmed around it: left, top, width and height. */
++    private var shade = IntArray(4)
++
++    private var except = false
++    private var exact = false
++    private var only = emptySet<ItemTrait>()
++    private var never = emptySet<ItemTrait>()
++    private var ignore = emptySet<ItemTrait>()
++    private var wasFluid = false
++
++    /** A number that means something else for items than for a fluid. Going back brings back what it was, also
++     *  while an id is only retyped. */
++    private class Converted(val field: NumberField) {
++        private var other: Int? = null
++        private var shown = 0
++
++        fun start(other: Int?) {
++            this.other = other
++            shown = field.settle()
++        }
++
++        fun turn(convert: (Int) -> Int) {
++            val now = field.settle()
++            shown = other?.takeIf { now == shown } ?: convert(now)
++            other = now
++            field.show(shown)
++        }
++    }
++
++    private val item = EditBox(font, 0, 0, 10, 14, Component.literal("Rule"))
++    private val data = EditBox(font, 0, 0, 10, 12, Component.literal("Data"))
++    private val keep = NumberField(font, 0, 0, NUMBER_W, 12, Component.literal("Keep"), 0, 0, Int.MAX_VALUE)
++    private val amount = NumberField(font, 0, 0, NUMBER_W, 12, Component.literal("Amount"), 1, 1, Int.MAX_VALUE)
++    private val fields = listOf(item, data, keep, amount)
++    private val keepOf = Converted(keep)
++    private val amountOf = Converted(this.amount)
++
++    private val suggestions = FilterRuleAutocomplete(font)
++    /** The arrow keys chose a suggestion, so Enter takes it. Otherwise it confirms the rule. */
++    private var choosing = false
++
++    init {
++        item.setMaxLength(maxLength)
++        item.setHint(Component.literal("item, tag or pattern").withStyle(ChatFormatting.DARK_GRAY))
++        data.setMaxLength(maxLength)
++        data.setHint(Component.literal("none, only the plain item").withStyle(ChatFormatting.DARK_GRAY))
++    }
++
++    /** Lays it out with [w] pixels at [x] and [y]. The area from [shadeX] and [shadeY] on is what it blocks. */
++    fun place(x: Int, y: Int, w: Int, shadeX: Int, shadeY: Int, shadeW: Int, shadeH: Int) {
++        this.x = x
++        this.y = y
++        this.w = w
++        shade = intArrayOf(shadeX, shadeY, shadeW, shadeH)
++        item.setPosition(x + PAD + SLOT + 3, y + 7)
++        item.width = w - 2 * PAD - 2 * SLOT - 5
++        data.setPosition(x + PAD, y + 55)
++        data.width = w - 2 * PAD
++        keep.setPosition(x + PAD + font.width("Keep") + 4, y + 97)
++        amount.setPosition(x + w - PAD - NUMBER_W, y + 97)
++    }
++
++    /** Opens it with [rule], or empty for a new one. */
++    fun open(rule: String, amount: Int = 1) {
++        isOpen = true
++        load(rule)
++        wasFluid = isFluid()
++        this.amount.maxValue = amounts?.max(compose()) ?: Int.MAX_VALUE
++        this.amount.show(amount)
++        amountOf.start(if (rule.isBlank()) amounts?.fluidStart else null)
++        keepOf.start(null)
++        focus(if (rule.isBlank()) item else null)
++    }
++
++    fun close() {
++        focus(null)
++        isOpen = false
++    }
++
++    private fun registries() = Minecraft.getInstance().level!!.registryAccess()
++
++    private fun load(rule: String) {
++        val (options, plain) = RuleOptions.split(rule.trim())
++        except = options.except
++        only = options.only
++        never = options.never
++        ignore = options.ignore
++        keep.show(options.keep)
++        split(plain)
++    }
++
++    /** Puts an item with its data in the two fields. */
++    private fun split(plain: String) {
++        val from = if (plain.removePrefix("\$item:").startsWith("/")) -1 else plain.indexOf('[')
++        exact = from >= 0 && plain.endsWith("]")
++        data.value = if (exact) plain.substring(from + 1, plain.length - 1) else ""
++        item.value = if (exact) plain.substring(0, from) else plain
++        for (field in listOf(item, data)) {
++            field.moveCursorToStart(false)
++        }
++    }
++
++    /** Takes in what was typed or pasted whole: options, data, or an id without its namespace. */
++    private fun tidy() {
++        val text = item.value.trim()
++        val (options, plain) = RuleOptions.split(text)
++        if (options != RuleOptions.NONE) load(text)
++        else if ('[' in plain && plain.endsWith("]")) split(plain)
++        else if (':' !in text && text.isNotEmpty() && Identifier.tryParse(text)?.let { BuiltInRegistries.ITEM.containsKey(it) } == true) {
++            item.value = "minecraft:$text"
++        }
++    }
++
++    private fun isFluid() = item.value.trimStart().startsWith(FLUID)
++
++    /** Whether it is about a single item or fluid, the only kind of rule with data of its own. */
++    private fun namesOne(): Boolean = item.value.trim().removePrefix("\$item:").removePrefix(FLUID).let { it.isNotEmpty() && !Refusals.isBroad(it) }
++
++    private fun compose(): String {
++        val text = item.value.trim()
++        val withData = exact && namesOne()
++        val fluid = isFluid()
++        val options = RuleOptions(
++            except = except,
++            keep = if (except) 0 else keep.number ?: 0,
++            only = if (withData || fluid) emptySet() else only,
++            never = if (withData || fluid) emptySet() else never,
++            ignore = if (withData && !fluid) ignore else emptySet(),
++        )
++        return options.prefix() + if (withData) "$text[${data.value.trim()}]" else text
++    }
++
++    /** Why the rule can't be used as it is, null when it can. */
++    private fun problem(): String? {
++        val text = item.value.trim()
++        if (text.removePrefix("\$item:").removePrefix(FLUID).isEmpty()) return "Enter an item, tag or pattern"
++        val rule = compose()
++        if (!fits(rule)) return "Too long, take out some data"
++        var parsed = FilterRule.parse(rule, registries())
++        while (true) parsed = when (val at = parsed) {
++            is FilterRule.Refined -> at.inner
++            is FilterRule.Kinded -> at.inner
++            is FilterRule.Invalid -> return if (exact && namesOne()) "This data can't be read" else "This rule can't be read"
++            else -> return null
++        }
++    }
++
++    private var checked = ""
++    private var checkedMatches = true
++
++    /** False for a rule that is fine but that nothing in the game matches. */
++    private fun matchesAnything(): Boolean {
++        val text = item.value.trim()
++        if (text != checked) {
++            checked = text
++            val rule = FilterRule.parse(text, registries())
++            checkedMatches = rule is FilterRule.Any || !FilterRuleIcons.exampleStack(text, registries()).isEmpty ||
++                RegistryIdCache.get().fluidIds.any { rule.matches(it, ResourceKind.FLUID) }
++        }
++        return checkedMatches
++    }
++
++    private fun confirm() {
++        focus(null)
++        if (problem() != null) return
++        val rule = compose()
++        val most = amounts?.max(rule)
++        val number = amount.settle().let { if (most == null) it else it.coerceIn(1, most) }
++        close()
++        onDone(rule, number)
++    }
++
++    /** Makes the rule about [stack], with its data if it has any. */
++    fun setItem(stack: ItemStack) {
++        if (stack.isEmpty) return
++        focus(null)
++        split(FilterRule.format(stack, registries()))
++        changed()
++    }
++
++    /** The same for a fluid, by its id. */
++    fun setFluid(id: String) {
++        focus(null)
++        split(FLUID + id)
++        changed()
++    }
++
++    /** Where an item can be dropped: the slot and the field beside it. */
++    fun dropArea(): IntArray = intArrayOf(x + PAD, y + 5, w - 2 * PAD - SLOT, SLOT)
++
++    /** The text changed. */
++    private fun changed() {
++        val fluid = isFluid()
++        if (fluid != wasFluid) {
++            wasFluid = fluid
++            amounts?.let { all -> amountOf.turn { all.convert(it, fluid) } }
++            keepOf.turn { if (fluid) minOf(it * 1000L, Int.MAX_VALUE.toLong()).toInt() else ((it + 999L) / 1000).toInt() }
++        }
++        amounts?.max(compose())?.let { amount.maxValue = it }
++    }
++
++    private fun focus(field: EditBox?) {
++        val left = item.isFocused && field !== item
++        for (f in fields) if (f !== field && f.isFocused) f.isFocused = false
++        suggestions.unbind()
++        choosing = false
++        if (left) {
++            tidy()
++            changed()
++        }
++        field?.isFocused = true
++    }
++
++    /** Tags of the item or fluid in the field, with the `#` they are written with. */
++    private fun tags(): List<String> {
++        val text = item.value.trim()
++        if (!namesOne()) return emptyList()
++        if (isFluid()) return FluidResourceType.tagsOf(FluidIds.bare(text.removePrefix(FLUID))).sorted().map { "$FLUID#$it" }
++        val id = Identifier.tryParse(text.removePrefix("\$item:")) ?: return emptyList()
++        return BuiltInRegistries.ITEM.getOptional(id).map(ItemTagLookup::tagsOf).orElse(emptyList()).sorted().map { "#$it" }
++    }
++
++    private fun take(suggestion: String) {
++        item.value = suggestion
++        item.moveCursorToEnd(false)
++        suggestions.unbind()
++        choosing = false
++        changed()
++    }
++
++    private fun showsKeep() = !except && keeps()
++    private fun showsAmount() = !except && amounts?.max(compose()) != null
++
++    // ---- Buttons ----
++
++    private fun buttons(): List<Button> {
++        val out = ArrayList<Button>()
++        val left = x + PAD
++        val inner = w - 2 * PAD
++        val half = (inner - 2) / 2
++        val right = left + inner - half
++        val tags = tags()
++        out += Button(left + inner - SLOT, y + 5, SLOT, SLOT, "#", active = tags.isNotEmpty(),
++            tip = if (tags.isEmpty()) listOf("Tags", "Put an item in to choose one of its tags") else listOf("Tags", "Choose a tag of this ${if (isFluid()) "fluid" else "item"}")) {
++            focus(item)
++            suggestions.offer(item, tags)
++        }
++        out += Button(left, y + 25, half, ROW, "Match", GREEN, !except, tip = listOf("Match", "The rule is for what matches it")) { except = false }
++        out += Button(right, y + 25, half, ROW, "Except", RED, except,
++            tip = listOf("Except", "Leaves this out of what the other rules match", "With only exceptions, everything else goes into storage but nothing is taken out")) { except = true }
++
++        val one = namesOne()
++        val withData = exact && one
++        out += Button(left, y + 40, half, ROW, "Any data", WHITE, !withData, tip = listOf("Any data", "Whatever its enchantments, durability and so on")) { exact = false }
++        out += Button(right, y + 40, half, ROW, "Exact data", WHITE, withData, active = one,
++            tip = if (one) listOf("Exact data", "Only with the data in the field below") else listOf("Exact data", "Only for a rule with a single item or fluid")) { exact = true }
++
++        if (!isFluid() && withData) {
++            val from = left + font.width("Ignore") + 5
++            val each = (left + inner - from - 2) / 2
++            ItemTrait.entries.forEachIndexed { i, trait ->
++                val on = trait in ignore
++                val name = RuleText.ignored(trait).replaceFirstChar { it.uppercase() }.let { if (font.width(it) <= each - 4) it else "Enchants" }
++                out += Button(from + (i % 2) * (each + 2), y + 69 + (i / 2) * (ROW + 1), each, ROW, name, if (on) GREEN else GRAY, on,
++                    tip = listOf(if (on) "Ignored: ${RuleText.ignored(trait)}" else "Has to be the same: ${RuleText.ignored(trait)}", "Click to change")) {
++                    ignore = if (on) ignore - trait else ignore + trait
++                }
++            }
++        } else if (!isFluid()) {
++            CONDITIONS.forEachIndexed { i, trait ->
++                val word = RuleText.having(trait)
++                val (text, color) = when (trait) {
++                    in only -> "Only $word" to GREEN
++                    in never -> "Not $word" to RED
++                    else -> word.replaceFirstChar { it.uppercase() }.let { if (font.width("$it or not") <= half - 6) "$it or not" else "$it?" } to GRAY
++                }
++                out += Button(if (i % 2 == 0) left else right, y + 69 + (i / 2) * (ROW + 1), half, ROW, text, color, trait in only || trait in never,
++                    tip = listOf(text, "Click to change")) {
++                    when (trait) {
++                        in only -> { only = only - trait; never = never + trait }
++                        in never -> never = never - trait
++                        else -> only = only + trait
++                    }
++                }
++            }
++        }
++        out += Button(left, y + 121, half, ROW, "Cancel") { close() }
++        out += Button(right, y + 121, half, ROW, "OK", GREEN, active = problem() == null) { confirm() }
++        return out
++    }
++
++    // ---- Drawing ----
++
++    fun covers(mx: Int, my: Int) = isOpen && mx in shade[0] until shade[0] + shade[2] && my in shade[1] until shade[1] + shade[3]
++
++    fun render(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
++        if (!isOpen) return
++        graphics.nextStratum()
++        graphics.fill(shade[0], shade[1], shade[0] + shade[2], shade[1] + shade[3], SHADE)
++        NineSlice.WINDOW_FRAME.draw(graphics, x, y, w, HEIGHT)
++        graphics.nextStratum()
++
++        NineSlice.SLOT.draw(graphics, x + PAD, y + 5, SLOT, SLOT)
++        val shown = compose()
++        FilterRuleIcons.exampleStack(shown, registries()).takeIf { !it.isEmpty }?.let { graphics.renderItem(it, x + PAD + 1, y + 6) }
++
++        val one = namesOne()
++        val withData = exact && one
++        data.visible = withData
++        keep.visible = showsKeep()
++        amount.visible = showsAmount()
++        for (field in fields) if (field.visible) field.extractRenderState(graphics, mouseX, mouseY, 0f)
++        if (!withData && !isFluid()) graphics.drawString(font, "Narrow it down:", x + PAD + 1, y + 58, GRAY)
++        if (withData && !isFluid()) graphics.drawString(font, "Ignore", x + PAD + 1, y + 72, GRAY)
++        if (keep.visible) graphics.drawString(font, "Keep", x + PAD + 1, y + 99, GRAY)
++        if (amount.visible) graphics.drawString(font, "Amount", amount.x - 4 - font.width("Amount"), y + 99, GRAY)
++
++        val problem = problem()
++        val message = problem ?: if (!matchesAnything()) "Nothing in the game matches this" else null
++        if (message != null) graphics.drawString(font, font.plainSubstrByWidth(message, w - 2 * PAD), x + PAD + 1, y + 111, if (problem != null && item.value.isBlank()) GRAY else RED)
++
++        val overList = suggestions.covers(mouseX, mouseY)
++        var tip = emptyList<String>()
++        for (button in buttons()) {
++            val hovered = !overList && button.contains(mouseX, mouseY)
++            val slice = when {
++                button.pressed -> NineSlice.BUTTON_ACTIVE
++                hovered && button.active -> NineSlice.BUTTON_HOVER
++                else -> NineSlice.BUTTON
++            }
++            slice.draw(graphics, button.x, button.y, button.w, button.h)
++            val color = if (!button.active) OFF else if (button.pressed || button.color != RED && button.color != GREEN || button.text == "OK") button.color else GRAY
++            graphics.drawString(font, button.text, button.x + (button.w - font.width(button.text)) / 2 + 1, button.y + (button.h - 8) / 2 + 1, color)
++            if (hovered) tip = button.tip
++        }
++        if (suggestions.isOpen) {
++            graphics.nextStratum()
++            suggestions.render(graphics, mouseX, mouseY)
++        }
++        if (!overList) {
++            if (keep.visible && (keep.isMouseOver(mouseX.toDouble(), mouseY.toDouble()) || mouseX in x + PAD until keep.x && mouseY in keep.y until keep.y + 12)) {
++                tip = listOf("Keep in the network", "Always leaves this many in storage", if (one) "0 takes all of it" else "All that the rule matches counts together", if (isFluid()) "In mB, a bucket is 1000" else "")
++            }
++            if (amount.visible && amount.isMouseOver(mouseX.toDouble(), mouseY.toDouble())) tip = amounts!!.tip(shown)
++            if (mouseX in x + PAD until x + PAD + SLOT && mouseY in y + 5 until y + 5 + SLOT) {
++                tip = listOf(if (item.value.isBlank()) "Item" else RuleText.name(shown, registries()).string, "Click with an item to choose it")
++            }
++            if (tip.isNotEmpty()) {
++                val lines = tip.filter { it.isNotEmpty() }.mapIndexed { i, line -> Component.literal(line).also { if (i > 0) it.withStyle(ChatFormatting.GRAY) } }
++                graphics.renderComponentTooltip(font, lines, mouseX, mouseY)
++            }
++        }
++    }
++
++    // ---- Input ----
++
++    /** True unless the click is outside of what it [covers]. [carried] is what the player holds at the mouse. */
++    fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean, carried: ItemStack): Boolean {
++        if (!isOpen) return false
++        val mx = event.mouseX.toInt()
++        val my = event.mouseY.toInt()
++        if (event.buttonNum == 0) suggestions.mouseClicked(mx, my)?.let {
++            take(it)
++            click()
++            return true
++        }
++        if (suggestions.covers(mx, my)) return true
++        if (!covers(mx, my)) {
++            focus(null)
++            return false
++        }
++        val area = dropArea()
++        if (!carried.isEmpty && mx in area[0] until area[0] + area[2] && my in area[1] until area[1] + area[3]) {
++            setItem(carried)
++            click()
++            return true
++        }
++        val field = fields.firstOrNull { it.visible && it.isMouseOver(event.mouseX, event.mouseY) }
++        if (field !== null && field.isFocused) suggestions.unbind() else focus(field)
++        if (field != null) {
++            field.mouseClicked(event, doubleClick)
++            return true
++        }
++        val button = if (event.buttonNum == 0) buttons().firstOrNull { it.active && it.contains(mx, my) } else null
++        if (button != null) {
++            click()
++            button.onClick()
++            // Another field may have come up for an amount that means something else.
++            if (isOpen) changed()
++        }
++        return true
++    }
++
++    fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
++        if (!covers(event.mouseX.toInt(), event.mouseY.toInt())) return false
++        fields.firstOrNull { it.visible && it.isFocused }?.mouseDragged(event, dragX, dragY)
++        return true
++    }
++
++    fun mouseScrolled(mouseX: Double, mouseY: Double, scrollY: Double): Boolean =
++        isOpen && (suggestions.scroll(mouseX.toInt(), mouseY.toInt(), scrollY) || covers(mouseX.toInt(), mouseY.toInt()))
++
++    /** Takes every key: the screen under it must not close, nor its fields get what is typed here. */
++    fun keyPressed(event: KeyEvent): Boolean {
++        if (!isOpen) return false
++        if (suggestions.isOpen) {
++            val enter = event.keyCode == InputConstants.KEY_RETURN || event.keyCode == InputConstants.KEY_NUMPADENTER
++            if (!enter || choosing) when (val result = suggestions.keyPressed(event.keyCode)) {
++                is FilterRuleAutocomplete.KeyResult.Accepted -> { take(result.value); return true }
++                FilterRuleAutocomplete.KeyResult.Navigated -> { choosing = true; return true }
++                FilterRuleAutocomplete.KeyResult.Dismissed -> return true
++                FilterRuleAutocomplete.KeyResult.NotHandled -> Unit
++            }
++        }
++        val field = fields.firstOrNull { it.visible && it.isFocused }
++        when (event.keyCode) {
++            InputConstants.KEY_ESCAPE -> close()
++            InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> confirm()
++            InputConstants.KEY_TAB -> {
++                val shown = fields.filter { it.visible }
++                focus(shown[(shown.indexOf(field) + 1) % shown.size])
++            }
++            else -> {
++                if (field == null) {
++                    if (Minecraft.getInstance().options.keyInventory.matches(event)) close()
++                    return true
++                }
++                val before = field.value
++                field.keyPressed(event)
++                if (field.value != before) typed(field)
++            }
++        }
++        return true
++    }
++
++    fun charTyped(event: CharacterEvent): Boolean {
++        if (!isOpen) return false
++        val field = fields.firstOrNull { it.visible && it.isFocused } ?: return true
++        val before = field.value
++        field.charTyped(event)
++        if (field.value != before) typed(field)
++        return true
++    }
++
++    private fun typed(field: EditBox) {
++        if (field === item) {
++            choosing = false
++            suggestions.bindTo(item)
++        }
++        changed()
++    }
++
++    private fun click() = Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f))
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleList.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleList.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..742e754cba3af36fcefdc073a895331caa07544b
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleList.kt
+@@ -0,0 +1,297 @@
++package damien.nodeworks.screen.widget
++
++import damien.nodeworks.compat.buttonNum
++import damien.nodeworks.compat.drawString
++import damien.nodeworks.compat.mouseX
++import damien.nodeworks.compat.mouseY
++import damien.nodeworks.compat.renderComponentTooltip
++import damien.nodeworks.compat.renderItem
++import damien.nodeworks.screen.NineSlice
++import damien.nodeworks.script.FilterRule
++import damien.nodeworks.script.RuleOptions
++import damien.nodeworks.script.RuleText
++import net.minecraft.ChatFormatting
++import net.minecraft.client.Minecraft
++import net.minecraft.client.gui.Font
++import net.minecraft.client.gui.GuiGraphicsExtractor
++import net.minecraft.client.input.CharacterEvent
++import net.minecraft.client.input.KeyEvent
++import net.minecraft.client.input.MouseButtonEvent
++import net.minecraft.client.resources.sounds.SimpleSoundInstance
++import net.minecraft.network.chat.Component
++import net.minecraft.sounds.SoundEvents
++import net.minecraft.world.item.ItemStack
++
++/**
++ * The rules of a card or chest: one row each with an icon, its name and a button to delete it, the button
++ * that adds one below. A click on a row opens it in a [FilterRuleEditor] over the window, where a new one
++ * starts as well. Items dropped on the list are added as they are.
++ */
++class FilterRuleList(
++    private val font: Font,
++    private val visibleRows: Int,
++    private val maxRules: Int,
++    private val maxLength: Int,
++    rules: List<String>,
++    private val emptyText: () -> String,
++    keeps: () -> Boolean = { false },
++    private val onChange: (List<String>) -> Unit,
++) {
++    companion object {
++        private const val PAD = 2
++        private const val ROW_H = 18
++        private const val SLOT = 16
++        private const val BAR_W = 6
++        private const val DELETE = 11
++        private const val ADD_W = 80
++        private const val ADD_H = 14
++        private const val WHITE = 0xFFFFFFFF.toInt()
++        private const val GRAY = 0xFF999999.toInt()
++        private const val EXCEPT = 0xFFFF8866.toInt()
++        private const val EMPTY_SHADE = 0x80000000.toInt()
++
++        fun height(rows: Int) = rows * ROW_H + 2 * PAD
++    }
++
++    private val rules = rules.toMutableList()
++    /** The row that is being edited, null for a new rule. */
++    private var editing: Int? = null
++    val editor = FilterRuleEditor(font, maxLength, keeps) { rule, _ ->
++        val row = editing
++        if (row != null && row in this.rules.indices) this.rules[row] = rule else this.rules.add(rule)
++        show(row ?: (this.rules.size - 1))
++        send()
++    }
++
++    private var x = 0
++    private var y = 0
++    private var w = 0
++    private var scroll = 0
++    private var dragging = false
++
++    fun place(x: Int, y: Int, w: Int) {
++        this.x = x
++        this.y = y
++        this.w = w
++    }
++
++    /** Takes over the list as the server has it. Leaves a rule that is being edited alone. */
++    fun sync(next: List<String>) {
++        if (editor.isOpen || next == rules) return
++        rules.clear()
++        rules.addAll(next)
++        scrollTo(scroll)
++    }
++
++    private fun send() = onChange(rules.toList())
++
++    private fun rowsW() = w - 2 * PAD - BAR_W - PAD
++    private fun rowY(row: Int) = y + PAD + (row - scroll) * ROW_H
++    private fun shownRows() = scroll until minOf(scroll + visibleRows, rules.size)
++    private fun deleteX() = x + PAD + rowsW() - DELETE - 2
++    private fun addX() = x + (w - ADD_W) / 2
++    private fun addY() = y + height(visibleRows) + 2
++    private val full get() = rules.size >= maxRules
++
++    private fun scrollTo(row: Int) {
++        scroll = row.coerceIn(0, (rules.size - visibleRows).coerceAtLeast(0))
++    }
++
++    private fun show(row: Int) {
++        if (row < scroll) scrollTo(row)
++        if (row >= scroll + visibleRows) scrollTo(row - visibleRows + 1)
++    }
++
++    private fun registries() = Minecraft.getInstance().level!!.registryAccess()
++
++    /** Opens the menu for the rule on [row], null for a new one. */
++    fun edit(row: Int?) {
++        editing = row
++        editor.open(row?.let(rules::get) ?: "")
++    }
++
++    /** Where an item can be dropped now: on the list, or in the open menu. Null when the list is full. */
++    fun dropArea(): IntArray? = when {
++        editor.isOpen -> editor.dropArea()
++        full -> null
++        else -> intArrayOf(x + PAD, y + PAD, rowsW(), visibleRows * ROW_H)
++    }
++
++    /** Adds a rule for [stack] with its data, or puts it in the open menu. */
++    fun drop(stack: ItemStack): Boolean {
++        if (stack.isEmpty) return false
++        if (editor.isOpen) {
++            editor.setItem(stack)
++            return true
++        }
++        val rule = FilterRule.format(stack, registries())
++        val there = rules.indexOf(rule)
++        if (there >= 0) {
++            show(there)
++            return true
++        }
++        // Cut short it would be no rule at all.
++        if (full || rule.length > maxLength) return false
++        rules.add(rule)
++        show(rules.size - 1)
++        send()
++        return true
++    }
++
++    // ---- Drawing ----
++
++    /** A rule's name, kept because working it out reads the rule. */
++    private val names = HashMap<String, Component>()
++
++    fun render(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
++        NineSlice.PANEL_INSET.draw(graphics, x, y, w, height(visibleRows))
++        val left = x + PAD
++        val hover = !editor.covers(mouseX, mouseY)
++        for (i in 0 until visibleRows) {
++            val top = y + PAD + i * ROW_H
++            (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).draw(graphics, left, top, rowsW(), ROW_H)
++            if (i < visibleRows - 1) NineSlice.SEPARATOR.draw(graphics, left, top + ROW_H - 2, rowsW(), 3)
++        }
++        var tip = emptyList<Component>()
++        for (row in shownRows()) {
++            val rule = rules[row]
++            val top = rowY(row)
++            val hovered = hover && mouseX in left until left + rowsW() && mouseY in top until top + ROW_H
++            val overDelete = hovered && mouseX >= deleteX() - 1
++            if (hovered && !overDelete) graphics.fill(left + 1, top + 1, deleteX() - 2, top + ROW_H - 2, 0x30FFFFFF)
++            NineSlice.SLOT.draw(graphics, left + 2, top, SLOT, SLOT)
++            drawIcon(graphics, rule, left + 3, top + 1)
++            drawText(graphics, rule, left + SLOT + 6, top + 4, deleteX() - 4)
++            (if (overDelete) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, deleteX(), top + 3, DELETE, DELETE)
++            graphics.drawString(font, "x", deleteX() + (DELETE - font.width("x")) / 2 + 1, top + 4, WHITE)
++            if (hovered) tip = if (overDelete) listOf(Component.literal("Delete rule")) else tooltip(rule)
++        }
++        if (rules.isEmpty()) {
++            graphics.fill(left, y + PAD, left + rowsW() + 1, y + PAD + visibleRows * ROW_H, EMPTY_SHADE)
++            val text = emptyText()
++            graphics.drawString(font, text, left + (rowsW() - font.width(text)) / 2, y + (height(visibleRows) - font.lineHeight) / 2, WHITE)
++        }
++        drawBar(graphics, mouseX, mouseY)
++
++        val overAdd = hover && overAdd(mouseX, mouseY)
++        (if (overAdd && !full) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, addX(), addY(), ADD_W, ADD_H)
++        val label = if (full) "Rule list full" else "+ Add rule"
++        graphics.drawString(font, label, addX() + (ADD_W - font.width(label)) / 2, addY() + 3, WHITE)
++        if (tip.isNotEmpty() && Minecraft.getInstance().player?.containerMenu?.carried?.isEmpty != false) {
++            graphics.renderComponentTooltip(font, tip, mouseX, mouseY)
++        }
++    }
++
++    private fun name(rule: String): Component {
++        if (names.size > 2 * maxRules) names.clear()
++        return names.getOrPut(rule) { RuleText.name(rule, registries()) }
++    }
++
++    private fun drawText(graphics: GuiGraphicsExtractor, rule: String, left: Int, top: Int, right: Int) {
++        val except = RuleOptions.isExcept(rule)
++        val name = (if (except) "Not " else "") + name(rule).string
++        val shown = if (font.width(name) <= right - left) name else font.plainSubstrByWidth(name, right - left - font.width("...")) + "..."
++        graphics.drawString(font, shown, left, top, if (except) EXCEPT else WHITE)
++        val room = right - left - font.width(shown) - 8
++        val notes = RuleText.notes(rule).joinToString()
++        if (notes.isEmpty() || room < font.width("...")) return
++        val text = if (font.width(notes) <= room) notes else font.plainSubstrByWidth(notes, room - font.width("...")) + "..."
++        graphics.drawString(font, text, right - font.width(text), top, GRAY)
++    }
++
++    private fun tooltip(rule: String): List<Component> {
++        val lines = ArrayList<Component>()
++        lines += Component.empty().append(if (RuleOptions.isExcept(rule)) "Except " else "").append(name(rule))
++        for (note in RuleText.notes(rule)) lines += Component.literal(note.replaceFirstChar { it.uppercase() }).withStyle(ChatFormatting.GRAY)
++        lines += Component.literal("Click to edit").withStyle(ChatFormatting.DARK_GRAY)
++        return lines
++    }
++
++    private fun drawIcon(graphics: GuiGraphicsExtractor, rule: String, left: Int, top: Int) {
++        val icon = FilterRuleIcons.exampleStack(rule, registries())
++        if (icon.isEmpty) return
++        graphics.pose().pushMatrix()
++        graphics.pose().translate(left.toFloat(), top.toFloat())
++        graphics.pose().scale((SLOT - 2) / 16f, (SLOT - 2) / 16f)
++        graphics.renderItem(icon, 0, 0)
++        graphics.pose().popMatrix()
++    }
++
++    private fun barX() = x + w - PAD - BAR_W
++    private fun trackH() = height(visibleRows) - 2 * PAD
++    private fun thumbH() = maxOf(12, trackH() * visibleRows / rules.size.coerceAtLeast(1))
++
++    private fun drawBar(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
++        NineSlice.SCROLLBAR_TRACK.draw(graphics, barX(), y + PAD, BAR_W, trackH())
++        if (rules.size <= visibleRows) return
++        val top = y + PAD + (trackH() - thumbH()) * scroll / (rules.size - visibleRows)
++        (if (dragging || overBar(mouseX, mouseY)) NineSlice.SCROLLBAR_THUMB_HOVER else NineSlice.SCROLLBAR_THUMB).draw(graphics, barX(), top, BAR_W, thumbH())
++    }
++
++    // ---- Input ----
++
++    private fun overBar(mx: Int, my: Int) = mx in barX() until barX() + BAR_W && my in y + PAD until y + PAD + trackH()
++    private fun overAdd(mx: Int, my: Int) = mx in addX() until addX() + ADD_W && my in addY() until addY() + ADD_H
++
++    private fun rowAt(mx: Int, my: Int): Int? =
++        if (mx !in x + PAD until x + PAD + rowsW() || my < y + PAD) null else (scroll + (my - y - PAD) / ROW_H).takeIf { it in shownRows() }
++
++    private fun dragTo(my: Int) {
++        val at = (my - y - PAD - thumbH() / 2).toFloat() / (trackH() - thumbH()).coerceAtLeast(1)
++        scrollTo(Math.round(at.coerceIn(0f, 1f) * (rules.size - visibleRows)))
++    }
++
++    /** True when the click was for the list or the open menu. [carried] is what the player holds at the mouse. */
++    fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean, carried: ItemStack): Boolean {
++        if (editor.isOpen) return editor.mouseClicked(event, doubleClick, carried)
++        val mx = event.mouseX.toInt()
++        val my = event.mouseY.toInt()
++        if (event.buttonNum == 0 && rules.size > visibleRows && overBar(mx, my)) {
++            dragging = true
++            dragTo(my)
++            return true
++        }
++        val row = rowAt(mx, my)
++        when {
++            overAdd(mx, my) -> if (full) return true else edit(null)
++            row != null && mx >= deleteX() - 1 -> {
++                rules.removeAt(row)
++                scrollTo(scroll)
++                send()
++            }
++            !carried.isEmpty -> {
++                if (mx !in x + PAD until x + PAD + rowsW() || my !in y + PAD until y + PAD + visibleRows * ROW_H) return false
++                val rule = FilterRule.format(carried, registries())
++                if (row == null || mx >= x + PAD + SLOT + 4) drop(carried)
++                else if (rule.length <= maxLength) {
++                    rules[row] = rule
++                    send()
++                }
++            }
++            row != null -> edit(row)
++            else -> return false
++        }
++        Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f))
++        return true
++    }
++
++    fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
++        if (dragging) dragTo(event.mouseY.toInt())
++        return dragging || editor.mouseDragged(event, dragX, dragY)
++    }
++
++    fun mouseReleased() {
++        dragging = false
++    }
++
++    fun mouseScrolled(mouseX: Double, mouseY: Double, scrollY: Double): Boolean {
++        if (editor.isOpen) return editor.mouseScrolled(mouseX, mouseY, scrollY)
++        if (rules.size <= visibleRows || mouseX.toInt() !in x until x + w || mouseY.toInt() !in y until y + height(visibleRows)) return false
++        scrollTo(scroll + if (scrollY > 0) -1 else 1)
++        return true
++    }
++
++    fun keyPressed(event: KeyEvent): Boolean = editor.keyPressed(event)
++
++    fun charTyped(event: CharacterEvent): Boolean = editor.charTyped(event)
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt b/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt
+index 9600b246718b9b3861a75f831e74f9949c07cae8..0b741854a47bde22d9bc77683292b5f775a99c00 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt
+@@ -1,6 +1,7 @@
+ package damien.nodeworks.script
+ 
+ import damien.nodeworks.platform.MoveDeadline
++import net.minecraft.core.component.DataComponentPatch
+ import net.minecraft.core.component.DataComponentType
+ import net.minecraft.core.component.DataComponents
+ import net.minecraft.world.item.ItemStack
+@@ -56,6 +57,13 @@ data class RuleOptions(
+ 
+     fun allows(stack: ItemStack): Boolean = only.all { it.isOn(stack) } && never.none { it.isOn(stack) }
+ 
++    /** Whether [data] is what the rule asks for, [expected], but for what it ignores. */
++    fun sameData(data: DataComponentPatch, expected: DataComponentPatch): Boolean {
++        if (ignore.isEmpty()) return data == expected
++        fun DataComponentPatch.rest() = forget { type -> ignore.any { it.covers(type) } }
++        return data.rest() == expected.rest()
++    }
++
+     /** As written in front of a rule, empty without any option. */
+     fun prefix(): String = buildString {
+         if (except) append(NOT)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/RuleText.kt b/common/src/main/kotlin/damien/nodeworks/script/RuleText.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..db5514d70c4b6b850d9d457e084cfb64fac58c62
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/RuleText.kt
+@@ -0,0 +1,68 @@
++package damien.nodeworks.script
++
++import damien.nodeworks.platform.ResourceKind
++import damien.nodeworks.resource.FluidIds
++import damien.nodeworks.resource.FluidResourceType
++import net.minecraft.core.HolderLookup
++import net.minecraft.core.component.DataComponentPatch
++import net.minecraft.core.registries.BuiltInRegistries
++import net.minecraft.network.chat.Component
++import net.minecraft.resources.Identifier
++import net.minecraft.world.item.ItemStack
++
++/** A filter rule in words, for lists and tooltips. */
++object RuleText {
++
++    /** What [rule] is about, without its options: an item's or fluid's name, or the tag or pattern as it is written. */
++    fun name(rule: String, registries: HolderLookup.Provider): Component {
++        val inner = RuleOptions.split(rule.trim()).second
++        val parsed = FilterRule.parse(inner, registries)
++        val fluid = (parsed as? FilterRule.Kinded)?.kind == ResourceKind.FLUID
++        val item = (if (parsed is FilterRule.Kinded) parsed.inner else parsed) as? FilterRule.Item
++        val name = item?.let { if (fluid) fluidName(it) else itemName(it) }
++        return name ?: Component.literal(if (parsed is FilterRule.Kinded && !fluid) inner.removePrefix("\$item:") else inner)
++    }
++
++    private fun itemName(rule: FilterRule.Item): Component? {
++        val item = Identifier.tryParse(rule.itemId)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return null
++        return ItemStack(item).also { stack -> rule.componentsPatch?.let(stack::applyComponents) }.takeIf { !it.isEmpty }?.hoverName
++    }
++
++    private fun fluidName(rule: FilterRule.Item): Component? =
++        if (FluidIds.fluid(rule.itemId) == null) null else FluidResourceType.name(FluidIds.of(rule.itemId, rule.componentsPatch ?: DataComponentPatch.EMPTY))
++
++    /** What its options and data say, each as a short note. */
++    fun notes(rule: String): List<String> {
++        val (options, inner) = RuleOptions.split(rule.trim())
++        val notes = ArrayList<String>()
++        if (!inner.startsWith("/") && inner.endsWith("]")) notes += if (inner.endsWith("[]")) "without data" else "exact data"
++        if (options.ignore.isNotEmpty()) notes += "ignores " + options.ignore.sorted().joinToString { ignored(it) }
++        for (trait in options.only.sorted()) notes += "only ${having(trait)}"
++        for (trait in options.never.sorted()) notes += "not ${having(trait)}"
++        if (options.keep > 0) notes += "keeps ${options.keep}"
++        return notes
++    }
++
++    /** The name with all notes, on one line. */
++    fun line(rule: String, registries: HolderLookup.Provider): Component {
++        val text = Component.empty()
++        if (RuleOptions.isExcept(rule.trim())) text.append("Except ")
++        text.append(name(rule, registries))
++        val notes = notes(rule)
++        return if (notes.isEmpty()) text else text.append(notes.joinToString(prefix = " (", postfix = ")"))
++    }
++
++    fun ignored(trait: ItemTrait): String = when (trait) {
++        ItemTrait.DAMAGE -> "durability"
++        ItemTrait.ENCHANTMENTS -> "enchantments"
++        ItemTrait.NAME -> "name"
++        ItemTrait.REPAIR_COST -> "anvil cost"
++    }
++
++    fun having(trait: ItemTrait): String = when (trait) {
++        ItemTrait.DAMAGE -> "damaged"
++        ItemTrait.ENCHANTMENTS -> "enchanted"
++        ItemTrait.NAME -> "renamed"
++        ItemTrait.REPAIR_COST -> "worked on an anvil"
++    }
++}
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
+index 7fa5f5544fc0c5501f7977b637de4fc9c083de32..24977bb70bc2a2cb233f4288248cc5979b54c3e3 100644
+--- a/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
++++ b/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
+@@ -193,6 +193,19 @@ class RuleOptionsTest {
+         assertEquals(0, limits.next)
+     }
+ 
++    @Test
++    fun `the rules of a chest are saved whole however long they are`() {
++        for (rules in listOf(emptyList(), listOf(pick, "#minecraft:logs"), List(32) { i -> "$i" + "\u20ac".repeat(2046) })) {
++            val saved = HashMap<String, String>()
++            damien.nodeworks.block.entity.ExportChestBlockEntity.writeRules(rules, saved::put)
++            assertEquals(rules, damien.nodeworks.block.entity.ExportChestBlockEntity.readRules(saved::get))
++            assertTrue(saved.values.all { it.toByteArray().size <= 65_535 })
++            assertEquals(listOf("a b"), HashMap<String, String>().also { damien.nodeworks.block.entity.ExportChestBlockEntity.writeRules(listOf("a\nb"), it::put) }
++                .let { damien.nodeworks.block.entity.ExportChestBlockEntity.readRules(it::get) })
++            if (rules.size < 32) assertEquals(setOf("filterRules"), saved.keys)
++        }
++    }
++
+     @Test
+     fun `moves together take all that may go and no more`() {
+         val stored = mutableMapOf("a:x" to 100L, "a:y" to 100L, "a:z" to 5L)

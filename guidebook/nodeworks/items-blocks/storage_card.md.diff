@@ -1,8 +1,8 @@
 diff --git a/guidebook/items-blocks/storage_card.md b/guidebook/items-blocks/storage_card.md
-index a1270a59a3f8219ba75e1297c3df91c940a32ce9..c6f58a44d746523aa571f25b2d72e642245e4a56 100644
+index a1270a59a3f8219ba75e1297c3df91c940a32ce9..dd71d8e839d13291ebe424ec6bb0a3c36242ae09 100644
 --- a/guidebook/items-blocks/storage_card.md
 +++ b/guidebook/items-blocks/storage_card.md
-@@ -76,6 +76,11 @@ enter the card:
+@@ -76,14 +76,32 @@ enter the card:
  | `/^.*_ore$/`            | items whose id matches this regular expression |
  | `*`                     | every item/fluid                               |
  
@@ -13,4 +13,28 @@ index a1270a59a3f8219ba75e1297c3df91c940a32ce9..c6f58a44d746523aa571f25b2d72e642
 +
  You can add rules three different ways:
  
- 1. Click **[+ Add Rule]** at the bottom of the list and type into the new row.
+-1. Click **[+ Add Rule]** at the bottom of the list and type into the new row.
+-Autocomplete suggests item ids and tags as you type
+-2. Drag any item from JEI onto the rule list. The item's id becomes a new rule
++1. Click **[+ Add Rule]** at the bottom of the list. A menu opens where you type the
++rule or drop an item in. Autocomplete suggests item ids and tags as you type
++2. Drag any item from JEI onto the rule list, or click the list with an item in your hand
+ 3. From a Scripting Terminal, use [`network:route()`](../lua-api/network.md#route)
+ to set rules across many cards at once
+ 
++Click a rule in the list to change it.
++
++> **[Advanced Nodes](../advanced_nodes/index.md):** In the menu of a rule you can also set:
++>
++> - **#**: choose one of the item's tags.
++> - **Except**: leave this out of what the other rules match. For example `#minecraft:logs`, except `minecraft:oak_log`.
++>   With only exceptions on the list, everything else goes in. If the card is set to **Deny**, an exception is let in.
++> - **Exact data**: only this variant of the item. **Ignore** skips its durability, enchantments, name or anvil cost. If the
++>   data field is empty, only the plain item matches.
++> - **Enchanted**, **Damaged** and **Renamed**: click to switch between *or not*, *only* and *not*. This also works for tags.
++>
++> The rules of a Transfer Card and an <ItemLink id="export_chest" /> work the same way.
++
+ ### Stackability and NBT
+ 
+ Two extra toggles narrow what the card accepts beyond the rule list:
