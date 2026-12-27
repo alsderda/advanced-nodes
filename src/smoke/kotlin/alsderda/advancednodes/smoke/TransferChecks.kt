@@ -137,7 +137,7 @@ internal object TransferChecks {
         player.containerMenu = NodeSideScreenHandler(91, player.inventory, net.node, Direction.UP, net.nodePos, ContainerLevelAccess.create(level, net.nodePos))
         check("an Advanced Transfer Card opens in place", NodeCardEdit.begin(player, 91, UP_SLOT) != null)
         val menu = AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, 92, player.inventory, InteractionHand.MAIN_HAND, TransferCardOpenData(TransferSettings(), -1, null))
-        val wild = TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, 999_999, null, redstone = 9, entries = listOf(entry(PLANKS, 50_000), entry(LOG, -5)) + List(40) { entry(LOG, 1) })
+        val wild = TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, 999_999, null, redstone = 9, entries = listOf(entry(PLANKS, 50_000), entry(LOG, -5)) + List(TransferSettings.MAX_RULES) { entry(LOG, 1) })
         menu.apply(player, wild, DyeColor.RED.id)
         menu.removed(player)
         player.containerMenu = player.inventoryMenu

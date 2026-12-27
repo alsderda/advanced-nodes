@@ -2,22 +2,31 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.StorageCard
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.script.ServerPolicy
+import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.Registries
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.FriendlyByteBuf
+import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.util.ProblemReporter
 import net.minecraft.world.Container
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.storage.TagValueInput
 
 /** The Advanced Transfer Card only looks for another item when the current one stops moving. */
 internal object TransferFocusChecks {
@@ -67,7 +76,51 @@ internal object TransferFocusChecks {
             }
         }
         TransferChecks.withMoveTime(searchMicros = 1) { interruptedStock(net) }
+        fullList(net)
         net.clear()
+    }
+
+    /** A wall of full drawers with a rule for each, where only the last one has room. */
+    private fun fullList(net: LiveNetwork) {
+        val items = others(net.level, 600)
+        val listed = items.take(TransferSettings.MAX_RULES - 1)
+        val rules = listed.map { TransferSettings.Entry(ItemStackTemplate(it), 64) } + TransferSettings.Entry(ItemStackTemplate(Items.COAL), 64)
+        for (mode in listOf(TransferMode.INSERT, TransferMode.STOCK)) {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            net.level.removeBlock(net.targetPos, false)
+            net.level.removeBlock(net.storagePos, false)
+            val from = TestInventories.place(net.level, net.storagePos, TestInventories.Inventory(slots = 601))
+            val to = TestInventories.place(net.level, net.targetPos, TestInventories.Inventory(slots = TransferSettings.MAX_RULES))
+            items.forEachIndexed { i, item -> from.put(i, item, 1) }
+            from.put(600, Items.COAL, 24)
+            listed.forEachIndexed { i, item -> to.put(i, item, item.defaultMaxStackSize) }
+            to.put(listed.size, Items.COAL, 40)
+            net.run(30)
+            net.recount()
+            net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(mode, interval = 1, entries = rules)))
+            val done = net.runUntil(400) { to.count(Items.COAL) == 64 }
+            check("${mode.name.lowercase()} gets to the last rule of a full list", done) { to.count(Items.COAL) }
+        }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        sentToClients(net, rules)
+    }
+
+    /** Clients refuse a block with too much data, and could no longer load the chunk. */
+    private fun sentToClients(net: LiveNetwork, rules: List<TransferSettings.Entry>) {
+        val registries = net.level.registryAccess()
+        val card = TransferChecks.card(TransferSettings(entries = rules)).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("drawers")) }
+        for (i in 0 until NodeBlockEntity.TOTAL_SLOTS) net.node.setItem(i, card.copy())
+        fun received(tag: CompoundTag) = runCatching { FriendlyByteBuf(Unpooled.buffer()).writeNbt(tag).readNbt() }.getOrNull()
+        check("a node full of long lists is too much for a client", received(net.node.saveWithoutMetadata(registries)) == null)
+        val sent = received(net.node.getUpdateTag(registries))
+        check("so it is sent without them", sent != null)
+        val atClient = AdvancedNodeBlockEntity(net.nodePos, net.node.blockState)
+        if (sent != null) atClient.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, sent))
+        check("but with every card and its name", Direction.entries.all { side ->
+            atClient.getCards(side).let { cards -> cards.size == NodeBlockEntity.SLOTS_PER_SIDE && cards.all { it.alias == "drawers" } }
+        })
+        check("the node itself keeps the rules", (0 until NodeBlockEntity.TOTAL_SLOTS).all { TransferSettings.of(net.node.getItem(it)).entries == rules })
+        for (i in 0 until NodeBlockEntity.TOTAL_SLOTS) net.node.setItem(i, ItemStack.EMPTY)
     }
 
     private fun interruptedStock(net: LiveNetwork) {

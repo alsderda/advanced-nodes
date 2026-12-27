@@ -1,5 +1,6 @@
 package alsderda.advancednodes.node
 
+import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.stock.StockRules
 import com.mojang.serialization.MapCodec
@@ -9,8 +10,10 @@ import damien.nodeworks.script.cpu.CraftPlan
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.HolderLookup
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.ContainerHelper
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.BaseEntityBlock
@@ -43,6 +46,7 @@ class AdvancedNodeBlock(properties: Properties) : NodeBlock(properties) {
 class AdvancedNodeBlockEntity(pos: BlockPos, state: BlockState) : NodeBlockEntity(AnBlockEntities.ADVANCED_NODE, pos, state) {
     private companion object {
         const val CARDS = "advanced_nodes_cards"
+        val TRANSFER_SETTINGS = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(TransferSettings.COMPONENT).toString()
     }
 
     /** The stack each slot held when it was last looked at. Nodeworks replaces the stack
@@ -123,8 +127,14 @@ class AdvancedNodeBlockEntity(pos: BlockPos, state: BlockState) : NodeBlockEntit
         }
     }
 
-    /** What the cards remember is no use to clients. */
-    override fun getUpdateTag(registries: HolderLookup.Provider): CompoundTag = super.getUpdateTag(registries).also { it.remove(CARDS) }
+    /** What the cards remember is no use to clients, nor are the rules of those that can have many: a client is
+     *  disconnected by a block with more than 2 MB. Screens get the cards as a menu's items, with everything. */
+    override fun getUpdateTag(registries: HolderLookup.Provider): CompoundTag = super.getUpdateTag(registries).also { tag ->
+        tag.remove(CARDS)
+        for (card in tag.getListOrEmpty(ContainerHelper.TAG_ITEMS)) {
+            (card as? CompoundTag)?.getCompoundOrEmpty("components")?.remove(TRANSFER_SETTINGS)
+        }
+    }
 
     override fun setRemoved() {
         for (runtime in runtimes) runtime?.suspend()
