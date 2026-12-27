@@ -524,7 +524,7 @@ index 5b665d2910234f7179958b1857d8879bb53b7808..7bfbc0c4558eee209fd70681d25600a0
      fun channelCount(channel: DyeColor, itemId: String): Long {
          val counts = channelItems[channel] ?: return 0L
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
-index 8326c8f2710f8ce4e3bc79c0a7d9d6fa7b55492b..599ecb745696e4fbe90817831b9bb6bd98a5944e 100644
+index fea26c02e75d392213c5424d2347325c27559f26..ba9a0748a5a014abd09f2e0a8d4d22941766776d 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 @@ -19,6 +19,9 @@ import damien.nodeworks.script.CraftTreeBuilder

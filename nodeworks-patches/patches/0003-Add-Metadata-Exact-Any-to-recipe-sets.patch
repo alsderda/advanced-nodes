@@ -1130,7 +1130,7 @@ index f298b25e4e01a8cdf288a49eee909ef2aefe9dd9..f1c356905b5b63838c90a44e13b4fdf9
              }
              best = minOf(best, capacity / count)
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
-index d607f6ffe0440fe9153fec1e782ff4f595e0d258..d0a3eb392deb744bc4a4a2b45b41c6c740b72ffd 100644
+index d8b43e2afe99139eb3b01afb77a097ed782e85b0..9a7cd0543f32e15ad4bbcfae06ee6e1cf4a003e5 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 @@ -59,6 +59,8 @@ object CpuFeasibility {
@@ -1807,10 +1807,10 @@ index b2458835dfdf1c67dec2889c5d7518ed62e4bffb..d3f5e1b94b201a5157c3aa22ddf57f84
                  }
                  "deliver" -> Deliver(
 diff --git a/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityPeakTest.kt b/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityPeakTest.kt
-index fed97a40b03cc97039394d47cfb65a9148efe604..5f5832c7ad538637fab474fd943b189f57e3c8d2 100644
+index b1d20af3d4ede4dfcf9c73715020a76a424c94be..5ce3bea1ef14acb20d9f5d1de8bf0af3f67ec192 100644
 --- a/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityPeakTest.kt
 +++ b/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityPeakTest.kt
-@@ -127,6 +127,21 @@ class CpuFeasibilityPeakTest {
+@@ -137,6 +137,21 @@ class CpuFeasibilityPeakTest {
          assertFalse(CpuFeasibility.check(tree, 3840L, 2).ok)
      }
  

@@ -52,7 +52,8 @@ The number after each line is the patch that makes the change.
 
 - The Network Controller has a **CPU Order** setting: crafts go to the smallest Crafting CPU they
   fit in, or to the largest first. (part of the add-on, not a patch)
-- A craft only starts if everything it has to hold at once fits in the CPU. ([0002](../nodeworks-patches/patches/0002-Reject-crafts-the-CPU-can-t-hold.patch))
+- A craft only starts if everything it has to hold at once fits in the CPU. If it doesn't, you see how much room the
+  whole craft needs. ([0002](../nodeworks-patches/patches/0002-Reject-crafts-the-CPU-can-t-hold.patch))
 - Choosing a CPU also counts byproducts and leftovers, and skips CPUs that are in use or not loaded. ([0020](../nodeworks-patches/patches/0020-Pick-a-CPU-that-is-really-free-and-has-room.patch))
 - A craft takes its ingredients from storage as soon as it starts, so two crafts don't count on the same
   items. ([0035](../nodeworks-patches/patches/0035-Take-a-craft-s-stored-ingredients-when-it-starts.patch))

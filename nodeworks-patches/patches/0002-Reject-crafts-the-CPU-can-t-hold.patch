@@ -58,7 +58,7 @@ index a3a80edda8ad4514a3977c8be815a3da1f59427b..1667047b118c297e5a68032b2e1c84ba
                  if (bestInfeasibleReason == null) bestInfeasibleReason = feasibility.reason
                  continue
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
-index fec08b31a9064928644679a90b7fc5540ce94bff..d607f6ffe0440fe9153fec1e782ff4f595e0d258 100644
+index fec08b31a9064928644679a90b7fc5540ce94bff..d8b43e2afe99139eb3b01afb77a097ed782e85b0 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 @@ -6,13 +6,16 @@ import damien.nodeworks.script.CraftTreeBuilder
@@ -84,7 +84,7 @@ index fec08b31a9064928644679a90b7fc5540ce94bff..d607f6ffe0440fe9153fec1e782ff4f5
   */
  object CpuFeasibility {
  
-@@ -20,87 +23,135 @@ object CpuFeasibility {
+@@ -20,87 +23,131 @@ object CpuFeasibility {
          val ok: Boolean,
          val reason: String? = null,
          val peakSingleTypeCount: Long = 0L,
@@ -240,13 +240,10 @@ index fec08b31a9064928644679a90b7fc5540ce94bff..d607f6ffe0440fe9153fec1e782ff4f5
 -                reason = "Craft requires up to $peakSingleType items of one type in buffer, CPU only holds ${cpu.bufferCapacity}. Upgrade Buffer tiers or add more blocks.",
 -                peakSingleTypeCount = peakSingleType,
 -                uniqueTypes = uniqueTypes.size
+-            )
 +        if (a.peakBufferCount > bufferCapacity) {
-+            return fail(
-+                if (a.peakSingleTypeCount > bufferCapacity)
-+                    "Craft requires up to ${a.peakSingleTypeCount} items of one type in buffer, CPU only holds $bufferCapacity. Upgrade Buffer tiers or add more blocks."
-+                else
-+                    "Craft needs up to ${a.peakBufferCount} items in buffer at once, CPU only holds $bufferCapacity. Add more Buffer blocks or upgrade tiers."
-             )
++            // Always the total, also when one type alone is too much: a larger craft must not ask for less.
++            return fail("Craft needs up to ${a.peakBufferCount} items in buffer at once, CPU only holds $bufferCapacity. Add more Buffer blocks or upgrade tiers.")
          }
  
 -        return Result(ok = true, peakSingleTypeCount = peakSingleType, uniqueTypes = uniqueTypes.size)
@@ -266,10 +263,10 @@ index fec08b31a9064928644679a90b7fc5540ce94bff..d607f6ffe0440fe9153fec1e782ff4f5
      /** How many of one item a craft is short. */
 diff --git a/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityPeakTest.kt b/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityPeakTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..fed97a40b03cc97039394d47cfb65a9148efe604
+index 0000000000000000000000000000000000000000..b1d20af3d4ede4dfcf9c73715020a76a424c94be
 --- /dev/null
 +++ b/common/src/test/kotlin/damien/nodeworks/script/cpu/CpuFeasibilityPeakTest.kt
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,153 @@
 +package damien.nodeworks.script.cpu
 +
 +import damien.nodeworks.script.BufferKey
@@ -383,6 +380,16 @@ index 0000000000000000000000000000000000000000..fed97a40b03cc97039394d47cfb65a91
 +        val result = CpuFeasibility.check(tree, 3840L, 87)
 +        assertFalse(result.ok)
 +        assertEquals(5000L, result.peakBufferCount)
++    }
++
++    @Test
++    fun theReasonNamesTheTotalAlsoWhenOneTypeAloneIsTooMuch() {
++        fun reason(count: Int) = CpuFeasibility.check(
++            craft("test:root", 1, listOf(storage("minecraft:redstone", 30 * count), storage("minecraft:quartz", 20 * count))),
++            3840L, 87,
++        ).reason.orEmpty()
++        assertTrue(reason(100).startsWith("Craft needs up to 5000 items"), reason(100))
++        assertTrue(reason(150).startsWith("Craft needs up to 7500 items"), reason(150))
 +    }
 +
 +    @Test
