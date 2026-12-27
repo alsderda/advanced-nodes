@@ -2,8 +2,10 @@ package alsderda.advancednodes.card
 
 import alsderda.advancednodes.node.NodeCardEdit
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.resource.FluidIds
 import damien.nodeworks.script.FilterRule
 import net.minecraft.core.HolderLookup
+import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -57,11 +59,13 @@ internal object DetectRules {
             }
         }
         return items.all().map { TransferSettings.Entry(it, amount(ITEM_AMOUNT)) } +
-            fluids.map { TransferSettings.Entry(it, amount(FluidRules.BUCKET)) }
+            // As for items, the rule for a fluid without data matches those with data too.
+            fluids.filter { !FluidIds.hasData(it) || FluidIds.bare(it) !in fluids }.map { TransferSettings.Entry(it, amount(FluidRules.BUCKET)) }
     }
 
-    /** The items to add rules for. One with data gets a rule for exactly that, unless there is one without data as well,
-     *  as the rule for that matches them all. */
+    /** The items to add rules for. Data on one that stacks often makes it another item, such as the tier of an upgrade,
+     *  so it gets a rule for exactly that, unless there is one without data as well: the rule for that matches them all.
+     *  On one that doesn't stack it is mostly wear and enchantments, so any will do. */
     private class FoundItems(private val room: Int, private val registries: HolderLookup.Provider) {
         private val byItem = LinkedHashMap<Item, LinkedHashSet<ItemStackTemplate>>()
         private val leftOut = HashSet<ItemStackTemplate>()
@@ -72,8 +76,8 @@ internal object DetectRules {
         fun add(stack: ItemStack) {
             val there = byItem[stack.item]
             if (there?.first()?.components()?.isEmpty == true) return
-            val exact = ItemStackTemplate(stack.item, stack.componentsPatch)
-            if (stack.componentsPatch.isEmpty) {
+            val exact = ItemStackTemplate(stack.item, if (stack.maxStackSize > 1) stack.componentsPatch else DataComponentPatch.EMPTY)
+            if (exact.components().isEmpty) {
                 if (there != null || size < room) byItem[stack.item] = linkedSetOf(exact)
             } else if (size < room && there?.contains(exact) != true && leftOut.size < MAX_LEFT_OUT && exact !in leftOut) {
                 if (fits(stack)) byItem.getOrPut(stack.item) { LinkedHashSet() } += exact else leftOut += exact

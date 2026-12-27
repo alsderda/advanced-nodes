@@ -155,20 +155,23 @@ internal object TransferChecks {
         }
         check("auto-detect lists each item in the block once", found() == listOf(entry(LOG, 64), entry(PLANKS, 64), entry(Items.COAL, 64), entry(Items.IRON_SWORD, 64))) { found() }
         fun exactly(stack: ItemStack) = TransferSettings.Entry(ItemStackTemplate(stack.item, stack.componentsPatch), 64)
-        val worn = sword.copy().also { it.damageValue = 9 }
-        val endless = ItemStack(Items.IRON_SWORD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("x".repeat(3000))) }
-        net.target.setItem(5, worn)
-        net.target.setItem(6, endless)
-        val swords = found(entry(LOG, 1), entry(PLANKS, 1), entry(Items.COAL, 1))
-        check("items with data get exact rules, but not with too much of it", swords == listOf(exactly(sword), exactly(worn))) { swords.toString().take(400) }
-        val matches = swords!!.map { it.matcher(level.registryAccess()) }
-        check("which match nothing else", listOf(sword, worn, ItemStack(Items.IRON_SWORD), endless).map { stack -> matches.count { it(stack) } } == listOf(1, 1, 0, 0))
-        val known = found(entry(LOG, 1), entry(PLANKS, 1), entry(Items.COAL, 1), entry(Items.IRON_SWORD, 1))
+        fun paper(name: String) = ItemStack(Items.PAPER, 2).also { it.set(DataComponents.CUSTOM_NAME, Component.literal(name)) }
+        val plain = ItemStack(Items.PAPER)
+        val (one, two, endless) = listOf(paper("tier 1"), paper("tier 2"), paper("x".repeat(3000)))
+        val others = arrayOf(entry(LOG, 1), entry(PLANKS, 1), entry(Items.COAL, 1))
+        listOf(sword, one, two, endless).forEachIndexed { i, stack -> net.target.setItem(4 + i, stack) }
+        val variants = found(*others)
+        check("with data, what stacks gets exact rules and what doesn't the plain one", variants == listOf(entry(Items.IRON_SWORD, 64), exactly(one), exactly(two))) { variants.toString().take(400) }
+        val matches = variants!!.drop(1).map { it.matcher(level.registryAccess()) }
+        check("the exact ones match nothing else", listOf(one, two, plain, endless).map { stack -> matches.count { it(stack) } } == listOf(1, 1, 0, 0))
+        val known = found(*others, entry(Items.IRON_SWORD, 1), entry(Items.PAPER, 1))
         check("a rule for the plain item covers them", known == emptyList<TransferSettings.Entry>()) { known }
-        val oneKnown = found(entry(LOG, 1), entry(PLANKS, 1), entry(Items.COAL, 1), exactly(worn))
-        check("one for another variant doesn't", oneKnown == listOf(exactly(sword))) { oneKnown.toString().take(400) }
-        net.target.setItem(5, ItemStack(Items.IRON_SWORD))
-        net.target.setItem(6, ItemStack.EMPTY)
+        val oneKnown = found(*others, entry(Items.IRON_SWORD, 1), exactly(two))
+        check("one for another variant doesn't", oneKnown == listOf(exactly(one))) { oneKnown.toString().take(400) }
+        net.target.setItem(7, plain)
+        val withPlain = found(*others, entry(Items.IRON_SWORD, 1))
+        check("with a plain one in the block only its rule is added", withPlain == listOf(entry(Items.PAPER, 64))) { withPlain.toString().take(400) }
+        for (slot in 5..7) net.target.setItem(slot, ItemStack.EMPTY)
         val stocked = found(entry(Items.COAL, 9), mode = TransferMode.STOCK)
         check("in Stock mode with an amount of 1", stocked == listOf(entry(LOG, 1), entry(PLANKS, 1), entry(Items.IRON_SWORD, 1))) { stocked }
         val saved = TransferSettings.of(NodeCardEdit.held(player, ItemStack.EMPTY)).entries
@@ -202,6 +205,9 @@ internal object TransferChecks {
         tank.set(0, FluidResource.of(Fluids.LAVA.builtInRegistryHolder(), named), 1000)
         val exact = found(TransferSettings.Entry("\$fluid:minecraft:water", 1), types = setOf(TransferType.FLUID))?.singleOrNull()?.fluidMatcher(level.registryAccess())
         check("one with data that fits gets a rule for just that", exact != null && exact(FluidStacks.idOf(FluidStack(Fluids.LAVA.builtInRegistryHolder(), 1, named))) && !exact("minecraft:lava"))
+        tank.set(1, FluidResource.of(Fluids.LAVA), 1000)
+        val both = found(types = setOf(TransferType.FLUID))
+        check("with the plain fluid in the block only its rule is added", both == listOf(TransferSettings.Entry("\$fluid:minecraft:lava", 1000))) { both }
         check("a player can't look again right away", DetectRules.mayLook(player) && !DetectRules.mayLook(player))
         net.target.clearContent()
         SmokeScenarios.place(level, net.targetPos, Blocks.BARREL.defaultBlockState())

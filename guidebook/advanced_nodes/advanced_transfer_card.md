@@ -50,8 +50,9 @@ Rules decide what the card moves. A card can have up to 32. To add one, do any o
 
 **Auto-detect** adds a rule for everything that is in the block right now and that no
 rule matches yet. It only looks when you click it, and only for items or fluids that are turned on. The card has to be in
-the node. A damaged or enchanted item gets a rule for exactly that item, unless the block also holds a plain one: its rule
-matches them all. In **Stock** mode the new rules start with an amount of 1, so set the amounts you want afterwards.
+the node. Items that stack and have their own data, such as the tiers of some mods' upgrades, get a rule for exactly that
+variant. If the block also holds a plain one, only that is added, as its rule matches all variants. Tools and other items
+that don't stack always get the plain rule. In **Stock** mode the new rules start with an amount of 1, so set the amounts you want afterwards.
 
 You can type the same rules as on an Import or Export Chest:
 
