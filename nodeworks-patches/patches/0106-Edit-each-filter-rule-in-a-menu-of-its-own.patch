@@ -10,6 +10,68 @@ screens share one list and one menu.
 
 A rule was cut off at 256 characters, which an item with a few enchantments has more of.
 
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+index 391de9a7afd05bd8bc5455877d4c7dcae3bb008a..66409c99d3e77784634e323a4fba0d1daa80287c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+@@ -75,6 +75,25 @@ class ExportChestBlockEntity(
+         /** The same with a rule that keeps some in the network. More of an item it already has
+          *  can be enough to go on, and the cache only tells of new ones. */
+         private const val KEEP_LIVE_SCAN_TICKS = 40L
++
++        /** A saved string can't be longer than 65,535 bytes, and a character takes up to three. */
++        private const val MAX_SAVED_LENGTH = 65_535 / 3
++
++        /** The rules are one string with a line for each. What doesn't fit goes on in `filterRules1` and so on. */
++        fun writeRules(rules: List<String>, put: (String, String) -> Unit) {
++            val parts = arrayListOf(StringBuilder())
++            for (rule in rules) {
++                if (parts.last().isNotEmpty() && parts.last().length + 1 + rule.length > MAX_SAVED_LENGTH) parts.add(StringBuilder())
++                val part = parts.last()
++                if (part.isNotEmpty()) part.append('\n')
++                part.append(rule)
++            }
++            parts.forEachIndexed { i, part -> put(if (i == 0) "filterRules" else "filterRules$i", part.toString()) }
++        }
++
++        fun readRules(get: (String) -> String?): List<String> =
++            generateSequence(0) { it + 1 }.map { get(if (it == 0) "filterRules" else "filterRules$it") }
++                .takeWhile { it != null }.flatMap { it!!.split("\n") }.filter { it.isNotEmpty() }.toList()
+         /** How long remembered rule matches are kept, so a reload that changes tag
+          *  contents is noticed within this many ticks. */
+         private const val MATCH_MEMO_TICKS = 1200L
+@@ -789,7 +808,7 @@ class ExportChestBlockEntity(
+             redstoneMode != REDSTONE_IGNORED || tickInterval != DEFAULT_TICK_INTERVAL
+         if (!configured) return null
+         val tag = CompoundTag()
+-        tag.putString("filterRules", filterRules.joinToString("\n"))
++        writeRules(filterRules, tag::putString)
+         tag.putInt("channel", channel.toNbtInt())
+         pushFace?.let { tag.putString("pushFace", it.name) }
+         tag.putInt("redstoneMode", redstoneMode)
+@@ -800,9 +819,7 @@ class ExportChestBlockEntity(
+     override fun saveAdditional(output: ValueOutput) {
+         super.saveAdditional(output)
+         ContainerHelper.saveAllItems(output, items)
+-        // Filter rules persist as a newline-joined string, simpler than wiring
+-        // a list codec and bounded by [SetExportChestFilterRulesPayload.MAX_RULES].
+-        output.putString("filterRules", filterRules.joinToString("\n"))
++        writeRules(filterRules, output::putString)
+         output.putInt("channel", channel.toNbtInt())
+         pushFace?.let { output.putString("pushFace", it.name) }
+         output.putInt("redstoneMode", redstoneMode)
+@@ -815,10 +832,7 @@ class ExportChestBlockEntity(
+         super.loadAdditional(input)
+         items.clear()
+         ContainerHelper.loadAllItems(input, items)
+-        filterRules = input.getStringOrNull("filterRules")
+-            ?.split("\n")
+-            ?.filter { it.isNotEmpty() }
+-            ?: emptyList()
++        filterRules = readRules { input.getStringOrNull(it) }
+         channel = ChannelFilter.fromNbtInt(input.getIntOr("channel", -1))
+         pushFace = input.getStringOrNull("pushFace")?.let {
+             runCatching { Direction.valueOf(it) }.getOrNull()?.takeIf { dir -> dir.axis.isHorizontal || dir.axis.isVertical }
 diff --git a/common/src/main/kotlin/damien/nodeworks/card/StorageCard.kt b/common/src/main/kotlin/damien/nodeworks/card/StorageCard.kt
 index 5196c065a38621f1d8c87c43f2efaf7fccbb65d9..6b41637da9d1b135f01d6a77d15fff749e244741 100644
 --- a/common/src/main/kotlin/damien/nodeworks/card/StorageCard.kt
@@ -36,6 +98,19 @@ index 4a957abde76ddc69ba54ffd5862dd941ec5a30ec..0d73d1e6d0235d7dca10e7d208c0982f
              }
              if (rules.size > MAX_TOOLTIP_RULES) {
                  tooltip.accept(Component.literal("    ...").withStyle(ChatFormatting.DARK_GRAY))
+diff --git a/common/src/main/kotlin/damien/nodeworks/item/ChestBlockItem.kt b/common/src/main/kotlin/damien/nodeworks/item/ChestBlockItem.kt
+index 25151788141fd386290989475c2bbdeaa5cac4a1..3445b3d84cf2cae3537228f17737827fe5905e87 100644
+--- a/common/src/main/kotlin/damien/nodeworks/item/ChestBlockItem.kt
++++ b/common/src/main/kotlin/damien/nodeworks/item/ChestBlockItem.kt
+@@ -60,7 +60,7 @@ class ChestBlockItem(
+         }
+ 
+         fun describeExport(tag: CompoundTag): List<String> {
+-            val rules = tag.getStringOr("filterRules", "").split("\n").filter { it.isNotEmpty() }
++            val rules = ExportChestBlockEntity.readRules { key -> tag.getString(key).orElse(null) }
+             return listOfNotNull(
+                 when (rules.size) {
+                     0 -> null
 diff --git a/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt b/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
 index 89e2703ac3078ca326a54106d012282df2ed2414..c9f92e1e6e532efc84042f6c3ed5d3341a45a95a 100644
 --- a/common/src/main/kotlin/damien/nodeworks/network/Payloads.kt
@@ -85,7 +160,7 @@ index f4a721ab4ee2ee91accbf57b171a6da440e42e17..06669eae2c18e2ce55df8a9ef2b5491e
                      } else if (row.text.startsWith("__alias:")) {
                          // Format: __alias:<rgbInt>:<text>. Renders "Name:" in the
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
-index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6ac039945cabb4afdeec8e0abf4b20a9ad75b7dc 100644
+index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6d9e1ff15c396316210ad6a72ee82009d2d1cb31 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/ExportChestScreen.kt
 @@ -8,29 +8,25 @@ import damien.nodeworks.compat.keyCode
@@ -523,7 +598,7 @@ index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6ac039945cabb4afdeec8e0abf4b20a9
      private fun queueTooltip(mouseX: Int, mouseY: Int, vararg lines: String) {
          pendingTooltipLines.clear()
          for (line in lines) pendingTooltipLines.add(Component.literal(line))
-@@ -638,60 +342,6 @@ class ExportChestScreen(
+@@ -638,63 +342,13 @@ class ExportChestScreen(
          pendingTooltipY = mouseY
      }
  
@@ -583,8 +658,15 @@ index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6ac039945cabb4afdeec8e0abf4b20a9
 -
      // ---- Input ----
  
++    /** Mouse buttons pressed in the menu for a rule. Letting go of them would put a held stack in a slot under it. */
++    private val pressedInMenu = HashSet<Int>()
++
      override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
-@@ -705,110 +355,17 @@ class ExportChestScreen(
++        pressedInMenu.remove(event.buttonNum)
+         if (picker?.expanded == true) {
+             if (picker!!.handleOverlayClick(event.mouseX, event.mouseY)) return true
+         }
+@@ -705,110 +359,18 @@ class ExportChestScreen(
          val mx = event.mouseX.toInt()
          val my = event.mouseY.toInt()
  
@@ -601,15 +683,9 @@ index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6ac039945cabb4afdeec8e0abf4b20a9
 -                autocompleteAnchorIdx = -1
 -                lastAutocompletePartial = null
 -                setFocused(box)
-+        if (rules.editor.isOpen) {
-+            // Shift-clicking an item below chooses it, the item stays where it is.
-+            val below = hoveredSlot
-+            if (hasShiftDownCompat() && below != null && !rules.editor.covers(mx, my)) {
-+                rules.editor.setItem(below.item)
-                 return true
-             }
-+            return rules.mouseClicked(event, doubleClick, menu.carried) || super.mouseClicked(event, doubleClick)
-         }
+-                return true
+-            }
+-        }
 -
 -        // Drop-on-icon: when the player holds an item on the cursor and
 -        // clicks a row's icon slot, fill that rule with the canonical filter
@@ -653,8 +729,16 @@ index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6ac039945cabb4afdeec8e0abf4b20a9
 -                    playClickSound()
 -                    return true
 -                }
--            }
--        }
++        if (rules.editor.isOpen) {
++            // Shift-clicking an item below chooses it, the item stays where it is.
++            val below = hoveredSlot
++            if (hasShiftDownCompat() && below != null && !rules.editor.covers(mx, my)) {
++                rules.editor.setItem(below.item)
++                return pressedInMenu.add(event.buttonNum)
+             }
++            if (rules.mouseClicked(event, doubleClick, menu.carried)) return pressedInMenu.add(event.buttonNum)
++            return super.mouseClicked(event, doubleClick)
+         }
 -
 -        // Rule list deletes.
 -        for (visibleIdx in ruleFields.indices) {
@@ -703,7 +787,7 @@ index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6ac039945cabb4afdeec8e0abf4b20a9
              return true
          }
  
-@@ -827,18 +384,6 @@ class ExportChestScreen(
+@@ -827,18 +389,6 @@ class ExportChestScreen(
              return true
          }
  
@@ -722,7 +806,7 @@ index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6ac039945cabb4afdeec8e0abf4b20a9
          // Defocus tickBox if click outside.
          val tb = tickBox
          if (tb != null && tb.isFocused) {
-@@ -849,76 +394,41 @@ class ExportChestScreen(
+@@ -849,76 +399,41 @@ class ExportChestScreen(
          return super.mouseClicked(event, doubleClick)
      }
  
@@ -758,20 +842,21 @@ index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6ac039945cabb4afdeec8e0abf4b20a9
 +        rules.editor.render(graphics, pointerX, pointerY)
 +        graphics.nextStratum()
 +        super.extractCarriedItem(graphics, mouseX, mouseY)
-+    }
-+
+     }
+ 
 +    override fun charTyped(event: CharacterEvent): Boolean {
 +        if (rules.charTyped(event)) return true
 +        return super.charTyped(event)
-     }
- 
++    }
++
 +    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean =
 +        rules.mouseDragged(event, dragX, dragY) || super.mouseDragged(event, dragX, dragY)
 +
      override fun mouseReleased(event: MouseButtonEvent): Boolean {
 -        draggingScrollbar = false
+-        return super.mouseReleased(event)
 +        rules.mouseReleased()
-         return super.mouseReleased(event)
++        return pressedInMenu.remove(event.buttonNum) || super.mouseReleased(event)
      }
  
 +    override fun mouseScrolled(mouseX: Double, mouseY: Double, deltaX: Double, deltaY: Double): Boolean =
@@ -823,7 +908,7 @@ index 2860a4128ab25b85f4870fc955c19a73a135cb3f..6ac039945cabb4afdeec8e0abf4b20a9
          val tb = tickBox
          if (tb != null && tb.isFocused) {
              tb.keyPressed(event)
-@@ -927,41 +437,6 @@ class ExportChestScreen(
+@@ -927,41 +442,6 @@ class ExportChestScreen(
          return super.keyPressed(event)
      }
  
@@ -3433,17 +3518,18 @@ index 0000000000000000000000000000000000000000..742e754cba3af36fcefdc073a895331c
 +    fun charTyped(event: CharacterEvent): Boolean = editor.charTyped(event)
 +}
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt b/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt
-index 44b13045d2f0345ccef58e08f0d9ce6c6ecfb910..a2be9dc1fce69bde9ea19016d580375c0b0aa0b0 100644
+index 9600b246718b9b3861a75f831e74f9949c07cae8..0b741854a47bde22d9bc77683292b5f775a99c00 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt
-@@ -1,5 +1,6 @@
+@@ -1,6 +1,7 @@
  package damien.nodeworks.script
  
+ import damien.nodeworks.platform.MoveDeadline
 +import net.minecraft.core.component.DataComponentPatch
  import net.minecraft.core.component.DataComponentType
  import net.minecraft.core.component.DataComponents
  import net.minecraft.world.item.ItemStack
-@@ -55,6 +56,13 @@ data class RuleOptions(
+@@ -56,6 +57,13 @@ data class RuleOptions(
  
      fun allows(stack: ItemStack): Boolean = only.all { it.isOn(stack) } && never.none { it.isOn(stack) }
  
@@ -3531,3 +3617,25 @@ index 0000000000000000000000000000000000000000..db5514d70c4b6b850d9d457e084cfb64
 +        ItemTrait.REPAIR_COST -> "worked on an anvil"
 +    }
 +}
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
+index 41205df61c2f6b22d710b1d49554fd9fe9162acf..d7935ef82500fec3ce7a219d2159e9e7a930b419 100644
+--- a/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
++++ b/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
+@@ -190,6 +190,17 @@ class RuleOptionsTest {
+         assertEquals(0, limits.next)
+     }
+ 
++    @Test
++    fun `the rules of a chest are saved whole however long they are`() {
++        for (rules in listOf(emptyList(), listOf(pick, "#minecraft:logs"), List(32) { i -> "$i" + "\u20ac".repeat(2046) })) {
++            val saved = HashMap<String, String>()
++            damien.nodeworks.block.entity.ExportChestBlockEntity.writeRules(rules, saved::put)
++            assertEquals(rules, damien.nodeworks.block.entity.ExportChestBlockEntity.readRules(saved::get))
++            assertTrue(saved.values.all { it.toByteArray().size <= 65_535 })
++            if (rules.size < 32) assertEquals(setOf("filterRules"), saved.keys)
++        }
++    }
++
+     @Test
+     fun `moves together take all that may go and no more`() {
+         val stored = mutableMapOf("a:x" to 100L, "a:y" to 100L, "a:z" to 5L)

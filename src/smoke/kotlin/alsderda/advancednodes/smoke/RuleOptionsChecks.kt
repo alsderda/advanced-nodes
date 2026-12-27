@@ -114,6 +114,7 @@ internal object RuleOptionsChecks {
             listOf("$SWORD[]") to setOf("plain"),
             listOf("\$ignore=damage:$SWORD[]") to setOf("plain", "worn"),
             listOf("\$ignore=damage,enchantments,name:$SWORD[]") to all,
+            listOf("\$ignore=damage:\$item:$SWORD[]") to setOf("plain", "worn"),
             listOf("\$only=enchantments:#minecraft:swords") to setOf("enchanted"),
             listOf("\$never=damage,name:#minecraft:swords") to setOf("plain", "enchanted"),
             listOf(SWORD, "\$not:\$only=damage:*") to all - "worn",
@@ -287,6 +288,24 @@ internal object RuleOptionsChecks {
             check("$name keeps a fluid's amount in storage", kept == 2000 to 0) { kept }
             val but = start(make(listOf("\$fluid:*", "\$not:\$fluid:minecraft:lava")))
             check("$name leaves a fluid out", but.first > 0 && but.second == 0) { but }
+            val plain = start(make(listOf("\$fluid:minecraft:water[]")))
+            check("$name moves a fluid without data", plain.first > 0 && plain.second == 0) { plain }
+
+            // The tank it fills is in storage as well, so what is in there is not what it may take.
+            val second = net.origin.east().below()
+            TestTanks.extend(net.level, net.targetPos, second)
+            val firstNode = net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+            firstNode.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+            card(net, ItemStack.EMPTY)
+            for (i in 0 until 2) tank.put(i, Fluids.EMPTY, 0)
+            tank.put(0, water, 4000)
+            stored.put(0, water, 2500)
+            net.run(25)
+            card(net, make(listOf("\$keep=3000:\$fluid:minecraft:water")))
+            net.run(60)
+            check("$name doesn't count what it fills as kept", stored.count(water) == 2500 && tank.count(water) == 4000) { "${stored.count(water)} and ${tank.count(water)}" }
+            firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+            net.level.removeBlock(second, false)
         }
         SmokeScenarios.place(net.level, net.storagePos, Blocks.BARREL.defaultBlockState())
         SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())

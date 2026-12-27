@@ -301,7 +301,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
             val always = order != null && settings.craft == CraftMode.ALWAYS
             // What was crafted for the card came on top of what was there.
             if (always) wanted = minOf(wanted, order.made) else leaveWhatItKeeps()
-            val takes = if (always) order.crafted(template!!) else matches
+            val takes = if (always) order.crafted(template!!).let { made -> { it: ItemStack -> made(it) && matches(it) } } else matches
 
             if (entry.isBroad) bringMatching()
             else if (wanted > 0L) bringItem(template?.item()?.value(), takes)

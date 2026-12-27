@@ -164,12 +164,12 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
         order(run, order, entry.target!!, supply, (entry.amount - inBlock).coerceAtLeast(0L), moved)
     }
 
-    fun requestFluid(run: TransferRun, order: Order, entry: TransferSettings.Entry, inBlock: Long, moved: Long) {
+    fun requestFluid(run: TransferRun, order: Order, entry: TransferSettings.Entry, inBlock: Long, moved: Long, matches: (String) -> Boolean) {
         val target = entry.target!!
         val resource = target.resource!!
         val stored = { _: Boolean -> stored(run, resource) }
         val room = { max: Long -> resource.type.open(run.level, run.pos, run.face)?.simulateInsert(resource.id, max) ?: 0L }
-        order(run, order, target, Supply(room, { all -> (stored(all) - entry.options.keep).coerceAtLeast(0L) }, stored), (entry.amount - inBlock).coerceAtLeast(0L), moved)
+        order(run, order, target, Supply(room, { all -> (stored(all) - entry.options.keep).coerceAtLeast(0L) }, stored, { matches(resource.id) }), (entry.amount - inBlock).coerceAtLeast(0L), moved)
     }
 
     /** What [order] asks about the item or fluid it is for: how much of an amount the block would

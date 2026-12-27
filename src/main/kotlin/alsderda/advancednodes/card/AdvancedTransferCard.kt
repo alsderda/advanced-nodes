@@ -324,11 +324,11 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.fluidLeft)
         if (always) wanted = minOf(wanted, order.made)
         else if (wanted > 0L && entry.options.keep > 0) wanted = minOf(wanted, run.toSpare(entry, matches))
-        val takes = if (always) target!!.resource!!.id::equals else matches
+        val takes: (String) -> Boolean = if (always) { id -> id == target!!.resource!!.id && matches(id) } else matches
         val moved = moveFluids(run, tank, takes, wanted)
         run.brought(moved) { if (settings.mode == TransferMode.STOCK) inBlock + moved else storage.countFluid(tank, matches) }
         if (always) order.collected(moved)
-        if (order != null) crafting.requestFluid(run, order, entry, inBlock, moved)
+        if (order != null) crafting.requestFluid(run, order, entry, inBlock, moved, matches)
     }
 
     /** From storage into [tank]. Returns how much. */

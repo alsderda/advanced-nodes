@@ -550,7 +550,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     // ---- Input ----
 
-    /** Mouse buttons pressed while waiting. Letting go of them would still drop or place a held stack. */
+    /** Mouse buttons pressed while waiting or in the menu for a rule. Letting go of them would still drop or place a held stack. */
     private val ignored = HashSet<Int>()
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
@@ -561,9 +561,10 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         val below = hoveredSlot
         if (hasShiftDownCompat() && below != null && !covered(event.mouseX.toInt(), event.mouseY.toInt())) {
             editor.setItem(below.item)
-            return true
+            return ignored.add(event.buttonNum)
         }
-        return editor.mouseClicked(event, doubleClick, menu.carried) || super.mouseClicked(event, doubleClick)
+        if (editor.mouseClicked(event, doubleClick, menu.carried)) return ignored.add(event.buttonNum)
+        return super.mouseClicked(event, doubleClick)
     }
 
     override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean =

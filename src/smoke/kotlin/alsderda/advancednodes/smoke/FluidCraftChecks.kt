@@ -42,6 +42,7 @@ import damien.nodeworks.screen.ProcessingSetScreenHandler
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.RecipeIngredient
+import damien.nodeworks.script.RuleOptions
 import damien.nodeworks.script.ScriptEngine
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
@@ -665,6 +666,14 @@ internal object FluidCraftChecks {
         tank.put(1, LAVA, 2000)
         transfer(CraftMode.ALWAYS, 1000)
         check("always craft leaves what is stored", until(6000) { block.count(LAVA) == 1000 } && tank.count(LAVA) == 2000) { "${block.count(LAVA)} in the block, ${net.node.runtime(Direction.DOWN, 0)?.problem()}, ${state()}" }
+        for (mode in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
+            block.empty()
+            val water = tank.count(WATER)
+            net.node.setStack(Direction.DOWN, 0, TransferChecks.card(TransferSettings(TransferMode.STOCK, mode, interval = 1, types = setOf(TransferType.FLUID), entries = listOf(
+                FluidChecks.rule("\$fluid:minecraft:lava", 1000), TransferSettings.Entry("\$fluid:minecraft:lava", 1, RuleOptions(except = true))))))
+            until(600) { false }
+            check("$mode makes no fluid that another rule leaves out", block.count(LAVA) == 0 && tank.count(LAVA) == 2000 && tank.count(WATER) == water) { "${block.count(LAVA)} in the block, ${state()}" }
+        }
         net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         reset()
         block.empty()

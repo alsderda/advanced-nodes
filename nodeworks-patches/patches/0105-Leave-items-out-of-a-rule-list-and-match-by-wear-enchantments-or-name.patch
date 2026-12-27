@@ -73,7 +73,7 @@ index 409dcaed55fb31ef5cf8f5469bd9c2cafcd6224b..391de9a7afd05bd8bc5455877d4c7dca
                  }
              } else if (now < idleUntil) {
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
-index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d945830f4fd 100644
+index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..493e59e278fb3b22d2e0dd4e3b3f64bb6fe3270d 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 @@ -306,8 +306,15 @@ open class NodeBlockEntity(
@@ -93,12 +93,17 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
      }
  
      private val transferConfigs = arrayOfNulls<TransferConfig>(TOTAL_SLOTS)
-@@ -379,6 +386,12 @@ open class NodeBlockEntity(
+@@ -379,6 +386,17 @@ open class NodeBlockEntity(
      private fun scanCursor(slot: Int, pos: BlockPos, face: Direction? = null): damien.nodeworks.platform.ScanCursor =
          transferScanCursors.getOrPut(Triple(slot, pos, face)) { damien.nodeworks.platform.ScanCursor() }
  
 +    /** Where the moves for a rule that keeps some in storage go on, by that rule's place among them. */
 +    private val transferKeepCursors = HashMap<Pair<Triple<Int, BlockPos, Direction>, Int>, damien.nodeworks.platform.ScanCursor>()
++
++    /** The rule among them that the next run starts with. */
++    private val transferKeepNext = IntArray(TOTAL_SLOTS)
++    /** Whether those rules had no time left after the others in the last run. */
++    private val transferKeepDue = BooleanArray(TOTAL_SLOTS)
 +
 +    private fun keepCursor(slot: Int, pos: BlockPos, face: Direction, rule: Int) =
 +        transferKeepCursors.getOrPut(Triple(slot, pos, face) to rule) { damien.nodeworks.platform.ScanCursor() }
@@ -106,7 +111,7 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
      private fun beginPass(slot: Int, tick: Long): damien.nodeworks.platform.OfferPass =
          (transferPasses[slot] ?: damien.nodeworks.platform.OfferPass().also { transferPasses[slot] = it }).also { it.begin(tick) }
  
-@@ -405,6 +418,7 @@ open class NodeBlockEntity(
+@@ -405,6 +423,7 @@ open class NodeBlockEntity(
                  // The other way round, or by other rules, nothing it remembers holds.
                  if (before != null && (before.mode != transferConfigs[slot]!!.mode || before.rules != transferConfigs[slot]!!.rules)) {
                      transferScanCursors.keys.removeIf { it.first == slot }
@@ -114,7 +119,7 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
                  }
              } else {
                  // A slot that lost its Transfer Card starts fresh if one is put back.
-@@ -419,6 +433,7 @@ open class NodeBlockEntity(
+@@ -419,6 +438,7 @@ open class NodeBlockEntity(
          }
          hasTransferCards = any
          transferScanCursors.keys.removeIf { (slot, _, _) -> transferConfigs[slot] == null }
@@ -122,7 +127,7 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
          java.util.Arrays.fill(transferViews, null)
          val serverLevel = level as? net.minecraft.server.level.ServerLevel ?: return
          // The cards are part of what a network walk reports.
-@@ -590,7 +605,7 @@ open class NodeBlockEntity(
+@@ -590,7 +610,7 @@ open class NodeBlockEntity(
                  damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT ->
                      importFluidFromTarget(level, cache, fluidCounterpart, fluidTarget, excluded, config, slot, budget, tick)
                  damien.nodeworks.card.TransferCard.Companion.Mode.EXPORT ->
@@ -131,7 +136,7 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
              }
              if (movedFluid > 0L) movedAny = true
          }
-@@ -604,6 +619,7 @@ open class NodeBlockEntity(
+@@ -604,6 +624,7 @@ open class NodeBlockEntity(
          live.add(worldPosition)
          for (card in snapshot.storageCards) (card.capability as? StorageSideCapability)?.let { live.add(it.adjacentPos) }
          transferScanCursors.keys.removeIf { (s, pos, _) -> s == slot && pos !in live }
@@ -139,7 +144,7 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
      }
  
      /** Keeps the network's cache in step with one stack a card just moved between [dest], a
-@@ -624,7 +640,7 @@ open class NodeBlockEntity(
+@@ -624,7 +645,7 @@ open class NodeBlockEntity(
      }
  
      private fun ruleMatcher(config: TransferConfig, registries: net.minecraft.core.HolderLookup.Provider): (ItemStack) -> Boolean =
@@ -148,7 +153,7 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
  
      /** Without round robin each stack goes to the first Storage Card, by priority, that takes it.
       *
-@@ -698,12 +714,14 @@ open class NodeBlockEntity(
+@@ -698,32 +719,62 @@ open class NodeBlockEntity(
          budget: damien.nodeworks.script.NetworkBudget,
          tick: Long,
      ): Long {
@@ -160,34 +165,74 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
          val pass = beginPass(slot, tick)
 -        val ruleMatch = ruleMatcher(config, registries)
 +        val allowed = ruleMatcher(config, registries)
-+        val keep = damien.nodeworks.script.NetworkStorageHelper.itemsToKeep(level, snapshot, runCards, config.rules)
++        val keep = damien.nodeworks.script.NetworkStorageHelper.itemsToKeep(level, config.rules) { runCards.filter { itemsBehind(level, it) != null } }
 +        val ruleMatch: (ItemStack) -> Boolean = if (keep.isEmpty) allowed else { stack -> allowed(stack) && !keep.concerns(stack) }
          var remaining = maxItems
          var total = 0L
          budget.timedMove(tick, atomic = false) {
-@@ -724,6 +742,21 @@ open class NodeBlockEntity(
-                 if (pass.unfinished) break
-                 pass.place = at + 1
+-            for (at in pass.place until runCards.size) {
+-                if (config.broad && pass.mustStop()) break
+-                val card = runCards[at]
+-                if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+-                val cap = card.capability as? StorageSideCapability ?: continue
+-                val source = itemsBehind(level, card) ?: continue
+-                val cursor = scanCursor(slot, cap.adjacentPos, cap.defaultFace)
+-                if (config.broad) refusals(cursor, pass, config).movingInto(into, config.face)
+-                else cursor.refusals = null
+-                val moved = damien.nodeworks.platform.PlatformServices.storage.moveItems(
+-                    source, dest, { true }, remaining, cursor, ruleMatch,
+-                ) { stack, n -> noteMoved(cache, stack, n, card, intoNetwork = false, counterpart) }
++            fun takeKept() {
++                val moved = keep.each(remaining, transferKeepNext[slot]) { rule, most, takes ->
++                    var left = most
++                    for (card in runCards) {
++                        if (left <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
++                        val cap = card.capability as? StorageSideCapability ?: continue
++                        val source = itemsBehind(level, card) ?: continue
++                        left -= damien.nodeworks.platform.PlatformServices.storage.moveItems(
++                            source, dest, { true }, left, keepCursor(slot, cap.adjacentPos, cap.defaultFace, rule), { allowed(it) && takes(it) },
++                        ) { stack, n ->
++                            keep.took(stack, n)
++                            noteMoved(cache, stack, n, card, intoNetwork = false, counterpart)
++                        }
++                    }
++                    most - left
++                }
++                transferKeepNext[slot] = keep.next
+                 remaining -= moved
+                 total += moved
+-                if (pass.unfinished) break
+-                pass.place = at + 1
              }
-+            total += keep.each(remaining) { rule, most, takes ->
-+                var left = most
-+                for (card in runCards) {
-+                    if (left <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
++            // Whichever had no time left in the last run goes first.
++            val keptFirst = transferKeepDue[slot]
++            if (keptFirst) takeKept()
++            // Nothing is left for this when all that the rules name is kept in part.
++            if (!keep.isAll) {
++                for (at in pass.place until runCards.size) {
++                    if (config.broad && pass.mustStop()) break
++                    val card = runCards[at]
++                    if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
 +                    val cap = card.capability as? StorageSideCapability ?: continue
 +                    val source = itemsBehind(level, card) ?: continue
-+                    left -= damien.nodeworks.platform.PlatformServices.storage.moveItems(
-+                        source, dest, { true }, left, keepCursor(slot, cap.adjacentPos, cap.defaultFace, rule), { allowed(it) && takes(it) },
-+                    ) { stack, n ->
-+                        keep.took(stack, n)
-+                        noteMoved(cache, stack, n, card, intoNetwork = false, counterpart)
-+                    }
++                    val cursor = scanCursor(slot, cap.adjacentPos, cap.defaultFace)
++                    if (config.broad) refusals(cursor, pass, config).movingInto(into, config.face)
++                    else cursor.refusals = null
++                    val moved = damien.nodeworks.platform.PlatformServices.storage.moveItems(
++                        source, dest, { true }, remaining, cursor, ruleMatch,
++                    ) { stack, n -> noteMoved(cache, stack, n, card, intoNetwork = false, counterpart) }
++                    remaining -= moved
++                    total += moved
++                    if (pass.unfinished) break
++                    pass.place = at + 1
 +                }
-+                most - left
 +            }
++            transferKeepDue[slot] = !keptFirst && !keep.isEmpty && damien.nodeworks.platform.MoveDeadline.expired()
++            if (!keptFirst) takeKept()
          }
          return total
      }
-@@ -741,7 +774,7 @@ open class NodeBlockEntity(
+@@ -741,7 +792,7 @@ open class NodeBlockEntity(
      ): Long {
          // No rules means every fluid, as for items.
          val matches: (String) -> Boolean = { fluidId ->
@@ -196,7 +241,7 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
                  damien.nodeworks.script.CardHandle.matchesFilter(fluidId, damien.nodeworks.platform.ResourceKind.FLUID, it)
              }
          }
-@@ -781,6 +814,7 @@ open class NodeBlockEntity(
+@@ -781,6 +832,7 @@ open class NodeBlockEntity(
  
      private fun exportFluidToTarget(
          level: net.minecraft.server.level.ServerLevel,
@@ -204,7 +249,7 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
          cache: damien.nodeworks.script.NetworkInventoryCache?,
          counterpart: damien.nodeworks.network.CardSnapshot?,
          dest: damien.nodeworks.platform.FluidStorageHandle,
-@@ -790,16 +824,20 @@ open class NodeBlockEntity(
+@@ -790,16 +842,20 @@ open class NodeBlockEntity(
          tick: Long,
      ): Long {
          // No rules pulls nothing, as for items.
@@ -214,7 +259,7 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
 -            config.rules.any { damien.nodeworks.script.CardHandle.matchesFilter(fluidId, damien.nodeworks.platform.ResourceKind.FLUID, it) }
 +            config.passes { damien.nodeworks.script.CardHandle.matchesFilter(fluidId, damien.nodeworks.platform.ResourceKind.FLUID, it) }
          }
-+        val keep = damien.nodeworks.script.NetworkStorageHelper.fluidsToKeep(level, snapshot, runCards, config.rules)
++        val keep = damien.nodeworks.script.NetworkStorageHelper.fluidsToKeep(level, snapshot, config.rules) { runCards.filter { fluidsBehind(level, it) != null } }
          var remaining = damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN
          budget.timedMove(tick, atomic = false) {
              for (card in runCards) {
@@ -228,7 +273,7 @@ index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d94
              }
          }
          return damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN - remaining
-@@ -811,13 +849,15 @@ open class NodeBlockEntity(
+@@ -811,13 +867,15 @@ open class NodeBlockEntity(
          dest: damien.nodeworks.platform.FluidStorageHandle,
          matches: (String) -> Boolean,
          max: Long,
@@ -316,6 +361,40 @@ index cdd09b910a68a686bd9b194af3ed2e67b278eb54..df859fadbec459e27d2ae974e9e04e3b
          val identifier = net.minecraft.resources.Identifier.tryParse(itemId)
              ?: return acceptsItem(itemId, hasData = true)
          val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(identifier)
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/MoveDeadline.kt b/common/src/main/kotlin/damien/nodeworks/platform/MoveDeadline.kt
+index fe4a3b525ddb20e6fe379d02475d583c2d6fa984..10d63626e56d5ea407a7cac6f2c93bb6335fb528 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/MoveDeadline.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/MoveDeadline.kt
+@@ -12,7 +12,7 @@ package damien.nodeworks.platform
+  * full or refusing destination can't keep it scanning.
+  */
+ object MoveDeadline {
+-    private class Scope(val deadline: Long, val hardDeadline: Long) {
++    private class Scope(var deadline: Long, var hardDeadline: Long) {
+         var progressed = false
+     }
+ 
+@@ -47,6 +47,20 @@ object MoveDeadline {
+         }
+     }
+ 
++    /** Run [block], which the move can't start without, on extra time. A caller that charges the
++     *  move to a budget still counts it. Meant for work done at most once in a move. */
++    fun <T> aside(block: () -> T): T {
++        val scope = current.get() ?: return block()
++        val start = System.nanoTime()
++        try {
++            return block()
++        } finally {
++            val took = System.nanoTime() - start
++            scope.deadline += took
++            scope.hardDeadline += took
++        }
++    }
++
+     /** Called by storage inserts when items actually landed. */
+     fun progressed() {
+         current.get()?.progressed = true
 diff --git a/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt b/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
 index 6dd6afa7fed9cf50791ad118382f6f55f63f2a21..47310b97995196897cacd6d0bd3a12f57674bd1f 100644
 --- a/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
@@ -360,7 +439,7 @@ index ac95bdc4c29333745016064e0517c4e5d6218d4b..e6c70803085afde230b7bcf0db5c815c
           *  Reads the per-stack components patch so a rule like
           *  `minecraft:potion[minecraft:potion_contents={potion:"minecraft:strength"}]`
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
-index 6d2e8c517206d0178549f869c596e40cefa22c25..3d60e8205943ba6820cef89e572e58f332921070 100644
+index 6d2e8c517206d0178549f869c596e40cefa22c25..11d34c5c4b6f5175004ebfbb175e6c553f92bf34 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
 @@ -28,6 +28,7 @@ import net.minecraft.world.item.ItemStack
@@ -398,7 +477,7 @@ index 6d2e8c517206d0178549f869c596e40cefa22c25..3d60e8205943ba6820cef89e572e58f3
 +            if (plain !== filter) {
 +                if (depth >= MAX_SIGIL_DEPTH) return Invalid(filter, "too many prefixes")
 +                return when {
-+                    plain.isEmpty() -> Invalid(filter, "no item, tag or pattern")
++                    plain.isEmpty() -> Invalid(filter, "no item, tag or pattern").let { if (options.except) Refined(options, it) else it }
 +                    else -> parse(plain, registries, depth + 1).let { if (it is Invalid && !options.except) it else Refined(options, it) }
 +                }
 +            }
@@ -448,7 +527,13 @@ index 6d2e8c517206d0178549f869c596e40cefa22c25..3d60e8205943ba6820cef89e572e58f3
      if (kind == ResourceKind.FLUID && FluidIds.hasData(resourceId)) {
          val item = (this as? FilterRule.Kinded)?.inner as? FilterRule.Item
          val data = item?.componentsPatch ?: return matches(FluidIds.bare(resourceId), kind)
-@@ -285,7 +328,7 @@ fun FilterRule.matches(resourceId: String, kind: ResourceKind): Boolean {
+@@ -280,12 +323,12 @@ fun FilterRule.matches(resourceId: String, kind: ResourceKind): Boolean {
+     }
+     return when (this) {
+         is FilterRule.Any -> true
+-        is FilterRule.Item -> resourceId == this.itemId && (kind == ResourceKind.ITEM || this.componentsPatch == null)
++        is FilterRule.Item -> resourceId == this.itemId && (kind == ResourceKind.ITEM || this.componentsPatch?.isEmpty != false)
+         is FilterRule.Tag -> matchesIdAsTag(resourceId, this, kind)
          is FilterRule.Regex -> matches(resourceId)
          is FilterRule.Namespace -> resourceId.startsWith("${this.namespace}:")
          is FilterRule.Kinded -> this.kind == kind && this.inner.matches(resourceId, kind)
@@ -458,22 +543,106 @@ index 6d2e8c517206d0178549f869c596e40cefa22c25..3d60e8205943ba6820cef89e572e58f3
  }
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
-index 7f900c5bc03cbe6a6691c318e610a34788727afb..0f2f31f39d3cc89420e20ba402a0fcbb7558ade5 100644
+index 7f900c5bc03cbe6a6691c318e610a34788727afb..e13ae7d756fedef77859b305a9d924b81b7b24a2 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
-@@ -78,9 +78,10 @@ object NetworkStorageHelper {
+@@ -78,19 +78,10 @@ object NetworkStorageHelper {
          crossinline wanted: (net.minecraft.world.item.ItemStack) -> Boolean,
          /** Takes one side of each block instead, as [oneView] does. */
          oneSide: Boolean = false,
 +        cards: List<CardSnapshot> = getStorageCards(snapshot),
      ): Long {
-         val views = LinkedHashMap<Any, ArrayList<Pair<net.minecraft.core.Direction, ItemStorageHandle>>>()
+-        val views = LinkedHashMap<Any, ArrayList<Pair<net.minecraft.core.Direction, ItemStorageHandle>>>()
 -        for (card in getStorageCards(snapshot)) {
+-            if (!channel.matches(card.channel)) continue
+-            val cap = card.capability as? StorageSideCapability ?: continue
+-            val storage = getStorage(level, card) ?: continue
+-            val same = views.getOrPut(inventoryOf(level, cap.adjacentPos, storage)) { ArrayList(1) }
+-            if (same.isEmpty() || (same.none { it.first == cap.defaultFace } && differsBySide(level, cap.adjacentPos, storage))) {
+-                same.add(cap.defaultFace to storage)
+-            }
+-        }
+         var total = 0L
+-        for (same in views.values) {
++        for (same in viewsOf(level, cards.filter { channel.matches(it.channel) })) {
+             if (same.size == 1) {
+                 total += count(same[0].second)
+                 continue
+@@ -103,11 +94,7 @@ object NetworkStorageHelper {
+                 }
+                 continue
+             }
+-            val counted = HashMap<Pair<net.minecraft.world.item.Item, net.minecraft.core.component.DataComponentPatch>, Long>()
+-            for ((_, storage) in same) for ((item, variants) in PlatformServices.storage.variantsByItem(storage) ?: continue) {
+-                for ((patch, held) in variants) counted.putIfAbsent(item to patch, held)
+-            }
+-            for ((kind, held) in counted) {
++            for ((kind, held) in variantsOn(same)) {
+                 val stack = net.minecraft.world.item.ItemStack(kind.first).also { it.applyComponents(kind.second) }
+                 if (wanted(stack)) total += held
+             }
+@@ -115,6 +102,60 @@ object NetworkStorageHelper {
+         return total
+     }
+ 
++    /** The inventories behind [cards], each with the sides that may show something else. */
++    private fun viewsOf(level: ServerLevel, cards: List<CardSnapshot>): Collection<List<Pair<net.minecraft.core.Direction, ItemStorageHandle>>> {
++        val views = LinkedHashMap<Any, ArrayList<Pair<net.minecraft.core.Direction, ItemStorageHandle>>>()
 +        for (card in cards) {
-             if (!channel.matches(card.channel)) continue
-             val cap = card.capability as? StorageSideCapability ?: continue
-             val storage = getStorage(level, card) ?: continue
-@@ -265,6 +266,8 @@ object NetworkStorageHelper {
++            val cap = card.capability as? StorageSideCapability ?: continue
++            val storage = getStorage(level, card) ?: continue
++            val same = views.getOrPut(inventoryOf(level, cap.adjacentPos, storage)) { ArrayList(1) }
++            if (same.isEmpty() || (same.none { it.first == cap.defaultFace } && differsBySide(level, cap.adjacentPos, storage))) {
++                same.add(cap.defaultFace to storage)
++            }
++        }
++        return views.values
++    }
++
++    /** What the sides of one block show together. */
++    private fun variantsOn(sides: List<Pair<net.minecraft.core.Direction, ItemStorageHandle>>): Map<Pair<net.minecraft.world.item.Item, net.minecraft.core.component.DataComponentPatch>, Long> {
++        val counted = HashMap<Pair<net.minecraft.world.item.Item, net.minecraft.core.component.DataComponentPatch>, Long>()
++        for ((_, storage) in sides) for ((item, variants) in PlatformServices.storage.variantsByItem(storage) ?: continue) {
++            for ((patch, held) in variants) counted.putIfAbsent(item to patch, held)
++        }
++        return counted
++    }
++
++    /** What [cards] store, from one walk, for a caller that counts by many rules. */
++    class Contents internal constructor(
++        private val stacks: List<Pair<net.minecraft.world.item.ItemStack, Long>>,
++        /** Those that find an item without a walk. */
++        private val indexed: List<ItemStorageHandle>,
++    ) {
++        /** With [items], only those can pass [matches]. */
++        fun count(items: Set<net.minecraft.world.item.Item>? = null, matches: (net.minecraft.world.item.ItemStack) -> Boolean): Long =
++            stacks.sumOf { (stack, held) -> if ((items == null || stack.item in items) && matches(stack)) held else 0L } +
++                indexed.sumOf {
++                    if (items != null) PlatformServices.storage.countStacksOfItems(it, items, matches)
++                    else PlatformServices.storage.countStacksByPredicate(it, matches)
++                }
++    }
++
++    fun contentsOf(level: ServerLevel, cards: List<CardSnapshot>): Contents {
++        val held = HashMap<Pair<net.minecraft.world.item.Item, net.minecraft.core.component.DataComponentPatch>, Long>()
++        val indexed = ArrayList<ItemStorageHandle>()
++        for (same in viewsOf(level, cards)) {
++            if (same.size > 1) {
++                for ((kind, count) in variantsOn(same)) held.merge(kind, count, Long::plus)
++                continue
++            }
++            val storage = same[0].second
++            val variants = PlatformServices.storage.variantsByItem(storage)
++            if (variants == null) indexed.add(storage)
++            else for ((item, patches) in variants) for ((patch, count) in patches) held.merge(item to patch, count, Long::plus)
++        }
++        return Contents(held.map { (kind, count) -> net.minecraft.world.item.ItemStack(kind.first).also { it.applyComponents(kind.second) } to count }, indexed)
++    }
++
+     /** Whether the block, seen as [storage] from one side, may show other items on another. A plain container never does. */
+     fun differsBySide(level: ServerLevel, pos: BlockPos, storage: ItemStorageHandle): Boolean {
+         if (PlatformServices.storage.sharedInventory(storage) != null) return false
+@@ -265,6 +306,8 @@ object NetworkStorageHelper {
          /** When set, only stacks of these items can pass [predicate], so storage
           *  indexed by item counts just their entries. */
          items: Set<net.minecraft.world.item.Item>? = null,
@@ -482,7 +651,7 @@ index 7f900c5bc03cbe6a6691c318e610a34788727afb..0f2f31f39d3cc89420e20ba402a0fcbb
      ): Long {
          return countEach(
              level, snapshot, channel,
-@@ -273,9 +276,20 @@ object NetworkStorageHelper {
+@@ -273,9 +316,23 @@ object NetworkStorageHelper {
                  else PlatformServices.storage.countStacksByPredicate(storage, predicate)
              },
              { stack -> (items == null || stack.item in items) && predicate(stack) },
@@ -490,20 +659,23 @@ index 7f900c5bc03cbe6a6691c318e610a34788727afb..0f2f31f39d3cc89420e20ba402a0fcbb
          )
      }
  
-+    /** What the `$keep` of [rules] still lets out of [cards] now, for items. */
-+    fun itemsToKeep(level: ServerLevel, snapshot: NetworkSnapshot, cards: List<CardSnapshot>, rules: List<String>): KeepLimits<net.minecraft.world.item.ItemStack> {
++    /** What the `$keep` of [rules] still lets out of [cards] now, for items. Only those a run can take from belong there. */
++    fun itemsToKeep(level: ServerLevel, rules: List<String>, cards: () -> List<CardSnapshot>): KeepLimits<net.minecraft.world.item.ItemStack> {
 +        val registries = level.registryAccess()
-+        return KeepLimits(rules, { rule, stack -> CardHandle.matchesFilter(stack, rule, registries) }) { countItems(level, snapshot, it, cards = cards) }
++        val contents by lazy(LazyThreadSafetyMode.NONE) { contentsOf(level, cards()) }
++        return KeepLimits(rules, { rule, stack -> CardHandle.matchesFilter(stack, rule, registries) }) { contents.count(matches = it) }
 +    }
 +
 +    /** [itemsToKeep] for fluids, by id and in mB. */
-+    fun fluidsToKeep(level: ServerLevel, snapshot: NetworkSnapshot, cards: List<CardSnapshot>, rules: List<String>): KeepLimits<String> =
-+        KeepLimits(rules, { rule, id -> CardHandle.matchesFilter(id, ResourceKind.FLUID, rule) }) { countFluid(level, snapshot, it, cards = cards) }
++    fun fluidsToKeep(level: ServerLevel, snapshot: NetworkSnapshot, rules: List<String>, cards: () -> List<CardSnapshot>): KeepLimits<String> {
++        val from by lazy(LazyThreadSafetyMode.NONE, cards)
++        return KeepLimits(rules, { rule, id -> CardHandle.matchesFilter(id, ResourceKind.FLUID, rule) }) { countFluid(level, snapshot, it, cards = from) }
++    }
 +
      fun countItemsInt(
          level: ServerLevel,
          snapshot: NetworkSnapshot,
-@@ -539,7 +553,9 @@ object NetworkStorageHelper {
+@@ -539,7 +596,9 @@ object NetworkStorageHelper {
          snapshot: NetworkSnapshot,
          predicate: (String) -> Boolean,
          channel: ChannelFilter = ChannelFilter.All,
@@ -514,7 +686,7 @@ index 7f900c5bc03cbe6a6691c318e610a34788727afb..0f2f31f39d3cc89420e20ba402a0fcbb
  
      /**
       * Count items + fluids matching [filter] across the network.
-@@ -780,10 +796,11 @@ object NetworkStorageHelper {
+@@ -780,10 +839,11 @@ object NetworkStorageHelper {
          snapshot: NetworkSnapshot,
          predicate: (String) -> Boolean,
          channel: ChannelFilter,
@@ -528,7 +700,7 @@ index 7f900c5bc03cbe6a6691c318e610a34788727afb..0f2f31f39d3cc89420e20ba402a0fcbb
              val storage = getFluidStorage(level, card) ?: continue
              if (PlatformServices.storage.sharedInventory(storage)?.let { !visited.add(it) } == true) continue
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt
-index 1b4338246da6d8970c99fe218d9fd2c85f9c854f..6fe8beee83ce9b18c721ef80af72bc13e2fed820 100644
+index 1b4338246da6d8970c99fe218d9fd2c85f9c854f..143cb6fdf698fec376e7c267c786d76983d8ecc1 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt
 @@ -135,14 +135,17 @@ object NetworkTransfer {
@@ -547,7 +719,7 @@ index 1b4338246da6d8970c99fe218d9fd2c85f9c854f..6fe8beee83ce9b18c721ef80af72bc13
          val cards = destinationCards(snapshot, channel, exclude)
          if (cards.isEmpty()) return 0L
          rotation?.lastTotal = cards.size
-+        val keep = NetworkStorageHelper.itemsToKeep(level, snapshot, cards, active)
++        val keep = NetworkStorageHelper.itemsToKeep(level, active) { cards }
          val start = rotation?.index?.takeIf { it in cards.indices } ?: 0
          var covered = 0
          while (covered < cards.size) {
@@ -575,12 +747,13 @@ index 1b4338246da6d8970c99fe218d9fd2c85f9c854f..6fe8beee83ce9b18c721ef80af72bc13
              }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt b/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..44b13045d2f0345ccef58e08f0d9ce6c6ecfb910
+index 0000000000000000000000000000000000000000..9600b246718b9b3861a75f831e74f9949c07cae8
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,226 @@
 +package damien.nodeworks.script
 +
++import damien.nodeworks.platform.MoveDeadline
 +import net.minecraft.core.component.DataComponentType
 +import net.minecraft.core.component.DataComponents
 +import net.minecraft.world.item.ItemStack
@@ -657,6 +830,9 @@ index 0000000000000000000000000000000000000000..44b13045d2f0345ccef58e08f0d9ce6c
 +        private const val NEVER = "\$never="
 +        private const val IGNORE = "\$ignore="
 +
++        /** One of each kind is all that means anything. A longer row isn't read to its end each time. */
++        private const val MOST = 8
++
 +        private fun isOption(rule: String) = rule.startsWith(NOT) || rule.startsWith(KEEP) || rule.startsWith(ONLY) ||
 +            rule.startsWith(NEVER) || rule.startsWith(IGNORE)
 +
@@ -665,7 +841,8 @@ index 0000000000000000000000000000000000000000..44b13045d2f0345ccef58e08f0d9ce6c
 +            if (!isOption(rule)) return NONE to rule
 +            var options = NONE
 +            var rest = rule
-+            while (isOption(rest)) {
++            var read = 0
++            while (read++ < MOST && isOption(rest)) {
 +                val end = rest.indexOf(':')
 +                if (end < 0) break
 +                val value = rest.substring(0, end).substringAfter('=')
@@ -714,8 +891,8 @@ index 0000000000000000000000000000000000000000..44b13045d2f0345ccef58e08f0d9ce6c
 +
 +/**
 + * How much of each rule with a `$keep` may still be taken out of storage in one run. [matches] tests one
-+ * rule, [count] says how much of what a test accepts is stored where the run takes from, and is only
-+ * asked for the rules that get to move something.
++ * rule, [count] says how much of what a test accepts is stored where the run takes from. It is asked for
++ * all rules at once, before the first of what they keep moves.
 + */
 +class KeepLimits<T>(
 +    rules: List<String>,
@@ -723,14 +900,17 @@ index 0000000000000000000000000000000000000000..44b13045d2f0345ccef58e08f0d9ce6c
 +    private val count: ((T) -> Boolean) -> Long,
 +) {
 +    private inner class Limit(private val rule: String, private val keep: Int) {
-+        private var known: Long? = null
++        var known: Long? = null
++            private set
 +        fun covers(it: T) = matches(rule, it)
 +        var left: Long
-+            get() = known ?: (count(::covers) - keep).coerceAtLeast(0L).also { known = it }
++            get() = known ?: 0L
 +            set(value) {
 +                known = value
 +            }
-+        /** What is counted later already misses what was taken before. */
++        fun read() {
++            left = (count(::covers) - keep).coerceAtLeast(0L)
++        }
 +        fun took(n: Long) {
 +            known?.let { known = it - n }
 +        }
@@ -743,13 +923,28 @@ index 0000000000000000000000000000000000000000..44b13045d2f0345ccef58e08f0d9ce6c
 +
 +    val isEmpty: Boolean get() = limits.isEmpty()
 +
++    /** Whether every rule that says what to take keeps some of it. */
++    val isAll: Boolean = limits.size == RuleOptions.wanted(rules).size
++
++    /** The rule [each] should start with next time, for those it had no time or room left for. */
++    var next = 0
++        private set
++
++    /** A big inventory can take longer to count than a move may, which would then never begin. */
++    private fun read() {
++        if (limits.any { it.known == null }) MoveDeadline.aside { limits.forEach { it.read() } }
++    }
++
 +    /** Whether any limit is about [it]. */
 +    fun concerns(it: T): Boolean = limits.any { limit -> limit.covers(it) }
 +
 +    /** How much of [it] may still go, by the strictest rule. */
 +    fun left(it: T): Long {
 +        var most = Long.MAX_VALUE
-+        for (limit in limits) if (limit.covers(it)) most = minOf(most, limit.left)
++        for (limit in limits) if (limit.covers(it)) {
++            read()
++            most = minOf(most, limit.left)
++        }
 +        return most
 +    }
 +
@@ -760,11 +955,19 @@ index 0000000000000000000000000000000000000000..44b13045d2f0345ccef58e08f0d9ce6c
 +    /**
 +     * For a move that only takes one amount for all it moves: one [move] per limit, with how much it may take
 +     * and of what. Together they take all that may go, since each thing is moved by its strictest rule.
-+     * [move] reports with [took] and returns how much it moved. Call it for what no limit [concerns] first.
++     * [move] reports with [took] and returns how much it moved. What no limit [concerns] is not part of it.
 +     */
-+    fun each(max: Long, move: (index: Int, most: Long, takes: (T) -> Boolean) -> Long): Long {
++    fun each(max: Long, start: Int = 0, move: (index: Int, most: Long, takes: (T) -> Boolean) -> Long): Long {
 +        var moved = 0L
-+        for ((i, limit) in limits.withIndex()) {
++        next = 0
++        for (k in limits.indices) {
++            val i = (start + k) % limits.size
++            val limit = limits[i]
++            if (moved >= max || MoveDeadline.expired()) {
++                next = i
++                break
++            }
++            read()
 +            val most = minOf(max - moved, limit.left)
 +            if (most <= 0L) continue
 +            // As they were before the move, which takes from them as it goes.
@@ -856,10 +1059,10 @@ index f6a63bc0b2436f01cc46d795903efc4b0d6cc555..ea102ba86f33afb85c1b10db3209deee
          /** Rule strings from Lua call arguments starting at [startIndex]: plain strings,
 diff --git a/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..643893ca325880eb70c28d5f0023ba4da5ee94f3
+index 0000000000000000000000000000000000000000..41205df61c2f6b22d710b1d49554fd9fe9162acf
 --- /dev/null
 +++ b/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,210 @@
 +package damien.nodeworks.script
 +
 +import damien.nodeworks.card.StorageCard
@@ -964,6 +1167,21 @@ index 0000000000000000000000000000000000000000..643893ca325880eb70c28d5f0023ba4d
 +    @Test
 +    fun `an exception that can't be read leaves nothing out`() {
 +        assertTrue(passes(listOf("\$not:$pick[gone:data=1]"), true, stack(Items.DIAMOND_PICKAXE)))
++        assertTrue(passes(listOf("\$not:"), true, stack(Items.DIAMOND_PICKAXE)))
++    }
++
++    @Test
++    fun `a long row of options isn't read to its end`() {
++        val (_, rest) = RuleOptions.split("\$not:".repeat(400) + pick)
++        assertTrue(rest.startsWith("\$not:"))
++    }
++
++    @Test
++    fun `brackets without data mean the plain fluid`() {
++        val water = FilterRule.parse("\$fluid:minecraft:water[]", registries)
++        assertTrue(water.matches("minecraft:water", ResourceKind.FLUID))
++        assertFalse(water.matches("minecraft:lava", ResourceKind.FLUID))
++        assertFalse(water.matches("minecraft:water", ResourceKind.ITEM))
 +    }
 +
 +    @Test
@@ -999,6 +1217,8 @@ index 0000000000000000000000000000000000000000..643893ca325880eb70c28d5f0023ba4d
 +        assertTrue(card(deny, "minecraft:*", "\$not:minecraft:stone").acceptsItem(stone, registries))
 +        assertFalse(card(deny, "minecraft:*", "\$not:minecraft:stone").acceptsItem(dirt, registries))
 +        assertTrue(card(deny, "\$not:minecraft:stone").acceptsItem(dirt, registries))
++        assertFalse(card(allow, "\$not:minecraft:stone").acceptsItem(stone, registries))
++        assertTrue(card(deny, "\$not:minecraft:stone").acceptsItem(stone, registries))
 +    }
 +
 +    // ---- What a rule keeps in storage ----
@@ -1022,6 +1242,17 @@ index 0000000000000000000000000000000000000000..643893ca325880eb70c28d5f0023ba4d
 +        val limits = limits(mapOf("a:x" to 100, "a:y" to 100), "\$keep=50:a:*", "\$keep=90:a:x")
 +        assertEquals(10, limits.left("a:x"))
 +        assertEquals(150, limits.left("a:y"))
++    }
++
++    @Test
++    fun `a rule that had no room left comes first the next time`() {
++        val limits = limits(mapOf("a:x" to 100, "a:y" to 100), "\$keep=50:a:x", "\$keep=50:a:y")
++        val order = ArrayList<Int>()
++        limits.each(50) { i, most, _ -> order.add(i); most }
++        assertEquals(1, limits.next)
++        limits.each(1000, limits.next) { i, _, _ -> order.add(i); 0L }
++        assertEquals(listOf(0, 1, 0), order)
++        assertEquals(0, limits.next)
 +    }
 +
 +    @Test

@@ -1,5 +1,5 @@
 diff --git a/guidebook/items-blocks/storage_card.md b/guidebook/items-blocks/storage_card.md
-index a1270a59a3f8219ba75e1297c3df91c940a32ce9..cb78fe12de01a0f1c6fb4704a5a37191c9521fa1 100644
+index a1270a59a3f8219ba75e1297c3df91c940a32ce9..dd71d8e839d13291ebe424ec6bb0a3c36242ae09 100644
 --- a/guidebook/items-blocks/storage_card.md
 +++ b/guidebook/items-blocks/storage_card.md
 @@ -76,14 +76,32 @@ enter the card:
@@ -28,7 +28,7 @@ index a1270a59a3f8219ba75e1297c3df91c940a32ce9..cb78fe12de01a0f1c6fb4704a5a37191
 +>
 +> - **#**: choose one of the item's tags.
 +> - **Except**: leave this out of what the other rules match. For example `#minecraft:logs`, except `minecraft:oak_log`.
-+>   With only exceptions on the list, everything else goes in.
++>   With only exceptions on the list, everything else goes in. If the card is set to **Deny**, an exception is let in.
 +> - **Exact data**: only this variant of the item. **Ignore** skips its durability, enchantments, name or anvil cost. If the
 +>   data field is empty, only the plain item matches.
 +> - **Enchanted**, **Damaged** and **Renamed**: click to switch between *or not*, *only* and *not*. This also works for tags.

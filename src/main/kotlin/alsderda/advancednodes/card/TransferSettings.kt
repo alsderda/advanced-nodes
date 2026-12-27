@@ -104,11 +104,7 @@ data class TransferSettings(
                 val anyData = item != null && item.components().isEmpty
                 return { it.`is`(single.item()) && (anyData || options.sameData(it.componentsPatch, single.components())) && options.allows(it) }
             }
-            if (options.asksForData) {
-                val filter = FilterRule.parse(rule, registries)
-                return { options.allows(it) && filter.matches(it) }
-            }
-            val filter = FilterRule.parse(rule, registries)
+            val filter = FilterRule.parse(options.copy(except = false, keep = 0).prefix() + rule, registries)
             return { filter.matches(it) }
         }
 
@@ -128,12 +124,12 @@ data class TransferSettings(
                     buf.writeBoolean(e.item != null)
                     if (e.item != null) ItemStackTemplate.STREAM_CODEC.encode(buf, e.item) else buf.writeUtf(e.rule, MAX_RULE_LENGTH)
                     buf.writeVarInt(e.amount)
-                    buf.writeUtf(e.options.prefix())
+                    buf.writeUtf(e.options.prefix(), MAX_OPTIONS_LENGTH)
                 },
                 { buf ->
                     val item = if (buf.readBoolean()) ItemStackTemplate.STREAM_CODEC.decode(buf) else null
                     val rule = if (item == null) buf.readUtf(MAX_RULE_LENGTH) else ""
-                    Entry(item, buf.readVarInt(), rule, RuleOptions.split(buf.readUtf()).first)
+                    Entry(item, buf.readVarInt(), rule, RuleOptions.split(buf.readUtf(MAX_OPTIONS_LENGTH)).first)
                 },
             )
         }
@@ -156,6 +152,8 @@ data class TransferSettings(
         const val MAX_AMOUNT = 9999
         const val MAX_FLUID_AMOUNT = 9_999_999
         const val MAX_RULE_LENGTH = 2048
+        /** More than all options together take. */
+        private const val MAX_OPTIONS_LENGTH = 256
         const val DEFAULT_INTERVAL = 20
         const val MAX_INTERVAL = 600
 
