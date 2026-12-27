@@ -2,6 +2,7 @@ package alsderda.advancednodes.policy
 
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.mixin.MachineAccessor
 import alsderda.advancednodes.mixin.StepSlotAccessor
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
@@ -14,6 +15,7 @@ import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.cpu.HandlerReservations
 import java.util.concurrent.ConcurrentHashMap
+import java.util.function.BiPredicate
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
@@ -23,14 +25,18 @@ import org.slf4j.LoggerFactory
 
 /**
  * The dispatch of an Advanced Multi-Processing Handler with Parallel per input card, for
- * the one Handler call Nodeworks is making on this thread. A call takes one input card for
- * all its batches (one per input, when no single card takes them all) and holds it until
- * its outputs are out, see [CardClaims], so every other card stays open to another recipe.
+ * the one Handler call Nodeworks is making on this thread. A card never gets a second recipe,
+ * even with room left: a call only uses free cards, and holds those it sent to until its
+ * outputs are out, see [CardClaims].
  *
- * The Mixin on Nodeworks' `BlockProcessingHandler` opens the call with [begin], hands
- * Nodeworks no machine bank, narrows the cards of the pooled send to each of [choices]
- * until one takes a batch, and closes the call with [claim] and [end]. Nodeworks still
- * moves the items.
+ * With Distributed on, a call spreads its batches over every machine with a free card, on one
+ * card each (one per input, when no single card takes them all). With it off, or when no
+ * machine takes every input, the whole call goes to one such choice of cards.
+ *
+ * The Mixin on Nodeworks' `BlockProcessingHandler` opens the call with [begin], narrows the
+ * machine bank with [bank] or the cards of the pooled send to each of [choices] until one
+ * takes a batch, notes the cards with [sent], and closes the call with [claim] and [end].
+ * Nodeworks still moves the items.
  */
 object PerCardDispatch {
     /** How long a call with no card for it steps aside, as Nodeworks does for a busy Handler. */
@@ -39,7 +45,8 @@ object PerCardDispatch {
     private class Call(val level: ServerLevel, val handler: GlobalPos, val cpu: GlobalPos, val opId: Int) {
         var snapshot: NetworkSnapshot? = null
         val cards = IdentityHashMap<CardSnapshot, CardClaims.Card>()
-        var chosen: List<CardSnapshot> = emptyList()
+        /** The cards that got a batch. */
+        val used = LinkedHashSet<CardClaims.Card>()
         /** A card that could take the recipe has another one on it. */
         var taken = false
     }
@@ -93,15 +100,48 @@ object PerCardDispatch {
 
     /** The cards to try for Nodeworks' input [slots]. Each step narrows the slots to one choice. */
     @JvmStatic
-    fun choices(slots: List<Any?>): Iterator<Unit> {
+    fun choices(slots: List<Any?>): Iterator<Unit> = narrowings(current.get()!!, slots).map { it() }.iterator()
+
+    /**
+     * The machines this call may spread its batches over, each narrowed to one choice of free
+     * cards. Machines another recipe is on through a different card come last. [takesBatch]
+     * tells whether narrowed slots have room for a batch.
+     */
+    @JvmStatic
+    fun bank(machines: List<Any>, takesBatch: BiPredicate<ServerLevel, List<Any>>): List<Any> {
         val call = current.get()!!
+        val (shared, idle) = machines.partition { machine ->
+            (machine as MachineAccessor).advancedNodesSlots().any { slot ->
+                (slot as StepSlotAccessor).advancedNodesCards().any { !free(call, it as CardSnapshot) }
+            }
+        }
+        return (idle + shared).filter { machine ->
+            val slots = (machine as MachineAccessor).advancedNodesSlots()
+            val options = narrowings(call, slots).iterator()
+            if (!options.hasNext()) return@filter false
+            val first = options.next()
+            first()
+            // The bank checks the room itself. Only another choice makes it worth asking here.
+            if (options.hasNext() && !takesBatch.test(call.level, slots)) {
+                while (options.hasNext()) {
+                    options.next()()
+                    if (takesBatch.test(call.level, slots)) return@filter true
+                }
+                first()
+            }
+            true
+        }
+    }
+
+    /** Every choice of free cards for [slots], best first, as the step that narrows them to it. */
+    private fun narrowings(call: Call, slots: List<Any?>): Sequence<() -> Unit> {
         val accessors = slots.map { it as StepSlotAccessor }
         // Slots with the same input always share a card.
         val inputs = accessors.groupBy { it.advancedNodesKey() }.values.toList()
         @Suppress("UNCHECKED_CAST")
         val cards = inputs.map { it.first().advancedNodesCards() as List<CardSnapshot> }
         val kinds = inputs.map { it.first().advancedNodesIngredient().resource?.type }.distinct()
-        call.taken = cards.any { side -> side.any { !free(call, it) } }
+        if (cards.any { side -> side.any { !free(call, it) } }) call.taken = true
         return CardChoice.choices(
             cards,
             block = { it.capability.adjacentPos },
@@ -110,25 +150,26 @@ object PerCardDispatch {
             live = { card -> kinds.any { reaches(call.level, card, it) } },
             fits = { i, card -> fits(call.level, card, inputs[i]) },
         ).map { choice ->
-            for ((i, card) in choice.withIndex()) for (slot in inputs[i]) slot.advancedNodesSetCards(listOf(card))
-            call.chosen = choice
-        }.iterator()
+            { for ((i, card) in choice.withIndex()) for (slot in inputs[i]) slot.advancedNodesSetCards(listOf(card)) }
+        }
+    }
+
+    /** A batch went in through [slots], each narrowed to one card. */
+    @JvmStatic
+    fun sent(slots: List<Any?>) {
+        val call = current.get() ?: return
+        for (slot in slots) for (card in (slot as StepSlotAccessor).advancedNodesCards()) call.used += cardOf(call, card as CardSnapshot)
     }
 
     /** Nothing could be sent: is that because another recipe is on a card? */
     @JvmStatic
-    fun waitsForCard(): Boolean {
-        val call = current.get() ?: return false
-        call.chosen = emptyList()
-        return call.taken
-    }
+    fun waitsForCard(): Boolean = current.get()?.taken == true
 
     /** The call sent something that now runs until [pending] completes. */
     @JvmStatic
     fun claim(cpu: CraftingCoreBlockEntity, opId: Int, pending: CraftingHelper.PendingHandlerJob) {
         val call = current.get() ?: return
-        val cards = call.chosen.map { cardOf(call, it) }.distinct()
-        if (cards.isNotEmpty()) CardClaims.claim(cpu, opId, CardClaims.Claim(call.handler, cards), pending)
+        if (call.used.isNotEmpty()) CardClaims.claim(cpu, opId, CardClaims.Claim(call.handler, call.used.toList()), pending)
     }
 
     private fun free(call: Call, card: CardSnapshot): Boolean = !CardClaims.taken(cardOf(call, card), call.cpu, call.opId)

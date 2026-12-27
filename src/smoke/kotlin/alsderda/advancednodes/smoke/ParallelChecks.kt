@@ -59,16 +59,16 @@ internal object ParallelChecks {
                 CardChannel.set(card, if (side == Direction.UP) DyeColor.RED else DyeColor.BLUE)
                 node.setStack(side, 0, card)
             }
-            cpu.addToBufferForced(ItemStack(Items.COBBLESTONE), 4, false)
+            cpu.addToBufferForced(ItemStack(Items.COBBLESTONE), 40, false)
             val ingredient = RecipeIngredient(ItemStack(Items.COBBLESTONE), 1)
-            fun send(id: Int): BlockProcessingHandler.BatchInvoke {
+            fun send(id: Int, batches: Long = 1): BlockProcessingHandler.BatchInvoke {
                 val api = ProcessingApiInfo("parallel_$id", listOf(ingredient),
                     listOf(RecipeIngredient(ItemStack(Items.STONE), 1)), 200)
-                return BlockProcessingHandler.invokeBatches(cpu, level, api, handler.entity, 1, id, api.inputs, emptyList())
+                return BlockProcessingHandler.invokeBatches(cpu, level, api, handler.entity, batches, id, api.inputs, emptyList())
             }
-            fun start(id: Int) {
-                val call = send(id)
-                check(call.batches == 1L) { "Recipe $id did not start: ${call.result}" }
+            fun start(id: Int, batches: Long = 1) {
+                val call = send(id, batches)
+                check(call.batches == batches) { "Recipe $id did not start: ${call.result}" }
                 check(call.result is InvokeResult.InProgress)
                 jobs += pending.last()
             }
@@ -77,7 +77,7 @@ internal object ParallelChecks {
             check(counts() == listOf(1, 1, 1)) { "Input counts: ${counts()}" }
             val waiting = send(3)
             check(waiting.result is InvokeResult.WaitingForPeers && waiting.batches == 0L) { "Fourth recipe: $waiting" }
-            check(cpu.getBufferCount("minecraft:cobblestone") == 1L)
+            check(cpu.getBufferCount("minecraft:cobblestone") == 37L)
             val saved = cpu.saveWithoutMetadata(level.registryAccess())
             cancel(jobs.removeAt(1))
             handler.setParallelMode(ParallelMode.OFF)
@@ -89,7 +89,28 @@ internal object ParallelChecks {
             check(send(3).result is InvokeResult.WaitingForPeers) { "Lost a saved card claim" }
             cpu.clearOpResume(1)
             start(3)
-            return counts().sorted()
+            val single = counts().sorted()
+
+            fun finish() {
+                jobs.forEach(::cancel)
+                jobs.clear()
+                CardClaims.of(cpu).clearAll()
+                for (side in inputs) (level.getBlockEntity(front.relative(side)) as Container).clearContent()
+            }
+            finish()
+            start(4)
+            val first = counts()
+            start(5, 8)
+            val spread = counts()
+            check(first.zip(spread).all { (a, b) -> if (a == 1) b == 1 else b == 4 }) { "Shared a card or did not spread: $spread" }
+            check(send(6).result is InvokeResult.WaitingForPeers) { "A spread recipe did not hold all its cards" }
+            finish()
+
+            handler.setDistributed(false)
+            start(7, 8)
+            start(8, 8)
+            check(counts().sorted() == listOf(0, 8, 8)) { "Distributed off: ${counts()}" }
+            return single
         } finally {
             jobs.forEach(::cancel)
             (level.getBlockEntity(cpuPos) as? CraftingCoreBlockEntity)?.let { CardClaims.of(it).clearAll() }

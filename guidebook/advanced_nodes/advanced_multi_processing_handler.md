@@ -54,12 +54,14 @@ Leave [Work in Batches](../items-blocks/processing_handler.md#work-in-batches) o
 **Parallel** sets how many recipes can run at the same time:
 
 - **Off**: one recipe at a time. The others wait.
-- **Per Input Card**: one recipe for each input card, so three cards can run three different
-  recipes without mixing their ingredients.
+- **Per Input Card**: an input card never gets a second recipe until its first one is done, even if
+  there is room. Three cards can run three different recipes without mixing their ingredients.
 - **On**: no limit. Recipes go wherever there is room.
 
-With **Per Input Card**, each craft stays on its own card, so its batches aren't distributed, even with
-**Distributed** on. If a recipe needs a separate card for each ingredient, it uses all of those cards.
+With **Per Input Card**, **Distributed** decides how many cards a recipe takes. On, its batches are
+distributed between all machines with a free card, and other recipes wait if none is left. Off, it
+takes one card and leaves the rest to other recipes. If a recipe needs a separate card for each
+ingredient, it uses all of those cards.
 
 > **Tip:** To run several recipes of the same craft at once, the
 > [Crafting CPU](../items-blocks/crafting_cpu.md) needs Co-Processors.

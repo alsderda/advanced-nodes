@@ -12,9 +12,13 @@ import damien.nodeworks.script.BufferKey;
 import damien.nodeworks.script.RecipeIngredient;
 import damien.nodeworks.script.cpu.BankWait;
 import damien.nodeworks.script.cpu.BlockProcessingHandler;
+import damien.nodeworks.script.cpu.MachineBank;
 import damien.nodeworks.script.cpu.StepOutcome;
+import kotlin.jvm.functions.Function0;
+import kotlin.jvm.functions.Function2;
 import net.minecraft.server.level.ServerLevel;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
@@ -27,11 +31,16 @@ import java.util.List;
 /**
  * Brackets each Handler call with {@link AnDispatch}, so the machine bank knows whether
  * the call fills one machine at a time, and puts idle machines first with Distributed off.
- * With Parallel per input card, {@link PerCardDispatch} picks the cards instead and the
- * call waits while another recipe is on every card it could use.
+ * With Parallel per input card, {@link PerCardDispatch} narrows the call to free cards, and it
+ * waits while another recipe is on every card it could use.
  */
 @Mixin(value = BlockProcessingHandler.class, remap = false)
 public abstract class BlockProcessingHandlerMixin {
+
+    @Shadow
+    private boolean stepFits(ServerLevel level, List<?> slots, long batches, boolean[] exact) {
+        throw new AssertionError();
+    }
 
     @Inject(method = "invokeBatches$common", at = @At("HEAD"), cancellable = true)
     private void advancedNodes$begin(CraftingCoreBlockEntity cpu, ServerLevel level, ProcessingStorageBlockEntity.ProcessingApiInfo api,
@@ -69,13 +78,35 @@ public abstract class BlockProcessingHandlerMixin {
         return snapshot;
     }
 
-    /** Per input card, or not in batches: no machine bank, so Nodeworks goes on to the pooled send below. */
+    /** Not in batches, or per input card without Distributed: no machine bank, so Nodeworks goes on to
+     *  the pooled send below. Per input card with Distributed: only free cards. */
     @WrapOperation(
         method = "invokeBatches$common",
         at = @At(value = "INVOKE", target = "Ldamien/nodeworks/script/cpu/BlockProcessingHandler;machineGroups(Ljava/util/List;)Ljava/util/List;")
     )
-    private List<Object> advancedNodes$noBank(BlockProcessingHandler self, List<Object> slots, Operation<List<Object>> original) {
-        return PerCardDispatch.active() || !AnDispatch.inBatches() ? List.of() : original.call(self, slots);
+    private List<Object> advancedNodes$bank(BlockProcessingHandler self, List<Object> slots, Operation<List<Object>> original) {
+        boolean perCard = PerCardDispatch.active();
+        if (!AnDispatch.inBatches() || (perCard && AnDispatch.fillFirst())) return List.of();
+        List<Object> machines = original.call(self, slots);
+        return perCard ? PerCardDispatch.bank(machines, (level, narrowed) -> stepFits(level, narrowed, 1L, null)) : machines;
+    }
+
+    /** Per input card: no free card had room, but one with another recipe on it may once that is done. */
+    @WrapOperation(
+        method = "invokeBatches$common",
+        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/script/cpu/MachineBank;dispatch(JLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;)Ldamien/nodeworks/script/cpu/StepOutcome;")
+    )
+    private StepOutcome advancedNodes$waitForCard(MachineBank bank, long batches, Function0<Integer> waitForPeers,
+                                                  Function2<Integer, Long, StepOutcome> send, Operation<StepOutcome> original) {
+        StepOutcome outcome = original.call(bank, batches, waitForPeers, send);
+        if (outcome == null || outcome.getSent() > 0L || outcome.getLost() || outcome.getRetryAfter() > 0 || !PerCardDispatch.waitsForCard()) return outcome;
+        return new StepOutcome(0L, null, false, false, PerCardDispatch.BUSY_TICKS);
+    }
+
+    @Inject(method = "sendSteps", at = @At("RETURN"))
+    private void advancedNodes$sent(ServerLevel level, CraftingCoreBlockEntity cpu, ProcessingStorageBlockEntity.ProcessingApiInfo api,
+                                    List<Object> slots, long batches, CallbackInfoReturnable<StepOutcome> cir) {
+        if (cir.getReturnValue().getSent() > 0L) PerCardDispatch.sent(slots);
     }
 
     /** Per input card: the pooled send, over one choice of cards at a time until one takes a batch. */
