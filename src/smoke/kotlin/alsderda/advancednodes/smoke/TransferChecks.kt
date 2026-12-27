@@ -154,6 +154,21 @@ internal object TransferChecks {
             return menu.detect(player)
         }
         check("auto-detect lists each item in the block once", found() == listOf(entry(LOG, 64), entry(PLANKS, 64), entry(Items.COAL, 64), entry(Items.IRON_SWORD, 64))) { found() }
+        fun exactly(stack: ItemStack) = TransferSettings.Entry(ItemStackTemplate(stack.item, stack.componentsPatch), 64)
+        val worn = sword.copy().also { it.damageValue = 9 }
+        val endless = ItemStack(Items.IRON_SWORD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("x".repeat(3000))) }
+        net.target.setItem(5, worn)
+        net.target.setItem(6, endless)
+        val swords = found(entry(LOG, 1), entry(PLANKS, 1), entry(Items.COAL, 1))
+        check("items with data get exact rules, but not with too much of it", swords == listOf(exactly(sword), exactly(worn))) { swords.toString().take(400) }
+        val matches = swords!!.map { it.matcher(level.registryAccess()) }
+        check("which match nothing else", listOf(sword, worn, ItemStack(Items.IRON_SWORD), endless).map { stack -> matches.count { it(stack) } } == listOf(1, 1, 0, 0))
+        val known = found(entry(LOG, 1), entry(PLANKS, 1), entry(Items.COAL, 1), entry(Items.IRON_SWORD, 1))
+        check("a rule for the plain item covers them", known == emptyList<TransferSettings.Entry>()) { known }
+        val oneKnown = found(entry(LOG, 1), entry(PLANKS, 1), entry(Items.COAL, 1), exactly(worn))
+        check("one for another variant doesn't", oneKnown == listOf(exactly(sword))) { oneKnown.toString().take(400) }
+        net.target.setItem(5, ItemStack(Items.IRON_SWORD))
+        net.target.setItem(6, ItemStack.EMPTY)
         val stocked = found(entry(Items.COAL, 9), mode = TransferMode.STOCK)
         check("in Stock mode with an amount of 1", stocked == listOf(entry(LOG, 1), entry(PLANKS, 1), entry(Items.IRON_SWORD, 1))) { stocked }
         val saved = TransferSettings.of(NodeCardEdit.held(player, ItemStack.EMPTY)).entries

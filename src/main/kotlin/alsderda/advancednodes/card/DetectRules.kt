@@ -2,9 +2,11 @@ package alsderda.advancednodes.card
 
 import alsderda.advancednodes.node.NodeCardEdit
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.script.FilterRule
 import net.minecraft.core.HolderLookup
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import java.util.WeakHashMap
 
@@ -13,6 +15,8 @@ internal object DetectRules {
     private const val ITEM_AMOUNT = 64
     /** Every look goes through the whole storage, so a client can't have one each tick. The button waits longer. */
     private const val PAUSE_TICKS = 10L
+    /** Writing out data takes time, and a storage can be full of items with too much of it. */
+    private const val MAX_LEFT_OUT = 256
     const val BUTTON_PAUSE_TICKS = 20
 
     private val lastLook = WeakHashMap<ServerPlayer, Long>()
@@ -37,12 +41,11 @@ internal object DetectRules {
         // In Stock the player sets how much to keep, more could empty the network into the block before that.
         fun amount(usual: Int) = if (settings.mode == TransferMode.STOCK) 1 else usual
 
-        val items = LinkedHashSet<Item>()
+        val items = FoundItems(room, registries)
         if (TransferType.ITEM in settings.types) storage.getItemStorage(session.level, pos, face)?.let { block ->
             // Counts nothing, it is the one call that shows every stack of any kind of storage.
             storage.countStacksByPredicate(block) { stack ->
-                // Without its data: a rule for each damaged tool or potion would fill the list.
-                if (items.size < room && stack.item !in items && known.items.none { it(stack) }) items += stack.item
+                if (known.items.none { it(stack) }) items.add(stack)
                 false
             }
         }
@@ -53,8 +56,35 @@ internal object DetectRules {
                 false
             }
         }
-        return items.map { TransferSettings.Entry(ItemStackTemplate(it), amount(ITEM_AMOUNT)) } +
+        return items.all().map { TransferSettings.Entry(it, amount(ITEM_AMOUNT)) } +
             fluids.map { TransferSettings.Entry(it, amount(FluidRules.BUCKET)) }
+    }
+
+    /** The items to add rules for. One with data gets a rule for exactly that, unless there is one without data as well,
+     *  as the rule for that matches them all. */
+    private class FoundItems(private val room: Int, private val registries: HolderLookup.Provider) {
+        private val byItem = LinkedHashMap<Item, LinkedHashSet<ItemStackTemplate>>()
+        private val leftOut = HashSet<ItemStackTemplate>()
+        val size get() = byItem.values.sumOf { it.size }
+
+        fun all() = byItem.values.flatten()
+
+        fun add(stack: ItemStack) {
+            val there = byItem[stack.item]
+            if (there?.first()?.components()?.isEmpty == true) return
+            val exact = ItemStackTemplate(stack.item, stack.componentsPatch)
+            if (stack.componentsPatch.isEmpty) {
+                if (there != null || size < room) byItem[stack.item] = linkedSetOf(exact)
+            } else if (size < room && there?.contains(exact) != true && leftOut.size < MAX_LEFT_OUT && exact !in leftOut) {
+                if (fits(stack)) byItem.getOrPut(stack.item) { LinkedHashSet() } += exact else leftOut += exact
+            }
+        }
+
+        /** Whether the list can show and read back a rule for just this. */
+        private fun fits(stack: ItemStack): Boolean {
+            val text = FilterRule.format(stack, registries)
+            return text.length <= TransferSettings.MAX_RULE_LENGTH && (FilterRule.parse(text, registries) as? FilterRule.Item)?.componentsPatch == stack.componentsPatch
+        }
     }
 
     /** Null when the data is too long for a rule, or a hash no rule can hold. Never a wider rule instead: that would
