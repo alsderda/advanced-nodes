@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 18:00:15 +0100
+Subject: [PATCH] Keep typing in terminal search out of JEI shortcuts
+
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index f8f696b5c3e83649f2e0467eb161a5955c02903a..2e9f1c44497b7e27542801014be64dcde47c4102 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -24,6 +24,7 @@ import damien.nodeworks.compat.hasControlDownCompat
+ import damien.nodeworks.compat.hasShiftDownCompat
+ import damien.nodeworks.compat.keyCode
+ import damien.nodeworks.compat.modifierBits
++import org.lwjgl.glfw.GLFW
+ import damien.nodeworks.compat.mouseX
+ import damien.nodeworks.compat.mouseY
+ import damien.nodeworks.compat.renderComponentTooltip
+@@ -31,7 +32,6 @@ import damien.nodeworks.compat.renderFakeItem
+ import damien.nodeworks.compat.renderItem
+ import damien.nodeworks.compat.renderItemDecorations
+ import damien.nodeworks.compat.renderTooltip
+-import damien.nodeworks.compat.scan
+ import net.minecraft.client.input.CharacterEvent
+ import net.minecraft.client.input.KeyEvent
+ import net.minecraft.client.input.MouseButtonEvent
+@@ -1864,8 +1864,6 @@ class InventoryTerminalScreen(
+             channelPicker?.closePopup()
+             return true
+         }
+-        val scanCode = event.scan
+-        val modifiers = event.modifierBits
+         // Craft dialogue keys
+         if (craftDialogueItemId != null) {
+             if (keyCode == InputConstants.KEY_ESCAPE) {
+@@ -1887,7 +1885,15 @@ class InventoryTerminalScreen(
+                 unfocusSearchBox()
+                 return true
+             }
+-            return searchBox.keyPressed(event)
++            if (searchBox.keyPressed(event)) return true
++            // Text arrives later in charTyped. Claim the key now so JEI won't use it as a shortcut.
++            if (!searchBox.canConsumeInput()) return false
++            val modifiers = event.modifierBits
++            if (modifiers and GLFW.GLFW_MOD_SUPER != 0) return false
++            if (modifiers and GLFW.GLFW_MOD_CONTROL != 0 && modifiers and GLFW.GLFW_MOD_ALT == 0) return false
++            return keyCode in GLFW.GLFW_KEY_SPACE..GLFW.GLFW_KEY_WORLD_2 ||
++                keyCode in GLFW.GLFW_KEY_KP_0..GLFW.GLFW_KEY_KP_ADD ||
++                keyCode == GLFW.GLFW_KEY_KP_EQUAL
+         }
+         // Drop key under cursor: Q drops one, Ctrl+Q drops a stack. Vanilla's
+         // own drop-key handler relies on `hoveredSlot`, which is null for our
