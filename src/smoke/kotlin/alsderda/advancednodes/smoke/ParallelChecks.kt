@@ -5,6 +5,7 @@ import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.mixin.SchedulerImplAccessor
 import alsderda.advancednodes.policy.CardClaims
+import alsderda.advancednodes.policy.worksInBatches
 import alsderda.advancednodes.registry.AnBlocks
 import damien.nodeworks.block.ProcessingHandlerBlock
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
@@ -59,16 +60,16 @@ internal object ParallelChecks {
                 CardChannel.set(card, if (side == Direction.UP) DyeColor.RED else DyeColor.BLUE)
                 node.setStack(side, 0, card)
             }
-            cpu.addToBufferForced(ItemStack(Items.COBBLESTONE), 4, false)
+            cpu.addToBufferForced(ItemStack(Items.COBBLESTONE), 400, false)
             val ingredient = RecipeIngredient(ItemStack(Items.COBBLESTONE), 1)
-            fun send(id: Int): BlockProcessingHandler.BatchInvoke {
+            fun send(id: Int, batches: Long = 1): BlockProcessingHandler.BatchInvoke {
                 val api = ProcessingApiInfo("parallel_$id", listOf(ingredient),
                     listOf(RecipeIngredient(ItemStack(Items.STONE), 1)), 200)
-                return BlockProcessingHandler.invokeBatches(cpu, level, api, handler.entity, 1, id, api.inputs, emptyList())
+                return BlockProcessingHandler.invokeBatches(cpu, level, api, handler.entity, batches, id, api.inputs, emptyList())
             }
-            fun start(id: Int) {
-                val call = send(id)
-                check(call.batches == 1L) { "Recipe $id did not start: ${call.result}" }
+            fun start(id: Int, batches: Long = 1) {
+                val call = send(id, batches)
+                check(call.batches == batches) { "Recipe $id did not start: ${call.result}" }
                 check(call.result is InvokeResult.InProgress)
                 jobs += pending.last()
             }
@@ -77,7 +78,7 @@ internal object ParallelChecks {
             check(counts() == listOf(1, 1, 1)) { "Input counts: ${counts()}" }
             val waiting = send(3)
             check(waiting.result is InvokeResult.WaitingForPeers && waiting.batches == 0L) { "Fourth recipe: $waiting" }
-            check(cpu.getBufferCount("minecraft:cobblestone") == 1L)
+            check(cpu.getBufferCount("minecraft:cobblestone") == 397L)
             val saved = cpu.saveWithoutMetadata(level.registryAccess())
             cancel(jobs.removeAt(1))
             handler.setParallelMode(ParallelMode.OFF)
@@ -89,7 +90,42 @@ internal object ParallelChecks {
             check(send(3).result is InvokeResult.WaitingForPeers) { "Lost a saved card claim" }
             cpu.clearOpResume(1)
             start(3)
-            return counts().sorted()
+            val single = counts().sorted()
+
+            fun finish() {
+                jobs.forEach(::cancel)
+                jobs.clear()
+                CardClaims.of(cpu).clearAll()
+                for (side in inputs) (level.getBlockEntity(front.relative(side)) as Container).clearContent()
+            }
+            finish()
+            start(4)
+            val first = counts()
+            start(5, 8)
+            val spread = counts()
+            check(first.zip(spread).all { (a, b) -> if (a == 1) b == 1 else b == 4 }) { "Shared a card or did not spread: $spread" }
+            check(send(6).result is InvokeResult.WaitingForPeers) { "A spread recipe did not hold all its cards" }
+            finish()
+
+            // Room for one stack each, so 100 batches need a second card.
+            fun oneStackOfRoom() {
+                for (side in inputs) {
+                    val barrel = level.getBlockEntity(front.relative(side)) as Container
+                    for (slot in 1 until barrel.containerSize) barrel.setItem(slot, ItemStack(Items.DIRT, 64))
+                }
+            }
+            handler.setDistributed(false)
+            for (inBatches in listOf(true, false)) {
+                handler.entity.worksInBatches = inBatches
+                oneStackOfRoom()
+                start(7, 100)
+                check(counts().sorted() == listOf(0, 36, 64)) { "Distributed off, in batches $inBatches: ${counts()}" }
+                start(8)
+                check(counts().sorted() == listOf(1, 36, 64)) { "Shared a card, in batches $inBatches: ${counts()}" }
+                check(send(9).result is InvokeResult.WaitingForPeers) { "A card with room took a second recipe" }
+                finish()
+            }
+            return single
         } finally {
             jobs.forEach(::cancel)
             (level.getBlockEntity(cpuPos) as? CraftingCoreBlockEntity)?.let { CardClaims.of(it).clearAll() }

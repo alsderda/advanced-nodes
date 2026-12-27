@@ -12,7 +12,7 @@
   "gui.advanced_nodes.parallel.off.tip": "One recipe at a time, other crafts wait or run elsewhere",
   "gui.advanced_nodes.parallel.per_input_card": "Per Input Card",
   "gui.advanced_nodes.parallel.per_input_card.short": "Per Card",
-  "gui.advanced_nodes.parallel.per_input_card.tip": "One recipe on each input card, three cards run three recipes",
+  "gui.advanced_nodes.parallel.per_input_card.tip": "An input card never gets a second recipe until its first is done",
   "gui.advanced_nodes.parallel.on": "On",
   "gui.advanced_nodes.parallel.on.short": "On",
   "gui.advanced_nodes.parallel.on.tip": "Any number of recipes may run through this handler at once",

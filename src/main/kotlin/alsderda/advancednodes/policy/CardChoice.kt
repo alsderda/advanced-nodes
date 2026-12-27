@@ -6,8 +6,8 @@ package alsderda.advancednodes.policy
  * choices.
  *
  * A choice names one card per input, the same card for every input it can take them all
- * through. It never touches a card another recipe is on, and never splits a recipe over
- * two machines when one machine has a card for every input, the rule Nodeworks follows.
+ * through. It never touches a card another recipe is on, and keeps each batch together
+ * when Work in Batches is on and a machine has a card for every input.
  */
 object CardChoice {
     /** Choices tried on one machine, or over loose cards, when no single card takes every input. */
@@ -31,6 +31,7 @@ object CardChoice {
         free: (C) -> Boolean,
         live: (C) -> Boolean,
         fits: (Int, C) -> Boolean,
+        inBatches: Boolean = true,
     ): Sequence<List<C>> = sequence {
         if (inputs.isEmpty() || inputs.any { it.isEmpty() }) return@sequence
         val byBlock = inputs.map { it.groupBy(block) }
@@ -48,8 +49,8 @@ object CardChoice {
             if (!anyMachine) anyMachine = cards.any { side -> side.any { !free(it) || live(it) } }
             yieldAll(combinations(cards.map { side -> side.filter { free(it) && live(it) } }))
         }
-        if (anyMachine) return@sequence
-        // No block takes every input, one chest per ingredient: a card for each.
+        if (anyMachine && (inBatches || inputs.size == 1)) return@sequence
+        // Separate destinations are allowed without batching or when no block takes every input.
         yieldAll(combinations(inputs.mapIndexed { i, cards ->
             cards.asSequence().filter { free(it) && live(it) && fits(i, it) }.take(MAX_LOOSE).toList()
         }))
