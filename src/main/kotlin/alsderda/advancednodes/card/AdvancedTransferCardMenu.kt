@@ -1,6 +1,7 @@
 package alsderda.advancednodes.card
 
 import alsderda.advancednodes.craft.Problem
+import alsderda.advancednodes.network.DetectedRulesPayload
 import alsderda.advancednodes.node.NodeCardEdit
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.ChannelFilter
@@ -89,6 +90,9 @@ class AdvancedTransferCardMenu(type: MenuType<*>, id: Int, inventory: Inventory,
     }
 
     override fun isCard(stack: ItemStack): Boolean = stack.item is AdvancedTransferCard
+
+    /** What Auto-detect found, until the screen takes it over. Client only. */
+    var answer: DetectedRulesPayload? = null
 
     /** The client changed something, it sends all settings each time. */
     fun apply(player: Player, settings: TransferSettings, channel: Int) {

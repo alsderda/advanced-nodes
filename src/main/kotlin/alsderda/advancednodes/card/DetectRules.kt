@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
+import net.neoforged.neoforge.network.connection.ConnectionType
 import java.util.WeakHashMap
 
 /** Finds what the block a card faces holds and the card has no rule for yet. */
@@ -94,7 +95,7 @@ internal object DetectRules {
      *  What a mod sends of its data can be less than what it saves, and the rest could be the rule for any variant. */
     fun fits(rule: ItemStackTemplate, registries: RegistryAccess): Boolean = runCatching {
         val data = rule.components()
-        val buf = RegistryFriendlyByteBuf.decorator(registries).apply(Unpooled.buffer())
+        val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), registries, ConnectionType.NEOFORGE)
         ItemStackTemplate.STREAM_CODEC.encode(buf, rule)
         val sent = ItemStackTemplate.STREAM_CODEC.decode(buf).create()
         val text = FilterRule.format(sent, registries)

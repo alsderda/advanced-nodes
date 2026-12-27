@@ -1,5 +1,6 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
@@ -33,7 +34,8 @@ object AnClientNetwork {
         event.register(InstantMissedPayload.TYPE) { payload, _ -> InstantPlacing.missed(payload.first) }
         event.register(CardPanelPayload.TYPE) { payload, _ -> CardPanelClient.receive(payload) }
         event.register(DetectedRulesPayload.TYPE) { payload, _ ->
-            (Minecraft.getInstance().screen as? AdvancedTransferCardScreen)?.takeIf { it.menu.containerId == payload.containerId }?.detected(payload.rules)
+            // Not to the screen: JEI may show a recipe over it and bring it back later.
+            (Minecraft.getInstance().player?.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.answer = payload
         }
     }
 

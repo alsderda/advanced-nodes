@@ -285,17 +285,13 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     }
 
     /** The server's answer to Auto-detect, null if it didn't look. */
-    fun detected(found: List<TransferSettings.Entry>?) {
+    private fun detected(found: List<TransferSettings.Entry>?) {
         waiting = -1
         nothingNew = found?.isEmpty() == true
         if (found.isNullOrEmpty()) return
-        for (row in found.map(::rowOf)) {
-            val blank = rows.indexOfFirst { it.text.isBlank() }
-            when {
-                blank >= 0 -> { fill(rows[blank], row.text, row.amount); showRow(blank) }
-                rows.size < TransferSettings.MAX_RULES -> addRow(row)
-            }
-        }
+        // In the order the server has them, which decides what is moved first. It knows no blank lines.
+        rows.removeAll { it.text.isBlank() }
+        found.forEach { addRow(rowOf(it)) }
         relist()
     }
 
@@ -303,6 +299,10 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         super.containerTick()
         if (detectPause > 0) detectPause--
         if (isWaiting) waiting++
+        menu.answer?.let {
+            menu.answer = null
+            detected(it.rules)
+        }
     }
 
     private fun fill(row: Row, text: String, amount: Int) {
@@ -606,13 +606,19 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         return used
     }
 
-    override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean =
-        isWaiting || suggestions.click(event.mouseX.toInt(), event.mouseY.toInt()) || scrolling { super.mouseClicked(event, doubleClick) }
+    /** Mouse buttons pressed while waiting. Letting go of them would still drop or place a held stack. */
+    private val ignored = HashSet<Int>()
+
+    override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
+        ignored.remove(event.buttonNum)
+        if (isWaiting) return ignored.add(event.buttonNum)
+        return suggestions.click(event.mouseX.toInt(), event.mouseY.toInt()) || scrolling { super.mouseClicked(event, doubleClick) }
+    }
 
     override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean =
         isWaiting || scrolling { super.mouseDragged(event, dragX, dragY) }
 
-    override fun mouseReleased(event: MouseButtonEvent): Boolean = suggestions.release() || super.mouseReleased(event)
+    override fun mouseReleased(event: MouseButtonEvent): Boolean = ignored.remove(event.buttonNum) || suggestions.release() || super.mouseReleased(event)
 
     private fun scrollAmount(line: Shown, mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean =
         if (FluidRules.isFluid(line.row.text)) line.amount.scrollFluid(mouseX, mouseY, scrollX, scrollY) else line.amount.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
