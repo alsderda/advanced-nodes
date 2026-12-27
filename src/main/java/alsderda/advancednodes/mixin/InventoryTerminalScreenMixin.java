@@ -7,6 +7,7 @@ import damien.nodeworks.screen.InventoryTerminalScreen;
 import damien.nodeworks.screen.widget.SlicedButton;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.CharacterEvent;
@@ -36,6 +37,12 @@ import java.util.List;
 public abstract class InventoryTerminalScreenMixin extends AbstractContainerScreen<InventoryTerminalMenu> implements AdvancedTerminalScreenHost {
 
     @Shadow
+    private EditBox searchBox;
+    @Shadow
+    private void unfocusSearchBox() { throw new AssertionError(); }
+    @Unique
+    private boolean advancedNodes$focusGrid;
+    @Shadow
     private int craftX;
     @Shadow
     private int craftY;
@@ -61,7 +68,13 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
 
     @Override
     public AdvancedTerminalClient.@Nullable HoveredItem advancedNodesHoveredItem(int mx, int my) {
-        return advancedNodes$blocked() ? null : AdvancedTerminalClient.INSTANCE.hoveredItem(menu, craftX, craftY, mx, my);
+        return advancedNodes$blocked() || searchBox.isFocused() ? null : AdvancedTerminalClient.INSTANCE.hoveredItem(menu, craftX, craftY, mx, my);
+    }
+
+    @Override
+    public void advancedNodesFocusGrid() {
+        advancedNodes$focusGrid = true;
+        unfocusSearchBox();
     }
 
     @Override
@@ -77,6 +90,8 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
     @Inject(method = "init", at = @At("TAIL"))
     private void advancedNodes$init(CallbackInfo ci) {
         List<AbstractWidget> widgets = AdvancedTerminalClient.INSTANCE.widgets(menu, font, craftX, craftY, craftingCollapsed);
+        // Returning from JEI's recipes or uses rebuilds this same screen and auto-focuses search again.
+        if (advancedNodes$focusGrid) unfocusSearchBox();
         for (GuiEventListener child : List.copyOf(children())) {
             if (child instanceof SlicedButton button && AdvancedTerminalClient.INSTANCE.replaces(craftX, craftY, button.getX(), button.getY())) removeWidget(button);
         }
@@ -124,7 +139,10 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
     private void advancedNodes$click(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
         // Nodeworks passes clicks in the dialogue on to whatever button is under it.
         AdvancedTerminalClient.INSTANCE.buttonsActive(craftDialogueItemId == null);
-        if (AdvancedTerminalClient.INSTANCE.mouseClicked(menu, craftX, craftY, advancedNodes$blocked(), event, doubleClick)) cir.setReturnValue(true);
+        if (AdvancedTerminalClient.INSTANCE.mouseClicked(menu, craftX, craftY, advancedNodes$blocked(), event, doubleClick)) {
+            advancedNodesFocusGrid();
+            cir.setReturnValue(true);
+        }
     }
 
     @Inject(method = "mouseClicked", at = @At("RETURN"))

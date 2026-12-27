@@ -82,7 +82,10 @@ private object ProcessingTabDrop : IGhostIngredientHandler<InventoryTerminalScre
             object : IGhostIngredientHandler.Target<I> {
                 override fun getArea() = Rect2i(slot.x + 1, slot.y + 1, 16, 16)
                 override fun accept(ingredient: I) {
-                    JeiProcessingFill.ghostOf(ingredient)?.takeIf { !it.isEmpty }?.let { slot.drop(it.copy(count = if (it.resource == null) 1 else it.count)) }
+                    JeiProcessingFill.ghostOf(ingredient)?.takeIf { !it.isEmpty }?.let {
+                        gui.advancedNodesFocusGrid()
+                        slot.drop(it.copy(count = if (it.resource == null) 1 else it.count))
+                    }
                 }
             }
         }

@@ -27,12 +27,15 @@ import java.util.stream.Stream
 object JeiProcessingFill {
     @JvmStatic
     fun fill(menu: InventoryTerminalMenu, recipe: Any?, slots: IRecipeSlotsView) {
-        val repo = InventoryTerminalScreen.activeScreen?.takeIf { it.menu === menu }?.repo
+        val outputViews = slots.getSlotViews(RecipeIngredientRole.OUTPUT)
+        // JEI can cycle inputs and outputs together (e.g. smithing trims) but doesn't expose the links.
+        val repo = if (outputViews.any { it.allIngredientsList.size > 1 }) null
+            else InventoryTerminalScreen.activeScreen?.takeIf { it.menu === menu }?.repo
         val inputs = slots.getSlotViews(RecipeIngredientRole.INPUT).map { view ->
             val input = ghostOf(preferred(view, repo))
             input.copy(tag = tagOf(view, input))
         }
-        val outputs = slots.getSlotViews(RecipeIngredientRole.OUTPUT).map(::ghostOf)
+        val outputs = outputViews.map(::ghostOf)
         AdvancedTerminalClient.layOut(inputs, outputs, ChanceOutputs.detect(recipe, outputs.map { it.stack }))
     }
 

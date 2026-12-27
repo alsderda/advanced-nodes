@@ -26,7 +26,7 @@ public abstract class JeiCraftingHandlerMixin {
         if (AdvancedTerminalClient.INSTANCE.isAdvanced(menu)) {
             slots = JeiProcessingFill.craftingSlots(menu, slots);
             if (doTransfer) {
-                AdvancedTerminalClient.INSTANCE.setProcessing(menu, false);
+                AdvancedTerminalClient.INSTANCE.transferTo(menu, false);
                 JeiProcessingFill.announce(menu, recipe, slots);
             }
         }

@@ -230,7 +230,14 @@ object AdvancedTerminalClient {
         if (outputs.indices.none { !outputs[it].isEmpty && !optional[it] }) optional.fill(false)
     }
 
-    fun setProcessing(menu: InventoryTerminalMenu, on: Boolean) {
+    fun transferTo(menu: InventoryTerminalMenu, processing: Boolean) {
+        // JEI restores the screen after the transfer, before crafting ghosts may arrive.
+        val screen = InventoryTerminalScreen.activeScreen?.takeIf { it.menu === menu }
+        (screen as? AdvancedTerminalScreenHost)?.advancedNodesFocusGrid()
+        setProcessing(menu, processing)
+    }
+
+    private fun setProcessing(menu: InventoryTerminalMenu, on: Boolean) {
         if (processing == on) return
         processing = on
         if (on) {
@@ -474,7 +481,7 @@ object AdvancedTerminalClient {
     data class HoveredItem(val stack: ItemStack, val x: Int, val y: Int)
 
     fun hoveredItem(menu: InventoryTerminalMenu, craftX: Int, craftY: Int, mx: Int, my: Int): HoveredItem? {
-        if (buildFor != true || overTagField(mx, my)) return null
+        if (buildFor != true || tagBox?.let { it.visible && it.isFocused } == true || overTagField(mx, my)) return null
         if (!processing) return CraftingGhosts.hoveredItem(menu, craftX, craftY, mx, my)
         val slot = slotAt(craftX, craftY, mx, my)
         if (slot < 0) return null
@@ -547,6 +554,7 @@ object AdvancedTerminalClient {
 /** Implemented by the Inventory Terminal screen through Advanced Nodes' Mixin. */
 interface AdvancedTerminalScreenHost {
     fun advancedNodesHoveredItem(mx: Int, my: Int): AdvancedTerminalClient.HoveredItem?
+    fun advancedNodesFocusGrid()
     fun advancedNodesRebuild()
     fun advancedNodesDropSlots(): List<AdvancedTerminalClient.DropSlot>
 }

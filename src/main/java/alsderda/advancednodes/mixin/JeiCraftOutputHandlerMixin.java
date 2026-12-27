@@ -25,7 +25,7 @@ public abstract class JeiCraftOutputHandlerMixin {
                                               boolean max, boolean doTransfer, CallbackInfoReturnable<IRecipeTransferError> cir) {
         if (!AdvancedTerminalClient.INSTANCE.isAdvanced(menu) || !JeiProcessingFill.usable(slots)) return;
         if (doTransfer) {
-            AdvancedTerminalClient.INSTANCE.setProcessing(menu, true);
+            AdvancedTerminalClient.INSTANCE.transferTo(menu, true);
             JeiProcessingFill.fill(menu, recipe, slots);
         }
         cir.setReturnValue(null);
