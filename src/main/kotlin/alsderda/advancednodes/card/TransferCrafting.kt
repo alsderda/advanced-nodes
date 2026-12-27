@@ -13,7 +13,6 @@ import com.mojang.serialization.codecs.RecordCodecBuilder
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.PlatformServices
-import damien.nodeworks.resource.Resource
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftTreeBuilder
 import damien.nodeworks.script.CraftingHelper
@@ -22,6 +21,7 @@ import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.cpu.CraftPlan
 import damien.nodeworks.script.cpu.CraftTicket
 import damien.nodeworks.script.cpu.Operation
+import java.util.IdentityHashMap
 import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -74,6 +74,8 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
     private var settings = TransferSettings()
     private var channel: ChannelFilter = ChannelFilter.All
     private val orders = HashMap<CraftTarget, Order>()
+    /** By rule, whether what would be crafted for it isn't what it wants, and when that was looked up. */
+    private val misfits = IdentityHashMap<TransferSettings.Entry, Pair<Long, Boolean>>()
 
     fun configure(settings: TransferSettings, channel: ChannelFilter) {
         if (this.channel != channel) orders.clear()
@@ -81,6 +83,7 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
         this.channel = channel
         val wanted = if (settings.craft != CraftMode.NEVER && settings.mode != TransferMode.EXTRACT) craftable() else emptySet()
         orders.keys.retainAll(wanted)
+        misfits.clear()
         orders.values.forEach {
             it.retryAt = 0L
             it.wait.end()
@@ -137,8 +140,21 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
         node.level?.blockEntityChanged(node.blockPos)
     }
 
-    fun problem(): Problem? = orders.firstNotNullOfOrNull { (target, order) ->
-        order.problem?.let { Problem(text("transfer_card.item_problem", target.name(), it.title), it.details) }
+    fun problem(): Problem? = orders.firstNotNullOfOrNull { (target, order) -> order.problem?.let { about(target, it) } }
+        ?: misfits.entries.firstOrNull { it.value.second }?.key?.target?.let { about(it, CraftProblems.NO_RECIPE) }
+
+    private fun about(target: CraftTarget, problem: Problem) = Problem(text("transfer_card.item_problem", target.name(), problem.title), problem.details)
+
+    /** Whether [entry] doesn't take what the recipe makes. It has no part in the order then, which other rules
+     *  for the same item share. */
+    fun isMisfit(run: TransferRun, entry: TransferSettings.Entry, fits: (DataComponentPatch) -> Boolean): Boolean {
+        if (settings.craft == CraftMode.NEVER) return false
+        val target = entry.target ?: return false
+        // A plain item takes any variant.
+        if (entry.item != null && !entry.options.asksForData && settings.entries.none { it.options.except }) return false
+        val now = run.level.gameTime
+        misfits[entry]?.let { (at, misfit) -> if (now - at in 0 until TransferRules.MISSING_RETRY_TICKS) return misfit }
+        return (output(run, target)?.let { !fits(it) } ?: false).also { misfits[entry] = now to it }
     }
 
     fun retrying(now: Long) = orders.values.any { it.retryAt - now in 1L..TransferRules.MISSING_RETRY_TICKS }
@@ -167,9 +183,9 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
     fun requestFluid(run: TransferRun, order: Order, entry: TransferSettings.Entry, inBlock: Long, moved: Long, matches: (String) -> Boolean) {
         val target = entry.target!!
         val resource = target.resource!!
-        val stored = { _: Boolean -> stored(run, resource) }
+        val made = { _: Boolean -> run.storedFluid { it == resource.id } }
         val room = { max: Long -> resource.type.open(run.level, run.pos, run.face)?.simulateInsert(resource.id, max) ?: 0L }
-        order(run, order, target, Supply(room, { all -> (stored(all) - entry.options.keep).coerceAtLeast(0L) }, stored, { matches(resource.id) }), (entry.amount - inBlock).coerceAtLeast(0L), moved)
+        order(run, order, target, Supply(room, { run.toSpare(entry, matches) }, made, { matches(resource.id) }), (entry.amount - inBlock).coerceAtLeast(0L), moved)
     }
 
     /** What [order] asks about the item or fluid it is for: how much of an amount the block would
@@ -208,14 +224,6 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
                 if (sides.size == 1 || variants.size < 2) most
                 else variants.sumOf { variant -> sides.maxOf { (_, storage) -> count(storage) { it.componentsPatch == variant && matches(it) } } }
             }
-
-    /** How much of [resource] the cards of the run store, a tank behind several of them once. */
-    private fun stored(run: TransferRun, resource: Resource): Long {
-        val counted = HashSet<Any>()
-        return run.cards.mapNotNull { source -> NetworkStorageHelper.open(run.level, source.card, resource.type)?.let { source.pos to it } }
-            .filter { (_, tank) -> tank.inventory?.let(counted::add) ?: true }
-            .groupBy({ it.first }) { it.second.amount(resource.id) }.values.sumOf { it.max() }
-    }
 
     /** Takes note of an order that ended. */
     private fun settle(run: TransferRun, order: Order) {
@@ -266,7 +274,9 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
         val count = TransferRules.toCraft(amount, moved, inStorage, room, limit)
         if (count <= 0) return
         order.wait.end()
-        val data = output(run, target)?.takeIf(supply.fits) ?: return fail(order, now, CraftProblems.NO_RECIPE)
+        val data = output(run, target) ?: return fail(order, now, CraftProblems.NO_RECIPE)
+        // Since it was last looked up. Another rule may still take it.
+        if (!supply.fits(data)) return
         // Some may have come into a storage where none was seen yet.
         val confirm = { TransferRules.toCraft(amount, moved, supply.stored(true), room, limit) }.takeIf { !always }
         val result = if (target.resource != null) BlockCraftSubmitter.submit(run.level, node.blockPos, target.resource, count, channel, confirm)

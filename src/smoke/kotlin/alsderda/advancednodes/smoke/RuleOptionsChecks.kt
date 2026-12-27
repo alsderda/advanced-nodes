@@ -46,6 +46,7 @@ internal object RuleOptionsChecks {
         net.build()
         storageCard(net)
         plainCard(net)
+        keepBesideExceptions(net)
         exportChest(net)
         advancedCard(net)
         crafting(net)
@@ -112,6 +113,7 @@ internal object RuleOptionsChecks {
         return listOf(
             listOf(SWORD) to all,
             listOf("$SWORD[]") to setOf("plain"),
+            listOf("$SWORD[damage=0]") to setOf("plain"),
             listOf("\$ignore=damage:$SWORD[]") to setOf("plain", "worn"),
             listOf("\$ignore=damage,enchantments,name:$SWORD[]") to all,
             listOf("\$ignore=damage:\$item:$SWORD[]") to setOf("plain", "worn"),
@@ -168,6 +170,22 @@ internal object RuleOptionsChecks {
         }
         net.storage.setItem(10, ItemStack(Items.COAL, 10))
         check("and goes on when there is more", net.runUntil(100) { net.target.count(Items.COAL) + net.target.count(Items.CHARCOAL) == 110 }) { net.target.count(Items.COAL) }
+    }
+
+    private fun keepBesideExceptions(net: LiveNetwork) {
+        for ((name, make) in listOf<Pair<String, () -> ItemStack>>(
+            "a Transfer Card" to { plain(TransferCard.Companion.Mode.EXPORT, "\$keep=64:minecraft:*", "\$not:minecraft:dirt") },
+            "an Advanced Transfer Card" to { advanced(TransferMode.INSERT, entry("\$keep=64:minecraft:*"), entry("\$not:minecraft:dirt")) },
+        )) {
+            reset(net)
+            net.storage.setItem(0, ItemStack(Items.DIRT, 64))
+            net.storage.setItem(1, ItemStack(Items.COAL, 64))
+            net.storage.setItem(2, ItemStack(Items.COAL, 10))
+            net.recount()
+            card(net, make())
+            net.run(100)
+            check("$name doesn't count what is left out as kept", net.target.count(Items.COAL) == 10 && net.target.count(Items.DIRT) == 0) { net.target.count(Items.COAL) }
+        }
     }
 
     private fun exportChest(net: LiveNetwork) {
@@ -257,6 +275,16 @@ internal object RuleOptionsChecks {
         check("Craft missing makes new ones and keeps what is stored", missing.first == 8 && missing.second >= 20 && missing.third >= 60) { missing }
         val always = planks(CraftMode.ALWAYS, 20, 20, 8)
         check("so does Always craft", always.first == 8 && always.second >= 20 && always.third >= 60) { always }
+        for (craft in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
+            card(net, ItemStack.EMPTY)
+            net.runUntil(4000) { NetworkDiscovery.discoverNetwork(net.level, net.nodePos).cpus.none { it.isBusy } }
+            reset(net)
+            net.storage.setItem(0, ItemStack(Items.OAK_LOG, 64))
+            net.recount()
+            fun planks(options: String) = TransferSettings.Entry(ItemStackTemplate(Items.OAK_PLANKS), 4, options = RuleOptions.split(options).first)
+            card(net, advanced(TransferMode.STOCK, planks("\$only=name:"), planks("\$never=name:"), craft = craft))
+            check("$craft works for a rule beside one that doesn't want what is made", net.runUntil(4000) { net.target.count(Items.OAK_PLANKS) == 4 }) { net.target.count(Items.OAK_PLANKS) }
+        }
         val never = planks(CraftMode.NEVER, 20, 20, 8)
         check("and without crafting nothing moves", never == Triple(0, 20, 64)) { never }
     }

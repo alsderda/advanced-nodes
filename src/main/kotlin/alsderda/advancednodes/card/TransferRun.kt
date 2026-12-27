@@ -79,7 +79,10 @@ internal class TransferRun(
 
     /** How much the Storage Cards have of what a rule [matches] beyond the number it keeps there. */
     fun toSpare(entry: TransferSettings.Entry, matches: (String) -> Boolean): Long =
-        MoveDeadline.aside { spare(entry, NetworkStorageHelper.countFluid(level, network, matches, cards = cards.filter { it.tank != null }.map { it.card })) }
+        MoveDeadline.aside { spare(entry, storedFluid(matches)) }
+
+    fun storedFluid(matches: (String) -> Boolean): Long =
+        NetworkStorageHelper.countFluid(level, network, matches, cards = cards.filter { it.tank != null }.map { it.card })
 
     /** Read once for all rules of a run: what one of them keeps, no other moves. */
     private val contents by lazy(LazyThreadSafetyMode.NONE) { NetworkStorageHelper.contentsOf(level, cards.filter { it.storage != null }.map { it.card }) }

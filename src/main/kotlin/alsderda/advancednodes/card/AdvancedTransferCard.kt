@@ -319,10 +319,12 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val inBlock = if (settings.mode == TransferMode.STOCK) storage.countFluid(tank, matches) else 0L
         // As for items, only a rule for one fluid says what to craft.
         val target = entry.target
-        val order = crafting.pending(run, target)
+        val misfit = target != null && crafting.isMisfit(run, entry) { matches(target.resource!!.id) }
+        val order = if (misfit) null else crafting.pending(run, target)
         val always = order != null && settings.craft == CraftMode.ALWAYS
         var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.fluidLeft)
         if (always) wanted = minOf(wanted, order.made)
+        else if (misfit && settings.craft == CraftMode.ALWAYS) wanted = 0L
         else if (wanted > 0L && entry.options.keep > 0) wanted = minOf(wanted, run.toSpare(entry, matches))
         val takes: (String) -> Boolean = if (always) { id -> id == target!!.resource!!.id && matches(id) } else matches
         val moved = moveFluids(run, tank, takes, wanted)

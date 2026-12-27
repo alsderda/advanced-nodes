@@ -297,18 +297,22 @@ internal class TransferItems(private val crafting: TransferCrafting) {
 
         fun move() {
             val template = entry.single
-            val order = if (template != null) crafting.pending(run, entry.target) else null
+            val misfit = template != null && crafting.isMisfit(run, entry) { data -> matches(template.create().also { it.applyComponents(data) }) }
+            val order = if (template != null && !misfit) crafting.pending(run, entry.target) else null
             val always = order != null && settings.craft == CraftMode.ALWAYS
             // What was crafted for the card came on top of what was there.
-            if (always) wanted = minOf(wanted, order.made) else leaveWhatItKeeps()
-            val takes = if (always) order.crafted(template!!).let { made -> { it: ItemStack -> made(it) && matches(it) } } else matches
+            if (always) wanted = minOf(wanted, order.made)
+            else if (misfit && settings.craft == CraftMode.ALWAYS) wanted = 0L
+            else leaveWhatItKeeps()
+            val made = if (always) order.crafted(template!!) else matches
+            val takes: (ItemStack) -> Boolean = if (always) { stack -> made(stack) && matches(stack) } else matches
 
             if (entry.isBroad) bringMatching()
             else if (wanted > 0L) bringItem(template?.item()?.value(), takes)
             finish()
 
             if (always) order.collected(moved)
-            if (order != null) crafting.requestItem(run, order, entry, inBlock, moved, matches, takes)
+            if (order != null) crafting.requestItem(run, order, entry, inBlock, moved, matches, made)
         }
 
         private fun finish() {

@@ -11,10 +11,10 @@ screens share one list and one menu.
 A rule was cut off at 256 characters, which an item with a few enchantments has more of.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
-index 391de9a7afd05bd8bc5455877d4c7dcae3bb008a..66409c99d3e77784634e323a4fba0d1daa80287c 100644
+index fc8920da18b6450aeff169050fdf85e24686df6c..e390dc94d447d8e9826ce0cd65116e9cd609e472 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
-@@ -75,6 +75,25 @@ class ExportChestBlockEntity(
+@@ -75,6 +75,29 @@ class ExportChestBlockEntity(
          /** The same with a rule that keeps some in the network. More of an item it already has
           *  can be enough to go on, and the cache only tells of new ones. */
          private const val KEEP_LIVE_SCAN_TICKS = 40L
@@ -25,7 +25,9 @@ index 391de9a7afd05bd8bc5455877d4c7dcae3bb008a..66409c99d3e77784634e323a4fba0d1d
 +        /** The rules are one string with a line for each. What doesn't fit goes on in `filterRules1` and so on. */
 +        fun writeRules(rules: List<String>, put: (String, String) -> Unit) {
 +            val parts = arrayListOf(StringBuilder())
-+            for (rule in rules) {
++            for (line in rules) {
++                // Each is one line, or it would be more rules when read again.
++                val rule = line.replace('\n', ' ')
 +                if (parts.last().isNotEmpty() && parts.last().length + 1 + rule.length > MAX_SAVED_LENGTH) parts.add(StringBuilder())
 +                val part = parts.last()
 +                if (part.isNotEmpty()) part.append('\n')
@@ -36,11 +38,13 @@ index 391de9a7afd05bd8bc5455877d4c7dcae3bb008a..66409c99d3e77784634e323a4fba0d1d
 +
 +        fun readRules(get: (String) -> String?): List<String> =
 +            generateSequence(0) { it + 1 }.map { get(if (it == 0) "filterRules" else "filterRules$it") }
-+                .takeWhile { it != null }.flatMap { it!!.split("\n") }.filter { it.isNotEmpty() }.toList()
++                .takeWhile { it != null }.flatMap { it!!.split("\n") }.filter { it.isNotEmpty() }
++                .take(damien.nodeworks.screen.StorageCardOpenData.MAX_RULES).toList()
++
          /** How long remembered rule matches are kept, so a reload that changes tag
           *  contents is noticed within this many ticks. */
          private const val MATCH_MEMO_TICKS = 1200L
-@@ -789,7 +808,7 @@ class ExportChestBlockEntity(
+@@ -791,7 +814,7 @@ class ExportChestBlockEntity(
              redstoneMode != REDSTONE_IGNORED || tickInterval != DEFAULT_TICK_INTERVAL
          if (!configured) return null
          val tag = CompoundTag()
@@ -49,7 +53,7 @@ index 391de9a7afd05bd8bc5455877d4c7dcae3bb008a..66409c99d3e77784634e323a4fba0d1d
          tag.putInt("channel", channel.toNbtInt())
          pushFace?.let { tag.putString("pushFace", it.name) }
          tag.putInt("redstoneMode", redstoneMode)
-@@ -800,9 +819,7 @@ class ExportChestBlockEntity(
+@@ -802,9 +825,7 @@ class ExportChestBlockEntity(
      override fun saveAdditional(output: ValueOutput) {
          super.saveAdditional(output)
          ContainerHelper.saveAllItems(output, items)
@@ -60,7 +64,7 @@ index 391de9a7afd05bd8bc5455877d4c7dcae3bb008a..66409c99d3e77784634e323a4fba0d1d
          output.putInt("channel", channel.toNbtInt())
          pushFace?.let { output.putString("pushFace", it.name) }
          output.putInt("redstoneMode", redstoneMode)
-@@ -815,10 +832,7 @@ class ExportChestBlockEntity(
+@@ -817,10 +838,7 @@ class ExportChestBlockEntity(
          super.loadAdditional(input)
          items.clear()
          ContainerHelper.loadAllItems(input, items)
@@ -2685,10 +2689,10 @@ index 8c4a76a4e72f1f49a060854596546d9839f52d3e..10735585ff539f3b224415cd35e41a4b
          return null
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleEditor.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleEditor.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..1e5f5ee395964d58f291ee56d0a4df7391f3b95c
+index 0000000000000000000000000000000000000000..4c8ad58bc3d5144fa38616ab30997b31d77553dc
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleEditor.kt
-@@ -0,0 +1,525 @@
+@@ -0,0 +1,551 @@
 +package damien.nodeworks.screen.widget
 +
 +import com.mojang.blaze3d.platform.InputConstants
@@ -2747,6 +2751,8 @@ index 0000000000000000000000000000000000000000..1e5f5ee395964d58f291ee56d0a4df73
 +    interface Amounts {
 +        /** The most there can be with [rule], null when it takes none. */
 +        fun max(rule: String): Int?
++        /** What a new rule for a fluid starts with. */
++        val fluidStart: Int
 +        /** What [amount] of items is as fluid, or back. */
 +        fun convert(amount: Int, toFluid: Boolean): Int
 +        /** The first line is the heading. */
@@ -2794,11 +2800,32 @@ index 0000000000000000000000000000000000000000..1e5f5ee395964d58f291ee56d0a4df73
 +    private var ignore = emptySet<ItemTrait>()
 +    private var wasFluid = false
 +
++    /** A number that means something else for items than for a fluid. Going back brings back what it was, also
++     *  while an id is only retyped. */
++    private class Converted(val field: NumberField) {
++        private var other: Int? = null
++        private var shown = 0
++
++        fun start(other: Int?) {
++            this.other = other
++            shown = field.settle()
++        }
++
++        fun turn(convert: (Int) -> Int) {
++            val now = field.settle()
++            shown = other?.takeIf { now == shown } ?: convert(now)
++            other = now
++            field.show(shown)
++        }
++    }
++
 +    private val item = EditBox(font, 0, 0, 10, 14, Component.literal("Rule"))
 +    private val data = EditBox(font, 0, 0, 10, 12, Component.literal("Data"))
 +    private val keep = NumberField(font, 0, 0, NUMBER_W, 12, Component.literal("Keep"), 0, 0, Int.MAX_VALUE)
 +    private val amount = NumberField(font, 0, 0, NUMBER_W, 12, Component.literal("Amount"), 1, 1, Int.MAX_VALUE)
 +    private val fields = listOf(item, data, keep, amount)
++    private val keepOf = Converted(keep)
++    private val amountOf = Converted(this.amount)
 +
 +    private val suggestions = FilterRuleAutocomplete(font)
 +    /** The arrow keys chose a suggestion, so Enter takes it. Otherwise it confirms the rule. */
@@ -2832,6 +2859,8 @@ index 0000000000000000000000000000000000000000..1e5f5ee395964d58f291ee56d0a4df73
 +        wasFluid = isFluid()
 +        this.amount.maxValue = amounts?.max(compose()) ?: Int.MAX_VALUE
 +        this.amount.show(amount)
++        amountOf.start(if (rule.isBlank()) amounts?.fluidStart else null)
++        keepOf.start(null)
 +        focus(if (rule.isBlank()) item else null)
 +    }
 +
@@ -2956,7 +2985,8 @@ index 0000000000000000000000000000000000000000..1e5f5ee395964d58f291ee56d0a4df73
 +        val fluid = isFluid()
 +        if (fluid != wasFluid) {
 +            wasFluid = fluid
-+            amounts?.let { amount.show(it.convert(amount.settle(), fluid)) }
++            amounts?.let { all -> amountOf.turn { all.convert(it, fluid) } }
++            keepOf.turn { if (fluid) minOf(it * 1000L, Int.MAX_VALUE.toLong()).toInt() else ((it + 999L) / 1000).toInt() }
 +        }
 +        amounts?.max(compose())?.let { amount.maxValue = it }
 +    }
@@ -3009,7 +3039,7 @@ index 0000000000000000000000000000000000000000..1e5f5ee395964d58f291ee56d0a4df73
 +        }
 +        out += Button(left, y + 25, half, ROW, "Match", GREEN, !except, tip = listOf("Match", "The rule is for what matches it")) { except = false }
 +        out += Button(right, y + 25, half, ROW, "Except", RED, except,
-+            tip = listOf("Except", "Leaves this out of what the other rules match", "On its own it leaves it out of everything")) { except = true }
++            tip = listOf("Except", "Leaves this out of what the other rules match", "With only exceptions, everything else goes into storage but nothing is taken out")) { except = true }
 +
 +        val one = namesOne()
 +        val withData = exact && one
@@ -3618,10 +3648,10 @@ index 0000000000000000000000000000000000000000..db5514d70c4b6b850d9d457e084cfb64
 +    }
 +}
 diff --git a/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
-index 41205df61c2f6b22d710b1d49554fd9fe9162acf..d7935ef82500fec3ce7a219d2159e9e7a930b419 100644
+index 7fa5f5544fc0c5501f7977b637de4fc9c083de32..24977bb70bc2a2cb233f4288248cc5979b54c3e3 100644
 --- a/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
 +++ b/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
-@@ -190,6 +190,17 @@ class RuleOptionsTest {
+@@ -193,6 +193,19 @@ class RuleOptionsTest {
          assertEquals(0, limits.next)
      }
  
@@ -3632,6 +3662,8 @@ index 41205df61c2f6b22d710b1d49554fd9fe9162acf..d7935ef82500fec3ce7a219d2159e9e7
 +            damien.nodeworks.block.entity.ExportChestBlockEntity.writeRules(rules, saved::put)
 +            assertEquals(rules, damien.nodeworks.block.entity.ExportChestBlockEntity.readRules(saved::get))
 +            assertTrue(saved.values.all { it.toByteArray().size <= 65_535 })
++            assertEquals(listOf("a b"), HashMap<String, String>().also { damien.nodeworks.block.entity.ExportChestBlockEntity.writeRules(listOf("a\nb"), it::put) }
++                .let { damien.nodeworks.block.entity.ExportChestBlockEntity.readRules(it::get) })
 +            if (rules.size < 32) assertEquals(setOf("filterRules"), saved.keys)
 +        }
 +    }

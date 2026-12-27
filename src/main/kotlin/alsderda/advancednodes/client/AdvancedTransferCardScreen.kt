@@ -140,6 +140,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     private var editing: Int? = null
     private val editor = FilterRuleEditor(font, MAX_TEXT, keeps = { settings.mode != TransferMode.EXTRACT }, amounts = object : FilterRuleEditor.Amounts {
         override fun max(rule: String): Int? = RuleOptions.split(rule).let { (options, plain) -> if (showsAmount(plain, options)) maxAmount(FluidRules.isFluid(plain)) else null }
+        override val fluidStart = FluidRules.convert(1, true).toInt()
         override fun convert(amount: Int, toFluid: Boolean) = this@AdvancedTransferCardScreen.convert(amount, toFluid)
         override fun tip(rule: String): List<String> = RuleOptions.split(rule).second.let { plain ->
             trLines(when {
@@ -188,9 +189,11 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     /** Takes over the list. */
     private fun commit() {
         change(settings.copy(entries = rows.mapNotNull { row ->
-            // With empty brackets it is a rule for only the plain item, which an item without data isn't.
-            itemOf(row.plain)?.takeIf { !row.plain.endsWith(TransferSettings.NO_DATA) }
-                ?.let { TransferSettings.Entry(ItemStackTemplate.fromNonEmptyStack(it), row.amount, options = row.options) }
+            itemOf(row.plain)?.let {
+                // Brackets without data, or with only the item's defaults, are for the plain item. An item without data isn't.
+                if ('[' in row.plain && it.componentsPatch.isEmpty) TransferSettings.Entry(BuiltInRegistries.ITEM.getKey(it.item).toString() + TransferSettings.NO_DATA, row.amount, row.options)
+                else TransferSettings.Entry(ItemStackTemplate.fromNonEmptyStack(it), row.amount, options = row.options)
+            }
                 // Never left out for its length: a list without rules lets everything through.
                 ?: TransferSettings.Entry(row.plain.trim().take(TransferSettings.MAX_RULE_LENGTH), row.amount, row.options).sane()
         }))

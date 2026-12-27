@@ -75,7 +75,8 @@ In the menu of a rule you can also set:
 - **Exact data**: only this variant of the item. **Ignore** skips its durability, enchantments, name or anvil cost.
   If the data field is empty, only the plain item matches.
 - **Enchanted**, **Damaged** and **Renamed**: click to switch between *or not*, *only* and *not*.
-- **Keep**: how many always stay in the network. If the rule matches several items, they count together.
+- **Keep**: how many always stay in the network. If the rule matches several items, they count together. If several
+  rules keep the same item, the first one counts. **Always craft** doesn't take from storage, so it ignores this.
 - **Amount**: how many to stock in the block, or to craft at a time.
 
 If you remove a mod, a rule for one of its items stays on the list with `[?]` after it and matches nothing. Delete it, or

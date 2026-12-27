@@ -667,13 +667,31 @@ internal object FluidCraftChecks {
         transfer(CraftMode.ALWAYS, 1000)
         check("always craft leaves what is stored", until(6000) { block.count(LAVA) == 1000 } && tank.count(LAVA) == 2000) { "${block.count(LAVA)} in the block, ${net.node.runtime(Direction.DOWN, 0)?.problem()}, ${state()}" }
         for (mode in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
+            net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+            until(4000) { !cpu.isCrafting }
             block.empty()
+            val lavaBefore = if (mode == CraftMode.MISSING) 0 else 2000
+            tank.put(1, if (lavaBefore == 0) Fluids.EMPTY else LAVA, lavaBefore)
+            net.run(25)
             val water = tank.count(WATER)
             net.node.setStack(Direction.DOWN, 0, TransferChecks.card(TransferSettings(TransferMode.STOCK, mode, interval = 1, types = setOf(TransferType.FLUID), entries = listOf(
                 FluidChecks.rule("\$fluid:minecraft:lava", 1000), TransferSettings.Entry("\$fluid:minecraft:lava", 1, RuleOptions(except = true))))))
             until(600) { false }
-            check("$mode makes no fluid that another rule leaves out", block.count(LAVA) == 0 && tank.count(LAVA) == 2000 && tank.count(WATER) == water) { "${block.count(LAVA)} in the block, ${state()}" }
+            check("$mode makes no fluid that another rule leaves out", block.count(LAVA) == 0 && tank.count(LAVA) == lavaBefore && tank.count(WATER) == water) { "${block.count(LAVA)} in the block, ${state()}" }
         }
+        net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        // The tank to fill is in storage too, through another of its blocks.
+        val joined = net.origin.east().north()
+        TestTanks.extend(level, out, joined)
+        (level.getBlockEntity(net.origin.east()) as NodeBlockEntity).setStack(Direction.NORTH, 0, ItemStack(ModItems.STORAGE_CARD))
+        block.put(0, LAVA, 4000)
+        tank.put(1, LAVA, 3000)
+        net.run(25)
+        net.node.setStack(Direction.DOWN, 0, TransferChecks.card(TransferSettings(TransferMode.STOCK, CraftMode.MISSING, interval = 1, types = setOf(TransferType.FLUID),
+            entries = listOf(TransferSettings.Entry("\$fluid:minecraft:lava", 5000, RuleOptions(keep = 3000))))))
+        check("craft missing doesn't count the tank it fills", until(6000) { block.count(LAVA) == 5000 } && tank.count(LAVA) == 3000) { "${block.count(LAVA)} in the block, ${net.node.runtime(Direction.DOWN, 0)?.problem()}, ${state()}" }
+        (level.getBlockEntity(net.origin.east()) as NodeBlockEntity).setStack(Direction.NORTH, 0, ItemStack.EMPTY)
+        level.removeBlock(joined, false)
         net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         reset()
         block.empty()
