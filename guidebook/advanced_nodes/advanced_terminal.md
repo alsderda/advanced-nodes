@@ -24,6 +24,12 @@ Terminals that can also save crafting and processing recipes to the network:
 
 The extra buttons are to the right of the crafting grid.
 
+Press **+** in JEI from either tab. Crafting recipes open **Crafting** and machine recipes open
+**Processing**. If several items fit a slot, the terminal prefers one your network can make. When JEI cycles through different outputs, Processing keeps the inputs shown with that output.
+
+Hover over a ghost item in either grid to use JEI shortcuts. By default, **A** bookmarks it,
+**R** shows recipes and **U** shows uses. Click outside the search or label field first if you are typing.
+
 ## Saving a crafting recipe
 
 You need a blank <ItemLink id="instruction_set" />, in your inventory or on the network, and an
@@ -55,12 +61,11 @@ Click a see-through item to remove it, or put an item of your own in its place.
 You need a blank [Advanced Processing Set](./advanced_processing_set.md), and an
 [Advanced Processing Storage](./advanced_processing_storage.md) with a free slot.
 
-1. Click the **Processing** tab. The grid now has slots for inputs and outputs.
-2. Press **+** on a recipe in JEI to fill the slots, or fill them yourself.
-3. Set [Substitutions and Metadata](#substitutions-and-metadata) if you need to.
-4. If you want a [recipe label](./advanced_processing_set.md#recipe-labels), set it with the name tag
+1. Press **+** on a machine recipe in JEI, or open **Processing** and fill the slots yourself.
+2. Set [Substitutions and Metadata](#substitutions-and-metadata) if you need to.
+3. If you want a [recipe label](./advanced_processing_set.md#recipe-labels), set it with the name tag
    button.
-5. Click the checkmark.
+4. Click the checkmark.
 
 A recipe can have up to 27 inputs and nine outputs. If the network already has the same recipe,
 it isn't saved again. With and without Substitutions counts as two recipes.

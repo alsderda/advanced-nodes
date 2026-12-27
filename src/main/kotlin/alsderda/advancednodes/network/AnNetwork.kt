@@ -37,7 +37,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "16"
+    private const val VERSION = "17"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -84,7 +84,7 @@ object AnNetwork {
             AdvancedTerminal.knownTags(player, payload.containerId)?.let { player.connection.send(TerminalTagsPayload(payload.containerId, it)) }
         }
         registrar.toServer(AnnounceRecipePayload.TYPE, AnnounceRecipePayload.CODEC) { payload, player ->
-            AdvancedTerminal.announceRecipe(player, payload.containerId, payload.recipe, payload.stacks)
+            AdvancedTerminal.announceRecipe(player, payload.containerId, payload.recipe, payload.stacks, payload.preferred)
         }
         registrar.toServer(EncodeCraftingPayload.TYPE, EncodeCraftingPayload.CODEC) { payload, player ->
             AdvancedTerminal.encodeCrafting(player, payload.containerId, payload.settings)

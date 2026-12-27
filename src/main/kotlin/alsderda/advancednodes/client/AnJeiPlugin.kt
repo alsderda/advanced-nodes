@@ -2,23 +2,26 @@ package alsderda.advancednodes.client
 
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.registry.AnItems
+import damien.nodeworks.platform.FluidStacks
 import damien.nodeworks.screen.InventoryTerminalScreen
 import damien.nodeworks.screen.MultiProcessingHandlerScreen
 import damien.nodeworks.screen.NodeSideScreen
 import damien.nodeworks.screen.ProcessingHandlerScreen
 import mezz.jei.api.IModPlugin
 import mezz.jei.api.JeiPlugin
+import mezz.jei.api.gui.builder.IClickableIngredientFactory
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler
 import mezz.jei.api.gui.handlers.IGuiContainerHandler
 import mezz.jei.api.ingredients.ITypedIngredient
 import mezz.jei.api.ingredients.subtypes.ISubtypeInterpreter
 import mezz.jei.api.registration.IGuiHandlerRegistration
 import mezz.jei.api.registration.ISubtypeRegistration
+import mezz.jei.api.runtime.IClickableIngredient
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.resources.Identifier
 import net.minecraft.world.item.ItemStack
-import damien.nodeworks.platform.FluidStacks
 import net.neoforged.neoforge.fluids.FluidStack
+import java.util.Optional
 
 /** Found and loaded by JEI, so only when it is installed. */
 @JeiPlugin
@@ -37,6 +40,14 @@ class AnJeiPlugin : IModPlugin {
     override fun registerGuiHandlers(registration: IGuiHandlerRegistration) {
         // JEI only knows the window, not the Stock Manager's buttons at its right.
         registration.addGuiContainerHandler(InventoryTerminalScreen::class.java, object : IGuiContainerHandler<InventoryTerminalScreen> {
+            override fun getClickableIngredientUnderMouse(
+                factory: IClickableIngredientFactory, screen: InventoryTerminalScreen, mouseX: Double, mouseY: Double,
+            ): Optional<out IClickableIngredient<*>> {
+                val hit = (screen as AdvancedTerminalScreenHost).advancedNodesHoveredItem(mouseX.toInt(), mouseY.toInt())
+                    ?: return Optional.empty()
+                return factory.createBuilder(hit.stack).buildWithArea(hit.x, hit.y, 18, 18)
+            }
+
             override fun getGuiExtraAreas(screen: InventoryTerminalScreen): List<Rect2i> =
                 (screen as StockTerminalHost).advancedNodesStockPanel()?.sideAreas().orEmpty()
         })
@@ -71,7 +82,10 @@ private object ProcessingTabDrop : IGhostIngredientHandler<InventoryTerminalScre
             object : IGhostIngredientHandler.Target<I> {
                 override fun getArea() = Rect2i(slot.x + 1, slot.y + 1, 16, 16)
                 override fun accept(ingredient: I) {
-                    JeiProcessingFill.ghostOf(ingredient)?.takeIf { !it.isEmpty }?.let { slot.drop(it.copy(count = if (it.resource == null) 1 else it.count)) }
+                    JeiProcessingFill.ghostOf(ingredient)?.takeIf { !it.isEmpty }?.let {
+                        gui.advancedNodesFocusGrid()
+                        slot.drop(it.copy(count = if (it.resource == null) 1 else it.count))
+                    }
                 }
             }
         }

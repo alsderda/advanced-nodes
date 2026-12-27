@@ -3,6 +3,8 @@ package alsderda.advancednodes.mixin;
 import alsderda.advancednodes.stock.StockManagerBlockEntity;
 import alsderda.advancednodes.stock.StockViewer;
 import alsderda.advancednodes.terminal.GridGhosts;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -50,6 +52,11 @@ public abstract class InventoryTerminalMenuMixin {
         } finally {
             GridGhosts.afterFill(menu);
         }
+    }
+
+    @ModifyExpressionValue(method = "handleCraftGridFill", at = @At(value = "INVOKE", target = "Ldamien/nodeworks/screen/InventoryTerminalMenu;pickCandidatesFor(Ljava/lang/String;Ljava/util/List;[Z)Ljava/util/List;"))
+    private List<String> advancedNodes$preferred(List<String> candidates, @Local int slot) {
+        return GridGhosts.fillCandidates((InventoryTerminalMenu) (Object) this, slot, candidates);
     }
 
     @ModifyArg(method = "slotsChanged", index = 1, require = 2, at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/ResultContainer;setItem(ILnet/minecraft/world/item/ItemStack;)V"))

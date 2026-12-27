@@ -56,7 +56,7 @@ import org.lwjgl.glfw.GLFW
  * them on screen at a time and scrolled together as in the Processing Set editor: click
  * with an item to place it (its count), right-click to add one, or the fluid of a filled bucket,
  * right-click empty-handed to take one away, click empty-handed to clear, scroll to change a count, middle-click an
- * output to mark it as chance-based. JEI's [+] fills them from any recipe, and items can be
+ * output to mark it as chance-based. JEI's [+] fills them from a machine recipe, and items can be
  * dragged in from JEI one at a time. Nothing in the
  * ghost slots is real, the server only reads the layout when Save is pressed. Switching to
  * Processing puts what is in the real crafting grid back into the network.
@@ -215,10 +215,6 @@ object AdvancedTerminalClient {
         tagBox?.value = ""
     }
 
-    /** Whether JEI's [+] should fill the Processing tab of [menu] instead of doing what
-     *  Nodeworks does with it. */
-    fun takesRecipes(menu: InventoryTerminalMenu): Boolean = processing && isAdvanced(menu)
-
     /** Lay out a recipe, the tag is kept so a series of recipes can share one. Equal
      *  ingredients are merged when there are more than fit. */
     fun layOut(newInputs: List<RecipeIngredient>, newOutputs: List<RecipeIngredient>, chance: BooleanArray) {
@@ -232,6 +228,13 @@ object AdvancedTerminalClient {
         }
         // A set needs one output it can count on.
         if (outputs.indices.none { !outputs[it].isEmpty && !optional[it] }) optional.fill(false)
+    }
+
+    fun transferTo(menu: InventoryTerminalMenu, processing: Boolean) {
+        // JEI restores the screen after the transfer, before crafting ghosts may arrive.
+        val screen = InventoryTerminalScreen.activeScreen?.takeIf { it.menu === menu }
+        (screen as? AdvancedTerminalScreenHost)?.advancedNodesFocusGrid()
+        setProcessing(menu, processing)
     }
 
     private fun setProcessing(menu: InventoryTerminalMenu, on: Boolean) {
@@ -475,6 +478,19 @@ object AdvancedTerminalClient {
         return tagList.release() || dragged
     }
 
+    data class HoveredItem(val stack: ItemStack, val x: Int, val y: Int)
+
+    fun hoveredItem(menu: InventoryTerminalMenu, craftX: Int, craftY: Int, mx: Int, my: Int): HoveredItem? {
+        if (buildFor != true || tagBox?.let { it.visible && it.isFocused } == true || overTagField(mx, my)) return null
+        if (!processing) return CraftingGhosts.hoveredItem(menu, craftX, craftY, mx, my)
+        val slot = slotAt(craftX, craftY, mx, my)
+        if (slot < 0) return null
+        val ghost = if (slot >= 100) outputs[slot - 100] else inputs[slot]
+        if (ghost.stack.isEmpty || ghost.resource != null) return null
+        val (x, y) = if (slot >= 100) outputPos(craftX, craftY, slot - 100 - topRow) else inputPos(craftX, craftY, slot - inputAt(0))
+        return HoveredItem(ghost.stack, x, y)
+    }
+
     /** A ghost slot an item or fluid can be dropped on, by its top left corner (18 wide). */
     class DropSlot(val x: Int, val y: Int, val drop: (RecipeIngredient) -> Unit)
 
@@ -537,6 +553,8 @@ object AdvancedTerminalClient {
 
 /** Implemented by the Inventory Terminal screen through Advanced Nodes' Mixin. */
 interface AdvancedTerminalScreenHost {
+    fun advancedNodesHoveredItem(mx: Int, my: Int): AdvancedTerminalClient.HoveredItem?
+    fun advancedNodesFocusGrid()
     fun advancedNodesRebuild()
     fun advancedNodesDropSlots(): List<AdvancedTerminalClient.DropSlot>
 }

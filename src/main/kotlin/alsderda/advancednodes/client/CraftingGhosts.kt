@@ -59,9 +59,18 @@ object CraftingGhosts {
         }
     }
 
+    fun hoveredItem(menu: InventoryTerminalMenu, craftX: Int, craftY: Int, mouseX: Int, mouseY: Int): AdvancedTerminalClient.HoveredItem? {
+        val slot = slotAt(craftX, craftY, mouseX, mouseY) ?: return null
+        val stack = ghost(menu, slot)
+        return if (stack.isEmpty) null else AdvancedTerminalClient.HoveredItem(stack, x(craftX, slot), y(craftY, slot))
+    }
+
+    private fun slotAt(craftX: Int, craftY: Int, mouseX: Int, mouseY: Int) =
+        (0..RESULT).firstOrNull { mouseX in x(craftX, it) until x(craftX, it) + 18 && mouseY in y(craftY, it) until y(craftY, it) + 18 }
+
     /** The tooltip of the ghost at the mouse, null when there is none. */
     fun tooltip(menu: InventoryTerminalMenu, craftX: Int, craftY: Int, mouseX: Int, mouseY: Int): List<Component>? {
-        val slot = (0..RESULT).firstOrNull { mouseX in x(craftX, it) until x(craftX, it) + 18 && mouseY in y(craftY, it) until y(craftY, it) + 18 } ?: return null
+        val slot = slotAt(craftX, craftY, mouseX, mouseY) ?: return null
         val ghost = ghost(menu, slot)
         if (ghost.isEmpty) return null
         val lines = Screen.getTooltipFromItem(Minecraft.getInstance(), ghost).toMutableList()

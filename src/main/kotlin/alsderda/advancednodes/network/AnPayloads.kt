@@ -173,12 +173,12 @@ data class TerminalTagsPayload(val containerId: Int, val tags: List<String>) : C
 }
 
 /** C2S: the [recipe] JEI is about to fill the crafting grid of the open Advanced Terminal with, and the nine [stacks] it shows. */
-data class AnnounceRecipePayload(val containerId: Int, val recipe: Identifier, val stacks: List<ItemStack>) : CustomPacketPayload {
+data class AnnounceRecipePayload(val containerId: Int, val recipe: Identifier, val stacks: List<ItemStack>, val preferred: Int) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<AnnounceRecipePayload> = type("terminal_announce_recipe")
         val CODEC: StreamCodec<RegistryFriendlyByteBuf, AnnounceRecipePayload> = CustomPacketPayload.codec(
-            { p, buf -> buf.writeVarInt(p.containerId); buf.writeIdentifier(p.recipe); GRID.encode(buf, p.stacks) },
-            { buf -> AnnounceRecipePayload(buf.readVarInt(), buf.readIdentifier(), GRID.decode(buf)) },
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeIdentifier(p.recipe); GRID.encode(buf, p.stacks); buf.writeVarInt(p.preferred) },
+            { buf -> AnnounceRecipePayload(buf.readVarInt(), buf.readIdentifier(), GRID.decode(buf), buf.readVarInt()) },
         )
     }
     override fun type() = TYPE
