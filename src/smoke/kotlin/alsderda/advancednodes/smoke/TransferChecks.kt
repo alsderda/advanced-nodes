@@ -583,11 +583,11 @@ internal object TransferChecks {
         net.storage.setItem(1, ItemStack(Items.DIRT, 64))
     }
 
-    /** Runs [attempt] with the most move time the config allows, or a slow machine stops a run
-     *  before it reaches the amount a run may move. */
-    fun <T> inOneRun(attempt: () -> T): T {
+    /** A slow runner can exhaust the network's real-time budget before the card reaches its item limit.
+     *  Keep that deadline out of these checks even when testing a short search. */
+    fun <T> withMoveTime(searchMicros: Int = 10_000_000, attempt: () -> T): T {
         val before = ServerPolicy.current
-        ServerPolicy.update(before.copy(maxItemMoveMsPerTickPerNetwork = 50, transferCardSearchMicrosPerTick = 50_000))
+        ServerPolicy.update(before.copy(maxItemMoveMsPerTickPerNetwork = 10_000, transferCardSearchMicrosPerTick = searchMicros))
         return try { attempt() } finally { ServerPolicy.update(before) }
     }
 
@@ -609,7 +609,7 @@ internal object TransferChecks {
         )) {
             val (from, to) = if (out) net.storage to net.target else net.target to net.storage
             val all = from.containerSize * 64
-            val whole = inOneRun {
+            val whole = withMoveTime {
                 net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
                 to.clearContent()
                 for (i in 0 until from.containerSize) from.setItem(i, ItemStack(Items.COBBLESTONE, 64))
@@ -627,7 +627,7 @@ internal object TransferChecks {
     /** A block that uses little of what it holds is filled less often, but never runs low. */
     private fun slowMachines(net: LiveNetwork) {
         /** Has the block use [amount] of the coal every 5 ticks. Returns the refills in 400 ticks and the least it held. */
-        fun use(settings: TransferSettings, amount: Int): Pair<Int, Int> = inOneRun {
+        fun use(settings: TransferSettings, amount: Int): Pair<Int, Int> = withMoveTime {
             net.storage.clearContent()
             net.target.clearContent()
             for (i in 0 until 27) net.storage.setItem(i, ItemStack(Items.COAL, 64))
