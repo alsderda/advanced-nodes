@@ -31,6 +31,17 @@ A Mixin that hits several calls says how many with `require`, or a missed one go
 Texts go in `assets/advanced_nodes/lang/en_us.json`, read with `text`, `tr` or `trLines`. A unit test
 finds missing ones. Another checks that Nodeworks still has the texts the add-on looks for.
 
+## Checking a packaged jar
+
+Run `scripts/check-jar.sh path/to/advanced-nodes.jar` with Java 25 and a display (or prefix it with
+`xvfb-run --auto-servernum` on headless Linux). The development build checks the jar before
+publishing it. The script recreates `build/packaged-server` and `build/packaged-client` each time.
+
+NeoForge's development launcher runs the fresh-world smoke checks and the client class check.
+Only the smoke mod loads from build outputs. The add-on, official Nodeworks and Kotlin for Forge
+load from the mods folder, along with GuideME and JEI on the client. The patches must load
+from inside the add-on jar.
+
 ## PR checks and development builds
 
 [PR checks](../.github/workflows/pr.yml) skip changes confined to docs, README files and agent instructions.

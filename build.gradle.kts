@@ -46,6 +46,19 @@ val clientCheck: SourceSet by sourceSets.creating {
 configurations.named(clientCheck.implementationConfigurationName) { extendsFrom(configurations[smoke.implementationConfigurationName]) }
 configurations.named(clientCheck.runtimeOnlyConfigurationName) { extendsFrom(configurations[smoke.runtimeOnlyConfigurationName]) }
 
+// Only the test harness is a development mod. Neither main's output nor the standalone
+// patch library may be on this classpath, or a broken distribution could still pass.
+val packaged: SourceSet by sourceSets.creating {
+    runtimeClasspath += smoke.output
+}
+// Kotlin for Forge supplies both stdlib and reflection in the same class loader.
+configurations.named(packaged.runtimeClasspathConfigurationName) { exclude(group = "org.jetbrains.kotlin") }
+val serverMods: Configuration by configurations.creating { isTransitive = false }
+val clientMods: Configuration by configurations.creating {
+    isTransitive = false
+    extendsFrom(serverMods)
+}
+
 /** Nodeworks with the patches of :nodeworks-patches applied, see there. */
 val patchedNodeworks: Configuration by configurations.creating { isTransitive = false }
 /** The Nodeworks texts and guide pages those patches change. */
@@ -80,6 +93,7 @@ neoForge {
     addModdingDependenciesTo(sourceSets.test.get())
     addModdingDependenciesTo(smoke)
     addModdingDependenciesTo(clientCheck)
+    addModdingDependenciesTo(packaged)
 
     val addon = mods.register(modId) {
         sourceSet(sourceSets.main.get())
@@ -91,6 +105,19 @@ neoForge {
     runs {
         configureEach {
             loadedMods = listOf(addon.get())
+        }
+        register("packagedServer") {
+            server()
+            programArgument("--nogui")
+            sourceSet = packaged
+            loadedMods = listOf(smokeChecks.get())
+            gameDirectory = layout.buildDirectory.dir("packaged-server")
+        }
+        register("packagedClient") {
+            client()
+            sourceSet = packaged
+            loadedMods = listOf(smokeChecks.get())
+            gameDirectory = layout.buildDirectory.dir("packaged-client")
         }
         register("client") {
             client()
@@ -128,6 +155,10 @@ neoForge {
 }
 
 dependencies {
+    serverMods("maven.modrinth:kotlin-for-forge:${providers.gradleProperty("kotlinforforge_version").get()}")
+    serverMods("maven.modrinth:nodeworks:${providers.gradleProperty("nodeworks_version").get()}")
+    clientMods("org.appliedenergistics:guideme:${providers.gradleProperty("guideme_version").get()}")
+
     // Kotlin runtime, as Nodeworks uses it.
     implementation("thedarkcolour:kotlinforforge-neoforge:${providers.gradleProperty("kotlinforforge_version").get()}")
 
@@ -146,7 +177,9 @@ dependencies {
 
     // JEI's API only, for the Mixins on Nodeworks' own JEI plugin. Players may run without JEI.
     compileOnly("mezz.jei:jei-${providers.gradleProperty("minecraft_version").get()}-common-api:${providers.gradleProperty("jei_version").get()}")
-    add(clientCheck.runtimeOnlyConfigurationName, "mezz.jei:jei-${providers.gradleProperty("minecraft_version").get()}-neoforge:${providers.gradleProperty("jei_version").get()}")
+    val jei = "mezz.jei:jei-${providers.gradleProperty("minecraft_version").get()}-neoforge:${providers.gradleProperty("jei_version").get()}"
+    add(clientCheck.runtimeOnlyConfigurationName, jei)
+    clientMods(jei)
 
     // AE2, for the Advanced Broadcast Antenna's compatibility. Players may run without it. Dev
     // and smoke runs load it with -Pae2.
@@ -199,4 +232,16 @@ val commit = providers.exec {
 tasks.jar {
     archiveClassifier = commit
     from("LICENSE")
+}
+
+for ((side, mods) in mapOf("Server" to serverMods, "Client" to clientMods)) {
+    val prepare = tasks.register<Sync>("preparePackaged$side") {
+        into(layout.buildDirectory.dir("packaged-${side.lowercase()}/mods"))
+        from(mods)
+        from(providers.gradleProperty("checkJar").map { file(it) }.orElse(tasks.jar.flatMap { it.archiveFile }.map { it.asFile }))
+    }
+    tasks.named("runPackaged$side") {
+        dependsOn(prepare)
+        timeout = Duration.ofMinutes(3)
+    }
 }
