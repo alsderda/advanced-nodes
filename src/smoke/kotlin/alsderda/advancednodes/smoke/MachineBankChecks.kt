@@ -37,6 +37,9 @@ internal object MachineBankChecks {
         val spread = bank(handler.entity, caps = LongArray(8) { 64 })
         check("Distributed spreads 40 batches over 8 machines", spread.delivered.contentEquals(LongArray(8) { 5 })) { spread.delivered.toList() }
 
+        val large = bank(handler.entity, caps = LongArray(16) { 64 }, batches = 1000)
+        check("Distributed spreads 1000 batches over 16 machines", large.delivered.sorted() == List(8) { 62L } + List(8) { 63L }) { large.delivered.toList() }
+
         // Peers are only waited for while one of them is full.
         check("Distributed waits for a full peer", bank(handler.entity, caps = longArrayOf(0, 64, 64)).waited) { null }
 
@@ -63,7 +66,7 @@ internal object MachineBankChecks {
 
     private class Run(val delivered: LongArray, val probed: List<Int>, val waited: Boolean)
 
-    private fun bank(handler: ProcessingHandlerBlockEntity, caps: LongArray, refuseAfter: Map<Int, Long> = emptyMap()): Run {
+    private fun bank(handler: ProcessingHandlerBlockEntity, caps: LongArray, refuseAfter: Map<Int, Long> = emptyMap(), batches: Long = 40): Run {
         val probed = ArrayList<Int>()
         val delivered = LongArray(caps.size)
         var waited = false
@@ -73,7 +76,7 @@ internal object MachineBankChecks {
                 probed += i
                 MachineProbe(caps[i], 0, true)
             }
-            bank.dispatch(40, waitForPeers = { waited = true; 0 }) { i, share ->
+            bank.dispatch(batches, waitForPeers = { waited = true; 0 }) { i, share ->
                 val accepted = refuseAfter[i]?.let { minOf(share, it) } ?: share
                 delivered[i] += accepted
                 StepOutcome(accepted, null, accepted < share)

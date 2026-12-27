@@ -2,6 +2,7 @@
 package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.handler.AdvancedHandler
+import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.mixin.SchedulerImplAccessor
 import alsderda.advancednodes.network.AnNetwork
 import alsderda.advancednodes.network.SetWorkInBatchesPayload
@@ -56,6 +57,23 @@ internal object BatchChecks {
     }
 
     private fun distributed(level: ServerLevel, pos: BlockPos, handler: AdvancedHandler) = Machines(level, pos).use { machines ->
+        val pots = List(2) { Blocks.DECORATED_POT }
+        for (mode in ParallelMode.entries) {
+            handler.setParallelMode(mode)
+            for (spread in listOf(false, true)) {
+                handler.setDistributed(spread)
+                val sent = machines.send(pots, 100, Items.COBBLESTONE to 1)
+                val counts = sent.items.map { it[Items.COBBLESTONE] ?: 0 }.sorted()
+                val expected = if (spread) listOf(50, 50) else listOf(36, 64)
+                check("Parallel $mode, Distributed $spread sends 100 batches as $expected", sent.sent == 100L && counts == expected) { sent }
+            }
+        }
+        handler.setParallelMode(ParallelMode.PER_INPUT_CARD)
+        handler.entity.worksInBatches = false
+        val split = machines.send(pots, 1, Items.COBBLESTONE to 1, Items.DIRT to 1)
+        check("Per Card allows separate ingredients with Work in Batches off", split.sent == 1L && split.items.all { it.size == 1 }) { split }
+        handler.entity.worksInBatches = true
+        handler.setParallelMode(ParallelMode.ON)
         handler.setDistributed(true)
         fun send() = machines.send(List(2) { Blocks.BARREL }, 40, Items.COBBLESTONE to 1, Items.DIRT to 1)
         var got = send()

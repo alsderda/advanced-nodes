@@ -58,10 +58,8 @@ Leave [Work in Batches](../items-blocks/processing_handler.md#work-in-batches) o
   there is room. Three cards can run three different recipes without mixing their ingredients.
 - **On**: no limit. Recipes go wherever there is room.
 
-With **Per Input Card**, **Distributed** decides how many cards a recipe takes. On, its batches are
-distributed between all machines with a free card, and other recipes wait if none is left. Off, it
-takes one card and leaves the rest to other recipes. If a recipe needs a separate card for each
-ingredient, it uses all of those cards.
+**Distributed** works the same in every mode. With **Per Input Card**, a recipe can take every free
+card, on several machines at once or one after the other, and other recipes wait if none is left.
 
 > **Tip:** To run several recipes of the same craft at once, the
 > [Crafting CPU](../items-blocks/crafting_cpu.md) needs Co-Processors.

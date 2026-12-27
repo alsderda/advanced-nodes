@@ -30,13 +30,13 @@ import org.slf4j.LoggerFactory
  * outputs are out, see [CardClaims].
  *
  * With Distributed on, a call spreads its batches over every machine with a free card, on one
- * card each (one per input, when no single card takes them all). With it off, or when no
- * machine takes every input, the whole call goes to one such choice of cards.
+ * card each (one per input, when no single card takes them all). With it off, and for what the
+ * spread had no room for, it fills one such choice of cards after the other.
  *
  * The Mixin on Nodeworks' `BlockProcessingHandler` opens the call with [begin], narrows the
- * machine bank with [bank] or the cards of the pooled send to each of [choices] until one
- * takes a batch, notes the cards with [sent], and closes the call with [claim] and [end].
- * Nodeworks still moves the items.
+ * machine bank with [bank], narrows the cards of a send to each of [choices] until all batches
+ * are out, notes the cards with [sent], and closes the call with [claim] and [end]. Nodeworks
+ * still moves the items.
  */
 object PerCardDispatch {
     /** How long a call with no card for it steps aside, as Nodeworks does for a busy Handler. */
@@ -45,6 +45,10 @@ object PerCardDispatch {
     private class Call(val level: ServerLevel, val handler: GlobalPos, val cpu: GlobalPos, val opId: Int) {
         var snapshot: NetworkSnapshot? = null
         val cards = IdentityHashMap<CardSnapshot, CardClaims.Card>()
+        /** The cards of each slot before it was narrowed. */
+        val allCards = IdentityHashMap<StepSlotAccessor, List<CardSnapshot>>()
+        /** The input slots of the call, set once its machine bank is built. */
+        var slots: List<Any> = emptyList()
         /** The cards that got a batch. */
         val used = LinkedHashSet<CardClaims.Card>()
         /** A card that could take the recipe has another one on it. */
@@ -103,29 +107,30 @@ object PerCardDispatch {
     fun choices(slots: List<Any?>): Iterator<Unit> = narrowings(current.get()!!, slots).map { it() }.iterator()
 
     /**
-     * The machines this call may spread its batches over, each narrowed to one choice of free
-     * cards. Machines another recipe is on through a different card come last. [takesBatch]
+     * The [machines] of a call with these input [slots] it may spread its batches over, each
+     * narrowed to one choice of free cards. Machines another recipe is on through a different card come last. [takesBatch]
      * tells whether narrowed slots have room for a batch.
      */
     @JvmStatic
-    fun bank(machines: List<Any>, takesBatch: BiPredicate<ServerLevel, List<Any>>): List<Any> {
+    fun bank(slots: List<Any>, machines: List<Any>, takesBatch: BiPredicate<ServerLevel, List<Any>>): List<Any> {
         val call = current.get()!!
+        call.slots = slots
         val (shared, idle) = machines.partition { machine ->
             (machine as MachineAccessor).advancedNodesSlots().any { slot ->
                 (slot as StepSlotAccessor).advancedNodesCards().any { !free(call, it as CardSnapshot) }
             }
         }
         return (idle + shared).filter { machine ->
-            val slots = (machine as MachineAccessor).advancedNodesSlots()
-            val options = narrowings(call, slots).iterator()
+            val own = (machine as MachineAccessor).advancedNodesSlots()
+            val options = narrowings(call, own).iterator()
             if (!options.hasNext()) return@filter false
             val first = options.next()
             first()
             // The bank checks the room itself. Only another choice makes it worth asking here.
-            if (options.hasNext() && !takesBatch.test(call.level, slots)) {
+            if (options.hasNext() && !takesBatch.test(call.level, own)) {
                 while (options.hasNext()) {
                     options.next()()
-                    if (takesBatch.test(call.level, slots)) return@filter true
+                    if (takesBatch.test(call.level, own)) return@filter true
                 }
                 first()
             }
@@ -139,7 +144,7 @@ object PerCardDispatch {
         // Slots with the same input always share a card.
         val inputs = accessors.groupBy { it.advancedNodesKey() }.values.toList()
         @Suppress("UNCHECKED_CAST")
-        val cards = inputs.map { it.first().advancedNodesCards() as List<CardSnapshot> }
+        val cards = inputs.map { side -> call.allCards.getOrPut(side.first()) { side.first().advancedNodesCards() as List<CardSnapshot> } }
         val kinds = inputs.map { it.first().advancedNodesIngredient().resource?.type }.distinct()
         if (cards.any { side -> side.any { !free(call, it) } }) call.taken = true
         return CardChoice.choices(
@@ -149,10 +154,19 @@ object PerCardDispatch {
             free = { free(call, it) },
             live = { card -> kinds.any { reaches(call.level, card, it) } },
             fits = { i, card -> fits(call.level, card, inputs[i]) },
+            inBatches = AnDispatch.inBatches(),
         ).map { choice ->
             { for ((i, card) in choice.withIndex()) for (slot in inputs[i]) slot.advancedNodesSetCards(listOf(card)) }
         }
     }
+
+    /** The input slots of the call whose machine bank was built with [bank]. */
+    @JvmStatic
+    fun slots(): List<Any> = current.get()!!.slots
+
+    /** The level the call's machines are in. */
+    @JvmStatic
+    fun level(): ServerLevel = current.get()!!.level
 
     /** A batch went in through [slots], each narrowed to one card. */
     @JvmStatic
