@@ -43,11 +43,17 @@ import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.NodeSideScreenHandler
 import damien.nodeworks.script.ServerPolicy
+import com.mojang.serialization.Codec
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponentPatch
+import net.minecraft.core.component.DataComponentType
 import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.Registries
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.resources.Identifier
+import net.neoforged.neoforge.registries.RegisterEvent
 import net.minecraft.nbt.NbtOps
 import net.minecraft.nbt.TagParser
 import net.minecraft.network.RegistryFriendlyByteBuf
@@ -71,6 +77,17 @@ import net.neoforged.neoforge.common.util.FakePlayerFactory
 import damien.nodeworks.platform.FluidStacks
 import net.neoforged.neoforge.fluids.FluidStack
 import net.neoforged.neoforge.transfer.fluid.FluidResource
+
+/** Data a mod saves but doesn't send to clients. */
+internal object TestData {
+    lateinit var UNSENT: DataComponentType<Int>
+        private set
+
+    fun register(event: RegisterEvent) = event.register(Registries.DATA_COMPONENT_TYPE) {
+        UNSENT = DataComponentType.builder<Int>().persistent(Codec.INT).networkSynchronized(StreamCodec.of({ _, _ -> }, { 0 })).build()
+        it.register(Identifier.fromNamespaceAndPath("advanced_nodes_smoke", "unsent"), UNSENT)
+    }
+}
 
 /** Where add-on cards fit, and the Advanced Transfer Card in a running network. */
 internal object TransferChecks {
@@ -171,7 +188,17 @@ internal object TransferChecks {
         net.target.setItem(7, plain)
         val withPlain = found(*others, entry(Items.IRON_SWORD, 1))
         check("with a plain one in the block only its rule is added", withPlain == listOf(entry(Items.PAPER, 64))) { withPlain.toString().take(400) }
+        // One rule stands for all paper, which leaves room for the glass between them.
+        listOf(one, two, ItemStack(Items.GLASS), plain).forEachIndexed { i, stack -> net.target.setItem(4 + i, stack) }
+        val dirt = Array(TransferSettings.MAX_RULES - 5) { entry(Items.DIRT, 1) }
+        val lastTwo = found(*others, *dirt)
+        check("variants a plain rule covers take no room", lastTwo == listOf(entry(Items.PAPER, 64), entry(Items.GLASS, 64))) { lastTwo.toString().take(400) }
+        net.target.setItem(4, sword)
         for (slot in 5..7) net.target.setItem(slot, ItemStack.EMPTY)
+        net.target.setItem(5, ItemStack(Items.PAPER).also { it.set(TestData.UNSENT, 2) })
+        val unsent = found(*others, entry(Items.IRON_SWORD, 1))
+        check("an item with data the client doesn't get has no rule", unsent == emptyList<TransferSettings.Entry>()) { unsent }
+        net.target.setItem(5, ItemStack(Items.IRON_SWORD))
         val stocked = found(entry(Items.COAL, 9), mode = TransferMode.STOCK)
         check("in Stock mode with an amount of 1", stocked == listOf(entry(LOG, 1), entry(PLANKS, 1), entry(Items.IRON_SWORD, 1))) { stocked }
         val saved = TransferSettings.of(NodeCardEdit.held(player, ItemStack.EMPTY)).entries
@@ -182,6 +209,20 @@ internal object TransferChecks {
         check("the client is told of them", DetectedRulesPayload.CODEC.decode(buf) == sent)
         val inserted = found(mode = TransferMode.INSERT)
         check("in Insert mode too", inserted?.size == 4 && inserted.all { it.amount == 64 }) { inserted }
+        // The client changed something else before it knew what was found.
+        val late = AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, 97, player.inventory, InteractionHand.MAIN_HAND, TransferCardOpenData(TransferSettings(), -1, null))
+        fun now() = TransferSettings.of(NodeCardEdit.held(player, ItemStack.EMPTY))
+        val empty = TransferSettings(TransferMode.EXTRACT)
+        late.apply(player, empty, -1, taken = 0)
+        val onItsWay = late.detect(player)
+        late.apply(player, empty.copy(interval = 7), -1, taken = 0)
+        check("a change made before the answer arrives keeps the new rules", now() == empty.copy(interval = 7, entries = onItsWay!!) && onItsWay.size == 4) { now() }
+        late.apply(player, empty.copy(entries = listOf(TransferSettings.Entry("#minecraft:logs", 1))), -1, taken = 0)
+        check("but for those it covers", now().entries == listOf(TransferSettings.Entry("#minecraft:logs", 1)) + onItsWay.drop(1)) { now() }
+        late.apply(player, empty.copy(face = RelDir.UP), -1, taken = 0)
+        check("and none for another side", now().entries.isEmpty()) { now() }
+        late.apply(player, empty, -1, taken = 1)
+        check("rules deleted after the answer stay deleted", now().entries.isEmpty()) { now() }
         val nearlyFull = found(*Array(TransferSettings.MAX_RULES - 1) { entry(Items.DIRT, 1) })
         check("no more than the list has room for", nearlyFull == listOf(entry(LOG, 64))) { nearlyFull }
         check("nothing for a full list", found(*Array(TransferSettings.MAX_RULES) { entry(Items.DIRT, 1) }) == emptyList<TransferSettings.Entry>())
@@ -206,6 +247,8 @@ internal object TransferChecks {
         val exact = found(TransferSettings.Entry("\$fluid:minecraft:water", 1), types = setOf(TransferType.FLUID))?.singleOrNull()?.fluidMatcher(level.registryAccess())
         check("one with data that fits gets a rule for just that", exact != null && exact(FluidStacks.idOf(FluidStack(Fluids.LAVA.builtInRegistryHolder(), 1, named))) && !exact("minecraft:lava"))
         tank.set(1, FluidResource.of(Fluids.LAVA), 1000)
+        val lastOne = found(*others, *dirt, TransferSettings.Entry("minecraft:stone", 1), types = setOf(TransferType.FLUID))
+        check("also when there is room for just one", lastOne == listOf(TransferSettings.Entry("\$fluid:minecraft:lava", 1000))) { lastOne }
         val both = found(types = setOf(TransferType.FLUID))
         check("with the plain fluid in the block only its rule is added", both == listOf(TransferSettings.Entry("\$fluid:minecraft:lava", 1000))) { both }
         check("a player can't look again right away", DetectRules.mayLook(player) && !DetectRules.mayLook(player))

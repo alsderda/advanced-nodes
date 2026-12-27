@@ -90,11 +90,23 @@ class AdvancedTransferCardMenu(type: MenuType<*>, id: Int, inventory: Inventory,
 
     override fun isCard(stack: ItemStack): Boolean = stack.item is AdvancedTransferCard
 
-    /** The client changed something, it sends all settings each time. */
-    fun apply(player: Player, settings: TransferSettings, channel: Int) {
+    /** The last thing Auto-detect added, and how often it did. Server only. */
+    private var detected: List<TransferSettings.Entry> = emptyList()
+    private var detectedFor: TransferSettings? = null
+    private var detections = 0
+
+    /** The client changed something, it sends all settings each time. It had [taken] over that many answers of Auto-detect
+     *  by then. If one was still on its way, its rules are not in [settings] and must not get lost: without any rules a
+     *  card that extracts takes everything. */
+    fun apply(player: Player, settings: TransferSettings, channel: Int, taken: Int = Int.MAX_VALUE) {
         val stack = card(player)
         if (!isCard(stack)) return
-        TransferSettings.set(stack, settings.sane())
+        var now = settings.sane()
+        // What was found on another side or for other types is dropped, as on the client.
+        if (taken < detections && detectedFor?.face == now.face && detectedFor?.types == now.types) {
+            now = now.copy(entries = now.entries + DetectRules.missing(detected, now, player.registryAccess())).sane()
+        }
+        TransferSettings.set(stack, now)
         TransferCard.setChannelFilter(stack, ChannelFilter.fromNbtInt(channel))
     }
 
@@ -104,6 +116,9 @@ class AdvancedTransferCardMenu(type: MenuType<*>, id: Int, inventory: Inventory,
         val session = NodeCardEdit.session(player) ?: return null
         val settings = TransferSettings.of(session.working)
         val found = DetectRules.of(session, settings)
+        detected = found
+        detectedFor = settings
+        detections++
         if (found.isNotEmpty()) TransferSettings.set(session.working, settings.copy(entries = settings.entries + found).sane())
         return found
     }

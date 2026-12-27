@@ -112,11 +112,12 @@ object AnNetwork {
             (player.containerMenu as? AddonCardMenu)?.takeIf { it.containerId == payload.containerId }?.rename(player, payload.name)
         }
         registrar.toServer(SetTransferCardPayload.TYPE, SetTransferCardPayload.CODEC) { payload, player ->
-            (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings, payload.channel)
+            (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings, payload.channel, payload.taken)
         }
         registrar.toServer(DetectRulesPayload.TYPE, DetectRulesPayload.CODEC) { payload, player ->
-            (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.takeIf { DetectRules.mayLook(player) }?.detect(player)
-                ?.let { player.connection.send(DetectedRulesPayload(payload.containerId, it)) }
+            (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.let { menu ->
+                player.connection.send(DetectedRulesPayload(payload.containerId, if (DetectRules.mayLook(player)) menu.detect(player) else null))
+            }
         }
         registrar.toServer(SetCpuOrderPayload.TYPE, SetCpuOrderPayload.CODEC) { payload, player -> setCpuOrder(player, payload) }
         registrar.toServer(SetWorkInBatchesPayload.TYPE, SetWorkInBatchesPayload.CODEC) { payload, player -> setWorkInBatches(player, payload) }

@@ -122,9 +122,11 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     private var detect: ChoiceButton? = null
     /** Ticks until Auto-detect can be clicked again. */
     private var detectPause = 0
-    /** The settings Auto-detect was last clicked with, and what the server found until it is added. */
+    /** The settings Auto-detect was clicked with until its answer is dealt with, what the server found, and how many
+     *  answers with rules were dealt with. */
     private var asked: TransferSettings? = null
     private var answer: List<TransferSettings.Entry>? = null
+    private var taken = 0
     /** Auto-detect just found nothing to add. */
     private var nothingNew = false
     private var redstone: RedstoneCycleButton? = null
@@ -145,7 +147,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         send()
     }
 
-    private fun send() = PlatformServices.clientNetworking.sendToServer(SetTransferCardPayload(menu.containerId, settings, channel))
+    private fun send() = PlatformServices.clientNetworking.sendToServer(SetTransferCardPayload(menu.containerId, settings, channel, taken))
 
     /** Whether the rule is for a type that is turned off. */
     private fun isOff(text: String) = text.isNotBlank() && TransferType.of(text) !in settings.types
@@ -280,16 +282,20 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     }
 
     /** The server's answer to Auto-detect. Waits while something is typed, new widgets would interrupt that. */
-    fun detected(found: List<TransferSettings.Entry>) {
+    fun detected(found: List<TransferSettings.Entry>?) {
         answer = found
+        if (found == null) asked = null
     }
 
     private fun addDetected() {
         val found = answer ?: return
+        val before = asked
         answer = null
+        asked = null
         commit()
+        taken++
         // It was another side or type then, and the rules the server added are gone with that change.
-        if (asked?.face != settings.face || asked?.types != settings.types) return
+        if (before?.face != settings.face || before?.types != settings.types) return
         val new = DetectRules.missing(found, settings, registries)
         if (new.isEmpty()) {
             nothingNew = true
@@ -450,7 +456,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     private fun fitDetect() {
         val button = detect ?: return
         button.text = tr(if (nothingNew) "transfer_card.detect.none" else "transfer_card.detect")
-        button.active = menu.data.inNode && detectPause == 0 && dropArea() != null
+        button.active = menu.data.inNode && detectPause == 0 && asked == null && dropArea() != null
     }
 
     private fun toggleX() = list.x + ICON + 4

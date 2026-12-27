@@ -4,8 +4,11 @@ import alsderda.advancednodes.node.NodeCardEdit
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.resource.FluidIds
 import damien.nodeworks.script.FilterRule
+import io.netty.buffer.Unpooled
 import net.minecraft.core.HolderLookup
+import net.minecraft.core.RegistryAccess
 import net.minecraft.core.component.DataComponentPatch
+import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -16,17 +19,16 @@ import java.util.WeakHashMap
 internal object DetectRules {
     private const val ITEM_AMOUNT = 64
     /** Every look goes through the whole storage, so a client can't have one each tick. The button waits longer. */
-    private const val PAUSE_TICKS = 10L
-    /** Writing out data takes time, and a storage can be full of items with too much of it. */
-    private const val MAX_LEFT_OUT = 256
+    private const val PAUSE_NANOS = 500_000_000L
+    /** Writing out data takes time, and a storage can hold an item with too much of it in many variants. */
+    private const val MAX_LEFT_OUT = 64
     const val BUTTON_PAUSE_TICKS = 20
 
     private val lastLook = WeakHashMap<ServerPlayer, Long>()
 
     fun mayLook(player: ServerPlayer): Boolean {
-        val now = PlatformServices.modState.tickCount
-        // The count starts over with each world.
-        if (lastLook[player]?.let { now - it in 0 until PAUSE_TICKS } == true) return false
+        val now = System.nanoTime()
+        if (lastLook[player]?.let { now - it < PAUSE_NANOS } == true) return false
         lastLook[player] = now
         return true
     }
@@ -43,53 +45,62 @@ internal object DetectRules {
         // In Stock the player sets how much to keep, more could empty the network into the block before that.
         fun amount(usual: Int) = if (settings.mode == TransferMode.STOCK) 1 else usual
 
-        val items = FoundItems(room, registries)
+        val items = FoundItems()
         if (TransferType.ITEM in settings.types) storage.getItemStorage(session.level, pos, face)?.let { block ->
             // Counts nothing, it is the one call that shows every stack of any kind of storage.
             storage.countStacksByPredicate(block) { stack ->
-                if (known.items.none { it(stack) }) items.add(stack)
+                if (stack !in items && known.items.none { it(stack) }) items.add(stack)
                 false
             }
         }
         val fluids = LinkedHashSet<String>()
         if (TransferType.FLUID in settings.types) storage.getFluidStorage(session.level, pos, face)?.let { tank ->
             storage.findAllFluidInfo(tank) { id ->
-                if (items.size + fluids.size < room && known.fluids.none { it(id) }) ruleFor(id, registries)?.let(fluids::add)
+                if (known.fluids.none { it(id) }) fluids += id
                 false
             }
         }
-        return items.all().map { TransferSettings.Entry(it, amount(ITEM_AMOUNT)) } +
-            // As for items, the rule for a fluid without data matches those with data too.
-            fluids.filter { !FluidIds.hasData(it) || FluidIds.bare(it) !in fluids }.map { TransferSettings.Entry(it, amount(FluidRules.BUCKET)) }
+        val itemRules = items.all(registries).map { TransferSettings.Entry(it, amount(ITEM_AMOUNT)) }
+        // As for items, the rule for a fluid without data matches those with data too.
+        val fluidRules = fluids.asSequence().filter { !FluidIds.hasData(it) || FluidIds.bare(it) !in fluids }
+            .mapNotNull { ruleFor(it, registries) }.map { TransferSettings.Entry(it, amount(FluidRules.BUCKET)) }
+        // Only now is it known which variants a plain rule stands for, so what fits is decided last.
+        return (itemRules + fluidRules).take(room).toList()
     }
 
     /** The items to add rules for. Data on one that stacks often makes it another item, such as the tier of an upgrade,
      *  so it gets a rule for exactly that, unless there is one without data as well: the rule for that matches them all.
      *  On one that doesn't stack it is mostly wear and enchantments, so any will do. */
-    private class FoundItems(private val room: Int, private val registries: HolderLookup.Provider) {
-        private val byItem = LinkedHashMap<Item, LinkedHashSet<ItemStackTemplate>>()
-        private val leftOut = HashSet<ItemStackTemplate>()
-        val size get() = byItem.values.sumOf { it.size }
+    private class FoundItems {
+        private val byItem = LinkedHashMap<Item, LinkedHashSet<DataComponentPatch>>()
 
-        fun all() = byItem.values.flatten()
+        private fun dataOf(stack: ItemStack) = if (stack.maxStackSize > 1) stack.componentsPatch else DataComponentPatch.EMPTY
+
+        operator fun contains(stack: ItemStack): Boolean = byItem[stack.item]?.let { DataComponentPatch.EMPTY in it || dataOf(stack) in it } == true
 
         fun add(stack: ItemStack) {
-            val there = byItem[stack.item]
-            if (there?.first()?.components()?.isEmpty == true) return
-            val exact = ItemStackTemplate(stack.item, if (stack.maxStackSize > 1) stack.componentsPatch else DataComponentPatch.EMPTY)
-            if (exact.components().isEmpty) {
-                if (there != null || size < room) byItem[stack.item] = linkedSetOf(exact)
-            } else if (size < room && there?.contains(exact) != true && leftOut.size < MAX_LEFT_OUT && exact !in leftOut) {
-                if (fits(stack)) byItem.getOrPut(stack.item) { LinkedHashSet() } += exact else leftOut += exact
-            }
+            val data = dataOf(stack)
+            if (data.isEmpty) byItem[stack.item] = linkedSetOf(data) else byItem.getOrPut(stack.item) { LinkedHashSet() } += data
         }
 
-        /** Whether the list can show and read back a rule for just this. */
-        private fun fits(stack: ItemStack): Boolean {
-            val text = FilterRule.format(stack, registries)
-            return text.length <= TransferSettings.MAX_RULE_LENGTH && (FilterRule.parse(text, registries) as? FilterRule.Item)?.componentsPatch == stack.componentsPatch
+        fun all(registries: RegistryAccess): Sequence<ItemStackTemplate> = byItem.asSequence().flatMap { (item, variants) ->
+            var leftOut = 0
+            variants.asSequence().takeWhile { leftOut < MAX_LEFT_OUT }.map { ItemStackTemplate(item, it) }
+                .filter { rule -> (rule.components().isEmpty || fits(rule, registries)).also { if (!it) leftOut++ } }
         }
     }
+
+    /** Whether [rule] still stands for just this item once the client had it, which sends its rules back as it shows them.
+     *  What a mod sends of its data can be less than what it saves, and the rest could be the rule for any variant. */
+    fun fits(rule: ItemStackTemplate, registries: RegistryAccess): Boolean = runCatching {
+        val data = rule.components()
+        val buf = RegistryFriendlyByteBuf.decorator(registries).apply(Unpooled.buffer())
+        ItemStackTemplate.STREAM_CODEC.encode(buf, rule)
+        val sent = ItemStackTemplate.STREAM_CODEC.decode(buf).create()
+        val text = FilterRule.format(sent, registries)
+        sent.componentsPatch == data && text.length <= TransferSettings.MAX_RULE_LENGTH &&
+            (FilterRule.parse(text, registries) as? FilterRule.Item)?.componentsPatch == data
+    }.getOrDefault(false)
 
     /** Null when the data is too long for a rule, or a hash no rule can hold. Never a wider rule instead: that would
      *  also move other variants of the fluid, which a storage may destroy. */

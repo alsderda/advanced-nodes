@@ -315,8 +315,8 @@ data class NameCardPayload(val containerId: Int, val name: String) : CustomPacke
     override fun type() = TYPE
 }
 
-/** C2S: all settings of the Advanced Transfer Card whose screen [containerId] is open. */
-data class SetTransferCardPayload(val containerId: Int, val settings: TransferSettings, val channel: Int) : CustomPacketPayload {
+/** C2S: all settings of the Advanced Transfer Card whose screen [containerId] is open, with the rules of the first [taken] answers of Auto-detect. */
+data class SetTransferCardPayload(val containerId: Int, val settings: TransferSettings, val channel: Int, val taken: Int) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<SetTransferCardPayload> = type("transfer_card_settings")
         val CODEC: StreamCodec<RegistryFriendlyByteBuf, SetTransferCardPayload> = CustomPacketPayload.codec(
@@ -324,8 +324,9 @@ data class SetTransferCardPayload(val containerId: Int, val settings: TransferSe
                 buf.writeVarInt(p.containerId)
                 TransferSettings.STREAM_CODEC.encode(buf, p.settings)
                 buf.writeVarInt(p.channel + 1)
+                buf.writeVarInt(p.taken)
             },
-            { buf -> SetTransferCardPayload(buf.readVarInt(), TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1) },
+            { buf -> SetTransferCardPayload(buf.readVarInt(), TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1, buf.readVarInt()) },
         )
     }
     override fun type() = TYPE
@@ -343,14 +344,14 @@ data class DetectRulesPayload(val containerId: Int) : CustomPacketPayload {
     override fun type() = TYPE
 }
 
-/** S2C: the answer, the [rules] the server added, for that screen to add too. */
-data class DetectedRulesPayload(val containerId: Int, val rules: List<TransferSettings.Entry>) : CustomPacketPayload {
+/** S2C: the answer, the [rules] the server added, for that screen to add too. Null if it didn't look. */
+data class DetectedRulesPayload(val containerId: Int, val rules: List<TransferSettings.Entry>?) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<DetectedRulesPayload> = type("transfer_card_detected")
         private val RULES = TransferSettings.Entry.STREAM_CODEC.apply(ByteBufCodecs.list(TransferSettings.MAX_RULES))
         val CODEC: StreamCodec<RegistryFriendlyByteBuf, DetectedRulesPayload> = CustomPacketPayload.codec(
-            { p, buf -> buf.writeVarInt(p.containerId); RULES.encode(buf, p.rules) },
-            { buf -> DetectedRulesPayload(buf.readVarInt(), RULES.decode(buf)) },
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeBoolean(p.rules != null); p.rules?.let { RULES.encode(buf, it) } },
+            { buf -> DetectedRulesPayload(buf.readVarInt(), if (buf.readBoolean()) RULES.decode(buf) else null) },
         )
     }
     override fun type() = TYPE
