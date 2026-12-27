@@ -25,7 +25,6 @@ class CraftProblemsTest {
             "Missing ingredients: 4× Oak Log, 2× Stick. No recipe available and not enough in storage." to "Missing 4× Oak Log, 2× Stick",
             "No handler for: Iron Ingot. Bind a Processing Handler block to the recipe, or add" to "No machine for Iron Ingot",
             "Craft needs 9 unique item types, CPU only holds 4. Add more Buffer blocks or upgrade tiers." to "CPU storage too small",
-            "Craft requires up to 900 items of one type in buffer, CPU only holds 256. Upgrade" to "CPU storage too small",
             "Craft needs up to 900 items in buffer at once, CPU only holds 256. Add" to "CPU storage too small",
             CpuSelection.ALL_BUSY to "All CPUs are busy",
             CpuSelection.NOT_TICKING to "CPU isn't loaded",

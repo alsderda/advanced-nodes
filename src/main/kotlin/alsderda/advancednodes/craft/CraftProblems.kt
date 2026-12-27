@@ -39,7 +39,6 @@ object CraftProblems {
         rule("""^No handler for: (.+?)\. Bind""") { noHandler(it[1]) },
         rule("""^Craft needs (\d+) unique item types, CPU only holds (\d+)""") { problem("too_many_types", details = listOf(it[1], it[2])) },
         rule("""^Craft needs up to (\d+) items.*CPU only holds (\d+)""") { problem("too_many_items", details = listOf(it[1], it[2])) },
-        rule("""^Craft requires up to (\d+) items.*CPU only holds (\d+)""") { problem("too_many_of_one", details = listOf(it[1], it[2])) },
         rule("""^All Crafting CPUs that can fit""") { CPUS_BUSY },
         rule("""^The only Crafting CPUs that can fit""") { problem("cpu_not_loaded") },
         rule("""^No formed Crafting CPU""") { problem("cpu_incomplete") },

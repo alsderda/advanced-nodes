@@ -23,10 +23,10 @@ index 697bb7ef14962b2a1b4ecc0ada13b1a12a7df4df..f7cf6fa6dde1339773e3692aef96361b
          visited.add(variantKey)
  
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
-index d900f3185c826647afd4ca1d4b92b2b78db556d4..e27cc8f095f633b1541e7dd7ee24700eb3c843e6 100644
+index 28422a261879930f4782a90787a54b0f12e64642..c787f670bc7a1fe957483e887aba7b26260ecd12 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
-@@ -201,8 +201,6 @@ object CpuFeasibility {
+@@ -197,8 +197,6 @@ object CpuFeasibility {
                      names.putIfAbsent(node.itemId, node.itemName)
                      node.inStorage.toLong()
                  }

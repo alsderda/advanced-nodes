@@ -4556,7 +4556,7 @@ index c441d9ca197c0f84a6c22da43b41ed5da0efa79f..d1faf62cd9f3ee1b7b7b0126b281f7db
                  val stack = ItemStack.CODEC.parse(ops, stackTag).result().orElse(null) ?: continue
                  if (stack.isEmpty) continue
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
-index 599ecb745696e4fbe90817831b9bb6bd98a5944e..d900f3185c826647afd4ca1d4b92b2b78db556d4 100644
+index ba9a0748a5a014abd09f2e0a8d4d22941766776d..28422a261879930f4782a90787a54b0f12e64642 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 @@ -1,6 +1,7 @@

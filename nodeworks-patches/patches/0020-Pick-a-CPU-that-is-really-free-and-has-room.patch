@@ -168,7 +168,7 @@ index 8aac85e35b908290a418427b5eae456eebf1cc88..de8244720f3432b047595d8b2ca668c9
      }
  }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
-index d0a3eb392deb744bc4a4a2b45b41c6c740b72ffd..8326c8f2710f8ce4e3bc79c0a7d9d6fa7b55492b 100644
+index 9a7cd0543f32e15ad4bbcfae06ee6e1cf4a003e5..fea26c02e75d392213c5424d2347325c27559f26 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/CpuFeasibility.kt
 @@ -77,6 +77,9 @@ object CpuFeasibility {
