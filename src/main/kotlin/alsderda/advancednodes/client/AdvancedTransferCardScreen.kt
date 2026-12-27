@@ -105,6 +105,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         /** Over the icons of a type that is off. */
         private const val FADE_OFF = 0xC0202020.toInt()
         private const val DIMMED = 0x80000000.toInt()
+        /** Over the rules, for text on top of them. */
+        private const val COVERED = 0xE0000000.toInt()
     }
 
     /** A line of the list, blank while it waits to be typed. */
@@ -581,6 +583,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         if (waiting > SHOW_WAITING) {
             graphics.nextStratum()
             graphics.fill(leftPos, topPos, leftPos + WIDTH, topPos + TOP_H, DIMMED)
+            graphics.fill(list.x, list.y, list.x + list.w + 1, list.y + list.h, COVERED)
             val text = tr("transfer_card.detect.wait")
             graphics.drawString(font, text, list.x + (list.w - font.width(text)) / 2, list.y + (list.h - font.lineHeight) / 2, WHITE)
         }
