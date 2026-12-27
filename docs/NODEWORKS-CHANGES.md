@@ -40,6 +40,7 @@ The number after each line is the patch that makes the change.
 - Moving items out of the crafting grid, or filling it from a recipe, works with a nearly full inventory. ([0034](../nodeworks-patches/patches/0034-Never-duplicate-or-lose-items-in-an-Inventory-Terminal.patch))
 - When you take a finished craft from the terminal, you get the plain item first, and a renamed or enchanted
   one only if there is no other. ([0054](../nodeworks-patches/patches/0054-Hand-out-the-item-that-was-crafted.patch))
+- Typing in terminal search leaves JEI bookmarks alone, even when the pointer is over an item. ([0107](../nodeworks-patches/patches/0107-Keep-typing-in-terminal-search-out-of-JEI-shortcuts.patch))
 - Terminals search and sort by item names in your own language. ([0066](../nodeworks-patches/patches/0066-Search-and-sort-a-terminal-by-the-names-the-player-sees.patch))
 - You can order up to a million items at once from a terminal. ([0071](../nodeworks-patches/patches/0071-Work-out-calculations-typed-into-a-number-field.patch))
 - The window for ordering a craft has buttons that set the amount to 1, 16, 64 or 1000, or multiply it by 2, 5,
