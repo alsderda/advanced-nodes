@@ -65,6 +65,10 @@ class AdvancedNodeBlockEntity(pos: BlockPos, state: BlockState) : NodeBlockEntit
     /** Whether a card in here waits for [plan]. */
     fun ordered(plan: CraftPlan): Boolean = runtimes.any { it?.ordered(plan) == true }
 
+    fun delivered(plan: CraftPlan, stack: ItemStack, count: Int) {
+        for (runtime in runtimes) runtime?.delivered(plan, stack, count)
+    }
+
     fun runtime(side: Direction, slot: Int): CardRuntime? = runtimes[side.ordinal * SLOTS_PER_SIDE + slot]
 
     fun tickCards(level: ServerLevel) {

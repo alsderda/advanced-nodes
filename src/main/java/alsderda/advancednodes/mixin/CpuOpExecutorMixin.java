@@ -1,25 +1,48 @@
 package alsderda.advancednodes.mixin;
 
 import alsderda.advancednodes.AnHooks;
+import alsderda.advancednodes.node.AdvancedNodeBlockEntity;
 import alsderda.advancednodes.script.RecipeLabels;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity;
 import damien.nodeworks.script.ProcessingJob;
 import damien.nodeworks.script.ScriptEngine;
 import damien.nodeworks.script.cpu.CpuOpExecutor;
+import damien.nodeworks.script.cpu.CraftPlan;
 import damien.nodeworks.shadow.luaj.vm2.LuaTable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** A Crafting Card's handler is in no block, the CPU gets it from the position it is registered under.
  *  A script's handler is told the
  *  recipe's label. */
 @Mixin(value = CpuOpExecutor.class, remap = false)
 public abstract class CpuOpExecutorMixin {
+    @Shadow @Final
+    private CraftingCoreBlockEntity cpu;
+
+    // Both early deliveries and the final one pass here. A recipe with Metadata: Any
+    // can give the result data that wasn't on its preview.
+    @Inject(method = "insertToStorage", at = @At("RETURN"))
+    private void advancedNodes$delivered(CallbackInfoReturnable<Integer> cir, @Local(argsOnly = true) ItemStack stack,
+                                         @Local(argsOnly = true) ServerLevel level) {
+        CraftPlan plan = cpu.getScheduler().getCurrentPlan();
+        if (cir.getReturnValueI() <= 0 || plan == null) return;
+        BlockPos pos = plan.getRequester();
+        if (pos != null && level.isLoaded(pos) && level.getBlockEntity(pos) instanceof AdvancedNodeBlockEntity node) {
+            node.delivered(plan, stack, cir.getReturnValueI());
+        }
+    }
 
     @WrapOperation(
         method = {"executeProcess", "exclusiveHandlerFor"},

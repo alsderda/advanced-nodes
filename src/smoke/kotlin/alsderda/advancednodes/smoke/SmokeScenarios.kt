@@ -114,6 +114,7 @@ object SmokeScenarios {
             scenario("ghosts in the crafting grid") { TerminalChecks.gridGhosts(server, level, base.offset(0, 0, 96)) }
             scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }
             scenario("cards as items") { CardItemChecks.run(level) }
+            scenario("changes to stock") { TransferChecks.stockChanges(server, level, base.offset(0, 0, 256)) }
             scenario("transfer card") { TransferChecks.run(server, level, base.offset(0, 0, 48)) }
             scenario("transfer card, one item") { TransferFocusChecks.run(server, level, base.offset(0, 0, 192)) }
             scenario("transfer card safety") { TransferSafetyChecks.run(server, level, base.offset(0, 0, 240)) }

@@ -133,6 +133,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     override fun save(output: ValueOutput) = crafting.save(output)
     override fun load(input: ValueInput) = crafting.load(input)
     override fun ordered(plan: CraftPlan) = crafting.ordered(plan)
+    override fun delivered(plan: CraftPlan, stack: ItemStack, count: Int) = crafting.delivered(plan, stack, count)
     override fun problem() = crafting.problem()
 
     override fun tick(level: ServerLevel) {
@@ -290,13 +291,15 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val storage = PlatformServices.storage
         val inBlock = if (settings.mode == TransferMode.STOCK) storage.countFluid(tank, matches) else 0L
         // As for items, only a rule for one fluid says what to craft.
-        val order = crafting.pending(run, entry.target)
+        val target = entry.target
+        val order = crafting.pending(run, target)
         val always = order != null && settings.craft == CraftMode.ALWAYS
         var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.fluidLeft)
         if (always) wanted = minOf(wanted, order.made)
-        val moved = moveFluids(run, tank, matches, wanted)
+        val takes = if (always) target!!.resource!!.id::equals else matches
+        val moved = moveFluids(run, tank, takes, wanted)
         run.brought(moved) { if (settings.mode == TransferMode.STOCK) inBlock + moved else storage.countFluid(tank, matches) }
-        if (always) order.made -= moved
+        if (always) order.collected(moved)
         if (order != null) crafting.requestFluid(run, order, entry, inBlock, moved)
     }
 

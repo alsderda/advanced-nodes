@@ -6,21 +6,23 @@ import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
+import alsderda.advancednodes.stock.Craftables
 import alsderda.advancednodes.text
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import damien.nodeworks.network.ChannelFilter
-import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.resource.Resource
 import damien.nodeworks.script.BlockCraftSubmitter
+import damien.nodeworks.script.CraftTreeBuilder
 import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.cpu.CraftPlan
 import damien.nodeworks.script.cpu.CraftTicket
+import damien.nodeworks.script.cpu.Operation
 import net.minecraft.core.component.DataComponentPatch
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
@@ -30,13 +32,14 @@ import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.transfer.item.ItemResource
 import net.neoforged.neoforge.transfer.transaction.Transaction
 
-/** How much of [target] an Always craft card has waiting in storage, as saved. */
-private data class Made(val target: CraftTarget, val count: Long) {
+/** One variant delivered for a rule. A zero count records the expected output of a pending order. */
+private data class Made(val target: CraftTarget, val count: Long, val data: DataComponentPatch) {
     companion object {
         val CODEC: Codec<Made> = RecordCodecBuilder.create { i ->
             i.group(
                 CraftTarget.CODEC.fieldOf("item").forGetter(Made::target),
                 Codec.LONG.fieldOf("count").forGetter(Made::count),
+                DataComponentPatch.CODEC.optionalFieldOf("data", DataComponentPatch.EMPTY).forGetter(Made::data),
             ).apply(i, ::Made)
         }
     }
@@ -44,15 +47,25 @@ private data class Made(val target: CraftTarget, val count: Long) {
 
 internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
     inner class Order(var job: CraftOrder? = null, var retryAt: Long = 0L, var failures: Int = 0, var problem: Problem? = null) {
-        /** Always craft: made for this card and not brought over yet. */
-        var made = 0L
-            set(value) {
-                if (value == field) return
-                field = value
-                node.level?.blockEntityChanged(node.blockPos)
-            }
-        /** The data of what is made, once such an item was in storage. */
-        var data: DataComponentPatch? = null
+        /** The CPU can deliver several variants in one order. Collect one at a time,
+         *  and only after the whole order succeeded. */
+        val delivered = linkedMapOf<DataComponentPatch, Long>()
+        var expected: DataComponentPatch = DataComponentPatch.EMPTY
+        val made: Long get() = if (job == null) delivered.values.firstOrNull() ?: 0L else 0L
+
+        fun collected(count: Long) {
+            if (count <= 0) return
+            val data = delivered.keys.first()
+            val left = made - count
+            if (left > 0) delivered[data] = left else delivered.remove(data)
+            node.level?.blockEntityChanged(node.blockPos)
+        }
+
+        fun crafted(template: ItemStackTemplate): (ItemStack) -> Boolean {
+            val data = delivered.keys.firstOrNull() ?: template.components()
+            return { it.`is`(template.item()) && it.componentsPatch == data }
+        }
+
         /** Whether [job] counts for [made]. One from another mode may have been brought over already. */
         var counts = false
         val wait = CpuWait()
@@ -63,6 +76,7 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
     private val orders = HashMap<CraftTarget, Order>()
 
     fun configure(settings: TransferSettings, channel: ChannelFilter) {
+        if (this.channel != channel) orders.clear()
         this.settings = settings
         this.channel = channel
         val wanted = if (settings.craft != CraftMode.NEVER && settings.mode != TransferMode.EXTRACT) craftable() else emptySet()
@@ -72,7 +86,7 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
             it.wait.end()
             it.problem = null
             if (settings.craft != CraftMode.ALWAYS) {
-                it.made = 0L
+                it.delivered.clear()
                 it.counts = false
             }
         }
@@ -82,26 +96,46 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
     private fun craftable(): Set<CraftTarget> = settings.entries.filter { it.type in settings.types }.mapNotNullTo(HashSet()) { it.target }
 
     fun save(output: ValueOutput) {
+        if (orders.values.none { it.job != null || it.made > 0L }) return
+        output.putInt("craftChannel", channel.toNbtInt())
         val jobs = output.list("craftOrders", CraftOrder.CODEC)
-        orders.values.forEach { order -> order.job?.let { jobs.add(it.copy(counts = order.counts)) } }
-        if (orders.values.none { it.made > 0L }) return
         val list = output.list("made", Made.CODEC)
-        orders.forEach { (target, order) -> if (order.made > 0L) list.add(Made(target, order.made)) }
+        orders.forEach { (target, order) ->
+            order.job?.let { jobs.add(it.copy(counts = order.counts)) }
+            for ((data, count) in order.delivered) list.add(Made(target, count, data))
+            if (order.job != null && order.counts && order.delivered.isEmpty() && !order.expected.isEmpty)
+                list.add(Made(target, 0L, order.expected))
+        }
     }
 
     fun load(input: ValueInput) {
         if (settings.craft == CraftMode.NEVER || settings.mode == TransferMode.EXTRACT) return
+        // The card stack can change between the last tick of its runtime and saving the node.
+        if (input.getIntOr("craftChannel", channel.toNbtInt()) != channel.toNbtInt()) return
         val targets = craftable()
         for (job in input.listOrEmpty("craftOrders", CraftOrder.CODEC)) if (job.target in targets) {
             val order = orders.getOrPut(job.target) { Order() }
             order.job = job
             order.counts = job.counts && settings.craft == CraftMode.ALWAYS
+            order.expected = job.target.item?.components() ?: DataComponentPatch.EMPTY
         }
         if (settings.craft != CraftMode.ALWAYS) return
-        for ((target, count) in input.listOrEmpty("made", Made.CODEC)) if (target in targets) orders.getOrPut(target) { Order() }.made = count
+        for ((target, count, data) in input.listOrEmpty("made", Made.CODEC)) if (target in targets) {
+            val order = orders.getOrPut(target) { Order() }
+            val variant = target.item?.components()?.takeUnless { it.isEmpty } ?: data
+            if (count > 0) order.delivered[variant] = count else order.expected = variant
+        }
     }
 
     fun ordered(plan: CraftPlan) = orders.values.any { it.job?.owns(plan) == true }
+
+    fun delivered(plan: CraftPlan, stack: ItemStack, count: Int) {
+        val order = orders.values.firstOrNull { it.counts && it.job?.owns(plan) == true } ?: return
+        val item = order.job?.target?.item ?: return
+        if (!stack.`is`(item.item()) || (!item.components().isEmpty && stack.componentsPatch != item.components())) return
+        order.delivered.merge(stack.componentsPatch, count.toLong(), Long::plus)
+        node.level?.blockEntityChanged(node.blockPos)
+    }
 
     fun problem(): Problem? = orders.firstNotNullOfOrNull { (target, order) ->
         order.problem?.let { Problem(text("transfer_card.item_problem", target.name(), it.title), it.details) }
@@ -140,20 +174,18 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
      *  card. With true they look in every storage, not only where it was last seen. */
     private class Supply(val room: (Long) -> Long, val stored: (Boolean) -> Long, val made: (Boolean) -> Long)
 
-    /** What was made for this card, not an item of the same kind with a name or enchantments. A recipe
-     *  may not know its item's data, or not get it right, so it is only trusted once storage had such an item. */
-    fun crafted(run: TransferRun, order: Order, template: ItemStackTemplate, matches: (ItemStack) -> Boolean): (ItemStack) -> Boolean {
-        if (!template.components().isEmpty) return matches
-        val id = BuiltInRegistries.ITEM.getKey(template.item().value()).toString()
-        val set = run.network.findInstructionSet(id)?.instructionSet
-        val data = (if (set != null) set.outputComponents // none from an old version, which is mostly right
-            else run.network.findProcessingApi(id)?.api?.outputs?.firstOrNull { !it.optional && it.itemId == id }?.stack?.componentsPatch) ?: return matches
-        val exact = { stack: ItemStack -> stack.`is`(template.item()) && stack.componentsPatch == data }
-        if (order.data != data) {
-            if (stored(run, template, exact) == 0L) return matches
-            order.data = data
-        }
-        return exact
+    // Without a recipe the CPU can still succeed by pulling the requested item and delivering it again.
+    private fun output(run: TransferRun, target: CraftTarget): DataComponentPatch? {
+        val item = target.item ?: return DataComponentPatch.EMPTY.takeIf { Craftables.has(run.level, run.network, target) }
+        val batch = CraftTreeBuilder.batchOf(target.id, item.components(), run.level, run.network, NetworkInventoryCache.existing(run.network))
+            ?: return null
+        if (!batch.made.`is`(item.item())) return null
+        return batch.made.componentsPatch.takeIf { item.components().isEmpty || item.components() == it }
+    }
+
+    private fun CraftPlan.deliversHere(): Boolean {
+        val delivery = terminalOpIds.singleOrNull()?.let(::op) as? Operation.Deliver ?: return false
+        return delivery.outputChannel == channel && delivery.dependsOn.any { op(it) is Operation.Execute || op(it) is Operation.Process }
     }
 
     /** Counted in [from], by default only where the item was last seen. */
@@ -187,20 +219,30 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
         node.level?.blockEntityChanged(node.blockPos)
         if (result.succeeded) {
             order.failures = 0
-            if (order.counts) order.made += job.makes
-        } else fail(order, run.level.gameTime, job.problem)
+            // Fluids and deliveries while this node was unloaded have only the recipe to go by.
+            if (order.counts && order.delivered.isEmpty()) order.delivered[order.expected] = job.makes
+        } else {
+            order.delivered.clear()
+            fail(order, run.level.gameTime, job.problem)
+        }
     }
 
     /** Craft what is still missing, one order per item or fluid at a time. */
     private fun order(run: TransferRun, order: Order, target: CraftTarget, supply: Supply, amount: Long, moved: Long) {
         val now = run.level.gameTime
         if (order.job != null || amount <= moved) return
+        // The matchers still refer to the first variant this run tried to collect.
+        if (order.made > 0 && moved == 0L && supply.made(false) < order.made) {
+            order.collected(order.made - supply.made(true))
+        }
+        if (order.made > 0) return
         // Older saves only recorded orders on the CPU.
-        val plans = CraftOrder.plansByCpu(run.level, NetworkDiscovery.discoverNetwork(run.level, node.blockPos), node.blockPos)
+        val plans = CraftOrder.plansByCpu(run.level, run.network, node.blockPos)
         // Each is waited for by one card only, or two would take what one craft made.
-        plans.firstOrNull { (_, plan) -> CraftOrder.isFor(plan, target) && !node.ordered(plan) }?.let { (cpu, plan) ->
+        plans.firstOrNull { (_, plan) -> CraftOrder.isFor(plan, target) && plan.deliversHere() && !node.ordered(plan) }?.let { (cpu, plan) ->
             order.job = CraftOrder(target, CraftTicket(cpu, plan.orderId), plan.rootCount)
             order.counts = settings.craft == CraftMode.ALWAYS
+            if (order.counts) order.expected = output(run, target) ?: DataComponentPatch.EMPTY
             run.level.blockEntityChanged(node.blockPos)
             return
         }
@@ -211,14 +253,13 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
             order.problem = CraftProblems.CPUS_BUSY
             return
         }
-        // What was made may have been taken by someone else.
-        if (order.made > 0 && supply.made(false) < order.made) order.made = minOf(order.made, supply.made(true))
         val always = settings.craft == CraftMode.ALWAYS
         val limit = if (target.resource != null) TransferSettings.MAX_FLUID_AMOUNT else TransferSettings.MAX_AMOUNT
-        val inStorage = if (always) order.made else supply.stored(false)
+        val inStorage = if (always) 0L else supply.stored(false)
         val count = TransferRules.toCraft(amount, moved, inStorage, room, limit)
         if (count <= 0) return
         order.wait.end()
+        val data = output(run, target) ?: return fail(order, now, CraftProblems.NO_RECIPE)
         // Some may have come into a storage where none was seen yet.
         val confirm = { TransferRules.toCraft(amount, moved, supply.stored(true), room, limit) }.takeIf { !always }
         val result = if (target.resource != null) BlockCraftSubmitter.submit(run.level, node.blockPos, target.resource, count, channel, confirm)
@@ -228,6 +269,7 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
                 order.job = CraftOrder(target, result)
                 run.level.blockEntityChanged(node.blockPos)
                 order.counts = always
+                order.expected = data
                 order.problem = null
             }
             BlockCraftSubmitter.Result.NotNeeded -> {

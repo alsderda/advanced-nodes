@@ -666,6 +666,29 @@ internal object FluidCraftChecks {
         transfer(CraftMode.ALWAYS, 1000)
         check("always craft leaves what is stored", until(6000) { block.count(LAVA) == 1000 } && tank.count(LAVA) == 2000) { "${block.count(LAVA)} in the block, ${net.node.runtime(Direction.DOWN, 0)?.problem()}, ${state()}" }
         net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        reset()
+        block.empty()
+        TestTanks.set(tankPos, TestTanks.Tank(compartments = 3))
+        val named = FluidStack(LAVA, 1, DataComponentPatch.builder().set(DataComponents.CUSTOM_NAME, Component.literal("keep")).build())
+        tank.put(0, named, 2000)
+        tank.put(1, WATER, 2000)
+        net.run(30)
+        transfer(CraftMode.ALWAYS, 1000)
+        check("always craft takes only the lava the recipe makes",
+            until(6000) { block.count(LAVA) == 1000 } && block.count(named) == 0 && tank.count(named) == 2000) {
+            "${block.count(named)} named at target, ${net.node.runtime(Direction.DOWN, 0)?.problem()}, ${state()}"
+        }
+        net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        reset()
+        TestTanks.set(tankPos, TestTanks.Tank())
+        (level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity).setItem(1, ItemStack.EMPTY)
+        block.empty()
+        tank.put(0, LAVA, 2000)
+        net.run(30)
+        transfer(CraftMode.ALWAYS, 1000)
+        net.run(400)
+        check("always craft leaves stored lava alone without a recipe", tank.count(LAVA) == 2000 && block.count(LAVA) == 0, ::state)
+        net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         level.removeBlock(out, false)
         reset()
     }

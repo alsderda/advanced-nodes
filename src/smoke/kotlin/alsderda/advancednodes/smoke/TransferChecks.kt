@@ -17,8 +17,10 @@ import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
 import damien.nodeworks.block.NodeBlock
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.card.CardChannel
+import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.screen.widget.RelDir
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.card.CraftingCardSettings
@@ -58,6 +60,7 @@ import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.component.FireworkExplosion
 import net.minecraft.world.level.block.Blocks
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 
@@ -627,6 +630,136 @@ internal object TransferChecks {
         check("an empty or endless rule is dropped", TransferSettings(entries = listOf(rule("  ", 1), rule("x".repeat(TransferSettings.MAX_RULE_LENGTH + 1), 1))).sane().entries.isEmpty())
         net.storage.clearContent()
         net.storage.setItem(1, ItemStack(Items.DIRT, 64))
+    }
+
+    fun stockChanges(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        val net = LiveNetwork(server, level, origin)
+        net.build()
+        val stock = TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, interval = 20, entries = listOf(entry(PLANKS, 8)))
+        val diamonds = stock.copy(entries = listOf(entry(Items.DIAMOND, 8)))
+        fun start(settings: TransferSettings, channel: DyeColor? = null) {
+            val stack = card(settings)
+            if (channel != null) TransferCard.setChannelFilter(stack, ChannelFilter.Color(channel))
+            net.node.setStack(Direction.UP, 0, stack)
+        }
+        fun reset() {
+            net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+            net.run(100)
+            net.storage.clearContent()
+            net.target.clearContent()
+        }
+
+        val set = ItemStack(ModItems.INSTRUCTION_SET)
+        InstructionSet.setRecipe(set, listOf("minecraft:oak_log") + List(8) { "" }, "minecraft:oak_planks",
+            outputCount = 4, outputStack = ItemStack(PLANKS, 4))
+        (level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity).setItem(0, set)
+        net.storage.setItem(0, ItemStack(LOG, 16))
+        net.storage.setItem(1, ItemStack(PLANKS, 20).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("keep")) })
+        net.run(100)
+        start(stock)
+        fun named(c: Container) = (0 until c.containerSize).map(c::getItem)
+            .filter { it.`is`(PLANKS) && it.has(DataComponents.CUSTOM_NAME) }.sumOf { it.count }
+        check("eight plain planks arrive in storage", net.runUntil(4000) { net.storage.count(PLANKS) == 28 })
+        // A competing machine collects the plain output before the card's next pickup.
+        for (i in 0 until net.storage.containerSize) {
+            val stack = net.storage.getItem(i)
+            if (stack.`is`(PLANKS) && !stack.has(DataComponents.CUSTOM_NAME)) net.storage.setItem(i, ItemStack.EMPTY)
+        }
+        net.recount()
+        check("always craft replaces the missing output and leaves the named planks alone",
+            net.runUntil(4000) { net.target.count(PLANKS) == 8 } && net.storage.count(LOG) == 12 && named(net.storage) == 20 && named(net.target) == 0) {
+            "${named(net.target)} named at target, ${named(net.storage)} named in storage"
+        }
+
+        reset()
+        net.storage.setItem(0, ItemStack(Items.DIAMOND, 12))
+        net.recount()
+        start(diamonds)
+        net.run(1000)
+        val problem = net.node.runtime(Direction.UP, 0)?.problem()?.title?.contents as? TranslatableContents
+        check("always craft reports a missing recipe and leaves the stock alone",
+            net.storage.count(Items.DIAMOND) == 12 && net.target.isEmpty && problem != null && CraftProblems.NO_RECIPE.title in problem.args) {
+            "${net.target.count(Items.DIAMOND)} diamonds at target, ${net.storage.count(Items.DIAMOND)} in storage"
+        }
+
+        reset()
+        val second = net.origin.east().below()
+        SmokeScenarios.place(level, second, Blocks.BARREL.defaultBlockState())
+        val blue = level.getBlockEntity(second) as Container
+        val node = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD).also { CardChannel.set(it, DyeColor.RED) })
+        node.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD).also { CardChannel.set(it, DyeColor.BLUE) })
+        for (reload in listOf(false, true)) {
+            net.storage.setItem(0, ItemStack(LOG, 16))
+            blue.setItem(0, ItemStack(PLANKS, 20))
+            net.run(100)
+            start(stock, DyeColor.RED)
+            check("the order on red consumed two logs", net.runUntil(4000) { net.storage.count(LOG) == 14 })
+            start(stock, DyeColor.BLUE)
+            if (reload) net.reload(net.nodePos)
+            check("switching channels keeps the result on red and crafts again on blue (reload=$reload)",
+                net.runUntil(4000) { net.target.count(PLANKS) == 8 } && net.storage.count(PLANKS) == 8 && blue.count(PLANKS) == 20) {
+                "${net.target.count(PLANKS)} at target, ${net.storage.count(PLANKS)} on red, ${blue.count(PLANKS)} on blue"
+            }
+            reset()
+            blue.clearContent()
+        }
+
+        net.storage.setItem(0, ItemStack(Items.DIAMOND, 12))
+        net.run(100)
+        net.recount()
+        start(diamonds.copy(craft = CraftMode.MISSING), DyeColor.BLUE)
+        net.run(1000)
+        check("craft missing on blue leaves diamonds with no recipe on red",
+            net.storage.count(Items.DIAMOND) == 12 && net.target.isEmpty && blue.isEmpty) {
+            "${net.target.count(Items.DIAMOND)} diamonds at target, ${net.storage.count(Items.DIAMOND)} on red, ${blue.count(Items.DIAMOND)} on blue"
+        }
+
+        reset()
+        blue.clearContent()
+        node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        savedVariant(net)
+        reset()
+        val recipe = ItemStack(ModItems.INSTRUCTION_SET)
+        InstructionSet.setRecipe(recipe, listOf("minecraft:paper", "minecraft:gunpowder", "minecraft:firework_star") + List(6) { "" },
+            "minecraft:firework_rocket", outputCount = 3, metadataAny = true)
+        (level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity).setItem(0, recipe)
+        net.storage.setItem(0, ItemStack(Items.PAPER, 2))
+        net.storage.setItem(1, ItemStack(Items.GUNPOWDER, 2))
+        net.storage.setItem(2, ItemStack(Items.FIREWORK_STAR))
+        net.storage.setItem(3, ItemStack(Items.FIREWORK_STAR).also { it.set(DataComponents.FIREWORK_EXPLOSION, FireworkExplosion.DEFAULT) })
+        net.run(100)
+        start(stock.copy(entries = listOf(entry(Items.FIREWORK_ROCKET, 6))))
+        check("metadata any brings both kinds of rockets from one order",
+            net.runUntil(4000) { net.target.count(Items.FIREWORK_ROCKET) == 6 } &&
+                !ItemStack.isSameItemSameComponents(net.target.getItem(0), net.target.getItem(1)) && net.target.getItem(1).count == 3) {
+            "${net.storage.count(Items.FIREWORK_ROCKET)} stored, ${net.target.count(Items.FIREWORK_ROCKET)} delivered"
+        }
+        net.clear()
+    }
+
+    private fun savedVariant(net: LiveNetwork) {
+        val (plain, longer) = net.rocketRecipes(slot = 0)
+        val recipes = net.level.getBlockEntity(net.instructionsPos) as InstructionStorageBlockEntity
+        recipes.setItem(0, ItemStack.EMPTY)
+        net.storage.setItem(0, plain.copy())
+        net.storage.setItem(1, ItemStack(Items.PAPER))
+        net.storage.setItem(2, ItemStack(Items.GUNPOWDER, 2))
+        net.run(100)
+        net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS,
+            interval = 20, entries = listOf(entry(Items.FIREWORK_ROCKET, 3)))))
+        check("a plain rule orders the only rocket recipe", net.runUntil(4000) { net.storage.count(Items.GUNPOWDER) == 0 })
+        for (i in 0 until net.target.containerSize) net.target.setItem(i, ItemStack(Items.DIRT, 64))
+        check("the longer rockets wait in storage", net.runUntil(4000) { net.storage.count(Items.FIREWORK_ROCKET) == 6 }) {
+            "${net.storage.count(Items.FIREWORK_ROCKET)} stored, ${net.node.runtime(Direction.UP, 0)?.problem()}"
+        }
+        net.run(100)
+        recipes.setItem(1, ItemStack.EMPTY)
+        net.reload(net.nodePos)
+        net.target.clearContent()
+        check("the card remembers which rockets it ordered after reload without the recipe",
+            net.runUntil(400) { net.target.count(Items.FIREWORK_ROCKET) == 3 } &&
+                ItemStack.matches(net.target.getItem(0), longer) && ItemStack.matches(net.storage.getItem(0), plain))
     }
 
     private fun crafts(net: LiveNetwork) {
