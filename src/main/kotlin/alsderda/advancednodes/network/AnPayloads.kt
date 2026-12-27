@@ -331,6 +331,31 @@ data class SetTransferCardPayload(val containerId: Int, val settings: TransferSe
     override fun type() = TYPE
 }
 
+/** C2S: the Auto-detect button of the Advanced Transfer Card's screen [containerId] was pressed. */
+data class DetectRulesPayload(val containerId: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<DetectRulesPayload> = type("transfer_card_detect")
+        val CODEC: StreamCodec<FriendlyByteBuf, DetectRulesPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId) },
+            { buf -> DetectRulesPayload(buf.readVarInt()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: the answer, the [rules] the server added, for that screen to add too. Null if it didn't look. */
+data class DetectedRulesPayload(val containerId: Int, val rules: List<TransferSettings.Entry>?) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<DetectedRulesPayload> = type("transfer_card_detected")
+        private val RULES = TransferSettings.Entry.STREAM_CODEC.apply(ByteBufCodecs.list(TransferSettings.MAX_RULES))
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, DetectedRulesPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeBoolean(p.rules != null); p.rules?.let { RULES.encode(buf, it) } },
+            { buf -> DetectedRulesPayload(buf.readVarInt(), if (buf.readBoolean()) RULES.decode(buf) else null) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 // ---- Advanced Storage Meter ---------------------------------------------------
 
 /** C2S: the settings of the Advanced Storage Meter whose screen is [containerId]. */

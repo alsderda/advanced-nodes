@@ -2,13 +2,16 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.card.CraftMode
+import alsderda.advancednodes.card.DetectRules
 import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.card.TransferType
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.node.NodeCardEdit
+import alsderda.advancednodes.network.DetectedRulesPayload
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.LOG
@@ -40,10 +43,17 @@ import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.NodeSideScreenHandler
 import damien.nodeworks.script.ServerPolicy
+import com.mojang.serialization.Codec
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponentPatch
+import net.minecraft.core.component.DataComponentType
 import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.Registries
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.resources.Identifier
+import net.neoforged.neoforge.registries.RegisterEvent
 import net.minecraft.nbt.NbtOps
 import net.minecraft.nbt.TagParser
 import net.minecraft.network.RegistryFriendlyByteBuf
@@ -62,7 +72,22 @@ import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.component.FireworkExplosion
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.material.Fluids
 import net.neoforged.neoforge.common.util.FakePlayerFactory
+import damien.nodeworks.platform.FluidStacks
+import net.neoforged.neoforge.fluids.FluidStack
+import net.neoforged.neoforge.transfer.fluid.FluidResource
+
+/** Data a mod saves but doesn't send to clients. */
+internal object TestData {
+    lateinit var UNSENT: DataComponentType<Int>
+        private set
+
+    fun register(event: RegisterEvent) = event.register(Registries.DATA_COMPONENT_TYPE) {
+        UNSENT = DataComponentType.builder<Int>().persistent(Codec.INT).networkSynchronized(StreamCodec.of({ _, _ -> }, { 0 })).build()
+        it.register(Identifier.fromNamespaceAndPath("advanced_nodes_smoke", "unsent"), UNSENT)
+    }
+}
 
 /** Where add-on cards fit, and the Advanced Transfer Card in a running network. */
 internal object TransferChecks {
@@ -79,6 +104,7 @@ internal object TransferChecks {
         onlyInAdvancedNodes(net)
         settingsInPlace(net)
         settingsInHand(net)
+        detects(net)
         programmed(net)
         takenOut(net)
         moves(net)
@@ -123,6 +149,99 @@ internal object TransferChecks {
         val reread = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, saved).getOrThrow()).getOrThrow()
         check("its settings survive saving", ItemStack.matches(saved, reread)) { reread.components }
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        NodeCardEdit.reset()
+    }
+
+    /** Auto-detect finds what the block holds, but for what a rule matches already. */
+    private fun detects(net: LiveNetwork) {
+        val level = net.level
+        val player = FakePlayerFactory.getMinecraft(level)
+        player.setPos(net.nodePos.x + 0.5, net.nodePos.y + 2.5, net.nodePos.z + 0.5)
+        val sword = ItemStack(Items.IRON_SWORD).also { it.damageValue = 5 }
+        val held = listOf(ItemStack(LOG, 3), ItemStack(PLANKS, 4), ItemStack(Items.COAL, 5), ItemStack(Items.COAL, 6), sword, ItemStack(Items.IRON_SWORD))
+        // The machine has room for items and fluids.
+        val tank = TestTanks.place(level, net.targetPos, TestTanks.MACHINE)
+        held.forEachIndexed { i, stack -> net.target.setItem(i, stack) }
+        net.node.setStack(Direction.UP, 0, ItemStack(AnItems.ADVANCED_TRANSFER_CARD))
+        player.containerMenu = NodeSideScreenHandler(95, player.inventory, net.node, Direction.UP, net.nodePos, ContainerLevelAccess.create(level, net.nodePos))
+        NodeCardEdit.begin(player, 95, UP_SLOT)
+        val menu = AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, 96, player.inventory, InteractionHand.MAIN_HAND, TransferCardOpenData(TransferSettings(), -1, null))
+        fun found(vararg entries: TransferSettings.Entry, types: Set<TransferType> = TransferSettings.DEFAULT_TYPES, mode: TransferMode = TransferMode.EXTRACT): List<TransferSettings.Entry>? {
+            menu.apply(player, TransferSettings(mode, entries = entries.toList(), types = types), -1)
+            return menu.detect(player)
+        }
+        check("auto-detect lists each item in the block once", found() == listOf(entry(LOG, 64), entry(PLANKS, 64), entry(Items.COAL, 64), entry(Items.IRON_SWORD, 64))) { found() }
+        fun exactly(stack: ItemStack) = TransferSettings.Entry(ItemStackTemplate(stack.item, stack.componentsPatch), 64)
+        fun paper(name: String) = ItemStack(Items.PAPER, 2).also { it.set(DataComponents.CUSTOM_NAME, Component.literal(name)) }
+        val plain = ItemStack(Items.PAPER)
+        val (one, two, endless) = listOf(paper("tier 1"), paper("tier 2"), paper("x".repeat(3000)))
+        val others = arrayOf(entry(LOG, 1), entry(PLANKS, 1), entry(Items.COAL, 1))
+        listOf(sword, one, two, endless).forEachIndexed { i, stack -> net.target.setItem(4 + i, stack) }
+        val variants = found(*others)
+        check("with data, what stacks gets exact rules and what doesn't the plain one", variants == listOf(entry(Items.IRON_SWORD, 64), exactly(one), exactly(two))) { variants.toString().take(400) }
+        val matches = variants!!.drop(1).map { it.matcher(level.registryAccess()) }
+        check("the exact ones match nothing else", listOf(one, two, plain, endless).map { stack -> matches.count { it(stack) } } == listOf(1, 1, 0, 0))
+        val known = found(*others, entry(Items.IRON_SWORD, 1), entry(Items.PAPER, 1))
+        check("a rule for the plain item covers them", known == emptyList<TransferSettings.Entry>()) { known }
+        val oneKnown = found(*others, entry(Items.IRON_SWORD, 1), exactly(two))
+        check("one for another variant doesn't", oneKnown == listOf(exactly(one))) { oneKnown.toString().take(400) }
+        net.target.setItem(7, plain)
+        val withPlain = found(*others, entry(Items.IRON_SWORD, 1))
+        check("with a plain one in the block only its rule is added", withPlain == listOf(entry(Items.PAPER, 64))) { withPlain.toString().take(400) }
+        // One rule stands for all paper, which leaves room for the glass between them.
+        listOf(one, two, ItemStack(Items.GLASS), plain).forEachIndexed { i, stack -> net.target.setItem(4 + i, stack) }
+        val dirt = Array(TransferSettings.MAX_RULES - 5) { entry(Items.DIRT, 1) }
+        val lastTwo = found(*others, *dirt)
+        check("variants a plain rule covers take no room", lastTwo == listOf(entry(Items.PAPER, 64), entry(Items.GLASS, 64))) { lastTwo.toString().take(400) }
+        net.target.setItem(4, sword)
+        for (slot in 5..7) net.target.setItem(slot, ItemStack.EMPTY)
+        net.target.setItem(5, ItemStack(Items.PAPER).also { it.set(TestData.UNSENT, 2) })
+        val unsent = found(*others, entry(Items.IRON_SWORD, 1))
+        check("an item with data the client doesn't get has no rule", unsent == emptyList<TransferSettings.Entry>()) { unsent }
+        net.target.setItem(5, ItemStack(Items.IRON_SWORD))
+        val stocked = found(entry(Items.COAL, 9), mode = TransferMode.STOCK)
+        check("in Stock mode with an amount of 1", stocked == listOf(entry(LOG, 1), entry(PLANKS, 1), entry(Items.IRON_SWORD, 1))) { stocked }
+        val saved = TransferSettings.of(NodeCardEdit.held(player, ItemStack.EMPTY)).entries
+        check("the card has the new rules after the old ones", saved == listOf(entry(Items.COAL, 9)) + stocked!!) { saved }
+        val sent = DetectedRulesPayload(96, stocked + TransferSettings.Entry("\$fluid:minecraft:lava", 1))
+        val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess())
+        DetectedRulesPayload.CODEC.encode(buf, sent)
+        check("the client is told of them", DetectedRulesPayload.CODEC.decode(buf) == sent)
+        val inserted = found(mode = TransferMode.INSERT)
+        check("in Insert mode too", inserted?.size == 4 && inserted.all { it.amount == 64 }) { inserted }
+        val nearlyFull = found(*Array(TransferSettings.MAX_RULES - 1) { entry(Items.DIRT, 1) })
+        check("no more than the list has room for", nearlyFull == listOf(entry(LOG, 64))) { nearlyFull }
+        check("nothing for a full list", found(*Array(TransferSettings.MAX_RULES) { entry(Items.DIRT, 1) }) == emptyList<TransferSettings.Entry>())
+        val rest = found(entry(Items.COAL, 1), TransferSettings.Entry("#minecraft:logs", 1), entry(Items.IRON_SWORD, 1))
+        check("it leaves out what an item or tag on the list matches", rest == listOf(entry(PLANKS, 64))) { rest }
+        check("it finds no items while they are off", found(types = setOf(TransferType.FLUID)) == emptyList<TransferSettings.Entry>())
+        tank.set(0, FluidResource.of(Fluids.LAVA), 1000)
+        tank.set(1, FluidResource.of(Fluids.WATER), 1000)
+        val fluids = found(TransferSettings.Entry("\$fluid:minecraft:water", 1000), types = setOf(TransferType.FLUID))
+        check("it lists fluids when they are on", fluids == listOf(TransferSettings.Entry("\$fluid:minecraft:lava", 1000))) { fluids }
+        // Too long for a rule, and too long for an id, which then has a hash.
+        for (length in listOf(3000, 20_000)) {
+            val named = DataComponentPatch.builder().set(DataComponents.CUSTOM_NAME, Component.literal("x".repeat(length))).build()
+            tank.set(0, FluidResource.of(Fluids.LAVA.builtInRegistryHolder(), named), 1000)
+            val none = found(TransferSettings.Entry("\$fluid:minecraft:water", 1), types = setOf(TransferType.FLUID))
+            check("a fluid with $length letters of data gets no rule, not one for any lava", none == emptyList<TransferSettings.Entry>()) { none.toString().take(200) }
+        }
+        val named = DataComponentPatch.builder().set(DataComponents.CUSTOM_NAME, Component.literal("short")).build()
+        tank.set(0, FluidResource.of(Fluids.LAVA.builtInRegistryHolder(), named), 1000)
+        val exact = found(TransferSettings.Entry("\$fluid:minecraft:water", 1), types = setOf(TransferType.FLUID))?.singleOrNull()?.fluidMatcher(level.registryAccess())
+        check("one with data that fits gets a rule for just that", exact != null && exact(FluidStacks.idOf(FluidStack(Fluids.LAVA.builtInRegistryHolder(), 1, named))) && !exact("minecraft:lava"))
+        tank.set(1, FluidResource.of(Fluids.LAVA), 1000)
+        val lastOne = found(*others, *dirt, TransferSettings.Entry("minecraft:stone", 1), types = setOf(TransferType.FLUID))
+        check("also when there is room for just one", lastOne == listOf(TransferSettings.Entry("\$fluid:minecraft:lava", 1000))) { lastOne }
+        val both = found(types = setOf(TransferType.FLUID))
+        check("with the plain fluid in the block only its rule is added", both == listOf(TransferSettings.Entry("\$fluid:minecraft:lava", 1000))) { both }
+        check("a player can't look again right away", DetectRules.mayLook(player) && !DetectRules.mayLook(player))
+        net.target.clearContent()
+        SmokeScenarios.place(level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        check("it finds nothing once the card is taken out", menu.detect(player) == null)
+        menu.removed(player)
+        player.containerMenu = player.inventoryMenu
         NodeCardEdit.reset()
     }
 

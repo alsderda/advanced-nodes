@@ -1,9 +1,11 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
 import alsderda.advancednodes.network.CardPanelPayload
+import alsderda.advancednodes.network.DetectedRulesPayload
 import alsderda.advancednodes.network.GridGhostsPayload
 import alsderda.advancednodes.network.NodeWarningsPayload
 import alsderda.advancednodes.network.OldSetsPayload
@@ -31,6 +33,10 @@ object AnClientNetwork {
         event.register(ToolStatusPayload.TYPE) { payload, _ -> ToolClient.status = payload }
         event.register(InstantMissedPayload.TYPE) { payload, _ -> InstantPlacing.missed(payload.first) }
         event.register(CardPanelPayload.TYPE) { payload, _ -> CardPanelClient.receive(payload) }
+        event.register(DetectedRulesPayload.TYPE) { payload, _ ->
+            // Not to the screen: JEI may show a recipe over it and bring it back later.
+            (Minecraft.getInstance().player?.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.answer = payload
+        }
     }
 
     private fun showTags(payload: RecipeTagsPayload) {

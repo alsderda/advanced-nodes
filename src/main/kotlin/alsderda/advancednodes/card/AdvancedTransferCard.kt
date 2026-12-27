@@ -49,14 +49,14 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
     override fun createRuntime(node: AdvancedNodeBlockEntity, side: Direction, slot: Int): CardRuntime = TransferRuntime(node, side)
 
     override fun openInNode(player: ServerPlayer, session: NodeCardEdit.Session) =
-        open(player, InteractionHand.MAIN_HAND, session.working, session.node()?.runtime(session.side, session.slot)?.problem())
+        open(player, InteractionHand.MAIN_HAND, session.working, session.node()?.runtime(session.side, session.slot)?.problem(), inNode = true)
 
-    override fun openInHand(player: ServerPlayer, hand: InteractionHand) = open(player, hand, player.getItemInHand(hand), null)
+    override fun openInHand(player: ServerPlayer, hand: InteractionHand) = open(player, hand, player.getItemInHand(hand), null, inNode = false)
 
     override val settings get() = TransferSettings.COMPONENT
 
-    private fun open(player: ServerPlayer, hand: InteractionHand, stack: ItemStack, problem: Problem?) {
-        val data = TransferCardOpenData(TransferSettings.of(stack), TransferCard.getChannelFilter(stack).toNbtInt(), problem, cardName(stack))
+    private fun open(player: ServerPlayer, hand: InteractionHand, stack: ItemStack, problem: Problem?, inNode: Boolean) {
+        val data = TransferCardOpenData(TransferSettings.of(stack), TransferCard.getChannelFilter(stack).toNbtInt(), problem, cardName(stack), inNode)
         PlatformServices.menu.openExtendedMenu(
             player, Component.translatable("container.advanced_nodes.advanced_transfer_card"), data, TransferCardOpenData.STREAM_CODEC,
             { id, inv, _ -> AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, id, inv, hand, data) },
