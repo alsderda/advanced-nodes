@@ -294,13 +294,13 @@ internal class TransferItems(private val crafting: TransferCrafting) {
             val order = if (template != null) crafting.pending(run, entry.target) else null
             val always = order != null && settings.craft == CraftMode.ALWAYS
             if (always) wanted = minOf(wanted, order.made)
-            val takes = if (always && order.made > 0) crafting.crafted(run, order, template!!, matches) else matches
+            val takes = if (always) order.crafted(template!!) else matches
 
             if (entry.isBroad) bringMatching()
             else if (wanted > 0L) bringItem(template?.item()?.value(), takes)
             finish()
 
-            if (always) order.made -= moved
+            if (always) order.collected(moved)
             if (order != null) crafting.requestItem(run, order, entry, inBlock, moved, matches, takes)
         }
 
@@ -384,18 +384,28 @@ internal class TransferItems(private val crafting: TransferCrafting) {
             takes: (ItemStack) -> Boolean,
             onMoved: (ItemStack) -> Unit = {},
         ): Boolean {
-            // Someone else may have brought some since it was counted. One goes, then it is counted again.
-            val most = if (known != null) 1L else wanted - moved
-            val brought = storage.moveItems(source.storage ?: return false, target, { true }, most, cursor, takes, item) { stack, n ->
+            // A cached count only lets us keep searching. Recheck on the first match, before
+            // moving even one item, since another card may have filled the last gap.
+            val cached = known != null
+            val most = if (cached) 1L else wanted - moved
+            val accept: (ItemStack) -> Boolean = if (!cached) takes else { stack ->
+                takes(stack) && stillWanted()
+            }
+            val brought = storage.moveItems(source.storage ?: return false, target, { true }, most, cursor, accept, item) { stack, n ->
                 run.note(stack, n, source.card, intoNetwork = false)
                 onMoved(stack)
             }
             moved += brought
-            if (brought <= 0L || known == null) return false
-            known = null
-            inBlock = storage.countStacksByPredicate(target, matches) - moved
-            wanted = moved + TransferRules.wanted(settings.mode, entry.amount, inBlock + moved, run.left - moved)
-            return true
+            return cached && brought > 0L
+        }
+
+        private fun stillWanted(): Boolean {
+            if (known != null) {
+                known = null
+                inBlock = storage.countStacksByPredicate(target, matches)
+                wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
+            }
+            return wanted > 0L
         }
     }
 

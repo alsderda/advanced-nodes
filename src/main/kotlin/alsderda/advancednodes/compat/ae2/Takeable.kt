@@ -21,25 +21,40 @@ import net.neoforged.neoforge.transfer.transaction.TransactionContext
 internal object Takeable {
     private const val MAX_ME_STACKS = 16_384L
 
+    /** Ask the source that guaranteed the amount first. Even a small earlier withdrawal
+     *  could leave a whole-stack inventory unable to give the remainder. */
+    class Items(val amount: Long, private val first: Ae2ItemStorageHandle?) {
+        fun preferred(storage: ItemStorageHandle): Boolean =
+            if (first == null) storage is NeoForgeItemStorageHandle else storage === first
+    }
+
     /**
      * How much of [what] a request for [most] is sure to get out of [from]. The other storages are
      * emptied in one transaction, so what two of them share (one block behind another) is promised
      * once. An ME network can't take part in that and may hold the same items, through a storage
      * bus, so its share isn't added: whichever has more is what is sure.
      */
-    fun items(from: List<ItemStorageHandle>, what: AEItemKey, most: Long): Long {
+    fun items(from: List<ItemStorageHandle>, what: AEItemKey, most: Long): Items {
         var sure = 0L
+        var best: Ae2ItemStorageHandle? = null
         for (storage in from) if (storage is Ae2ItemStorageHandle && sure < most) {
             // The real extract goes by what Nodeworks last saw there, and makes so many stacks at most.
             val seen = PlatformServices.storage.countStacksByPredicate(storage, what::matches)
             val asked = minOf(most, seen, MAX_ME_STACKS * what.maxStackSize)
-            if (asked > 0) sure = maxOf(sure, storage.me.extract(what, asked, Actionable.SIMULATE, IActionSource.empty()))
+            if (asked <= 0) continue
+            val offered = storage.me.extract(what, asked, Actionable.SIMULATE, IActionSource.empty())
+            if (offered > sure) {
+                sure = offered
+                best = storage
+            }
         }
         val resource = ItemResource.of(what.readOnlyStack)
         Transaction.openRoot().use { rolledBack ->
             var left = most
             for (storage in from) (storage as? NeoForgeItemStorageHandle)?.routed?.let { left -= take(it, resource, left, rolledBack) }
-            return maxOf(sure, most - left)
+            val others = most - left
+            return if (others > sure || (others == sure && from.firstOrNull() is NeoForgeItemStorageHandle))
+                Items(others, null) else Items(sure, best)
         }
     }
 

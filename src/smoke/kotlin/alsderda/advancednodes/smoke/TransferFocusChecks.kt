@@ -66,7 +66,30 @@ internal object TransferFocusChecks {
                 largeSource(net, 1500)
             }
         }
+        slowly(1) { interruptedStock(net) }
         net.clear()
+    }
+
+    private fun interruptedStock(net: LiveNetwork) {
+        val to = TestInventories.place(net.level, net.targetPos, TestInventories.Inventory(slots = 300))
+        for (i in 0 until 299) to.put(i, Items.WOODEN_SWORD, 1)
+        to.put(299, Items.COAL, 1)
+        others(net.level, 6).forEachIndexed { i, item -> net.storage.setItem(i, ItemStack(item)) }
+        net.storage.setItem(6, ItemStack(Items.COAL, 64))
+        net.run(100)
+        net.recount()
+        net.node.setStack(Direction.UP, 0, TransferChecks.card(TransferSettings(
+            TransferMode.STOCK, interval = 1, entries = listOf(TransferSettings.Entry("minecraft:*", 301)),
+        )))
+        net.run(1)
+        check("the stock search has not reached the coal yet", to.count(Items.COAL) == 1)
+        to.put(299, Items.COAL, 2)
+        net.run(40)
+        check("stock respects a fill during a search", to.count(Items.COAL) == 2) {
+            "${299 + to.count(Items.COAL)} of 301 items"
+        }
+        to.put(299, Items.COAL, 1)
+        check("stock refills the gap once it opens again", net.runUntil(40) { to.count(Items.COAL) == 2 })
     }
 
     private fun withLimit(limit: Long, block: () -> Unit) {

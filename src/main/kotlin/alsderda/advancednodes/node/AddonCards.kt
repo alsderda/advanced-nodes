@@ -108,6 +108,8 @@ interface CardRuntime {
     /** Whether [plan] is an order this card waits for. */
     fun ordered(plan: CraftPlan): Boolean = false
 
+    fun delivered(plan: CraftPlan, stack: ItemStack, count: Int) = Unit
+
     /** What the card has to remember while its node is unloaded, besides its settings. */
     fun save(output: ValueOutput) = Unit
 

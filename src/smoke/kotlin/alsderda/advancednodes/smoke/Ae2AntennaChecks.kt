@@ -238,6 +238,18 @@ internal object Ae2AntennaChecks {
         val there = grid.extract(lava, 1000, Actionable.SIMULATE)
         val out = grid.extract(lava, 1000)
         check("ae2: a cauldron and a little in an ME network give what was promised", there == 1000L && out == there) { "$there promised, $out given" }
+
+        net.level.removeBlock(cauldron, false)
+        val whole = TestInventories.place(net.level, cauldron, TestInventories.Inventory(wholeStacks = true))
+        whole.put(0, Items.STONE, 64)
+        check("ae2: ten stone go to the ME network", grid.insert(stone, 10) == 10L && whole.count(Items.STONE) == 64)
+        net.run(5)
+        val promised = grid.extract(stone, 64, Actionable.SIMULATE)
+        val delivered = grid.extract(stone, 64)
+        check("ae2: an ME network and a whole stack give what was promised", promised == 64L && delivered == promised && whole.count(Items.STONE) == 0) {
+            "$promised promised, $delivered given, ${whole.count(Items.STONE)} left in whole stack"
+        }
+        check("ae2: the ten stone are still in the ME network", grid.extract(stone, 64) == 10L)
         node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
         net.level.removeBlock(cauldron, false)

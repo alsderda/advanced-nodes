@@ -93,8 +93,13 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         val patch = what.readOnlyStack.componentsPatch
         var left = amount
         val storages = distinctStorages(level, network)
-        if (simulate) return Takeable.items(storages.map { it.second }, what, amount)
-        for ((card, from) in storages) {
+        val ordered = if (simulate || (storages.size > 1 && storages.any { it.second is Ae2ItemStorageHandle })) {
+            val offer = Takeable.items(storages.map { it.second }, what, amount)
+            if (simulate) return offer.amount
+            val (first, rest) = storages.partition { offer.preferred(it.second) }
+            first + rest
+        } else storages
+        for ((card, from) in ordered) {
             if (left <= 0) break
             val taken = storage.extractStacksByPredicate(from, wanted, left).sumOf { it.count.toLong() }
             if (taken <= 0) continue
