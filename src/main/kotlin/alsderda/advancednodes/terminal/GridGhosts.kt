@@ -38,7 +38,7 @@ object GridGhosts {
     private class Ghost(val shown: ItemStack, val items: List<String>, val ingredient: Ingredient?)
 
     /** A recipe the client is about to fill the grid with, as JEI shows it. */
-    private class Next(val recipe: Identifier, val stacks: List<ItemStack>)
+    private class Next(val recipe: Identifier, val stacks: List<ItemStack>, val preferred: Int)
 
     /** One item to take from the network, the variant with exactly this data. */
     private data class Pick(val item: String, val data: DataComponentPatch)
@@ -73,8 +73,8 @@ object GridGhosts {
     private fun idOf(stack: ItemStack) = BuiltInRegistries.ITEM.getKey(stack.item).toString()
 
     /** Nodeworks only sends the ids of what JEI shows, not the data that tells one potion from another. */
-    fun announce(menu: InventoryTerminalMenu, recipe: Identifier, stacks: List<ItemStack>) {
-        gridOf(menu)?.next = Next(recipe, stacks)
+    fun announce(menu: InventoryTerminalMenu, recipe: Identifier, stacks: List<ItemStack>, preferred: Int) {
+        gridOf(menu)?.next = Next(recipe, stacks, preferred)
     }
 
     /** What Nodeworks may fill in of [shown]. An ingredient with data stays a ghost, it would take the item with any other data. */
@@ -98,9 +98,17 @@ object GridGhosts {
             val before = claimed.copyOf()
             val items = access.advancedNodesCandidates(id, ingredients, claimed)
             val stack = next.stacks.getOrNull(slot)?.takeIf { !it.isEmpty && idOf(it) == id } ?: continue
-            grid.ghosts[slot] = Ghost(stack.copyWithCount(1), items, claimed.indices.firstOrNull { claimed[it] != before[it] }?.let(ingredients::get))
+            val accepted = if (next.preferred and (1 shl slot) != 0 && id in items) listOf(id) else items
+            grid.ghosts[slot] = Ghost(stack.copyWithCount(1), accepted, claimed.indices.firstOrNull { claimed[it] != before[it] }?.let(ingredients::get))
         }
         return shown.mapIndexed { slot, id -> if (grid.ghosts.getOrNull(slot)?.shown?.componentsPatch?.isEmpty == false) "" else id }
+    }
+
+    /** Keep the initial pull and later ghost refills on the same ingredient. */
+    @JvmStatic
+    fun fillCandidates(menu: InventoryTerminalMenu, slot: Int, candidates: List<String>): List<String> {
+        val only = gridOf(menu)?.ghosts?.getOrNull(slot)?.items?.singleOrNull() ?: return candidates
+        return if (only in candidates) listOf(only) else candidates
     }
 
     @JvmStatic

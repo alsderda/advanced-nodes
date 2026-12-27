@@ -60,6 +60,11 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
     }
 
     @Override
+    public AdvancedTerminalClient.@Nullable HoveredItem advancedNodesHoveredItem(int mx, int my) {
+        return advancedNodes$blocked() ? null : AdvancedTerminalClient.INSTANCE.hoveredItem(menu, craftX, craftY, mx, my);
+    }
+
+    @Override
     public void advancedNodesRebuild() {
         rebuildWidgets();
     }

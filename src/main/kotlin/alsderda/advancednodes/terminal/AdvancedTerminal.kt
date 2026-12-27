@@ -113,8 +113,8 @@ object AdvancedTerminal {
     }
 
     /** The recipe in JEI the player is about to fill the crafting grid with, as it is shown there. */
-    fun announceRecipe(player: ServerPlayer, containerId: Int, recipe: Identifier, stacks: List<ItemStack>) {
-        GridGhosts.announce(openMenu(player, containerId) ?: return, recipe, stacks)
+    fun announceRecipe(player: ServerPlayer, containerId: Int, recipe: Identifier, stacks: List<ItemStack>, preferred: Int) {
+        GridGhosts.announce(openMenu(player, containerId) ?: return, recipe, stacks, preferred)
     }
 
     fun encodeCrafting(player: ServerPlayer, containerId: Int, settings: RecipeSettings = RecipeSettings.CRAFTING) {

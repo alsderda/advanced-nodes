@@ -255,14 +255,14 @@ internal object TerminalChecks {
         val menu = open(player, 75, net.freePos)
         val grid = menu.craftingContainer
         val sets = level.getBlockEntity(net.freePos.below()) as InstructionStorageBlockEntity
-        fun fill(recipe: String, stacks: List<ItemStack>, announce: Boolean = true) {
+        fun fill(recipe: String, stacks: List<ItemStack>, announce: Boolean = true, preferred: Int = 0) {
             val id = Identifier.parse(recipe)
             val nine = stacks + List(9 - stacks.size) { ItemStack.EMPTY }
             if (announce) {
                 val buf = newBuffer()
-                AnnounceRecipePayload.CODEC.encode(buf, AnnounceRecipePayload(75, id, nine))
+                AnnounceRecipePayload.CODEC.encode(buf, AnnounceRecipePayload(75, id, nine, preferred))
                 val sent = AnnounceRecipePayload.CODEC.decode(buf)
-                AdvancedTerminal.announceRecipe(player, sent.containerId, sent.recipe, sent.stacks)
+                AdvancedTerminal.announceRecipe(player, sent.containerId, sent.recipe, sent.stacks, sent.preferred)
             }
             menu.handleCraftGridFill(player, id, nine.map { if (it.isEmpty) "" else BuiltInRegistries.ITEM.getKey(it.item).toString() })
         }
@@ -274,6 +274,10 @@ internal object TerminalChecks {
 
         val birch = ItemStack(Items.BIRCH_PLANKS)
         val table = listOf(birch, birch, ItemStack.EMPTY, birch, birch)
+        fill("minecraft:crafting_table", table, preferred = 0b11011)
+        check("preferred birch stays in the pattern even with oak in stock", ghosts() == listOf(0, 1, 3, 4) &&
+            ghosts().all { GridGhosts.laidOut(menu)[it].`is`(Items.BIRCH_PLANKS) } && net.storage.countItem(Items.OAK_PLANKS) == 1)
+        menu.handleCraftGridAction(player, 1)
         fill("minecraft:crafting_table", table, announce = false)
         check("a grid filled without JEI's stacks has no ghosts", ghosts().isEmpty())
         menu.handleCraftGridAction(player, 1)
