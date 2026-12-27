@@ -35,20 +35,20 @@ internal object TransferFocusChecks {
     fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
         val net = LiveNetwork(server, level, origin)
         net.build(cpu = false)
-        TransferChecks.inOneRun {
+        TransferChecks.withMoveTime {
             for (way in Way.entries) firstRun(net, way)
             stock(net)
         }
         for (way in Way.entries) for (micros in listOf(1, 100)) {
             val name = "${way.name.lowercase()} with $micros µs a tick"
-            slowly(micros) {
+            TransferChecks.withMoveTime(searchMicros = micros) {
                 amongRefused(net, way, name)
                 withLimit(63) { besideOthers(net, way, name) }
                 sharedRoom(net, way, name)
                 atAnInterval(net, way, name)
             }
         }
-        slowly(1) {
+        TransferChecks.withMoveTime(searchMicros = 1) {
             withLimit(63) { mixedInterval(net) }
             withLimit(17) { for (way in Way.entries) interrupted(net, way) }
             trickle(net)
@@ -56,17 +56,17 @@ internal object TransferFocusChecks {
         }
         slowTarget(net)
         for (way in listOf(Way.EXTRACT, Way.ROUND_ROBIN)) {
-            slowly(5000) { fullCards(net, way, "${way.name.lowercase()} with enough time", 390) }
+            TransferChecks.withMoveTime { fullCards(net, way, "${way.name.lowercase()} with enough time", 390) }
             // It takes a few ticks to ask them all, and must go on where it stopped.
-            slowly(1) { fullCards(net, way, "${way.name.lowercase()} with 1 µs a tick", 60) }
+            TransferChecks.withMoveTime(searchMicros = 1) { fullCards(net, way, "${way.name.lowercase()} with 1 µs a tick", 60) }
         }
-        TransferChecks.inOneRun {
+        TransferChecks.withMoveTime {
             withLimit(100) {
                 largeSource(net, 300)
                 largeSource(net, 1500)
             }
         }
-        slowly(1) { interruptedStock(net) }
+        TransferChecks.withMoveTime(searchMicros = 1) { interruptedStock(net) }
         net.clear()
     }
 
@@ -117,12 +117,6 @@ internal object TransferFocusChecks {
         net.storage.clearContent()
         net.level.removeBlock(net.targetPos, false)
         SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
-    }
-
-    fun slowly(micros: Int, block: () -> Unit) {
-        val before = ServerPolicy.current
-        ServerPolicy.update(before.copy(transferCardSearchMicrosPerTick = micros))
-        try { block() } finally { ServerPolicy.update(before) }
     }
 
     /** Items other than those the checks move. */
