@@ -5,6 +5,7 @@ import alsderda.advancednodes.card.CraftMode
 import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.card.TransferType
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftProblems
@@ -62,7 +63,9 @@ import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.component.FireworkExplosion
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.material.Fluids
 import net.neoforged.neoforge.common.util.FakePlayerFactory
+import net.neoforged.neoforge.transfer.fluid.FluidResource
 
 /** Where add-on cards fit, and the Advanced Transfer Card in a running network. */
 internal object TransferChecks {
@@ -79,6 +82,7 @@ internal object TransferChecks {
         onlyInAdvancedNodes(net)
         settingsInPlace(net)
         settingsInHand(net)
+        detects(net)
         programmed(net)
         takenOut(net)
         moves(net)
@@ -123,6 +127,42 @@ internal object TransferChecks {
         val reread = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, saved).getOrThrow()).getOrThrow()
         check("its settings survive saving", ItemStack.matches(saved, reread)) { reread.components }
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        NodeCardEdit.reset()
+    }
+
+    /** Auto-detect finds what the block holds, but for what a rule matches already. */
+    private fun detects(net: LiveNetwork) {
+        val level = net.level
+        val player = FakePlayerFactory.getMinecraft(level)
+        player.setPos(net.nodePos.x + 0.5, net.nodePos.y + 2.5, net.nodePos.z + 0.5)
+        val sword = ItemStack(Items.IRON_SWORD).also { it.damageValue = 5 }
+        val held = listOf(ItemStack(LOG, 3), ItemStack(PLANKS, 4), ItemStack(Items.COAL, 5), ItemStack(Items.COAL, 6), sword, ItemStack(Items.IRON_SWORD))
+        // The machine has room for items and fluids.
+        val tank = TestTanks.place(level, net.targetPos, TestTanks.MACHINE)
+        held.forEachIndexed { i, stack -> net.target.setItem(i, stack) }
+        net.node.setStack(Direction.UP, 0, ItemStack(AnItems.ADVANCED_TRANSFER_CARD))
+        player.containerMenu = NodeSideScreenHandler(95, player.inventory, net.node, Direction.UP, net.nodePos, ContainerLevelAccess.create(level, net.nodePos))
+        NodeCardEdit.begin(player, 95, UP_SLOT)
+        val menu = AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, 96, player.inventory, InteractionHand.MAIN_HAND, TransferCardOpenData(TransferSettings(), -1, null))
+        fun found(vararg entries: TransferSettings.Entry, types: Set<TransferType> = TransferSettings.DEFAULT_TYPES): List<String>? {
+            menu.apply(player, TransferSettings(TransferMode.EXTRACT, entries = entries.toList(), types = types), -1)
+            return menu.detect(player)
+        }
+        check("auto-detect lists each item in the block once", found() ==
+            listOf("minecraft:oak_log", "minecraft:oak_planks", "minecraft:coal", "minecraft:iron_sword")) { found() }
+        val rest = found(entry(Items.COAL, 1), TransferSettings.Entry("#minecraft:logs", 1), entry(Items.IRON_SWORD, 1))
+        check("it leaves out what an item or tag on the list matches", rest == listOf("minecraft:oak_planks")) { rest }
+        check("it finds no items while they are off", found(types = setOf(TransferType.FLUID)) == emptyList<String>())
+        tank.set(0, FluidResource.of(Fluids.LAVA), 1000)
+        tank.set(1, FluidResource.of(Fluids.WATER), 1000)
+        val fluids = found(TransferSettings.Entry("\$fluid:minecraft:water", 1000), types = setOf(TransferType.FLUID))
+        check("it lists fluids when they are on", fluids == listOf("\$fluid:minecraft:lava")) { fluids }
+        net.target.clearContent()
+        SmokeScenarios.place(level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        check("it finds nothing once the card is taken out", menu.detect(player) == null)
+        menu.removed(player)
+        player.containerMenu = player.inventoryMenu
         NodeCardEdit.reset()
     }
 

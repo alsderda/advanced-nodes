@@ -20,7 +20,7 @@ import net.minecraft.world.item.ItemStack
 
 /** What the Advanced Transfer Card's screen starts from. Menu data always travels in a
  *  registry-aware buffer, the Nodeworks menu service just doesn't say so. [channel] is a [ChannelFilter.toNbtInt]. */
-data class TransferCardOpenData(val settings: TransferSettings, val channel: Int, val problem: Problem?, val name: String = "") {
+data class TransferCardOpenData(val settings: TransferSettings, val channel: Int, val problem: Problem?, val name: String = "", val inNode: Boolean = false) {
     companion object {
         val STREAM_CODEC: StreamCodec<FriendlyByteBuf, TransferCardOpenData> = StreamCodec.of(
             { b, d ->
@@ -29,10 +29,11 @@ data class TransferCardOpenData(val settings: TransferSettings, val channel: Int
                 buf.writeVarInt(d.channel + 1)
                 Problem.writeOptional(buf, d.problem)
                 buf.writeUtf(d.name.take(SetCardNamePayload.MAX_NAME_LENGTH), SetCardNamePayload.MAX_NAME_LENGTH)
+                buf.writeBoolean(d.inNode)
             },
             { b ->
                 val buf = b as RegistryFriendlyByteBuf
-                TransferCardOpenData(TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1, Problem.readOptional(buf), buf.readUtf(SetCardNamePayload.MAX_NAME_LENGTH))
+                TransferCardOpenData(TransferSettings.STREAM_CODEC.decode(buf), buf.readVarInt() - 1, Problem.readOptional(buf), buf.readUtf(SetCardNamePayload.MAX_NAME_LENGTH), buf.readBoolean())
             },
         )
     }
@@ -96,4 +97,7 @@ class AdvancedTransferCardMenu(type: MenuType<*>, id: Int, inventory: Inventory,
         TransferSettings.set(stack, settings.sane())
         TransferCard.setChannelFilter(stack, ChannelFilter.fromNbtInt(channel))
     }
+
+    /** Rules for what the block holds and no rule matches yet. Null for a card that is not in a node, it faces no block. */
+    fun detect(player: Player): List<String>? = NodeCardEdit.session(player)?.let { DetectRules.of(it, TransferSettings.of(it.working)) }
 }

@@ -4,6 +4,7 @@ import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
 import alsderda.advancednodes.network.CardPanelPayload
+import alsderda.advancednodes.network.DetectedRulesPayload
 import alsderda.advancednodes.network.GridGhostsPayload
 import alsderda.advancednodes.network.NodeWarningsPayload
 import alsderda.advancednodes.network.OldSetsPayload
@@ -31,6 +32,9 @@ object AnClientNetwork {
         event.register(ToolStatusPayload.TYPE) { payload, _ -> ToolClient.status = payload }
         event.register(InstantMissedPayload.TYPE) { payload, _ -> InstantPlacing.missed(payload.first) }
         event.register(CardPanelPayload.TYPE) { payload, _ -> CardPanelClient.receive(payload) }
+        event.register(DetectedRulesPayload.TYPE) { payload, _ ->
+            (Minecraft.getInstance().screen as? AdvancedTransferCardScreen)?.takeIf { it.menu.containerId == payload.containerId }?.detected(payload.rules)
+        }
     }
 
     private fun showTags(payload: RecipeTagsPayload) {

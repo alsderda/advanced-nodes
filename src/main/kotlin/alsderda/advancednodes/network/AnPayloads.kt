@@ -331,6 +331,31 @@ data class SetTransferCardPayload(val containerId: Int, val settings: TransferSe
     override fun type() = TYPE
 }
 
+/** C2S: the Auto-detect button of the Advanced Transfer Card's screen [containerId] was pressed. */
+data class DetectRulesPayload(val containerId: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<DetectRulesPayload> = type("transfer_card_detect")
+        val CODEC: StreamCodec<FriendlyByteBuf, DetectRulesPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId) },
+            { buf -> DetectRulesPayload(buf.readVarInt()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: the answer, the [rules] to add in that screen. */
+data class DetectedRulesPayload(val containerId: Int, val rules: List<String>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<DetectedRulesPayload> = type("transfer_card_detected")
+        private val RULES = ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list(TransferSettings.MAX_RULES))
+        val CODEC: StreamCodec<FriendlyByteBuf, DetectedRulesPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); RULES.encode(buf, p.rules) },
+            { buf -> DetectedRulesPayload(buf.readVarInt(), RULES.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 // ---- Advanced Storage Meter ---------------------------------------------------
 
 /** C2S: the settings of the Advanced Storage Meter whose screen is [containerId]. */

@@ -36,7 +36,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "13"
+    private const val VERSION = "14"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -59,6 +59,7 @@ object AnNetwork {
         registrar.playToClient(ToolStatusPayload.TYPE, ToolStatusPayload.CODEC)
         registrar.playToClient(InstantMissedPayload.TYPE, InstantMissedPayload.CODEC)
         registrar.playToClient(CardPanelPayload.TYPE, CardPanelPayload.CODEC)
+        registrar.playToClient(DetectedRulesPayload.TYPE, DetectedRulesPayload.CODEC)
     }
 
     /** The Advanced Multi-Processing Handler's settings. */
@@ -111,6 +112,10 @@ object AnNetwork {
         }
         registrar.toServer(SetTransferCardPayload.TYPE, SetTransferCardPayload.CODEC) { payload, player ->
             (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings, payload.channel)
+        }
+        registrar.toServer(DetectRulesPayload.TYPE, DetectRulesPayload.CODEC) { payload, player ->
+            (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.detect(player)
+                ?.let { player.connection.send(DetectedRulesPayload(payload.containerId, it)) }
         }
         registrar.toServer(SetCpuOrderPayload.TYPE, SetCpuOrderPayload.CODEC) { payload, player -> setCpuOrder(player, payload) }
         registrar.toServer(SetWorkInBatchesPayload.TYPE, SetWorkInBatchesPayload.CODEC) { payload, player -> setWorkInBatches(player, payload) }

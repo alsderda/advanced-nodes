@@ -7,6 +7,7 @@ import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.card.TransferType
 import alsderda.advancednodes.craft.Problem
+import alsderda.advancednodes.network.DetectRulesPayload
 import alsderda.advancednodes.network.SetTransferCardPayload
 import alsderda.advancednodes.text
 import alsderda.advancednodes.tr
@@ -81,6 +82,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         private const val AMOUNT_W = 34
         private const val FLUID_AMOUNT_W = 44
         private const val ADD_W = 80
+        private const val ADD_GAP = 4
         private const val ADD_Y = LIST_Y + LIST_H + 2
 
         private const val TOP_H = ADD_Y + 14 + 4
@@ -118,6 +120,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     private var shown: List<Shown> = emptyList()
     private val list = ScrollPane(ROW_H)
     override val panes = listOf(list)
+    /** Auto-detect just found nothing to add. */
+    private var nothingNew = false
     private var redstone: RedstoneCycleButton? = null
 
     private val suggestions = TagDropdown(
@@ -129,6 +133,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     private fun change(next: TransferSettings) {
         if (next == settings) return
+        nothingNew = false
         settings = next
         send()
     }
@@ -267,6 +272,26 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         relist()
     }
 
+    /** The server's answer to Auto-detect. */
+    fun detected(found: List<String>) {
+        commit()
+        // The list may have changed since the server looked.
+        val new = found.filter { rule -> rows.none { it.text.trim() == rule } }
+        for (rule in new) {
+            val amount = if (FluidRules.isFluid(rule)) FluidRules.BUCKET else TYPED_AMOUNT
+            val blank = rows.indexOfFirst { it.text.isBlank() }
+            when {
+                blank >= 0 -> { fill(rows[blank], rule, amount); showRow(blank) }
+                rows.size < TransferSettings.MAX_RULES -> addRow(Row(rule, amount))
+            }
+        }
+        relist()
+        if (new.isEmpty()) {
+            nothingNew = true
+            rebuildWidgets()
+        }
+    }
+
     private fun fill(row: Row, text: String, amount: Int) {
         row.text = text
         row.amount = amount
@@ -379,12 +404,21 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         shown.forEach(::showName)
 
         val full = rows.size >= TransferSettings.MAX_RULES
-        add(ChoiceButton(leftPos + (WIDTH - ADD_W) / 2, topPos + ADD_Y, ADD_W, 14, tr(if (full) "transfer_card.rules_full" else "transfer_card.add_rule")) {
+        val detects = settings.mode == TransferMode.EXTRACT
+        val addX = leftPos + (WIDTH - if (detects) 2 * ADD_W + ADD_GAP else ADD_W) / 2
+        add(ChoiceButton(addX, topPos + ADD_Y, ADD_W, 14, tr(if (full) "transfer_card.rules_full" else "transfer_card.add_rule")) {
             commit()
             addRow(Row("", TYPED_AMOUNT))
             relist()
         }.also { it.active = !full }) {
             trLines("transfer_card.add_rule.tip")
+        }
+        if (detects) add(ChoiceButton(addX + ADD_W + ADD_GAP, topPos + ADD_Y, ADD_W, 14, tr(if (nothingNew) "transfer_card.detect.none" else "transfer_card.detect")) {
+            // The server compares with the rules it was last sent.
+            commit()
+            PlatformServices.clientNetworking.sendToServer(DetectRulesPayload(menu.containerId))
+        }.also { it.active = menu.data.inNode && !full }) {
+            trLines(if (menu.data.inNode) "transfer_card.detect.tip" else "transfer_card.detect.in_hand.tip")
         }
     }
 
