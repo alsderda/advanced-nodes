@@ -1,0 +1,1044 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 10:31:04 +0100
+Subject: [PATCH] Leave items out of a rule list, and match by wear,
+ enchantments or name
+
+A filter rule takes options in front of it. $not leaves what it matches out
+of the rest of the list, $only and $never ask whether an item is damaged,
+enchanted or renamed, and $ignore compares an item's data without some of it.
+$keep leaves a number in network storage, for Export Chests and Transfer Cards.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+index 409dcaed55fb31ef5cf8f5469bd9c2cafcd6224b..391de9a7afd05bd8bc5455877d4c7dcae3bb008a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/ExportChestBlockEntity.kt
+@@ -72,6 +72,9 @@ class ExportChestBlockEntity(
+          *  extraction without its count changing, a second face of a sided block the
+          *  cache reads only once, a reload that changes tag contents. */
+         private const val IDLE_LIVE_SCAN_TICKS = 200L
++        /** The same with a rule that keeps some in the network. More of an item it already has
++         *  can be enough to go on, and the cache only tells of new ones. */
++        private const val KEEP_LIVE_SCAN_TICKS = 40L
+         /** How long remembered rule matches are kept, so a reload that changes tag
+          *  contents is noticed within this many ticks. */
+         private const val MATCH_MEMO_TICKS = 1200L
+@@ -124,6 +127,7 @@ class ExportChestBlockEntity(
+             }
+             field = next
+             activeRules = next.filter { it.isNotBlank() }
++            liveScanTicks = if (activeRules.any { damien.nodeworks.script.RuleOptions.split(it).first.keep > 0 }) KEEP_LIVE_SCAN_TICKS else IDLE_LIVE_SCAN_TICKS
+             markDirtyAndSync()
+         }
+ 
+@@ -145,6 +149,9 @@ class ExportChestBlockEntity(
+     @Transient
+     private var activeRules: List<String> = emptyList()
+ 
++    @Transient
++    private var liveScanTicks: Long = IDLE_LIVE_SCAN_TICKS
++
+     /** Whether an item id matches [activeRules], remembered per id so the idle check
+      *  costs a map lookup per id rather than a parse and registry lookup. Cleared when
+      *  the rules change and every [MATCH_MEMO_TICKS]. */
+@@ -154,7 +161,11 @@ class ExportChestBlockEntity(
+     private var matchMemoSince: Long = 0L
+ 
+     private fun matchesRules(itemId: String): Boolean =
+-        matchMemo.getOrPut(itemId) { activeRules.any { CardHandle.matchesFilter(itemId, it) } }
++        matchMemo.getOrPut(itemId) { 
++            damien.nodeworks.script.RuleOptions.passes(activeRules, otherwise = false) {
++                CardHandle.mayMatchFilter(itemId, damien.nodeworks.platform.ResourceKind.ITEM, it)
++            }
++        }
+ 
+     /** The network inventory cache the idle state below belongs to, and how far into
+      *  its log of newly held item ids the chest has looked. While idle the chest only
+@@ -361,7 +372,7 @@ class ExportChestBlockEntity(
+         // whether it runs.
+         if (totalSpace * 2 < capacity && sweepCovered == 0 &&
+             now - lastRefillAt + tickInterval <= REFILL_MAX_WAIT_TICKS &&
+-            now - lastLiveScan + tickInterval <= IDLE_LIVE_SCAN_TICKS
++            now - lastLiveScan + tickInterval <= liveScanTicks
+         ) return
+         val refilledAt = lastRefillAt
+         lastRefillAt = now
+@@ -408,7 +419,7 @@ class ExportChestBlockEntity(
+                     // The cache reads each block once, so a block a second card sees through
+                     // another face can hold what it doesn't list. Those, and a match the cache
+                     // lists that a scan couldn't take, still get a real scan now and then.
+-                    if (now - lastLiveScan + tickInterval <= IDLE_LIVE_SCAN_TICKS) return
++                    if (now - lastLiveScan + tickInterval <= liveScanTicks) return
+                     if (!idleDisagree && !snapshot.hasMultiFaceStorage && !cache.truncated) return
+                 }
+             } else if (now < idleUntil) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index 6a1c42994dcc930062dfbd5fb01e41b21fc99e9e..655cc21d804990c62749ec16a16c4d945830f4fd 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -306,8 +306,15 @@ open class NodeBlockEntity(
+         val channel: damien.nodeworks.network.ChannelFilter,
+         val face: damien.nodeworks.screen.widget.RelDir?,
+     ) {
++        /** Rules that only leave something out don't say what to move: an import moves all else, an export nothing. */
++        val movesAll = damien.nodeworks.script.RuleOptions.wanted(rules).isEmpty()
+         val broad = rules.any(damien.nodeworks.platform.Refusals::isBroad) ||
+-            (rules.isEmpty() && mode == damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT)
++            (movesAll && mode == damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT)
++
++        /** Whether the rules let something through that [test] matches a single rule with. */
++        inline fun passes(test: (String) -> Boolean): Boolean = damien.nodeworks.script.RuleOptions.passes(
++            rules, otherwise = mode == damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT, test,
++        )
+     }
+ 
+     private val transferConfigs = arrayOfNulls<TransferConfig>(TOTAL_SLOTS)
+@@ -379,6 +386,12 @@ open class NodeBlockEntity(
+     private fun scanCursor(slot: Int, pos: BlockPos, face: Direction? = null): damien.nodeworks.platform.ScanCursor =
+         transferScanCursors.getOrPut(Triple(slot, pos, face)) { damien.nodeworks.platform.ScanCursor() }
+ 
++    /** Where the moves for a rule that keeps some in storage go on, by that rule's place among them. */
++    private val transferKeepCursors = HashMap<Pair<Triple<Int, BlockPos, Direction>, Int>, damien.nodeworks.platform.ScanCursor>()
++
++    private fun keepCursor(slot: Int, pos: BlockPos, face: Direction, rule: Int) =
++        transferKeepCursors.getOrPut(Triple(slot, pos, face) to rule) { damien.nodeworks.platform.ScanCursor() }
++
+     private fun beginPass(slot: Int, tick: Long): damien.nodeworks.platform.OfferPass =
+         (transferPasses[slot] ?: damien.nodeworks.platform.OfferPass().also { transferPasses[slot] = it }).also { it.begin(tick) }
+ 
+@@ -405,6 +418,7 @@ open class NodeBlockEntity(
+                 // The other way round, or by other rules, nothing it remembers holds.
+                 if (before != null && (before.mode != transferConfigs[slot]!!.mode || before.rules != transferConfigs[slot]!!.rules)) {
+                     transferScanCursors.keys.removeIf { it.first == slot }
++                    transferKeepCursors.keys.removeIf { it.first.first == slot }
+                 }
+             } else {
+                 // A slot that lost its Transfer Card starts fresh if one is put back.
+@@ -419,6 +433,7 @@ open class NodeBlockEntity(
+         }
+         hasTransferCards = any
+         transferScanCursors.keys.removeIf { (slot, _, _) -> transferConfigs[slot] == null }
++        transferKeepCursors.keys.removeIf { transferConfigs[it.first.first] == null }
+         java.util.Arrays.fill(transferViews, null)
+         val serverLevel = level as? net.minecraft.server.level.ServerLevel ?: return
+         // The cards are part of what a network walk reports.
+@@ -590,7 +605,7 @@ open class NodeBlockEntity(
+                 damien.nodeworks.card.TransferCard.Companion.Mode.IMPORT ->
+                     importFluidFromTarget(level, cache, fluidCounterpart, fluidTarget, excluded, config, slot, budget, tick)
+                 damien.nodeworks.card.TransferCard.Companion.Mode.EXPORT ->
+-                    exportFluidToTarget(level, cache, fluidCounterpart, fluidTarget, excluded, config, budget, tick)
++                    exportFluidToTarget(level, snapshot, cache, fluidCounterpart, fluidTarget, excluded, config, budget, tick)
+             }
+             if (movedFluid > 0L) movedAny = true
+         }
+@@ -604,6 +619,7 @@ open class NodeBlockEntity(
+         live.add(worldPosition)
+         for (card in snapshot.storageCards) (card.capability as? StorageSideCapability)?.let { live.add(it.adjacentPos) }
+         transferScanCursors.keys.removeIf { (s, pos, _) -> s == slot && pos !in live }
++        transferKeepCursors.keys.removeIf { (at, _) -> at.first == slot && at.second !in live }
+     }
+ 
+     /** Keeps the network's cache in step with one stack a card just moved between [dest], a
+@@ -624,7 +640,7 @@ open class NodeBlockEntity(
+     }
+ 
+     private fun ruleMatcher(config: TransferConfig, registries: net.minecraft.core.HolderLookup.Provider): (ItemStack) -> Boolean =
+-        { stack -> config.rules.isEmpty() || config.rules.any { damien.nodeworks.script.CardHandle.matchesFilter(stack, it, registries) } }
++        { stack -> config.passes { damien.nodeworks.script.CardHandle.matchesFilter(stack, it, registries) } }
+ 
+     /** Without round robin each stack goes to the first Storage Card, by priority, that takes it.
+      *
+@@ -698,12 +714,14 @@ open class NodeBlockEntity(
+         budget: damien.nodeworks.script.NetworkBudget,
+         tick: Long,
+     ): Long {
+-        if (config.rules.isEmpty()) return 0L
++        if (config.movesAll) return 0L
+         val registries = level.registryAccess()
+         val target = worldPosition.relative(sideForSlot(slot))
+         val into: Any = level.getBlockEntity(target) ?: level.getBlockState(target)
+         val pass = beginPass(slot, tick)
+-        val ruleMatch = ruleMatcher(config, registries)
++        val allowed = ruleMatcher(config, registries)
++        val keep = damien.nodeworks.script.NetworkStorageHelper.itemsToKeep(level, snapshot, runCards, config.rules)
++        val ruleMatch: (ItemStack) -> Boolean = if (keep.isEmpty) allowed else { stack -> allowed(stack) && !keep.concerns(stack) }
+         var remaining = maxItems
+         var total = 0L
+         budget.timedMove(tick, atomic = false) {
+@@ -724,6 +742,21 @@ open class NodeBlockEntity(
+                 if (pass.unfinished) break
+                 pass.place = at + 1
+             }
++            total += keep.each(remaining) { rule, most, takes ->
++                var left = most
++                for (card in runCards) {
++                    if (left <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
++                    val cap = card.capability as? StorageSideCapability ?: continue
++                    val source = itemsBehind(level, card) ?: continue
++                    left -= damien.nodeworks.platform.PlatformServices.storage.moveItems(
++                        source, dest, { true }, left, keepCursor(slot, cap.adjacentPos, cap.defaultFace, rule), { allowed(it) && takes(it) },
++                    ) { stack, n ->
++                        keep.took(stack, n)
++                        noteMoved(cache, stack, n, card, intoNetwork = false, counterpart)
++                    }
++                }
++                most - left
++            }
+         }
+         return total
+     }
+@@ -741,7 +774,7 @@ open class NodeBlockEntity(
+     ): Long {
+         // No rules means every fluid, as for items.
+         val matches: (String) -> Boolean = { fluidId ->
+-            config.rules.isEmpty() || config.rules.any {
++            config.passes {
+                 damien.nodeworks.script.CardHandle.matchesFilter(fluidId, damien.nodeworks.platform.ResourceKind.FLUID, it)
+             }
+         }
+@@ -781,6 +814,7 @@ open class NodeBlockEntity(
+ 
+     private fun exportFluidToTarget(
+         level: net.minecraft.server.level.ServerLevel,
++        snapshot: damien.nodeworks.network.NetworkSnapshot,
+         cache: damien.nodeworks.script.NetworkInventoryCache?,
+         counterpart: damien.nodeworks.network.CardSnapshot?,
+         dest: damien.nodeworks.platform.FluidStorageHandle,
+@@ -790,16 +824,20 @@ open class NodeBlockEntity(
+         tick: Long,
+     ): Long {
+         // No rules pulls nothing, as for items.
+-        if (config.rules.isEmpty()) return 0L
++        if (config.movesAll) return 0L
+         val matches: (String) -> Boolean = { fluidId ->
+-            config.rules.any { damien.nodeworks.script.CardHandle.matchesFilter(fluidId, damien.nodeworks.platform.ResourceKind.FLUID, it) }
++            config.passes { damien.nodeworks.script.CardHandle.matchesFilter(fluidId, damien.nodeworks.platform.ResourceKind.FLUID, it) }
+         }
++        val keep = damien.nodeworks.script.NetworkStorageHelper.fluidsToKeep(level, snapshot, runCards, config.rules)
+         var remaining = damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN
+         budget.timedMove(tick, atomic = false) {
+             for (card in runCards) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+                 val source = fluidsBehind(level, card) ?: continue
+-                remaining -= moveFluids(source, dest, matches, remaining) { id, n -> noteFluidMoved(cache, id, -n, card, counterpart) }
++                remaining -= moveFluids(source, dest, matches, remaining, keep::left) { id, n ->
++                    keep.took(id, n)
++                    noteFluidMoved(cache, id, -n, card, counterpart)
++                }
+             }
+         }
+         return damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN - remaining
+@@ -811,13 +849,15 @@ open class NodeBlockEntity(
+         dest: damien.nodeworks.platform.FluidStorageHandle,
+         matches: (String) -> Boolean,
+         max: Long,
++        /** How much of one fluid may go at most. */
++        limit: (String) -> Long = { Long.MAX_VALUE },
+         onMoved: (String, Long) -> Unit,
+     ): Long {
+         val storage = damien.nodeworks.platform.PlatformServices.storage
+         var remaining = max
+         for (info in storage.findAllFluidInfo(source, matches)) {
+             if (remaining <= 0L) break
+-            val moved = storage.moveFluid(source, dest, { it == info.fluidId }, remaining)
++            val moved = storage.moveFluid(source, dest, { it == info.fluidId }, minOf(remaining, limit(info.fluidId)))
+             if (moved > 0L) onMoved(info.fluidId, moved)
+             remaining -= moved
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/SideCapability.kt b/common/src/main/kotlin/damien/nodeworks/card/SideCapability.kt
+index cdd09b910a68a686bd9b194af3ed2e67b278eb54..df859fadbec459e27d2ae974e9e04e3b09bc6f98 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/SideCapability.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/SideCapability.kt
+@@ -1,6 +1,8 @@
+ package damien.nodeworks.card
+ 
+ import damien.nodeworks.script.CardHandle
++import damien.nodeworks.script.RuleOptions
++import damien.nodeworks.platform.ResourceKind
+ import net.minecraft.core.BlockPos
+ import net.minecraft.core.Direction
+ 
+@@ -72,11 +74,10 @@ data class StorageSideCapability(
+     fun acceptsItem(itemId: String, hasData: Boolean = false): Boolean {
+         if (!stackabilityMatches(itemId)) return false
+         if (!nbtMatches(hasData)) return false
+-        if (filterRules.isEmpty()) return true
+-        val anyMatch = filterRules.any { rule -> CardHandle.matchesFilter(itemId, rule) }
+-        return when (filterMode) {
+-            StorageCard.Companion.FilterMode.ALLOW -> anyMatch
+-            StorageCard.Companion.FilterMode.DENY -> !anyMatch
++        return rulesAccept { rule ->
++            // Where only the item itself could tell, it is let in as an item that a rule matches by its id is.
++            if (filterMode == StorageCard.Companion.FilterMode.ALLOW) CardHandle.mayMatchFilter(itemId, ResourceKind.ITEM, rule)
++            else CardHandle.matchesFilter(itemId, rule)
+         }
+     }
+ 
+@@ -92,23 +93,20 @@ data class StorageSideCapability(
+         val hasData = !stack.componentsPatch.isEmpty
+         if (!stackabilityMatches(itemId)) return false
+         if (!nbtMatches(hasData)) return false
+-        if (filterRules.isEmpty()) return true
+-        val anyMatch = filterRules.any { rule -> CardHandle.matchesFilter(stack, rule, registries) }
+-        return when (filterMode) {
+-            StorageCard.Companion.FilterMode.ALLOW -> anyMatch
+-            StorageCard.Companion.FilterMode.DENY -> !anyMatch
+-        }
++        return rulesAccept { rule -> CardHandle.matchesFilter(stack, rule, registries) }
++    }
++
++    /** A rule that leaves something out keeps it off the list: out of an allowed one, and out of what a
++     *  denied one refuses. A list without other rules is an empty one, which accepts all but that. */
++    private inline fun rulesAccept(matches: (String) -> Boolean): Boolean = when (filterMode) {
++        StorageCard.Companion.FilterMode.ALLOW -> RuleOptions.passes(filterRules, otherwise = true, matches)
++        StorageCard.Companion.FilterMode.DENY -> !RuleOptions.passes(filterRules, otherwise = false, matches)
+     }
+ 
+     /** Whether the rules let [resource] in. Stackability and data are questions about items,
+      *  so those settings don't apply. */
+     fun accepts(resource: damien.nodeworks.resource.Resource): Boolean {
+-        if (filterRules.isEmpty()) return true
+-        val anyMatch = filterRules.any { rule -> resource.type.matches(resource.id, rule) }
+-        return when (filterMode) {
+-            StorageCard.Companion.FilterMode.ALLOW -> anyMatch
+-            StorageCard.Companion.FilterMode.DENY -> !anyMatch
+-        }
++        return rulesAccept { rule -> resource.type.matches(resource.id, rule) }
+     }
+ 
+     /** Component-aware overload taking the constituents of a stack. Builds a
+@@ -119,7 +117,7 @@ data class StorageSideCapability(
+         componentsPatch: net.minecraft.core.component.DataComponentPatch,
+         registries: net.minecraft.core.HolderLookup.Provider,
+     ): Boolean {
+-        if (componentsPatch.isEmpty) return acceptsItem(itemId, hasData = false)
++        if (componentsPatch.isEmpty && filterRules.isEmpty()) return acceptsItem(itemId, hasData = false)
+         val identifier = net.minecraft.resources.Identifier.tryParse(itemId)
+             ?: return acceptsItem(itemId, hasData = true)
+         val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(identifier)
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt b/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
+index 6dd6afa7fed9cf50791ad118382f6f55f63f2a21..47310b97995196897cacd6d0bd3a12f57674bd1f 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/Refusals.kt
+@@ -263,7 +263,10 @@ class Refusals(private val pass: OfferPass, private val maxWait: () -> Long = {
+ 
+         /** Whether [rule] can match many items, so that it is worth to remember what is refused. */
+         fun isBroad(rule: String): Boolean {
+-            val plain = rule.substringAfterLast("\$item:").trim()
++            val (options, inner) = damien.nodeworks.script.RuleOptions.split(rule.trim())
++            // It only leaves things out of what the others match.
++            if (options.except) return false
++            val plain = inner.substringAfterLast("\$item:").trim()
+             return plain.startsWith('#') || plain.startsWith('/') || '*' in plain.substringBefore('[')
+         }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt
+index 8dbf85a813e309c254462a58917c98be05658dad..9e92f513e6b445868de827f39c54ce8819f6b5ff 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleIcons.kt
+@@ -52,6 +52,7 @@ object FilterRuleIcons {
+     private fun examplesOf(rule: FilterRule, kind: ResourceKind): List<ItemStack> = when (rule) {
+         is FilterRule.Any, is FilterRule.Invalid -> emptyList()
+         is FilterRule.Kinded -> examplesOf(rule.inner, rule.kind)
++        is FilterRule.Refined -> examplesOf(rule.inner, kind)
+         is FilterRule.Item -> {
+             if (kind == ResourceKind.FLUID) bucketFor(rule.itemId)
+             else {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+index ac95bdc4c29333745016064e0517c4e5d6218d4b..e6c70803085afde230b7bcf0db5c815cbf8146b9 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+@@ -73,6 +73,10 @@ class CardHandle private constructor(
+             return rule.matches(resourceId, kind)
+         }
+ 
++        /** Whether an item or fluid with this id can match, when only its data decides. See [mayMatch]. */
++        fun mayMatchFilter(resourceId: String, kind: ResourceKind, filter: String): Boolean =
++            cachedRule(filter, fallbackRegistries).mayMatch(resourceId, kind)
++
+         /** Component-aware match for an [net.minecraft.world.item.ItemStack].
+          *  Reads the per-stack components patch so a rule like
+          *  `minecraft:potion[minecraft:potion_contents={potion:"minecraft:strength"}]`
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
+index 6d2e8c517206d0178549f869c596e40cefa22c25..3d60e8205943ba6820cef89e572e58f332921070 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/FilterRule.kt
+@@ -28,6 +28,7 @@ import net.minecraft.world.item.ItemStack
+  *   - `mod:*`                                    namespace prefix
+  *   - `*`                                        anything
+  *   - `$item:<inner>` / `$fluid:<inner>`         kind sigil that wraps any of the above
++ *   - `$not:<inner>`, `$only=enchantments:<inner>`   options that go with any of the above, see [RuleOptions]
+  *
+  * Match semantics: [Item] with [Item.componentsPatch] = null matches any
+  * variant of [Item.itemId] (the legacy behaviour). [Item.componentsPatch]
+@@ -95,6 +96,18 @@ sealed class FilterRule {
+     /** Sigil wrapper that locks the inner rule to one [ResourceKind]. */
+     data class Kinded(val kind: ResourceKind, val inner: FilterRule) : FilterRule()
+ 
++    /** [inner] with the [options] in front of it. On its own, one that leaves things out matches everything else. */
++    data class Refined(val options: RuleOptions, val inner: FilterRule) : FilterRule() {
++        /** Whether it takes the item itself to tell, not only its id. */
++        internal val needsStack: Boolean get() = options.asksForData || inner.hasData()
++
++        private fun FilterRule.hasData(): Boolean = when (this) {
++            is Item -> componentsPatch != null
++            is Kinded -> kind == ResourceKind.ITEM && inner.hasData()
++            else -> false
++        }
++    }
++
+     /** Couldn't parse [raw]. Carrying the original lets the GUI surface it. */
+     data class Invalid(val raw: String, val reason: String) : FilterRule()
+ 
+@@ -120,6 +133,15 @@ sealed class FilterRule {
+         private fun parse(filter: String, registries: HolderLookup.Provider, depth: Int): FilterRule {
+             if (filter.isEmpty()) return Any
+ 
++            val (options, plain) = RuleOptions.split(filter)
++            if (plain !== filter) {
++                if (depth >= MAX_SIGIL_DEPTH) return Invalid(filter, "too many prefixes")
++                return when {
++                    plain.isEmpty() -> Invalid(filter, "no item, tag or pattern")
++                    else -> parse(plain, registries, depth + 1).let { if (it is Invalid && !options.except) it else Refined(options, it) }
++                }
++            }
++
+             // Kind sigil. Strips and recurses on the inner string.
+             val sigilKind = when {
+                 filter.startsWith("\$item:") -> ResourceKind.ITEM
+@@ -257,6 +279,7 @@ fun FilterRule.matches(stack: ItemStack): Boolean {
+         is FilterRule.Tag -> itemTag != null && stack.`is`(itemTag)
+         is FilterRule.Kinded -> this.kind == ResourceKind.ITEM && this.inner.matches(stack)
+         is FilterRule.Invalid -> false
++        is FilterRule.Refined -> (options.allows(stack) && inner.matches(stack, options.ignore)) != options.except
+         is FilterRule.Item -> {
+             if (BuiltInRegistries.ITEM.getKey(stack.item).toString() != this.itemId) return false
+             val expected = this.componentsPatch ?: return true
+@@ -267,12 +290,32 @@ fun FilterRule.matches(stack: ItemStack): Boolean {
+     }
+ }
+ 
++/** [matches] without comparing the data in [ignore]. */
++private fun FilterRule.matches(stack: ItemStack, ignore: Set<ItemTrait>): Boolean {
++    if (ignore.isEmpty()) return matches(stack)
++    if (this is FilterRule.Kinded) return kind == ResourceKind.ITEM && inner.matches(stack, ignore)
++    val expected = (this as? FilterRule.Item)?.componentsPatch ?: return matches(stack)
++    if (BuiltInRegistries.ITEM.getKey(stack.item).toString() != itemId) return false
++    fun DataComponentPatch.rest() = forget { type -> ignore.any { it.covers(type) } }
++    return BufferKey.componentsHash(stack.componentsPatch.rest()) == BufferKey.componentsHash(expected.rest())
++}
++
++/** Whether something with this id can match, for narrowing a search before the item is in hand. */
++fun FilterRule.mayMatch(resourceId: String, kind: ResourceKind): Boolean =
++    if (this is FilterRule.Refined && !options.except && kind == ResourceKind.ITEM) inner.matches(resourceId, kind) else matches(resourceId, kind)
++
+ /** String-id matcher for the fluid path and any caller
+  *  that doesn't have an [ItemStack] in hand. Component-bearing rules
+  *  degrade to itemId-only matching here for items, callers should prefer the stack
+  *  overload whenever they have the stack. As with items, a rule without data matches a fluid
+- *  whatever its data, see [FluidIds]. */
++ *  whatever its data, see [FluidIds]. Options that ask for an item's data match no id, see [mayMatch]. */
+ fun FilterRule.matches(resourceId: String, kind: ResourceKind): Boolean {
++    if (this is FilterRule.Refined) {
++        val matches = if (kind == ResourceKind.ITEM) !needsStack && inner.matches(resourceId, kind)
++            // No fluid is enchanted.
++            else options.only.isEmpty() && inner.matches(resourceId, kind)
++        return matches != options.except
++    }
+     if (kind == ResourceKind.FLUID && FluidIds.hasData(resourceId)) {
+         val item = (this as? FilterRule.Kinded)?.inner as? FilterRule.Item
+         val data = item?.componentsPatch ?: return matches(FluidIds.bare(resourceId), kind)
+@@ -285,7 +328,7 @@ fun FilterRule.matches(resourceId: String, kind: ResourceKind): Boolean {
+         is FilterRule.Regex -> matches(resourceId)
+         is FilterRule.Namespace -> resourceId.startsWith("${this.namespace}:")
+         is FilterRule.Kinded -> this.kind == kind && this.inner.matches(resourceId, kind)
+-        is FilterRule.Invalid -> false
++        is FilterRule.Refined, is FilterRule.Invalid -> false
+     }
+ }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 7f900c5bc03cbe6a6691c318e610a34788727afb..0f2f31f39d3cc89420e20ba402a0fcbb7558ade5 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -78,9 +78,10 @@ object NetworkStorageHelper {
+         crossinline wanted: (net.minecraft.world.item.ItemStack) -> Boolean,
+         /** Takes one side of each block instead, as [oneView] does. */
+         oneSide: Boolean = false,
++        cards: List<CardSnapshot> = getStorageCards(snapshot),
+     ): Long {
+         val views = LinkedHashMap<Any, ArrayList<Pair<net.minecraft.core.Direction, ItemStorageHandle>>>()
+-        for (card in getStorageCards(snapshot)) {
++        for (card in cards) {
+             if (!channel.matches(card.channel)) continue
+             val cap = card.capability as? StorageSideCapability ?: continue
+             val storage = getStorage(level, card) ?: continue
+@@ -265,6 +266,8 @@ object NetworkStorageHelper {
+         /** When set, only stacks of these items can pass [predicate], so storage
+          *  indexed by item counts just their entries. */
+         items: Set<net.minecraft.world.item.Item>? = null,
++        /** Only what these hold, which have to be cards of the network. */
++        cards: List<CardSnapshot>? = null,
+     ): Long {
+         return countEach(
+             level, snapshot, channel,
+@@ -273,9 +276,20 @@ object NetworkStorageHelper {
+                 else PlatformServices.storage.countStacksByPredicate(storage, predicate)
+             },
+             { stack -> (items == null || stack.item in items) && predicate(stack) },
++            cards = cards ?: getStorageCards(snapshot),
+         )
+     }
+ 
++    /** What the `$keep` of [rules] still lets out of [cards] now, for items. */
++    fun itemsToKeep(level: ServerLevel, snapshot: NetworkSnapshot, cards: List<CardSnapshot>, rules: List<String>): KeepLimits<net.minecraft.world.item.ItemStack> {
++        val registries = level.registryAccess()
++        return KeepLimits(rules, { rule, stack -> CardHandle.matchesFilter(stack, rule, registries) }) { countItems(level, snapshot, it, cards = cards) }
++    }
++
++    /** [itemsToKeep] for fluids, by id and in mB. */
++    fun fluidsToKeep(level: ServerLevel, snapshot: NetworkSnapshot, cards: List<CardSnapshot>, rules: List<String>): KeepLimits<String> =
++        KeepLimits(rules, { rule, id -> CardHandle.matchesFilter(id, ResourceKind.FLUID, rule) }) { countFluid(level, snapshot, it, cards = cards) }
++
+     fun countItemsInt(
+         level: ServerLevel,
+         snapshot: NetworkSnapshot,
+@@ -539,7 +553,9 @@ object NetworkStorageHelper {
+         snapshot: NetworkSnapshot,
+         predicate: (String) -> Boolean,
+         channel: ChannelFilter = ChannelFilter.All,
+-    ): Long = findAllFluidInfoAcrossNetwork(level, snapshot, predicate, channel).sumOf { (info, _) -> info.amount }
++        /** Only what these hold, which have to be cards of the network. */
++        cards: List<CardSnapshot>? = null,
++    ): Long = findAllFluidInfoAcrossNetwork(level, snapshot, predicate, channel, cards ?: getStorageCards(snapshot)).sumOf { (info, _) -> info.amount }
+ 
+     /**
+      * Count items + fluids matching [filter] across the network.
+@@ -780,10 +796,11 @@ object NetworkStorageHelper {
+         snapshot: NetworkSnapshot,
+         predicate: (String) -> Boolean,
+         channel: ChannelFilter,
++        cards: List<CardSnapshot> = getStorageCards(snapshot),
+     ): List<Pair<FluidInfo, CardSnapshot>> {
+         val aggregated = LinkedHashMap<String, Pair<FluidInfo, CardSnapshot>>()
+         val visited = HashSet<Any>()
+-        for (card in getStorageCards(snapshot)) {
++        for (card in cards) {
+             if (!channel.matches(card.channel)) continue
+             val storage = getFluidStorage(level, card) ?: continue
+             if (PlatformServices.storage.sharedInventory(storage)?.let { !visited.add(it) } == true) continue
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt
+index 1b4338246da6d8970c99fe218d9fd2c85f9c854f..6fe8beee83ce9b18c721ef80af72bc13e2fed820 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkTransfer.kt
+@@ -135,14 +135,17 @@ object NetworkTransfer {
+         val active = rules.filter { it.isNotBlank() }
+         rotation?.lastCovered = 0
+         rotation?.lastTotal = 0
+-        if (active.isEmpty() || maxItems <= 0L) return 0L
++        if (RuleOptions.wanted(active).isEmpty() || maxItems <= 0L) return 0L
+         val registries = level.registryAccess()
+-        val matches: (ItemStack) -> Boolean = { stack -> active.any { CardHandle.matchesFilter(stack, it, registries) } }
++        val matches: (ItemStack) -> Boolean = { stack ->
++            RuleOptions.passes(active, otherwise = false) { CardHandle.matchesFilter(stack, it, registries) }
++        }
+         var remaining = maxItems
+         var total = 0L
+         val cards = destinationCards(snapshot, channel, exclude)
+         if (cards.isEmpty()) return 0L
+         rotation?.lastTotal = cards.size
++        val keep = NetworkStorageHelper.itemsToKeep(level, snapshot, cards, active)
+         val start = rotation?.index?.takeIf { it in cards.indices } ?: 0
+         var covered = 0
+         while (covered < cards.size) {
+@@ -157,11 +160,11 @@ object NetworkTransfer {
+             val streak = scanCursor.holdStreak
+             while (remaining > 0L) {
+                 if (total > 0L && damien.nodeworks.platform.MoveDeadline.expired()) break
+-                val peek = { PlatformServices.storage.peekStack(storage, { matches(it) && room(it) > 0 }, scanCursor) }
++                val peek = { PlatformServices.storage.peekStack(storage, { matches(it) && room(it) > 0 && keep.left(it) > 0L }, scanCursor) }
+                 // A search that found nothing yet covers the whole card, or the caller could take
+                 // it for empty. Later ones carry on from the cursor in the next run.
+                 val next = (if (total > 0L) peek() else damien.nodeworks.platform.MoveDeadline.suspended(peek)) ?: break
+-                val fits = minOf(remaining, next.count.toLong(), room(next).toLong())
++                val fits = minOf(minOf(remaining, next.count.toLong(), room(next).toLong()), keep.left(next))
+                 // Staying on a slot counts once per pull, however many stacks come out of it.
+                 scanCursor.holdStreak = minOf(scanCursor.holdStreak, streak)
+                 val extracted = PlatformServices.storage.extractStacksByPredicate(
+@@ -196,6 +199,7 @@ object NetworkTransfer {
+                     }
+                 }
+                 if (kept <= 0) break
++                keep.took(next, kept.toLong())
+                 remaining -= kept
+                 total += kept
+             }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt b/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..44b13045d2f0345ccef58e08f0d9ce6c6ecfb910
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/RuleOptions.kt
+@@ -0,0 +1,195 @@
++package damien.nodeworks.script
++
++import net.minecraft.core.component.DataComponentType
++import net.minecraft.core.component.DataComponents
++import net.minecraft.world.item.ItemStack
++
++/** Data an item picks up while it is used. A rule can ask for it, or leave it out when it compares. */
++enum class ItemTrait(val word: String) {
++    DAMAGE("damage") {
++        override fun covers(type: DataComponentType<*>) = type === DataComponents.DAMAGE
++        override fun isOn(stack: ItemStack) = stack.getOrDefault(DataComponents.DAMAGE, 0) > 0
++    },
++    ENCHANTMENTS("enchantments") {
++        override fun covers(type: DataComponentType<*>) = type === DataComponents.ENCHANTMENTS || type === DataComponents.STORED_ENCHANTMENTS
++        override fun isOn(stack: ItemStack) =
++            stack.get(DataComponents.ENCHANTMENTS)?.isEmpty == false || stack.get(DataComponents.STORED_ENCHANTMENTS)?.isEmpty == false
++    },
++    NAME("name") {
++        override fun covers(type: DataComponentType<*>) = type === DataComponents.CUSTOM_NAME
++        override fun isOn(stack: ItemStack) = stack.has(DataComponents.CUSTOM_NAME)
++    },
++    REPAIR_COST("repair_cost") {
++        override fun covers(type: DataComponentType<*>) = type === DataComponents.REPAIR_COST
++        override fun isOn(stack: ItemStack) = stack.getOrDefault(DataComponents.REPAIR_COST, 0) > 0
++    };
++
++    abstract fun covers(type: DataComponentType<*>): Boolean
++
++    /** Whether [stack] has this. */
++    abstract fun isOn(stack: ItemStack): Boolean
++
++    companion object {
++        fun of(word: String): ItemTrait? = entries.firstOrNull { it.word == word }
++    }
++}
++
++/**
++ * What stands in front of a rule, each part closed with a colon as the kind sigils are:
++ *
++ *   - `$not:`                    leaves what the rule matches out of what the rest of the list matches
++ *   - `$keep=64:`                always leaves this many in network storage, for what takes items out of it
++ *   - `$only=enchantments:`      only items that have this, see [ItemTrait]
++ *   - `$never=damage,name:`      only items that have none of these
++ *   - `$ignore=damage:`          compares the rule's `[components]` without these
++ */
++data class RuleOptions(
++    val except: Boolean = false,
++    val keep: Int = 0,
++    val only: Set<ItemTrait> = emptySet(),
++    val never: Set<ItemTrait> = emptySet(),
++    val ignore: Set<ItemTrait> = emptySet(),
++) {
++    /** Whether an item's id isn't enough to tell. */
++    val asksForData: Boolean get() = only.isNotEmpty() || never.isNotEmpty()
++
++    fun allows(stack: ItemStack): Boolean = only.all { it.isOn(stack) } && never.none { it.isOn(stack) }
++
++    /** As written in front of a rule, empty without any option. */
++    fun prefix(): String = buildString {
++        if (except) append(NOT)
++        if (keep > 0) append(KEEP).append(keep).append(':')
++        fun traits(name: String, of: Set<ItemTrait>) {
++            if (of.isNotEmpty()) append(name).append(of.sorted().joinToString(",") { it.word }).append(':')
++        }
++        traits(ONLY, only)
++        traits(NEVER, never)
++        traits(IGNORE, ignore)
++    }
++
++    companion object {
++        val NONE = RuleOptions()
++
++        private const val NOT = "\$not:"
++        private const val KEEP = "\$keep="
++        private const val ONLY = "\$only="
++        private const val NEVER = "\$never="
++        private const val IGNORE = "\$ignore="
++
++        private fun isOption(rule: String) = rule.startsWith(NOT) || rule.startsWith(KEEP) || rule.startsWith(ONLY) ||
++            rule.startsWith(NEVER) || rule.startsWith(IGNORE)
++
++        /** The options of [rule], and the rule behind them. What can't be read stays with the rule, which then matches nothing. */
++        fun split(rule: String): Pair<RuleOptions, String> {
++            if (!isOption(rule)) return NONE to rule
++            var options = NONE
++            var rest = rule
++            while (isOption(rest)) {
++                val end = rest.indexOf(':')
++                if (end < 0) break
++                val value = rest.substring(0, end).substringAfter('=')
++                options = when {
++                    rest.startsWith(NOT) -> options.copy(except = true)
++                    rest.startsWith(KEEP) -> options.copy(keep = value.toIntOrNull()?.takeIf { it >= 0 } ?: break)
++                    else -> {
++                        val traits = value.split(',').map { ItemTrait.of(it.trim()) ?: return options to rest }.toSet()
++                        when {
++                            rest.startsWith(ONLY) -> options.copy(only = options.only + traits)
++                            rest.startsWith(NEVER) -> options.copy(never = options.never + traits)
++                            else -> options.copy(ignore = options.ignore + traits)
++                        }
++                    }
++                }
++                rest = rest.substring(end + 1)
++            }
++            return options to rest
++        }
++
++        fun isExcept(rule: String): Boolean = isOption(rule) && split(rule).first.except
++
++        /** The rules that say what to take, without those that only leave something out of it. */
++        fun wanted(rules: List<String>): List<String> = rules.filterNot(::isExcept)
++
++        /**
++         * Whether a whole list of [rules] lets something through: one of them matches it, and none leaves it out.
++         * [otherwise] is what the list says when no rule asks for anything, as for an empty one. [test] matches
++         * a single rule, where one that leaves things out matches all the others.
++         */
++        inline fun passes(rules: List<String>, otherwise: Boolean, test: (String) -> Boolean): Boolean {
++            var asks = false
++            var matched = false
++            for (rule in rules) {
++                if (isExcept(rule)) {
++                    if (!test(rule)) return false
++                } else {
++                    asks = true
++                    if (!matched) matched = test(rule)
++                }
++            }
++            return if (asks) matched else otherwise
++        }
++    }
++}
++
++/**
++ * How much of each rule with a `$keep` may still be taken out of storage in one run. [matches] tests one
++ * rule, [count] says how much of what a test accepts is stored where the run takes from, and is only
++ * asked for the rules that get to move something.
++ */
++class KeepLimits<T>(
++    rules: List<String>,
++    private val matches: (String, T) -> Boolean,
++    private val count: ((T) -> Boolean) -> Long,
++) {
++    private inner class Limit(private val rule: String, private val keep: Int) {
++        private var known: Long? = null
++        fun covers(it: T) = matches(rule, it)
++        var left: Long
++            get() = known ?: (count(::covers) - keep).coerceAtLeast(0L).also { known = it }
++            set(value) {
++                known = value
++            }
++        /** What is counted later already misses what was taken before. */
++        fun took(n: Long) {
++            known?.let { known = it - n }
++        }
++    }
++
++    // One that leaves things out is no rule to take by, and matches everything else.
++    private val limits = rules.mapNotNull { rule ->
++        RuleOptions.split(rule).first.takeIf { it.keep > 0 && !it.except }?.let { Limit(rule, it.keep) }
++    }
++
++    val isEmpty: Boolean get() = limits.isEmpty()
++
++    /** Whether any limit is about [it]. */
++    fun concerns(it: T): Boolean = limits.any { limit -> limit.covers(it) }
++
++    /** How much of [it] may still go, by the strictest rule. */
++    fun left(it: T): Long {
++        var most = Long.MAX_VALUE
++        for (limit in limits) if (limit.covers(it)) most = minOf(most, limit.left)
++        return most
++    }
++
++    fun took(it: T, n: Long) {
++        if (n > 0L) for (limit in limits) if (limit.covers(it)) limit.took(n)
++    }
++
++    /**
++     * For a move that only takes one amount for all it moves: one [move] per limit, with how much it may take
++     * and of what. Together they take all that may go, since each thing is moved by its strictest rule.
++     * [move] reports with [took] and returns how much it moved. Call it for what no limit [concerns] first.
++     */
++    fun each(max: Long, move: (index: Int, most: Long, takes: (T) -> Boolean) -> Long): Long {
++        var moved = 0L
++        for ((i, limit) in limits.withIndex()) {
++            val most = minOf(max - moved, limit.left)
++            if (most <= 0L) continue
++            // As they were before the move, which takes from them as it goes.
++            val before = limits.map { it to it.left }
++            moved += move(i, most) { limit.covers(it) && before.all { (other, left) -> left >= most || !other.covers(it) } }
++        }
++        return moved
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/RuleSet.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/RuleSet.kt
+index f6a63bc0b2436f01cc46d795903efc4b0d6cc555..ea102ba86f33afb85c1b10db3209deee3fd79ca7 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/RuleSet.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/RuleSet.kt
+@@ -3,6 +3,7 @@ package damien.nodeworks.script.preset
+ import damien.nodeworks.platform.ResourceKind
+ import damien.nodeworks.script.CardHandle
+ import damien.nodeworks.script.FilterRule
++import damien.nodeworks.script.RuleOptions
+ import net.minecraft.core.HolderLookup
+ import net.minecraft.core.registries.BuiltInRegistries
+ import net.minecraft.resources.Identifier
+@@ -42,14 +43,14 @@ internal class RuleSet {
+     }
+ 
+     fun matchesStack(stack: ItemStack, registries: HolderLookup.Provider): Boolean =
+-        (allow.isEmpty() || allow.any { CardHandle.matchesFilter(stack, it, registries) }) &&
+-            deny.none { CardHandle.matchesFilter(stack, it, registries) }
++        RuleOptions.passes(allow, otherwise = true) { CardHandle.matchesFilter(stack, it, registries) } &&
++            !RuleOptions.passes(deny, otherwise = false) { CardHandle.matchesFilter(stack, it, registries) }
+ 
+     fun matchesId(id: String, kind: ResourceKind): Boolean =
+-        (allow.isEmpty() || allow.any { CardHandle.matchesFilter(id, kind, it) }) &&
++        RuleOptions.passes(allow, otherwise = true) { CardHandle.mayMatchFilter(id, kind, it) } &&
+             // By id a component rule reads as its bare item, which would deny every
+             // variant. Such a rule only ever denies on the stack check. A fluid's id has its data.
+-            deny.none { !(kind == ResourceKind.ITEM && hasComponents(it)) && CardHandle.matchesFilter(id, kind, it) }
++            !RuleOptions.passes(deny, otherwise = false) { !(kind == ResourceKind.ITEM && hasComponents(it)) && CardHandle.matchesFilter(id, kind, it) }
+ 
+     private fun hasComponents(rule: String): Boolean = rule.indexOf('[') >= 0
+ 
+@@ -101,9 +102,10 @@ internal class RuleSet {
+     /** False when every allow rule is pinned to the other kind, so a pass over this
+      *  kind can be skipped without looking at a single resource. */
+     fun mayMatch(kind: ResourceKind): Boolean {
+-        if (allow.isEmpty()) return true
++        val wanted = RuleOptions.wanted(allow)
++        if (wanted.isEmpty()) return true
+         val otherSigil = if (kind == ResourceKind.FLUID) "\$item:" else "\$fluid:"
+-        return allow.any { !it.startsWith(otherSigil) }
++        return wanted.any { !RuleOptions.split(it).second.startsWith(otherSigil) }
+     }
+ 
+     companion object {
+@@ -114,8 +116,10 @@ internal class RuleSet {
+          *  id as written (components only narrow it), a `$item:` wrapper is looked through,
+          *  and a `$fluid:` rule or an [FilterRule.Invalid] matches no item, so it adds none.
+          *  Any, tag, regex and namespace rules can match more items than can be listed, so
+-         *  they make the whole result null. An empty list is null too: it means everything. */
+-        internal fun exactItemIds(rules: List<FilterRule>): Set<String>? {
++         *  they make the whole result null. An empty list is null too: it means everything. A rule
++         *  that leaves items out never adds any. */
++        internal fun exactItemIds(all: List<FilterRule>): Set<String>? {
++            val rules = all.filterNot { it is FilterRule.Refined && it.options.except }
+             if (rules.isEmpty()) return null
+             val out = HashSet<String>()
+             for (rule in rules) {
+@@ -129,15 +133,17 @@ internal class RuleSet {
+             return out
+         }
+ 
+-        /** [rule] under its `$item:` wrappers, or null when a `$fluid:` wrapper makes it a
++        /** [rule] under its options and `$item:` wrappers, or null when a `$fluid:` wrapper makes it a
+          *  fluid rule, which matches no item. */
+         private fun unwrapItemKinds(rule: FilterRule): FilterRule? {
+             var r = rule
+-            while (r is FilterRule.Kinded) {
+-                if (r.kind != ResourceKind.ITEM) return null
+-                r = r.inner
++            while (true) {
++                r = when (r) {
++                    is FilterRule.Kinded -> if (r.kind == ResourceKind.ITEM) r.inner else return null
++                    is FilterRule.Refined -> r.inner
++                    else -> return r
++                }
+             }
+-            return r
+         }
+ 
+         /** Rule strings from Lua call arguments starting at [startIndex]: plain strings,
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..643893ca325880eb70c28d5f0023ba4da5ee94f3
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/RuleOptionsTest.kt
+@@ -0,0 +1,182 @@
++package damien.nodeworks.script
++
++import damien.nodeworks.card.StorageCard
++import damien.nodeworks.card.StorageSideCapability
++import damien.nodeworks.platform.ResourceKind
++import damien.nodeworks.script.preset.RuleSet
++import damien.nodeworks.script.preset.RuleSetExactItemsTest
++import net.minecraft.core.BlockPos
++import net.minecraft.core.Direction
++import net.minecraft.core.component.DataComponentMap
++import net.minecraft.core.component.DataComponents
++import net.minecraft.network.chat.Component
++import net.minecraft.world.item.Item
++import net.minecraft.world.item.ItemStack
++import net.minecraft.world.item.Items
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertSame
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++class RuleOptionsTest {
++    private val registries = RuleSetExactItemsTest.registries
++    private val pick = "minecraft:diamond_pickaxe"
++
++    private fun matches(rule: String, stack: ItemStack) = FilterRule.parse(rule, registries).matches(stack)
++    private fun passes(rules: List<String>, otherwise: Boolean, stack: ItemStack) = RuleOptions.passes(rules, otherwise) { matches(it, stack) }
++
++    /** Items get their components from a world's data, which there is none of here. */
++    private fun stack(item: Item, damage: Int = 0, name: String? = null, repairCost: Int = 0) = item.builtInRegistryHolder().let { holder ->
++        if (!holder.areComponentsBound()) holder.bindComponents(DataComponentMap.EMPTY)
++        ItemStack(item)
++    }.apply {
++        if (damage > 0) set(DataComponents.DAMAGE, damage)
++        if (name != null) set(DataComponents.CUSTOM_NAME, Component.literal(name))
++        if (repairCost > 0) set(DataComponents.REPAIR_COST, repairCost)
++    }
++
++    @Test
++    fun `options are read as they are written`() {
++        val options = RuleOptions(true, 64, setOf(ItemTrait.ENCHANTMENTS), setOf(ItemTrait.DAMAGE, ItemTrait.NAME), setOf(ItemTrait.REPAIR_COST))
++        assertEquals(options to "\$item:$pick", RuleOptions.split(options.prefix() + "\$item:$pick"))
++        assertEquals("", RuleOptions.NONE.prefix())
++    }
++
++    @Test
++    fun `a rule without options stays what it is`() {
++        for (rule in listOf(pick, "#c:ores", "\$fluid:minecraft:water", "/^.*_ore$/", "*", "")) {
++            assertSame(rule, RuleOptions.split(rule).second)
++            assertFalse(FilterRule.parse(rule, registries) is FilterRule.Refined)
++        }
++    }
++
++    @Test
++    fun `an option that can't be read matches nothing`() {
++        for (rule in listOf("\$only=shiny:$pick", "\$keep=many:$pick", "\$only=damage", "\$keep=5:")) assertFalse(matches(rule, stack(Items.DIAMOND_PICKAXE, 5)), rule)
++    }
++
++    @Test
++    fun `ignored data makes no difference, other data does`() {
++        val rule = "\$ignore=damage,repair_cost:$pick[minecraft:custom_name=\"Digger\"]"
++        assertTrue(matches(rule, stack(Items.DIAMOND_PICKAXE, name = "Digger")))
++        assertTrue(matches(rule, stack(Items.DIAMOND_PICKAXE, damage = 7, name = "Digger", repairCost = 3)))
++        assertFalse(matches(rule, stack(Items.DIAMOND_PICKAXE, damage = 7)))
++        assertFalse(matches(rule, stack(Items.IRON_PICKAXE, name = "Digger")))
++    }
++
++    @Test
++    fun `brackets without data mean the plain item`() {
++        assertTrue(matches("$pick[]", stack(Items.DIAMOND_PICKAXE)))
++        assertFalse(matches("$pick[]", stack(Items.DIAMOND_PICKAXE, damage = 1)))
++        assertTrue(matches("\$ignore=damage:$pick[]", stack(Items.DIAMOND_PICKAXE, damage = 1)))
++        assertFalse(matches("\$ignore=damage:$pick[]", stack(Items.DIAMOND_PICKAXE, name = "Digger")))
++    }
++
++    @Test
++    fun `conditions go with any rule`() {
++        val worn = stack(Items.DIAMOND_PICKAXE, damage = 1)
++        val named = stack(Items.DIAMOND_PICKAXE, name = "Digger")
++        assertTrue(matches("\$only=damage:minecraft:*", worn))
++        assertFalse(matches("\$only=damage:minecraft:*", named))
++        assertTrue(matches("\$never=damage:/.*_pickaxe/", named))
++        assertFalse(matches("\$never=damage,name:*", named))
++    }
++
++    @Test
++    fun `exceptions leave out of what the other rules match`() {
++        val rules = listOf("\$not:minecraft:stone", "minecraft:*")
++        assertTrue(passes(rules, false, stack(Items.DIRT)))
++        assertFalse(passes(rules, false, stack(Items.STONE)))
++        assertFalse(passes(rules.reversed(), false, stack(Items.STONE)))
++    }
++
++    @Test
++    fun `a list of exceptions is otherwise an empty one`() {
++        val rules = listOf("\$not:minecraft:stone")
++        assertTrue(passes(rules, true, stack(Items.DIRT)))
++        assertFalse(passes(rules, true, stack(Items.STONE)))
++        assertFalse(passes(rules, false, stack(Items.DIRT)))
++    }
++
++    @Test
++    fun `an exception that can't be read leaves nothing out`() {
++        assertTrue(passes(listOf("\$not:$pick[gone:data=1]"), true, stack(Items.DIAMOND_PICKAXE)))
++    }
++
++    @Test
++    fun `an id alone never decides about data`() {
++        val worn = FilterRule.parse("\$only=damage:$pick", registries)
++        assertFalse(worn.matches(pick, ResourceKind.ITEM))
++        assertTrue(worn.mayMatch(pick, ResourceKind.ITEM))
++        assertTrue(FilterRule.parse("\$not:\$only=damage:$pick", registries).mayMatch(pick, ResourceKind.ITEM))
++        assertFalse(FilterRule.parse("\$not:$pick", registries).mayMatch(pick, ResourceKind.ITEM))
++        assertFalse(FilterRule.parse("\$only=damage:*", registries).matches("minecraft:water", ResourceKind.FLUID))
++    }
++
++    @Test
++    fun `scripts take the same exceptions`() {
++        val rules = RuleSet().apply { setAllow(listOf("minecraft:*", "\$not:\$only=damage:*")) }
++        assertTrue(rules.matchesStack(stack(Items.DIAMOND_PICKAXE), registries))
++        assertFalse(rules.matchesStack(stack(Items.DIAMOND_PICKAXE, damage = 1), registries))
++        assertTrue(rules.matchesId(pick, ResourceKind.ITEM))
++        assertEquals(setOf(pick), RuleSet.exactItemIds(listOf("\$only=damage:$pick", "\$not:minecraft:stone").map { FilterRule.parse(it, registries) }))
++        assertEquals(null, RuleSet.exactItemIds(listOf(FilterRule.parse("\$not:minecraft:stone", registries))))
++    }
++
++    @Test
++    fun `a storage card leaves exceptions out of either list`() {
++        fun card(mode: StorageCard.Companion.FilterMode, vararg rules: String) =
++            StorageSideCapability(BlockPos.ZERO, Direction.UP, filterMode = mode, filterRules = rules.toList())
++        val allow = StorageCard.Companion.FilterMode.ALLOW
++        val deny = StorageCard.Companion.FilterMode.DENY
++        val stone = stack(Items.STONE)
++        val dirt = stack(Items.DIRT)
++        assertFalse(card(allow, "minecraft:*", "\$not:minecraft:stone").acceptsItem(stone, registries))
++        assertTrue(card(allow, "\$not:minecraft:stone").acceptsItem(dirt, registries))
++        assertTrue(card(deny, "minecraft:*", "\$not:minecraft:stone").acceptsItem(stone, registries))
++        assertFalse(card(deny, "minecraft:*", "\$not:minecraft:stone").acceptsItem(dirt, registries))
++        assertTrue(card(deny, "\$not:minecraft:stone").acceptsItem(dirt, registries))
++    }
++
++    // ---- What a rule keeps in storage ----
++
++    private fun limits(stored: Map<String, Long>, vararg rules: String) = KeepLimits<String>(
++        rules.toList(), { rule, id -> FilterRule.parse(rule, registries).matches(id, ResourceKind.ITEM) },
++    ) { takes -> stored.filterKeys(takes).values.sum() }
++
++    @Test
++    fun `what is left goes down to the number kept`() {
++        val limits = limits(mapOf("a:x" to 100, "a:y" to 10), "\$keep=64:a:x", "a:y")
++        assertEquals(36, limits.left("a:x"))
++        assertEquals(Long.MAX_VALUE, limits.left("a:y"))
++        limits.took("a:x", 30)
++        assertEquals(6, limits.left("a:x"))
++        assertEquals(0, limits(mapOf("a:x" to 10), "\$keep=64:a:x").left("a:x"))
++    }
++
++    @Test
++    fun `the strictest rule decides`() {
++        val limits = limits(mapOf("a:x" to 100, "a:y" to 100), "\$keep=50:a:*", "\$keep=90:a:x")
++        assertEquals(10, limits.left("a:x"))
++        assertEquals(150, limits.left("a:y"))
++    }
++
++    @Test
++    fun `moves together take all that may go and no more`() {
++        val stored = mutableMapOf("a:x" to 100L, "a:y" to 100L, "a:z" to 5L)
++        val limits = limits(stored, "\$keep=50:a:*", "\$keep=90:a:x", "\$keep=5:a:z")
++        val moved = limits.each(1000) { _, most, takes ->
++            var left = most
++            for (id in stored.keys.toList()) if (takes(id)) {
++                val n = minOf(left, stored.getValue(id))
++                stored[id] = stored.getValue(id) - n
++                limits.took(id, n)
++                left -= n
++            }
++            most - left
++        }
++        assertEquals(mapOf("a:x" to 90L, "a:y" to 0L, "a:z" to 5L), stored)
++        assertEquals(110, moved)
++    }
++}

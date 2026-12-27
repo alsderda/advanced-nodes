@@ -23,6 +23,7 @@ import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkRateLimits
 import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.NetworkTransfer
+import damien.nodeworks.script.RuleText
 import damien.nodeworks.script.cpu.CraftPlan
 import java.util.function.Consumer
 import net.minecraft.ChatFormatting
@@ -80,8 +81,11 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
         (TransferCard.getChannelFilter(stack) as? ChannelFilter.Color)?.let { line(text("transfer_card.item.channel", Component.translatable("color.minecraft.${it.color.serializedName}"))) }
         s.face?.let { line(text("transfer_card.item.side", it.displayName)) }
         for (e in s.entries.take(4)) {
-            val amount = if (s.mode != TransferMode.STOCK) "" else if (e.isFluid) "${e.amount} mB " else "${e.amount} × "
-            tooltip.accept(Component.literal("    $amount").append(e.name()).withStyle(ChatFormatting.DARK_GRAY))
+            val amount = if (s.mode != TransferMode.STOCK || e.options.except) "" else if (e.isFluid) "${e.amount} mB " else "${e.amount} × "
+            tooltip.accept(Component.literal("    $amount").append(if (e.options.except) text("transfer_card.item.except", e.name()) else e.name()).also { line ->
+                val notes = RuleText.notes(e.options.prefix() + e.rule)
+                if (notes.isNotEmpty()) line.append(notes.joinToString(prefix = " (", postfix = ")"))
+            }.withStyle(ChatFormatting.DARK_GRAY))
         }
         if (s.entries.size > 4) tooltip.accept(Component.literal("    ...").withStyle(ChatFormatting.DARK_GRAY))
     }
@@ -96,10 +100,10 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private var countdown = 0
     /** How often the wait is doubled, up to four times the interval, see [TransferRules.Pace]. */
     private var idle = 0
-    /** What each entry matches, read from its rule once. */
+    /** What each entry moves, read from the rules once. See [combined] and for extract [extracted]. */
     private var matchers: List<(ItemStack) -> Boolean>? = null
-    /** The same for fluids, null in the lines for items. */
-    private var fluidMatchers: List<((String) -> Boolean)?> = emptyList()
+    /** The same for fluids. */
+    private var fluidMatchers: List<(String) -> Boolean> = emptyList()
     /** Round robin starts the next fluid transfer at this Storage Card. */
     private var nextTank = 0
     private var passPace = TransferRules.Pace.SLOWER
@@ -162,7 +166,26 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
 
     /** Whether [type] is on and there is anything to do for it. Without rules extract takes everything. */
     private fun moves(type: TransferType) = type in settings.types &&
-        (settings.entries.any { it.type == type } || (settings.entries.isEmpty() && settings.mode == TransferMode.EXTRACT))
+        (settings.wanted.any { it.type == type } || (settings.wanted.isEmpty() && settings.mode == TransferMode.EXTRACT))
+
+    /** What each entry moves of what it is [about]: nothing an exception leaves out, nor what another keeps some of
+     *  in the network. Of two that do, the first has the say. */
+    private fun <T> combined(entries: List<TransferSettings.Entry>, about: List<(T) -> Boolean>): List<(T) -> Boolean> {
+        val excepts = about.filterIndexed { i, _ -> entries[i].options.except }
+        val keeping = entries.indices.filter { entries[it].options.keep > 0 && !entries[it].options.except }
+        return about.mapIndexed { i, matches ->
+            if (entries[i].options.except) return@mapIndexed { false }
+            val before = keeping.filter { it != i && (it < i || i !in keeping) }.map(about::get)
+            if (excepts.isEmpty() && before.isEmpty()) matches
+            else { it -> matches(it) && excepts.none { except -> except(it) } && before.none { other -> other(it) } }
+        }
+    }
+
+    /** What extract takes, empty for everything. */
+    private fun <T> extracted(combined: List<(T) -> Boolean>, about: List<(T) -> Boolean>): List<(T) -> Boolean> = when {
+        settings.wanted.isNotEmpty() || about.isEmpty() -> combined
+        else -> listOf { it -> about.none { except -> except(it) } }
+    }
 
     /** The Storage Cards of [cardsOf] this card may use, but for those at [cardsExclude]. */
     private var cards: List<CardSnapshot> = emptyList()
@@ -226,9 +249,13 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             fluidCounterpart?.takeIf { it.at(excluded) || (fluids != null && NetworkStorageHelper.getFluidStorage(level, it)?.let(PlatformServices.storage::sharedInventory) == fluids) },
             cap,
         )
-        val matchers = matchers ?: settings.entries.map { it.matcher(level.registryAccess()) }.also {
-            matchers = it
-            fluidMatchers = settings.entries.map { entry -> if (entry.isFluid) entry.fluidMatcher(level.registryAccess()) else null }
+        val matchers = matchers ?: run {
+            val registries = level.registryAccess()
+            val items = settings.entries.map { it.matcher(registries) }
+            val fluidsOf = settings.entries.map { it.fluidMatcher(registries) }
+            val extracts = settings.mode == TransferMode.EXTRACT
+            fluidMatchers = combined(settings.entries, fluidsOf).let { if (extracts) extracted(it, fluidsOf) else it }
+            combined(settings.entries, items).let { if (extracts) extracted(it, items) else it }.also { matchers = it }
         }
         MoveSpill.onTopOf(level, node.blockPos) { NetworkRateLimits.forTransferCards(node.networkId).timedMove(tick, atomic = false) {
             val goesOn = transfers.unfinished
@@ -254,10 +281,10 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
                 break
             }
             val entry = settings.entries[i]
+            if (entry.options.except) continue
             // When the time for searching is used up, the others can still have their turn.
             if (!transfers.due(i, run.tick, others)) continue
-            val fluids = fluidMatchers[i]
-            if (fluids != null) bringFluid(run, entry, fluids)
+            if (entry.isFluid) bringFluid(run, entry, fluidMatchers[i])
             else transfers.bring(run, i, matchers[i])
         }
     }
@@ -266,7 +293,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val tank = run.tank ?: return
         val storage = PlatformServices.storage
         // One fluid at a time, or one that no Storage Card takes could keep the others from moving.
-        for (fluid in storage.findAllFluidInfo(tank) { id -> settings.entries.isEmpty() || fluidMatchers.any { it != null && it(id) } }) {
+        for (fluid in storage.findAllFluidInfo(tank) { id -> fluidMatchers.isEmpty() || fluidMatchers.any { it(id) } }) {
             if (!settings.roundRobin) {
                 for (to in run.cards) {
                     if (run.fluidLeft <= 0L || MoveDeadline.expired()) return
@@ -296,6 +323,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val always = order != null && settings.craft == CraftMode.ALWAYS
         var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.fluidLeft)
         if (always) wanted = minOf(wanted, order.made)
+        else if (wanted > 0L && entry.options.keep > 0) wanted = minOf(wanted, run.toSpare(entry, matches))
         val takes = if (always) target!!.resource!!.id::equals else matches
         val moved = moveFluids(run, tank, takes, wanted)
         run.brought(moved) { if (settings.mode == TransferMode.STOCK) inBlock + moved else storage.countFluid(tank, matches) }

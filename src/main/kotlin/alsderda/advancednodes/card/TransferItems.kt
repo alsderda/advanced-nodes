@@ -245,7 +245,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         }
         val cursor = cursor(-1, run.pos)
         val refusals = cursor.refusals ?: run {
-            val broad = settings.entries.isEmpty() || settings.entries.any { it.isBroad }
+            val broad = settings.wanted.isEmpty() || settings.entries.any { it.isBroad }
             if (broad) Refusals(search.pass) else Refusals.forgetful(search.pass)
         }.also { cursor.refusals = it }
         refusals.movingInto(cards, null)
@@ -288,12 +288,19 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         private var inBlock = known?.held ?: if (stock) storage.countStacksByPredicate(target, matches) else 0L
         private var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
         private var moved = 0L
+        /** What the rule keeps in storage isn't for this run. Counted before anything moves. */
+        private val spare: Long by lazy(LazyThreadSafetyMode.NONE) { run.itemsToSpare(entry, matches) }
+
+        private fun leaveWhatItKeeps() {
+            if (wanted > 0L && entry.options.keep > 0) wanted = minOf(wanted, spare)
+        }
 
         fun move() {
-            val template = entry.item
+            val template = entry.single
             val order = if (template != null) crafting.pending(run, entry.target) else null
             val always = order != null && settings.craft == CraftMode.ALWAYS
-            if (always) wanted = minOf(wanted, order.made)
+            // What was crafted for the card came on top of what was there.
+            if (always) wanted = minOf(wanted, order.made) else leaveWhatItKeeps()
             val takes = if (always) order.crafted(template!!) else matches
 
             if (entry.isBroad) bringMatching()
@@ -404,6 +411,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
                 known = null
                 inBlock = storage.countStacksByPredicate(target, matches)
                 wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
+                leaveWhatItKeeps()
             }
             return wanted > 0L
         }

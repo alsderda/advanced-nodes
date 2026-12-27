@@ -152,11 +152,14 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
         run: TransferRun, order: Order, entry: TransferSettings.Entry, inBlock: Long, moved: Long,
         matches: (ItemStack) -> Boolean, takes: (ItemStack) -> Boolean,
     ) {
-        val item = entry.item!!
+        val item = entry.single!!
+        // What the rule keeps in storage is as good as not there.
+        fun toUse(stored: Long) = (stored - entry.options.keep).coerceAtLeast(0L)
         val supply = Supply(
             room = { max -> room(run, item.create(), max.toInt()) },
-            stored = { all -> if (all) stored(run, item, matches, run.cards) else stored(run, item, matches) },
+            stored = { all -> toUse(if (all) stored(run, item, matches, run.cards) else stored(run, item, matches)) },
             made = { all -> if (all) stored(run, item, takes, run.cards) else stored(run, item, takes) },
+            fits = { data -> matches(item.create().also { it.applyComponents(data) }) },
         )
         order(run, order, entry.target!!, supply, (entry.amount - inBlock).coerceAtLeast(0L), moved)
     }
@@ -166,13 +169,17 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
         val resource = target.resource!!
         val stored = { _: Boolean -> stored(run, resource) }
         val room = { max: Long -> resource.type.open(run.level, run.pos, run.face)?.simulateInsert(resource.id, max) ?: 0L }
-        order(run, order, target, Supply(room, stored, stored), (entry.amount - inBlock).coerceAtLeast(0L), moved)
+        order(run, order, target, Supply(room, { all -> (stored(all) - entry.options.keep).coerceAtLeast(0L) }, stored), (entry.amount - inBlock).coerceAtLeast(0L), moved)
     }
 
     /** What [order] asks about the item or fluid it is for: how much of an amount the block would
      *  still take, how much of it storage has, and how much storage has of what is made for this
      *  card. With true they look in every storage, not only where it was last seen. */
-    private class Supply(val room: (Long) -> Long, val stored: (Boolean) -> Long, val made: (Boolean) -> Long)
+    private class Supply(
+        val room: (Long) -> Long, val stored: (Boolean) -> Long, val made: (Boolean) -> Long,
+        /** Whether the rule takes what a recipe makes with this data. If not, it would be crafted again and again. */
+        val fits: (DataComponentPatch) -> Boolean = { true },
+    )
 
     // Without a recipe the CPU can still succeed by pulling the requested item and delivering it again.
     private fun output(run: TransferRun, target: CraftTarget): DataComponentPatch? {
@@ -259,7 +266,7 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
         val count = TransferRules.toCraft(amount, moved, inStorage, room, limit)
         if (count <= 0) return
         order.wait.end()
-        val data = output(run, target) ?: return fail(order, now, CraftProblems.NO_RECIPE)
+        val data = output(run, target)?.takeIf(supply.fits) ?: return fail(order, now, CraftProblems.NO_RECIPE)
         // Some may have come into a storage where none was seen yet.
         val confirm = { TransferRules.toCraft(amount, moved, supply.stored(true), room, limit) }.takeIf { !always }
         val result = if (target.resource != null) BlockCraftSubmitter.submit(run.level, node.blockPos, target.resource, count, channel, confirm)
