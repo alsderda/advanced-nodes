@@ -48,7 +48,7 @@ Rules decide what the card moves. A card can have up to 32. To add one, do any o
 - Shift-click an item in your inventory.
 - Drag an item or a fluid in from JEI.
 
-In **Extract** and **Stock** mode, **Auto-detect** adds a rule for everything that is in the block right now and that no
+**Auto-detect** adds a rule for everything that is in the block right now and that no
 rule matches yet. It only looks when you click it, and only for items or fluids that are turned on. The card has to be in
 the node. In **Stock** mode the new rules start with an amount of 1, so set the amounts you want afterwards.
 

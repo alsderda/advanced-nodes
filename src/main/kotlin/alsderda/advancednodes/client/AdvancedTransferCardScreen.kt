@@ -409,8 +409,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         shown.forEach(::showName)
 
         val full = rows.size >= TransferSettings.MAX_RULES
-        val detects = settings.mode != TransferMode.INSERT
-        val addX = leftPos + (WIDTH - if (detects) 2 * ADD_W + ADD_GAP else ADD_W) / 2
+        val addX = leftPos + (WIDTH - 2 * ADD_W - ADD_GAP) / 2
         add(ChoiceButton(addX, topPos + ADD_Y, ADD_W, 14, tr(if (full) "transfer_card.rules_full" else "transfer_card.add_rule")) {
             commit()
             addRow(Row("", TYPED_AMOUNT))
@@ -418,7 +417,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         }.also { it.active = !full }) {
             trLines("transfer_card.add_rule.tip")
         }
-        if (detects) add(ChoiceButton(addX + ADD_W + ADD_GAP, topPos + ADD_Y, ADD_W, 14, tr(if (nothingNew) "transfer_card.detect.none" else "transfer_card.detect")) {
+        add(ChoiceButton(addX + ADD_W + ADD_GAP, topPos + ADD_Y, ADD_W, 14, tr(if (nothingNew) "transfer_card.detect.none" else "transfer_card.detect")) {
             // The server compares with the rules it was last sent.
             commit()
             PlatformServices.clientNetworking.sendToServer(DetectRulesPayload(menu.containerId))
