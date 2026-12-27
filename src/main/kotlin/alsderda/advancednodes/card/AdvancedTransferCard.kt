@@ -258,12 +258,11 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             combined(settings.entries, items).let { if (extracts) extracted(it, items) else it }.also { matchers = it }
         }
         MoveSpill.onTopOf(level, node.blockPos) { NetworkRateLimits.forTransferCards(node.networkId).timedMove(tick, atomic = false) {
-            val goesOn = transfers.unfinished
             if (settings.mode == TransferMode.EXTRACT) {
                 if (others) extractFluids(run)
                 transfers.extract(run, matchers, cards)
             } else {
-                bringEntries(run, matchers, goesOn, others)
+                bringEntries(run, matchers, others)
             }
         } }
         allowance = run.left
@@ -271,13 +270,15 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         return if (extracted) TransferRules.Pace.FULL else run.pace
     }
 
-    private fun bringEntries(run: TransferRun, matchers: List<(ItemStack) -> Boolean>, goesOn: Boolean, others: Boolean) {
-        val from = if (goesOn) 0 else nextEntry
-        nextEntry = 0
+    private fun bringEntries(run: TransferRun, matchers: List<(ItemStack) -> Boolean>, others: Boolean) {
+        // Ticks between intervals only resume searches. They must not spend the turn
+        // reserved for a direct item or fluid rule that ran out of time.
+        val from = if (others) nextEntry else 0
+        if (others) nextEntry = 0
         transfers.beginEntries()
         for (i in from until settings.entries.size) {
             if (i > from && MoveDeadline.expired()) {
-                nextEntry = i
+                if (others) nextEntry = i
                 break
             }
             val entry = settings.entries[i]

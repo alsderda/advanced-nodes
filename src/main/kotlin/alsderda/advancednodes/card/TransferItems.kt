@@ -61,7 +61,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         /** Whether the rule on line [entry] can still be searched for in this tick. */
         fun isOpen(entry: Int, tick: Long): Boolean = when {
             begunAt == tick -> !pass.unfinished && entry >= openEntry
-            pass.unfinished -> entry >= openEntry
+            pass.unfinished -> entry == openEntry
             else -> true
         }
 
@@ -82,6 +82,8 @@ internal class TransferItems(private val crafting: TransferCrafting) {
     private val cursors = HashMap<Triple<Int, BlockPos, Direction?>, ScanCursor>()
     /** Round robin: the Storage Card the next run starts at. */
     private var nextCard = 0
+    /** A slow refusal can use the entire move budget before the next storage is reached. */
+    private val nextSource = HashMap<Int, Int>()
     private var search = Search()
     private var extracting: Focus? = null
     private val byRule = HashMap<Int, Focus>()
@@ -97,6 +99,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
     fun configure(settings: TransferSettings) {
         this.settings = settings
         cursors.clear()
+        nextSource.clear()
         search = Search()
         extracting = null
         byRule.clear()
@@ -378,8 +381,15 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         private fun bringItem(item: Item?, takes: (ItemStack) -> Boolean, remembered: ItemStack? = null) {
             // Keep the search cursor and its refusals out of direct moves.
             val place = if (remembered == null) index else -2 - index
-            for (source in run.sources(item)) {
-                if (moved >= wanted || MoveDeadline.expired()) break
+            val sources = run.sources(item)
+            val start = nextSource.remove(place)?.takeIf { it in sources.indices } ?: 0
+            for (at in start until sources.size) {
+                if (moved >= wanted) break
+                if (MoveDeadline.expired()) {
+                    if (moved == 0L) nextSource[place] = at
+                    break
+                }
+                val source = sources[at]
                 val cap = source.card.capability as? StorageSideCapability ?: continue
                 if (remembered != null && storage.simulateInsertStack(target, remembered) <= 0L) break
                 val cursor = cursor(place, cap.adjacentPos, cap.defaultFace)

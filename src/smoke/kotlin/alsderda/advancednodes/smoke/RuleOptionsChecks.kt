@@ -10,6 +10,7 @@ import alsderda.advancednodes.smoke.TestTanks.count
 import alsderda.advancednodes.smoke.TestTanks.put
 import damien.nodeworks.block.entity.ExportChestBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.card.StorageCard
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
@@ -49,6 +50,7 @@ internal object RuleOptionsChecks {
         keepBesideExceptions(net)
         exportChest(net)
         advancedCard(net)
+        slowSource(net)
         crafting(net)
         fluids(net)
         net.clear()
@@ -215,7 +217,41 @@ internal object RuleOptionsChecks {
         check("an Export Chest keeps its amount in storage", chest().count(Items.COAL) == 30 && net.storage.count(Items.COAL) == 70) { "${chest().count(Items.COAL)} and ${net.storage.count(Items.COAL)}" }
         net.storage.setItem(5, ItemStack(Items.COAL, 20))
         check("and takes what comes on top", net.runUntil(120) { chest().count(Items.COAL) == 50 } && net.storage.count(Items.COAL) == 70) { chest().count(Items.COAL) }
+        // Route the network over the chest so the face against it can hold a card instead of a pipe.
+        SmokeScenarios.place(level, net.origin.above(), ModBlocks.NODE.defaultBlockState())
+        SmokeScenarios.place(level, net.freePos.above(), ModBlocks.NODE.defaultBlockState())
+        val above = level.getBlockEntity(net.freePos.above()) as NodeBlockEntity
+        above.toggleForcedPipeBlock(Direction.DOWN)
+        above.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.run(5)
+        net.recount()
+        val cards = NetworkDiscovery.discoverNetwork(level, net.origin).storageCards
+        check("both storages are connected", cards.size == 2) { cards }
+        net.storage.setItem(6, ItemStack(Items.COAL, 10))
+        net.run(120)
+        check("a Storage Card facing the Export Chest doesn't count its buffer as kept",
+            chest().count(Items.COAL) == 60 && net.storage.count(Items.COAL) == 70) { chest().count(Items.COAL) }
+        level.removeBlock(net.freePos.above(), false)
+        level.removeBlock(net.origin.above(), false)
         level.removeBlock(net.freePos, false)
+    }
+
+    private fun slowSource(net: LiveNetwork) {
+        reset(net)
+        val below = net.nodePos.below()
+        val slow = TestInventories.place(net.level, below, TestInventories.Inventory(slowMillis = 15, gives = false, slots = 1500))
+        slow.put(0, Items.COAL, 1)
+        net.node.setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setPriority(it, 99) })
+        NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
+        net.storage.setItem(0, ItemStack(Items.COAL, 64))
+        net.recount()
+        card(net, advanced(TransferMode.INSERT, TransferSettings.Entry(ItemStackTemplate(Items.COAL), 1, options = RuleOptions(keep = 60))))
+        val moved = net.runUntil(100) { net.target.count(Items.COAL) == 5 }
+        check("Keep reaches the next storage after a slow refusal", moved && slow.asked) { net.target.count(Items.COAL) }
+        card(net, ItemStack.EMPTY)
+        net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        net.level.removeBlock(below, false)
     }
 
     private fun advancedCard(net: LiveNetwork) {
