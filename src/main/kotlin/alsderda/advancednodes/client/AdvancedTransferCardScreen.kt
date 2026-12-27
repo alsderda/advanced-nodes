@@ -2,6 +2,7 @@ package alsderda.advancednodes.client
 
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.card.CraftMode
+import alsderda.advancednodes.card.DetectRules
 import alsderda.advancednodes.card.FluidRules
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
@@ -114,12 +115,16 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     private var channel = menu.data.channel
     private val problem: Problem? = menu.data.problem
     private val registries get() = Minecraft.getInstance().level!!.registryAccess()
-    private val rows: MutableList<Row> = settings.entries.map { e ->
-        Row(e.item?.let { FilterRule.format(it.create(), registries) } ?: e.rule, e.amount)
-    }.toMutableList()
+    private val rows: MutableList<Row> = settings.entries.map(::rowOf).toMutableList()
     private var shown: List<Shown> = emptyList()
     private val list = ScrollPane(ROW_H)
     override val panes = listOf(list)
+    private var detect: ChoiceButton? = null
+    /** Ticks until Auto-detect can be clicked again. */
+    private var detectPause = 0
+    /** The settings Auto-detect was last clicked with, and what the server found until it is added. */
+    private var asked: TransferSettings? = null
+    private var answer: List<TransferSettings.Entry>? = null
     /** Auto-detect just found nothing to add. */
     private var nothingNew = false
     private var redstone: RedstoneCycleButton? = null
@@ -130,6 +135,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     )
 
     private fun focusedRule(): Shown? = focused?.let { f -> shown.firstOrNull { it.box === f } }
+
+    private fun rowOf(e: TransferSettings.Entry) = Row(e.item?.let { FilterRule.format(it.create(), registries) } ?: e.rule, e.amount)
 
     private fun change(next: TransferSettings) {
         if (next == settings) return
@@ -272,29 +279,36 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         relist()
     }
 
-    /** The server's answer to Auto-detect. */
-    fun detected(found: List<String>) {
+    /** The server's answer to Auto-detect. Waits while something is typed, new widgets would interrupt that. */
+    fun detected(found: List<TransferSettings.Entry>) {
+        answer = found
+    }
+
+    private fun addDetected() {
+        val found = answer ?: return
+        answer = null
         commit()
-        // The list may have changed since the server looked.
-        val new = found.filter { rule -> rows.none { it.text.trim() == rule } }
-        for (rule in new) {
-            val amount = when {
-                // The player sets how much to keep, more could empty the network into the block before that.
-                settings.mode == TransferMode.STOCK -> 1
-                FluidRules.isFluid(rule) -> FluidRules.BUCKET
-                else -> TYPED_AMOUNT
-            }
+        // It was another side or type then, and the rules the server added are gone with that change.
+        if (asked?.face != settings.face || asked?.types != settings.types) return
+        val new = DetectRules.missing(found, settings, registries)
+        if (new.isEmpty()) {
+            nothingNew = true
+            return
+        }
+        for (row in new.map(::rowOf)) {
             val blank = rows.indexOfFirst { it.text.isBlank() }
             when {
-                blank >= 0 -> { fill(rows[blank], rule, amount); showRow(blank) }
-                rows.size < TransferSettings.MAX_RULES -> addRow(Row(rule, amount))
+                blank >= 0 -> { fill(rows[blank], row.text, row.amount); showRow(blank) }
+                rows.size < TransferSettings.MAX_RULES -> addRow(row)
             }
         }
         relist()
-        if (new.isEmpty()) {
-            nothingNew = true
-            rebuildWidgets()
-        }
+    }
+
+    override fun containerTick() {
+        super.containerTick()
+        if (detectPause > 0) detectPause--
+        if (focused !is EditBox) addDetected()
     }
 
     private fun fill(row: Row, text: String, amount: Int) {
@@ -417,17 +431,26 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         }.also { it.active = !full }) {
             trLines("transfer_card.add_rule.tip")
         }
-        add(ChoiceButton(addX + ADD_W + ADD_GAP, topPos + ADD_Y, ADD_W, 14, tr(if (nothingNew) "transfer_card.detect.none" else "transfer_card.detect")) {
+        detect = add(ChoiceButton(addX + ADD_W + ADD_GAP, topPos + ADD_Y, ADD_W, 14, "") {
             // The server compares with the rules it was last sent.
             commit()
+            asked = settings
+            detectPause = DetectRules.BUTTON_PAUSE_TICKS
             PlatformServices.clientNetworking.sendToServer(DetectRulesPayload(menu.containerId))
-        }.also { it.active = menu.data.inNode && !full }) {
+        }) {
             trLines(when {
                 !menu.data.inNode -> "transfer_card.detect.in_hand.tip"
                 settings.mode == TransferMode.STOCK -> "transfer_card.detect.stock.tip"
                 else -> "transfer_card.detect.tip"
             })
         }
+        fitDetect()
+    }
+
+    private fun fitDetect() {
+        val button = detect ?: return
+        button.text = tr(if (nothingNew) "transfer_card.detect.none" else "transfer_card.detect")
+        button.active = menu.data.inNode && detectPause == 0 && dropArea() != null
     }
 
     private fun toggleX() = list.x + ICON + 4
@@ -469,6 +492,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     override fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         fitRows()
+        fitDetect()
         tr("transfer_card.ticks").let { label(graphics, it, WIDTH - PAD - 2 * STEP_W - TICKS_W - 8 - font.width(it), STRIP_Y + 4) }
 
         NineSlice.PANEL_INSET.draw(graphics, leftPos + LIST_X, topPos + LIST_Y, LIST_W, LIST_H)
@@ -640,6 +664,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     override fun onClose() {
         setFocused(null)
+        addDetected()
         super.onClose()
     }
 }

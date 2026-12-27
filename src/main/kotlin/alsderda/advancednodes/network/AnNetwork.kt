@@ -3,6 +3,7 @@ package alsderda.advancednodes.network
 import alsderda.advancednodes.card.AddonCardMenu
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.card.CraftingCardMenu
+import alsderda.advancednodes.card.DetectRules
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.ParallelMode
@@ -114,7 +115,7 @@ object AnNetwork {
             (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings, payload.channel)
         }
         registrar.toServer(DetectRulesPayload.TYPE, DetectRulesPayload.CODEC) { payload, player ->
-            (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.detect(player)
+            (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.takeIf { DetectRules.mayLook(player) }?.detect(player)
                 ?.let { player.connection.send(DetectedRulesPayload(payload.containerId, it)) }
         }
         registrar.toServer(SetCpuOrderPayload.TYPE, SetCpuOrderPayload.CODEC) { payload, player -> setCpuOrder(player, payload) }

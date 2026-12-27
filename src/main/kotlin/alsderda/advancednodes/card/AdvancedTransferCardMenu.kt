@@ -98,6 +98,13 @@ class AdvancedTransferCardMenu(type: MenuType<*>, id: Int, inventory: Inventory,
         TransferCard.setChannelFilter(stack, ChannelFilter.fromNbtInt(channel))
     }
 
-    /** Rules for what the block holds and no rule matches yet. Null for a card that is not in a node, it faces no block. */
-    fun detect(player: Player): List<String>? = NodeCardEdit.session(player)?.let { DetectRules.of(it, TransferSettings.of(it.working)) }
+    /** Adds rules for what the block holds and no rule matches yet, and gives them back. Null for a card that is
+     *  not in a node, it faces no block. Added here and not only by the client, whose screen may close before it knows. */
+    fun detect(player: Player): List<TransferSettings.Entry>? {
+        val session = NodeCardEdit.session(player) ?: return null
+        val settings = TransferSettings.of(session.working)
+        val found = DetectRules.of(session, settings)
+        if (found.isNotEmpty()) TransferSettings.set(session.working, settings.copy(entries = settings.entries + found).sane())
+        return found
+    }
 }

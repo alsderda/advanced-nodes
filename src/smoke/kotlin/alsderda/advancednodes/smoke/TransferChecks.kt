@@ -2,6 +2,7 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.card.CraftMode
+import alsderda.advancednodes.card.DetectRules
 import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
@@ -10,6 +11,7 @@ import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftProblems
 import alsderda.advancednodes.node.NodeCardEdit
+import alsderda.advancednodes.network.DetectedRulesPayload
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.LOG
@@ -44,6 +46,7 @@ import damien.nodeworks.script.ServerPolicy
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.NbtOps
 import net.minecraft.nbt.TagParser
@@ -144,19 +147,41 @@ internal object TransferChecks {
         player.containerMenu = NodeSideScreenHandler(95, player.inventory, net.node, Direction.UP, net.nodePos, ContainerLevelAccess.create(level, net.nodePos))
         NodeCardEdit.begin(player, 95, UP_SLOT)
         val menu = AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, 96, player.inventory, InteractionHand.MAIN_HAND, TransferCardOpenData(TransferSettings(), -1, null))
-        fun found(vararg entries: TransferSettings.Entry, types: Set<TransferType> = TransferSettings.DEFAULT_TYPES): List<String>? {
-            menu.apply(player, TransferSettings(TransferMode.EXTRACT, entries = entries.toList(), types = types), -1)
+        fun found(vararg entries: TransferSettings.Entry, types: Set<TransferType> = TransferSettings.DEFAULT_TYPES, mode: TransferMode = TransferMode.EXTRACT): List<TransferSettings.Entry>? {
+            menu.apply(player, TransferSettings(mode, entries = entries.toList(), types = types), -1)
             return menu.detect(player)
         }
-        check("auto-detect lists each item in the block once", found() ==
-            listOf("minecraft:oak_log", "minecraft:oak_planks", "minecraft:coal", "minecraft:iron_sword")) { found() }
+        check("auto-detect lists each item in the block once", found() == listOf(entry(LOG, 64), entry(PLANKS, 64), entry(Items.COAL, 64), entry(Items.IRON_SWORD, 64))) { found() }
+        val stocked = found(entry(Items.COAL, 9), mode = TransferMode.STOCK)
+        check("in Stock mode with an amount of 1", stocked == listOf(entry(LOG, 1), entry(PLANKS, 1), entry(Items.IRON_SWORD, 1))) { stocked }
+        val saved = TransferSettings.of(NodeCardEdit.held(player, ItemStack.EMPTY)).entries
+        check("the card has the new rules after the old ones", saved == listOf(entry(Items.COAL, 9)) + stocked!!) { saved }
+        val sent = DetectedRulesPayload(96, stocked + TransferSettings.Entry("\$fluid:minecraft:lava", 1))
+        val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess())
+        DetectedRulesPayload.CODEC.encode(buf, sent)
+        check("the client is told of them", DetectedRulesPayload.CODEC.decode(buf) == sent)
+        val inserted = found(mode = TransferMode.INSERT)
+        check("in Insert mode too", inserted?.size == 4 && inserted.all { it.amount == 64 }) { inserted }
+        val nearlyFull = found(*Array(TransferSettings.MAX_RULES - 1) { entry(Items.DIRT, 1) })
+        check("no more than the list has room for", nearlyFull == listOf(entry(LOG, 64))) { nearlyFull }
+        check("nothing for a full list", found(*Array(TransferSettings.MAX_RULES) { entry(Items.DIRT, 1) }) == emptyList<TransferSettings.Entry>())
+        val later = DetectRules.missing(stocked, TransferSettings(entries = listOf(TransferSettings.Entry("#minecraft:logs", 1))), level.registryAccess())
+        check("a tag typed meanwhile counts as well", later == stocked.drop(1)) { later }
         val rest = found(entry(Items.COAL, 1), TransferSettings.Entry("#minecraft:logs", 1), entry(Items.IRON_SWORD, 1))
-        check("it leaves out what an item or tag on the list matches", rest == listOf("minecraft:oak_planks")) { rest }
-        check("it finds no items while they are off", found(types = setOf(TransferType.FLUID)) == emptyList<String>())
+        check("it leaves out what an item or tag on the list matches", rest == listOf(entry(PLANKS, 64))) { rest }
+        check("it finds no items while they are off", found(types = setOf(TransferType.FLUID)) == emptyList<TransferSettings.Entry>())
         tank.set(0, FluidResource.of(Fluids.LAVA), 1000)
         tank.set(1, FluidResource.of(Fluids.WATER), 1000)
         val fluids = found(TransferSettings.Entry("\$fluid:minecraft:water", 1000), types = setOf(TransferType.FLUID))
-        check("it lists fluids when they are on", fluids == listOf("\$fluid:minecraft:lava")) { fluids }
+        check("it lists fluids when they are on", fluids == listOf(TransferSettings.Entry("\$fluid:minecraft:lava", 1000))) { fluids }
+        // Too long for a rule, and too long for an id, which then has a hash.
+        for (length in listOf(3000, 20_000)) {
+            val named = DataComponentPatch.builder().set(DataComponents.CUSTOM_NAME, Component.literal("x".repeat(length))).build()
+            tank.set(0, FluidResource.of(Fluids.LAVA.builtInRegistryHolder(), named), 1000)
+            val bare = found(TransferSettings.Entry("\$fluid:minecraft:water", 1), types = setOf(TransferType.FLUID))
+            check("a fluid with $length letters of data gets the rule for any data", bare == listOf(TransferSettings.Entry("\$fluid:minecraft:lava", 1000))) { bare.toString().take(200) }
+        }
+        check("a player can't look again right away", DetectRules.mayLook(player) && !DetectRules.mayLook(player))
         net.target.clearContent()
         SmokeScenarios.place(level, net.targetPos, Blocks.BARREL.defaultBlockState())
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)

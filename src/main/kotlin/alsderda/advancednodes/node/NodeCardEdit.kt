@@ -130,7 +130,7 @@ object NodeCardEdit {
     }
 
     /** The edit [player] has open, null once its card is gone. */
-    internal fun session(player: Player): Session? = sessions[player.uuid]?.takeIf { player is ServerPlayer && it.unchangedNode() != null }
+    internal fun session(player: Player): Session? = sessions[player.uuid]?.takeIf { player is ServerPlayer && !player.isSpectator && it.unchangedNode() != null }
 
     /** A card menu closed: write the card back, and show the node again on the next tick. */
     @JvmStatic

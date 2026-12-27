@@ -343,12 +343,12 @@ data class DetectRulesPayload(val containerId: Int) : CustomPacketPayload {
     override fun type() = TYPE
 }
 
-/** S2C: the answer, the [rules] to add in that screen. */
-data class DetectedRulesPayload(val containerId: Int, val rules: List<String>) : CustomPacketPayload {
+/** S2C: the answer, the [rules] the server added, for that screen to add too. */
+data class DetectedRulesPayload(val containerId: Int, val rules: List<TransferSettings.Entry>) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<DetectedRulesPayload> = type("transfer_card_detected")
-        private val RULES = ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list(TransferSettings.MAX_RULES))
-        val CODEC: StreamCodec<FriendlyByteBuf, DetectedRulesPayload> = CustomPacketPayload.codec(
+        private val RULES = TransferSettings.Entry.STREAM_CODEC.apply(ByteBufCodecs.list(TransferSettings.MAX_RULES))
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, DetectedRulesPayload> = CustomPacketPayload.codec(
             { p, buf -> buf.writeVarInt(p.containerId); RULES.encode(buf, p.rules) },
             { buf -> DetectedRulesPayload(buf.readVarInt(), RULES.decode(buf)) },
         )

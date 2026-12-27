@@ -103,6 +103,21 @@ data class TransferSettings(
             val rule = rule.trim()
             return if (rule.isEmpty() || rule.length > MAX_RULE_LENGTH) null else Entry(rule, amount)
         }
+
+        companion object {
+            val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, Entry> = StreamCodec.of(
+                { buf, e ->
+                    buf.writeBoolean(e.item != null)
+                    if (e.item != null) ItemStackTemplate.STREAM_CODEC.encode(buf, e.item) else buf.writeUtf(e.rule, MAX_RULE_LENGTH)
+                    buf.writeVarInt(e.amount)
+                },
+                { buf ->
+                    val item = if (buf.readBoolean()) ItemStackTemplate.STREAM_CODEC.decode(buf) else null
+                    val rule = if (item == null) buf.readUtf(MAX_RULE_LENGTH) else ""
+                    Entry(item, buf.readVarInt(), rule)
+                },
+            )
+        }
     }
 
     /** The settings with everything a client could have made up brought into range. */
@@ -180,11 +195,7 @@ data class TransferSettings(
                 buf.writeVarInt(s.redstone)
                 buf.writeBoolean(s.roundRobin)
                 buf.writeVarInt(s.entries.size)
-                for (e in s.entries) {
-                    buf.writeBoolean(e.item != null)
-                    if (e.item != null) ItemStackTemplate.STREAM_CODEC.encode(buf, e.item) else buf.writeUtf(e.rule, MAX_RULE_LENGTH)
-                    buf.writeVarInt(e.amount)
-                }
+                for (e in s.entries) Entry.STREAM_CODEC.encode(buf, e)
                 buf.writeVarInt(s.types.sumOf { 1 shl it.ordinal })
             },
             { buf ->
@@ -197,11 +208,7 @@ data class TransferSettings(
                 val n = buf.readVarInt()
                 require(n in 0..MAX_RULES) { "too many rules: $n" }
                 TransferSettings(mode, craft, interval, face, redstone, roundRobin,
-                    List(n) {
-                        val item = if (buf.readBoolean()) ItemStackTemplate.STREAM_CODEC.decode(buf) else null
-                        val rule = if (item == null) buf.readUtf(MAX_RULE_LENGTH) else ""
-                        Entry(item, buf.readVarInt(), rule)
-                    },
+                    List(n) { Entry.STREAM_CODEC.decode(buf) },
                     buf.readVarInt().let { on -> TYPES.filterTo(LinkedHashSet()) { on and (1 shl it.ordinal) != 0 } }).sane()
             },
         )
