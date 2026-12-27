@@ -2,7 +2,6 @@ package alsderda.advancednodes.card
 
 import alsderda.advancednodes.node.NodeCardEdit
 import damien.nodeworks.platform.PlatformServices
-import damien.nodeworks.resource.FluidIds
 import net.minecraft.core.HolderLookup
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.Item
@@ -58,9 +57,10 @@ internal object DetectRules {
             fluids.map { TransferSettings.Entry(it, amount(FluidRules.BUCKET)) }
     }
 
-    /** Data can be too long for a rule, or a hash no rule can hold. Then the rule is for the fluid with any data. */
+    /** Null when the data is too long for a rule, or a hash no rule can hold. Never a wider rule instead: that would
+     *  also move other variants of the fluid, which a storage may destroy. */
     private fun ruleFor(id: String, registries: HolderLookup.Provider): String? =
-        listOf(id, FluidIds.bare(id)).map(FluidRules::rule).firstOrNull { it.length <= TransferSettings.MAX_RULE_LENGTH && FluidRules.matcher(it, registries)(id) }
+        FluidRules.rule(id).takeIf { it.length <= TransferSettings.MAX_RULE_LENGTH && FluidRules.matcher(it, registries)(id) }
 
     /** Those of [found] that no rule of [settings] matches. */
     fun missing(found: List<TransferSettings.Entry>, settings: TransferSettings, registries: HolderLookup.Provider): List<TransferSettings.Entry> {

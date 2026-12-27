@@ -68,6 +68,8 @@ import net.minecraft.world.item.component.FireworkExplosion
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluids
 import net.neoforged.neoforge.common.util.FakePlayerFactory
+import damien.nodeworks.platform.FluidStacks
+import net.neoforged.neoforge.fluids.FluidStack
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 
 /** Where add-on cards fit, and the Advanced Transfer Card in a running network. */
@@ -178,9 +180,13 @@ internal object TransferChecks {
         for (length in listOf(3000, 20_000)) {
             val named = DataComponentPatch.builder().set(DataComponents.CUSTOM_NAME, Component.literal("x".repeat(length))).build()
             tank.set(0, FluidResource.of(Fluids.LAVA.builtInRegistryHolder(), named), 1000)
-            val bare = found(TransferSettings.Entry("\$fluid:minecraft:water", 1), types = setOf(TransferType.FLUID))
-            check("a fluid with $length letters of data gets the rule for any data", bare == listOf(TransferSettings.Entry("\$fluid:minecraft:lava", 1000))) { bare.toString().take(200) }
+            val none = found(TransferSettings.Entry("\$fluid:minecraft:water", 1), types = setOf(TransferType.FLUID))
+            check("a fluid with $length letters of data gets no rule, not one for any lava", none == emptyList<TransferSettings.Entry>()) { none.toString().take(200) }
         }
+        val named = DataComponentPatch.builder().set(DataComponents.CUSTOM_NAME, Component.literal("short")).build()
+        tank.set(0, FluidResource.of(Fluids.LAVA.builtInRegistryHolder(), named), 1000)
+        val exact = found(TransferSettings.Entry("\$fluid:minecraft:water", 1), types = setOf(TransferType.FLUID))?.singleOrNull()?.fluidMatcher(level.registryAccess())
+        check("one with data that fits gets a rule for just that", exact != null && exact(FluidStacks.idOf(FluidStack(Fluids.LAVA.builtInRegistryHolder(), 1, named))) && !exact("minecraft:lava"))
         check("a player can't look again right away", DetectRules.mayLook(player) && !DetectRules.mayLook(player))
         net.target.clearContent()
         SmokeScenarios.place(level, net.targetPos, Blocks.BARREL.defaultBlockState())
