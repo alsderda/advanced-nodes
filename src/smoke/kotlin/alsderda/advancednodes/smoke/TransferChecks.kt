@@ -209,25 +209,9 @@ internal object TransferChecks {
         check("the client is told of them", DetectedRulesPayload.CODEC.decode(buf) == sent)
         val inserted = found(mode = TransferMode.INSERT)
         check("in Insert mode too", inserted?.size == 4 && inserted.all { it.amount == 64 }) { inserted }
-        // The client changed something else before it knew what was found.
-        val late = AdvancedTransferCardMenu(AnMenus.ADVANCED_TRANSFER_CARD, 97, player.inventory, InteractionHand.MAIN_HAND, TransferCardOpenData(TransferSettings(), -1, null))
-        fun now() = TransferSettings.of(NodeCardEdit.held(player, ItemStack.EMPTY))
-        val empty = TransferSettings(TransferMode.EXTRACT)
-        late.apply(player, empty, -1, taken = 0)
-        val onItsWay = late.detect(player)
-        late.apply(player, empty.copy(interval = 7), -1, taken = 0)
-        check("a change made before the answer arrives keeps the new rules", now() == empty.copy(interval = 7, entries = onItsWay!!) && onItsWay.size == 4) { now() }
-        late.apply(player, empty.copy(entries = listOf(TransferSettings.Entry("#minecraft:logs", 1))), -1, taken = 0)
-        check("but for those it covers", now().entries == listOf(TransferSettings.Entry("#minecraft:logs", 1)) + onItsWay.drop(1)) { now() }
-        late.apply(player, empty.copy(face = RelDir.UP), -1, taken = 0)
-        check("and none for another side", now().entries.isEmpty()) { now() }
-        late.apply(player, empty, -1, taken = 1)
-        check("rules deleted after the answer stay deleted", now().entries.isEmpty()) { now() }
         val nearlyFull = found(*Array(TransferSettings.MAX_RULES - 1) { entry(Items.DIRT, 1) })
         check("no more than the list has room for", nearlyFull == listOf(entry(LOG, 64))) { nearlyFull }
         check("nothing for a full list", found(*Array(TransferSettings.MAX_RULES) { entry(Items.DIRT, 1) }) == emptyList<TransferSettings.Entry>())
-        val later = DetectRules.missing(stocked, TransferSettings(entries = listOf(TransferSettings.Entry("#minecraft:logs", 1))), level.registryAccess())
-        check("a tag typed meanwhile counts as well", later == stocked.drop(1)) { later }
         val rest = found(entry(Items.COAL, 1), TransferSettings.Entry("#minecraft:logs", 1), entry(Items.IRON_SWORD, 1))
         check("it leaves out what an item or tag on the list matches", rest == listOf(entry(PLANKS, 64))) { rest }
         check("it finds no items while they are off", found(types = setOf(TransferType.FLUID)) == emptyList<TransferSettings.Entry>())

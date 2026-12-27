@@ -112,7 +112,7 @@ object AnNetwork {
             (player.containerMenu as? AddonCardMenu)?.takeIf { it.containerId == payload.containerId }?.rename(player, payload.name)
         }
         registrar.toServer(SetTransferCardPayload.TYPE, SetTransferCardPayload.CODEC) { payload, player ->
-            (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings, payload.channel, payload.taken)
+            (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings, payload.channel)
         }
         registrar.toServer(DetectRulesPayload.TYPE, DetectRulesPayload.CODEC) { payload, player ->
             (player.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.let { menu ->

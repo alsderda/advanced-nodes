@@ -107,16 +107,6 @@ internal object DetectRules {
     private fun ruleFor(id: String, registries: HolderLookup.Provider): String? =
         FluidRules.rule(id).takeIf { it.length <= TransferSettings.MAX_RULE_LENGTH && FluidRules.matcher(it, registries)(id) }
 
-    /** Those of [found] that no rule of [settings] matches. */
-    fun missing(found: List<TransferSettings.Entry>, settings: TransferSettings, registries: HolderLookup.Provider): List<TransferSettings.Entry> {
-        val known = Known(settings, registries)
-        return found.filter { entry ->
-            val item = entry.item?.create()
-            if (item != null) known.items.none { it(item) }
-            else FluidRules.fluidOf(entry.rule).let { id -> id == null || known.fluids.none { it(id) } }
-        }
-    }
-
     /** What the rules of [settings] match. */
     private class Known(settings: TransferSettings, registries: HolderLookup.Provider) {
         val items = settings.entries.filter { !it.isFluid }.map { it.matcher(registries) }

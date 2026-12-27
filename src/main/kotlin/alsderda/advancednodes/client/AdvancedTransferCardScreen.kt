@@ -37,6 +37,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.components.events.GuiEventListener
+import net.minecraft.client.input.CharacterEvent
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.renderer.Rect2i
@@ -91,6 +92,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         private const val HEIGHT = INVENTORY_PANEL_Y + 96
         /** The amount a typed rule starts with. */
         private const val TYPED_AMOUNT = 64
+        private const val SHOW_WAITING = 5
         /** How long each fluid of a tag or pattern shows, as Nodeworks does for items. */
         private const val CYCLE_MS = 1200L
         /** An item with a lot of data is far longer than a typed rule may be, and cut short it would be no item. */
@@ -122,11 +124,10 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     private var detect: ChoiceButton? = null
     /** Ticks until Auto-detect can be clicked again. */
     private var detectPause = 0
-    /** The settings Auto-detect was clicked with until its answer is dealt with, what the server found, and how many
-     *  answers with rules were dealt with. */
-    private var asked: TransferSettings? = null
-    private var answer: List<TransferSettings.Entry>? = null
-    private var taken = 0
+    /** How many ticks Auto-detect has waited for its answer, -1 when it doesn't. Nothing can be changed meanwhile: all
+     *  settings are sent each time, and without the rules the server just added to the card they would undo that. */
+    private var waiting = -1
+    private val isWaiting get() = waiting >= 0
     /** Auto-detect just found nothing to add. */
     private var nothingNew = false
     private var redstone: RedstoneCycleButton? = null
@@ -147,7 +148,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         send()
     }
 
-    private fun send() = PlatformServices.clientNetworking.sendToServer(SetTransferCardPayload(menu.containerId, settings, channel, taken))
+    private fun send() = PlatformServices.clientNetworking.sendToServer(SetTransferCardPayload(menu.containerId, settings, channel))
 
     /** Whether the rule is for a type that is turned off. */
     private fun isOff(text: String) = text.isNotBlank() && TransferType.of(text) !in settings.types
@@ -260,8 +261,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         showRow(rows.size - 1)
     }
 
-    /** Where JEI may drop an item, null once the list is full. */
-    fun dropArea(): Rect2i? = if (rows.size >= TransferSettings.MAX_RULES && rows.none { it.text.isBlank() }) null
+    /** Where JEI may drop an item, null once the list is full and while nothing can be changed. */
+    fun dropArea(): Rect2i? = if (isWaiting || rows.size >= TransferSettings.MAX_RULES && rows.none { it.text.isBlank() }) null
         else Rect2i(list.x, list.y, list.w, list.h)
 
     /** Lists an item, in the first blank line if there is one. */
@@ -281,27 +282,12 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         relist()
     }
 
-    /** The server's answer to Auto-detect. Waits while something is typed, new widgets would interrupt that. */
+    /** The server's answer to Auto-detect, null if it didn't look. */
     fun detected(found: List<TransferSettings.Entry>?) {
-        answer = found
-        if (found == null) asked = null
-    }
-
-    private fun addDetected() {
-        val found = answer ?: return
-        val before = asked
-        answer = null
-        asked = null
-        commit()
-        taken++
-        // It was another side or type then, and the rules the server added are gone with that change.
-        if (before?.face != settings.face || before?.types != settings.types) return
-        val new = DetectRules.missing(found, settings, registries)
-        if (new.isEmpty()) {
-            nothingNew = true
-            return
-        }
-        for (row in new.map(::rowOf)) {
+        waiting = -1
+        nothingNew = found?.isEmpty() == true
+        if (found.isNullOrEmpty()) return
+        for (row in found.map(::rowOf)) {
             val blank = rows.indexOfFirst { it.text.isBlank() }
             when {
                 blank >= 0 -> { fill(rows[blank], row.text, row.amount); showRow(blank) }
@@ -314,7 +300,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     override fun containerTick() {
         super.containerTick()
         if (detectPause > 0) detectPause--
-        if (focused !is EditBox) addDetected()
+        if (isWaiting) waiting++
     }
 
     private fun fill(row: Row, text: String, amount: Int) {
@@ -440,7 +426,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         detect = add(ChoiceButton(addX + ADD_W + ADD_GAP, topPos + ADD_Y, ADD_W, 14, "") {
             // The server compares with the rules it was last sent.
             commit()
-            asked = settings
+            waiting = 0
             detectPause = DetectRules.BUTTON_PAUSE_TICKS
             PlatformServices.clientNetworking.sendToServer(DetectRulesPayload(menu.containerId))
         }) {
@@ -456,7 +442,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     private fun fitDetect() {
         val button = detect ?: return
         button.text = tr(if (nothingNew) "transfer_card.detect.none" else "transfer_card.detect")
-        button.active = menu.data.inNode && detectPause == 0 && asked == null && dropArea() != null
+        button.active = menu.data.inNode && detectPause == 0 && !isWaiting && dropArea() != null
     }
 
     private fun toggleX() = list.x + ICON + 4
@@ -591,6 +577,13 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     override fun covered(mouseX: Int, mouseY: Int) = suggestions.covers(mouseX, mouseY)
 
     override fun drawOver(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        // It would only flicker with the usual tick or two.
+        if (waiting > SHOW_WAITING) {
+            graphics.nextStratum()
+            graphics.fill(leftPos, topPos, leftPos + WIDTH, topPos + TOP_H, DIMMED)
+            val text = tr("transfer_card.detect.wait")
+            graphics.drawString(font, text, list.x + (list.w - font.width(text)) / 2, list.y + (list.h - font.lineHeight) / 2, WHITE)
+        }
         if (suggestions.isOpen) {
             graphics.nextStratum()
             suggestions.draw(graphics, mouseX, mouseY)
@@ -611,10 +604,10 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     }
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean =
-        suggestions.click(event.mouseX.toInt(), event.mouseY.toInt()) || scrolling { super.mouseClicked(event, doubleClick) }
+        isWaiting || suggestions.click(event.mouseX.toInt(), event.mouseY.toInt()) || scrolling { super.mouseClicked(event, doubleClick) }
 
     override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean =
-        scrolling { super.mouseDragged(event, dragX, dragY) }
+        isWaiting || scrolling { super.mouseDragged(event, dragX, dragY) }
 
     override fun mouseReleased(event: MouseButtonEvent): Boolean = suggestions.release() || super.mouseReleased(event)
 
@@ -622,12 +615,21 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         if (FluidRules.isFluid(line.row.text)) line.amount.scrollFluid(mouseX, mouseY, scrollX, scrollY) else line.amount.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean =
-        suggestions.scroll(mouseX.toInt(), mouseY.toInt(), scrollY) ||
+        isWaiting || suggestions.scroll(mouseX.toInt(), mouseY.toInt(), scrollY) ||
             // The amounts lie in the list, which would take the wheel first.
             shown.any { it.amount.visible && scrollAmount(it, mouseX, mouseY, scrollX, scrollY) } ||
             scrolling { super.mouseScrolled(mouseX, mouseY, scrollX, scrollY) }
 
-    override fun keyPressed(event: KeyEvent): Boolean =
+    override fun keyPressed(event: KeyEvent): Boolean {
+        if (!isWaiting) return pressed(event)
+        // The server has the rules, so the screen can close without them.
+        if (event.isEscape || minecraft.options.keyInventory.matches(event)) onClose()
+        return true
+    }
+
+    override fun charTyped(event: CharacterEvent): Boolean = isWaiting || super.charTyped(event)
+
+    private fun pressed(event: KeyEvent): Boolean =
         (focusedRule() != null && suggestions.key(event.key)) || super.keyPressed(event)
 
     override fun panelClicked(event: MouseButtonEvent): Boolean {
@@ -670,7 +672,6 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
     override fun onClose() {
         setFocused(null)
-        addDetected()
         super.onClose()
     }
 }
