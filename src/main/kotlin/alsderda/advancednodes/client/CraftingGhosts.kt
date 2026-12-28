@@ -59,10 +59,10 @@ object CraftingGhosts {
         }
     }
 
-    fun hoveredItem(menu: InventoryTerminalMenu, craftX: Int, craftY: Int, mouseX: Int, mouseY: Int): AdvancedTerminalClient.HoveredItem? {
+    fun hoveredGhost(menu: InventoryTerminalMenu, craftX: Int, craftY: Int, mouseX: Int, mouseY: Int): AdvancedTerminalClient.HoveredGhost? {
         val slot = slotAt(craftX, craftY, mouseX, mouseY) ?: return null
         val stack = ghost(menu, slot)
-        return if (stack.isEmpty) null else AdvancedTerminalClient.HoveredItem(stack, x(craftX, slot), y(craftY, slot))
+        return if (stack.isEmpty) null else AdvancedTerminalClient.HoveredGhost(stack, null, x(craftX, slot), y(craftY, slot))
     }
 
     private fun slotAt(craftX: Int, craftY: Int, mouseX: Int, mouseY: Int) =

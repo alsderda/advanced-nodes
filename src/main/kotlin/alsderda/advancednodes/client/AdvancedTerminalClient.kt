@@ -25,6 +25,7 @@ import damien.nodeworks.compat.renderItemDecorations
 import damien.nodeworks.item.PortableInventoryTerminalItem
 import damien.nodeworks.network.InvTerminalCraftGridActionPayload
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.resource.Resource
 import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.screen.InventoryTerminalScreen
@@ -478,17 +479,18 @@ object AdvancedTerminalClient {
         return tagList.release() || dragged
     }
 
-    data class HoveredItem(val stack: ItemStack, val x: Int, val y: Int)
+    /** Either [stack], or [resource] with an empty stack. */
+    data class HoveredGhost(val stack: ItemStack, val resource: Resource?, val x: Int, val y: Int)
 
-    fun hoveredItem(menu: InventoryTerminalMenu, craftX: Int, craftY: Int, mx: Int, my: Int): HoveredItem? {
+    fun hoveredGhost(menu: InventoryTerminalMenu, craftX: Int, craftY: Int, mx: Int, my: Int): HoveredGhost? {
         if (buildFor != true || tagBox?.let { it.visible && it.isFocused } == true || overTagField(mx, my)) return null
-        if (!processing) return CraftingGhosts.hoveredItem(menu, craftX, craftY, mx, my)
+        if (!processing) return CraftingGhosts.hoveredGhost(menu, craftX, craftY, mx, my)
         val slot = slotAt(craftX, craftY, mx, my)
         if (slot < 0) return null
         val ghost = if (slot >= 100) outputs[slot - 100] else inputs[slot]
-        if (ghost.stack.isEmpty || ghost.resource != null) return null
+        if (ghost.isEmpty) return null
         val (x, y) = if (slot >= 100) outputPos(craftX, craftY, slot - 100 - topRow) else inputPos(craftX, craftY, slot - inputAt(0))
-        return HoveredItem(ghost.stack, x, y)
+        return HoveredGhost(ghost.stack, ghost.resource, x, y)
     }
 
     /** A ghost slot an item or fluid can be dropped on, by its top left corner (18 wide). */
@@ -553,7 +555,7 @@ object AdvancedTerminalClient {
 
 /** Implemented by the Inventory Terminal screen through Advanced Nodes' Mixin. */
 interface AdvancedTerminalScreenHost {
-    fun advancedNodesHoveredItem(mx: Int, my: Int): AdvancedTerminalClient.HoveredItem?
+    fun advancedNodesHoveredGhost(mx: Int, my: Int): AdvancedTerminalClient.HoveredGhost?
     fun advancedNodesFocusGrid()
     fun advancedNodesRebuild()
     fun advancedNodesDropSlots(): List<AdvancedTerminalClient.DropSlot>

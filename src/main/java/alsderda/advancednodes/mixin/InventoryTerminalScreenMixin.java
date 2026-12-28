@@ -67,8 +67,8 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
     }
 
     @Override
-    public AdvancedTerminalClient.@Nullable HoveredItem advancedNodesHoveredItem(int mx, int my) {
-        return advancedNodes$blocked() || searchBox.isFocused() ? null : AdvancedTerminalClient.INSTANCE.hoveredItem(menu, craftX, craftY, mx, my);
+    public AdvancedTerminalClient.@Nullable HoveredGhost advancedNodesHoveredGhost(int mx, int my) {
+        return advancedNodes$blocked() || searchBox.isFocused() ? null : AdvancedTerminalClient.INSTANCE.hoveredGhost(menu, craftX, craftY, mx, my);
     }
 
     @Override

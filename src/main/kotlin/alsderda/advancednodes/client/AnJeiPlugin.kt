@@ -3,6 +3,7 @@ package alsderda.advancednodes.client
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.registry.AnItems
 import damien.nodeworks.platform.FluidStacks
+import damien.nodeworks.resource.FluidResourceType
 import damien.nodeworks.screen.InventoryTerminalScreen
 import damien.nodeworks.screen.MultiProcessingHandlerScreen
 import damien.nodeworks.screen.NodeSideScreen
@@ -38,14 +39,18 @@ class AnJeiPlugin : IModPlugin {
     }
 
     override fun registerGuiHandlers(registration: IGuiHandlerRegistration) {
+        val ingredients = registration.jeiHelpers.ingredientManager
         // JEI only knows the window, not the Stock Manager's buttons at its right.
         registration.addGuiContainerHandler(InventoryTerminalScreen::class.java, object : IGuiContainerHandler<InventoryTerminalScreen> {
             override fun getClickableIngredientUnderMouse(
                 factory: IClickableIngredientFactory, screen: InventoryTerminalScreen, mouseX: Double, mouseY: Double,
             ): Optional<out IClickableIngredient<*>> {
-                val hit = (screen as AdvancedTerminalScreenHost).advancedNodesHoveredItem(mouseX.toInt(), mouseY.toInt())
+                val hit = (screen as AdvancedTerminalScreenHost).advancedNodesHoveredGhost(mouseX.toInt(), mouseY.toInt())
                     ?: return Optional.empty()
-                return factory.createBuilder(hit.stack).buildWithArea(hit.x, hit.y, 18, 18)
+                val resource = hit.resource ?: return factory.createBuilder(hit.stack).buildWithArea(hit.x, hit.y, 18, 18)
+                if (resource.type !== FluidResourceType) return Optional.empty()
+                val fluid = FluidStacks.of(resource.id, 1000) ?: return Optional.empty()
+                return ingredients.createTypedIngredient(fluid, false).flatMap { factory.createBuilder(it).buildWithArea(hit.x, hit.y, 18, 18) }
             }
 
             override fun getGuiExtraAreas(screen: InventoryTerminalScreen): List<Rect2i> =
