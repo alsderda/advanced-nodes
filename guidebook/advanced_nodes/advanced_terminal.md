@@ -27,7 +27,7 @@ The extra buttons are to the right of the crafting grid.
 Press **+** in JEI from either tab. Crafting recipes open **Crafting** and machine recipes open
 **Processing**. If several items fit a slot, the terminal prefers one your network can make. When JEI cycles through different outputs, Processing keeps the inputs shown with that output.
 
-Hover over a ghost item in either grid to use JEI shortcuts. By default, **A** bookmarks it,
+Hover over a ghost item or fluid to use JEI shortcuts. By default, **A** bookmarks it,
 **R** shows recipes and **U** shows uses. Click outside the search or label field first if you are typing.
 
 ## Saving a crafting recipe
