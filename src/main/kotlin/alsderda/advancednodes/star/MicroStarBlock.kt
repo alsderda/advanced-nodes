@@ -1,5 +1,6 @@
 package alsderda.advancednodes.star
 
+import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.text
 import com.mojang.serialization.MapCodec
@@ -7,12 +8,16 @@ import damien.nodeworks.item.DiagnosticToolItem
 import damien.nodeworks.item.NetworkWrenchItem
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.registries.Registries
+import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.tags.TagKey
 import net.minecraft.util.RandomSource
 import net.minecraft.util.StringRepresentable
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.LevelReader
@@ -26,6 +31,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.StateDefinition
 import net.minecraft.world.level.block.state.properties.EnumProperty
+import net.minecraft.world.level.material.FluidState
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.shapes.CollisionContext
 import net.minecraft.world.phys.shapes.Shapes
@@ -100,7 +106,17 @@ class MicroStarBlock(properties: Properties) : BaseEntityBlock(properties) {
     override fun getDestroyProgress(state: BlockState, player: Player, level: BlockGetter, pos: BlockPos): Float =
         if (player.isSecondaryUseActive) super.getDestroyProgress(state, player, level, pos) else 0f
 
+    override fun onDestroyedByPlayer(
+        state: BlockState, level: Level, pos: BlockPos, player: Player, tool: ItemStack, willHarvest: Boolean, fluid: FluidState,
+    ): Boolean {
+        fun take() = super.onDestroyedByPlayer(state, level, pos, player, tool, willHarvest, fluid)
+        return if (level is ServerLevel) MicroStars.of(level).mining(::take) else take()
+    }
+
     companion object {
+        /** Tools of other mods that move blocks. They ask as if the player broke each one. */
+        private val MOVERS = TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, "block_movers"))
+
         val CODEC: MapCodec<MicroStarBlock> = simpleCodec(::MicroStarBlock)
 
         val SIDES: Map<Direction, EnumProperty<StarSide>> = Direction.entries.associateWith { EnumProperty.create(it.serializedName, StarSide::class.java) }
@@ -120,7 +136,7 @@ class MicroStarBlock(properties: Properties) : BaseEntityBlock(properties) {
 
         /** Also for what breaks blocks without mining them: a player in creative mode, a Breaker or another mod's machine. */
         fun onBreak(event: BreakBlockEvent) {
-            if (event.state.block !is MicroStarBlock || event.player.isSecondaryUseActive) return
+            if (event.state.block !is MicroStarBlock || event.player.isSecondaryUseActive || event.player.mainHandItem.`is`(MOVERS) || event.player.offhandItem.`is`(MOVERS)) return
             event.isCanceled = true
             hint(event.player)
         }

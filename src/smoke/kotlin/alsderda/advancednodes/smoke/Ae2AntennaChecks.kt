@@ -29,8 +29,10 @@ import appeng.api.stacks.AEKey
 import appeng.api.stacks.GenericStack
 import appeng.blockentity.misc.InterfaceBlockEntity
 import appeng.blockentity.storage.DriveBlockEntity
+import alsderda.advancednodes.star.MicroStarBlockEntity
 import alsderda.advancednodes.star.MicroStars
 import alsderda.advancednodes.star.StarSettings
+import appeng.spatial.SpatialStorageHelper
 import com.google.common.collect.ImmutableSet
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
@@ -60,6 +62,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.alchemy.PotionContents
 import net.minecraft.world.item.alchemy.Potions
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.ChestBlock
 import net.minecraft.world.level.block.state.properties.ChestType
@@ -327,6 +330,18 @@ internal object Ae2AntennaChecks {
         net.run(1)
         check("ae2: it is listed", grid.stored(water) == 3000L) { grid.stored(water) }
         check("ae2: and comes out", grid.extract(water, 5000, Actionable.SIMULATE) == 3000L && grid.extract(water, 1000) == 1000L && star.fluids.largest?.count == 2000L) { star.fluids.largest?.count }
+
+        // Into the Nether and back, as spatial storage moves it.
+        val nether = level.server.getLevel(Level.NETHER)!!
+        val there = BlockPos(36, 100, 36)
+        val size = MicroStars.SIZE - 1
+        fun swap() = SpatialStorageHelper.getInstance().swapRegions(level, cube[0].x, cube[0].y, cube[0].z, nether, there.x, there.y, there.z, size, size, size)
+        swap()
+        for (pos in MicroStars.cube(there)) (nether.getBlockEntity(pos) as MicroStarBlockEntity).serverTick(nether)
+        check("ae2: spatial storage takes it along with everything in it", star.corner == there && MicroStars.of(nether).at(there) === star && star.fluids.largest?.count == 2000L) { star.corner }
+        swap()
+        net.run(3)
+        check("ae2: and brings it back", star.corner == cube[0] && MicroStars.of(level).at(cube[0]) === star && grid.stored(water) == 2000L) { "${star.corner}, ${grid.stored(water)}" }
         for (pos in cube + pipe) level.removeBlock(pos, false)
         net.run(2)
     }

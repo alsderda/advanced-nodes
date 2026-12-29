@@ -114,10 +114,16 @@ Two that pull at the same priority don't take from each other. After a change, p
 ## Breaking and moving it
 
 Sneak while you mine to break it. Everything inside stays for as long as one of its 64 blocks is left, and
-is lost with the last one. So are the Nether Stars you put in.
+is lost when you mine the last one. So are the Nether Stars you put in.
 
-To move it, break the 16 blocks on one side and place them again on the opposite side. It can't be used until the
-cube is whole again.
+To move it by hand, break the 16 blocks on one side and place them again on the opposite side. It can't be used until
+the cube is whole again.
+
+Mods that move blocks, such as the Cut and Paste Gadget or AE2's spatial storage, can move it with everything inside,
+also to another dimension. A copy of it starts empty.
+
+> **For admins:** `/advanced_nodes micro_star check` lists storages that have no blocks left anywhere, and
+> `/advanced_nodes micro_star delete <id>` deletes one. Check twice, some time apart: a player may just be moving it.
 
 A 2x2x2 cube from an older version still has everything inside. Build it up to 4x4x4 to use it again.
 

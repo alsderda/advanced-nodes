@@ -18,6 +18,8 @@ import alsderda.advancednodes.registry.AnCreativeTab
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.star.MicroStarBlock
+import alsderda.advancednodes.star.MicroStars
+import alsderda.advancednodes.star.StarCommand
 import alsderda.advancednodes.terminal.AdvancedTerminal
 import alsderda.advancednodes.terminal.GridGhosts
 import alsderda.advancednodes.tool.CardPanel
@@ -76,6 +78,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NeoForge.EVENT_BUS.addListener(::onContainerOpen)
         NeoForge.EVENT_BUS.addListener(::onLogin)
         NeoForge.EVENT_BUS.addListener(MicroStarBlock::onBreak)
+        NeoForge.EVENT_BUS.addListener(StarCommand::register)
         NeoForge.EVENT_BUS.addListener(ToolPickup::onPickup)
         NeoForge.EVENT_BUS.addListener(ToolBuilding::onRightClickBlock)
         // First, so that other mods can still slow it down.
@@ -128,6 +131,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NodeCardEdit.tick()
         tick++
         AdvancedHandlerTracker.tick(tick)
+        MicroStars.tick(event.server)
         NodeWarnings.tick(event.server, tick)
         ToolBuilding.sendSounds()
         ToolOrders.tick(event.server)
