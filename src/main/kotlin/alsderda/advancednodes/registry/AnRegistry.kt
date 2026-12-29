@@ -19,6 +19,11 @@ import alsderda.advancednodes.node.AdvancedNodeBlock
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import alsderda.advancednodes.star.MicroStarBlock
+import alsderda.advancednodes.star.MicroStarBlockEntity
+import alsderda.advancednodes.star.MicroStarItem
+import alsderda.advancednodes.star.MicroStarMenu
+import alsderda.advancednodes.star.StarOpenData
 import alsderda.advancednodes.stock.StockManagerBlock
 import alsderda.advancednodes.stock.StockManagerBlockEntity
 import alsderda.advancednodes.tool.FreeTool
@@ -57,6 +62,7 @@ import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Rarity
 import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.SoundType
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockBehaviour
@@ -86,6 +92,8 @@ object AnBlocks {
     lateinit var ADVANCED_BROADCAST_ANTENNA: Block
         private set
     lateinit var ADVANCED_STORAGE_METER: Block
+        private set
+    lateinit var MICRO_STAR_STORAGE: Block
         private set
 
     fun isAdvancedStorage(block: Block): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && block === ADVANCED_PROCESSING_STORAGE
@@ -129,7 +137,17 @@ object AnBlocks {
             "advanced_storage_meter", ::StorageMeterBlock,
             BlockBehaviour.Properties.of().strength(2.0f, 4.0f).requiresCorrectToolForDrops().noOcclusion(),
         )
+        MICRO_STAR_STORAGE = block(
+            "micro_star_storage", ::MicroStarBlock,
+            BlockBehaviour.Properties.of().strength(3.0f, UNBREAKABLE).requiresCorrectToolForDrops().sound(SoundType.METAL).noOcclusion()
+                .isValidSpawn { _, _, _, _ -> false }.isRedstoneConductor { _, _, _ -> false }
+                .isSuffocating { _, _, _ -> false }.isViewBlocking { _, _, _ -> false },
+            ::MicroStarItem,
+        )
     }
+
+    /** As Bedrock, against explosions. */
+    private const val UNBREAKABLE = 3_600_000.0f
 
     private fun block(
         path: String, factory: (BlockBehaviour.Properties) -> Block, properties: BlockBehaviour.Properties,
@@ -220,6 +238,8 @@ object AnBlockEntities {
         private set
     lateinit var ADVANCED_STORAGE_METER: BlockEntityType<StorageMeterBlockEntity>
         private set
+    lateinit var MICRO_STAR_STORAGE: BlockEntityType<MicroStarBlockEntity>
+        private set
 
     fun isAdvancedStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && type === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(type: BlockEntityType<*>): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && type === ADVANCED_MULTI_PROCESSING_HANDLER
@@ -235,6 +255,7 @@ object AnBlockEntities {
         STOCK_MANAGER = type("stock_manager", ::StockManagerBlockEntity, AnBlocks.STOCK_MANAGER)
         ADVANCED_BROADCAST_ANTENNA = type("advanced_broadcast_antenna", ::BroadcastAntennaBlockEntity, AnBlocks.ADVANCED_BROADCAST_ANTENNA)
         ADVANCED_STORAGE_METER = type("advanced_storage_meter", ::StorageMeterBlockEntity, AnBlocks.ADVANCED_STORAGE_METER)
+        MICRO_STAR_STORAGE = type("micro_star_storage", ::MicroStarBlockEntity, AnBlocks.MICRO_STAR_STORAGE)
     }
 
     private fun <T : BlockEntity> type(
@@ -257,6 +278,8 @@ object AnMenus {
     lateinit var ADVANCED_STORAGE_METER: MenuType<AdvancedMeterMenu>
         private set
     lateinit var TOOL: MenuType<ToolMenu>
+        private set
+    lateinit var MICRO_STAR_STORAGE: MenuType<MicroStarMenu>
         private set
 
     internal fun register() {
@@ -283,6 +306,10 @@ object AnMenus {
         TOOL = Registry.register(
             BuiltInRegistries.MENU, id("tool"),
             IMenuTypeExtension.create { syncId, inv, buf -> ToolMenu(syncId, inv, ToolOpenData.STREAM_CODEC.decode(buf)) },
+        )
+        MICRO_STAR_STORAGE = Registry.register(
+            BuiltInRegistries.MENU, id("micro_star_storage"),
+            IMenuTypeExtension.create { syncId, inv, buf -> MicroStarMenu(syncId, inv, StarOpenData.STREAM_CODEC.decode(buf)) },
         )
         ADVANCED_TRANSFER_CARD = Registry.register(
             BuiltInRegistries.MENU, id("advanced_transfer_card"),
@@ -312,6 +339,7 @@ object AnCreativeTab {
                     output.accept(AnBlocks.STOCK_MANAGER)
                     output.accept(AnBlocks.ADVANCED_BROADCAST_ANTENNA)
                     output.accept(AnBlocks.ADVANCED_STORAGE_METER)
+                    output.accept(AnBlocks.MICRO_STAR_STORAGE)
                     output.accept(AnItems.ADVANCED_NETWORK_TOOL)
                     output.accept(AnItems.ADVANCED_BUILDING_TOOL)
                     output.accept(AnItems.CRAFTING_CARD)

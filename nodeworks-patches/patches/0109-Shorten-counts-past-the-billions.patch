@@ -1,0 +1,199 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 07:06:43 +0100
+Subject: [PATCH] Shorten counts past the billions
+
+The terminal and the Crafting CPU stopped at billions and the Monitor at millions, so a large count
+ran over the icons next to it. They now share one format that goes on with T, Qa and Qi.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/render/NodeConnectionRenderer.kt b/common/src/main/kotlin/damien/nodeworks/render/NodeConnectionRenderer.kt
+index 0b38f70cd9d61d0916a7c38a4acb8b96a32988d8..24223bdf8623a94a2c3861b73a739e829c24a3ff 100644
+--- a/common/src/main/kotlin/damien/nodeworks/render/NodeConnectionRenderer.kt
++++ b/common/src/main/kotlin/damien/nodeworks/render/NodeConnectionRenderer.kt
+@@ -274,7 +274,7 @@ object NodeConnectionRenderer {
+             if (be.trackedItemId == null) continue
+ 
+             val facing = be.blockState.getValue(damien.nodeworks.block.MonitorBlock.FACING)
+-            val countText = formatMonitorCount(be.displayCount)
++            val countText = damien.nodeworks.screen.ShortCount.of(be.displayCount)
+             val textWidth = font.width(countText)
+ 
+             poseStack.pushPose()
+@@ -314,14 +314,6 @@ object NodeConnectionRenderer {
+         bufferSource.endBatch()
+     }
+ 
+-    private fun formatMonitorCount(count: Long): String {
+-        return when {
+-            count >= 1_000_000 -> String.format("%.1fM", count / 1_000_000.0)
+-            count >= 1_000 -> String.format("%.1fK", count / 1_000.0)
+-            else -> count.toString()
+-        }
+-    }
+-
+     /** Storage Meter `count/threshold` rendered as a bottom-right overlay
+      *  on the target icon. Same pipeline as the Monitor count. */
+     private fun renderStorageMeterText(
+@@ -346,7 +338,7 @@ object NodeConnectionRenderer {
+             if (be.target.isEmpty || be.threshold <= 0 || !be.hasController) continue
+ 
+             val facing = be.blockState.getValue(damien.nodeworks.block.StorageMeterBlock.FACING)
+-            val text = "${formatMonitorCount(be.displayCount)}/${formatMonitorCount(be.threshold.toLong())}"
++            val text = "${damien.nodeworks.screen.ShortCount.of(be.displayCount)}/${damien.nodeworks.screen.ShortCount.of(be.threshold.toLong())}"
+             val textWidth = font.width(text)
+ 
+             poseStack.pushPose()
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreScreen.kt
+index 52fd6953eb6fc42341339ec617105be4b91b5808..01a0743b32a8f753e232953ed86ec3e8498502e2 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreScreen.kt
+@@ -77,13 +77,6 @@ class CraftingCoreScreen(
+     private var bufferMaxScroll = 0
+     private var draggingBufferScrollbar = false
+ 
+-    private fun formatCount(count: Long): String = when {
+-        count >= 1_000_000_000L -> String.format("%.1fB", count / 1_000_000_000.0)
+-        count >= 1_000_000L -> String.format("%.1fM", count / 1_000_000.0)
+-        count >= 1_000L -> String.format("%.1fK", count / 1_000.0)
+-        else -> count.toString()
+-    }
+-
+     init {
+         inventoryLabelY = -9999
+         titleLabelY = -9999
+@@ -265,7 +258,7 @@ class CraftingCoreScreen(
+                 graphics.fill(barX, barTop, barX + fillW, barTop + barH, fillColor)
+             }
+         }
+-        val countText = "${formatCount(menu.bufferUsed)} / ${formatCount(menu.bufferCapacity)}"
++        val countText = "${ShortCount.of(menu.bufferUsed)} / ${ShortCount.of(menu.bufferCapacity)}"
+         val scale = 0.5f
+         val countWidth = (font.width(countText) * scale).toInt()
+         graphics.pose().pushMatrix()
+@@ -370,7 +363,7 @@ class CraftingCoreScreen(
+             val iy = startY + row * slotSize
+             if (entry.second > 1) {
+                 val ct = entry.first.resource?.let { damien.nodeworks.resource.ResourceIcons.shortAmount(it, entry.second) }
+-                    ?: formatCount(entry.second)
++                    ?: ShortCount.of(entry.second)
+                 val tw = font.width(ct)
+                 val cx = ((ix + 16).toFloat() / scale - tw).toInt()
+                 val cy = ((iy + 16).toFloat() / scale - font.lineHeight).toInt()
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index 2e9f1c44497b7e27542801014be64dcde47c4102..ea7fd4b58f5ed4f25598d194af0fd4e05332b79e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -904,7 +904,7 @@ class InventoryTerminalScreen(
+                     graphics.fill(sx, pinnedY, sx + 16, pinnedY + 16, 0x80000000.toInt())
+                     graphics.pose().pushMatrix()
+                     graphics.pose().translate((0f).toFloat(), (0f).toFloat())
+-                    val countStr = formatCount(slot.totalRequested.toLong())
++                    val countStr = ShortCount.of(slot.totalRequested.toLong())
+                     val scale = 0.5f
+                     graphics.pose().scale((scale).toFloat(), (scale).toFloat())
+                     val tw = font.width(countStr)
+@@ -921,7 +921,7 @@ class InventoryTerminalScreen(
+                     damien.nodeworks.compat.ItemBordersCompat.renderBorder(graphics, stack, sx, pinnedY)
+                     graphics.renderItem(stack, sx, pinnedY)
+                     if (slot.availableCount > 1) {
+-                        val countStr = formatCount(slot.availableCount.toLong())
++                        val countStr = ShortCount.of(slot.availableCount.toLong())
+                         val scale = 0.5f
+                         graphics.pose().pushMatrix()
+                         graphics.pose().translate((0f).toFloat(), (0f).toFloat())
+@@ -1175,7 +1175,7 @@ class InventoryTerminalScreen(
+                 if (entry.isFluid) {
+                     val lines = mutableListOf<Component>(Component.literal(entry.info.name))
+                     lines.add(Component.literal(damien.nodeworks.resource.FluidIds.bare(entry.info.itemId)).withStyle { it.withColor(0x666666) })
+-                    lines.add(Component.literal("${formatCount(entry.info.count)} mB").withStyle { it.withColor(0xAAAAAA) })
++                    lines.add(Component.literal("${ShortCount.of(entry.info.count)} mB").withStyle { it.withColor(0xAAAAAA) })
+                     addCraftableLines(lines, entry.info)
+                     graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
+                 } else {
+@@ -1184,7 +1184,7 @@ class InventoryTerminalScreen(
+                     val stack = getItemStack(entry.info.itemId, entry.info.componentsPatch)
+                     if (!stack.isEmpty) {
+                         val lines = getTooltipFromItem(Minecraft.getInstance(), stack).toMutableList()
+-                        lines.add(Component.literal("Network: ${formatCount(entry.info.count)}").withStyle { it.withColor(0xAAAAAA) })
++                        lines.add(Component.literal("Network: ${ShortCount.of(entry.info.count)}").withStyle { it.withColor(0xAAAAAA) })
+                         addCraftableLines(lines, entry.info)
+                         graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
+                     }
+@@ -2165,7 +2165,7 @@ class InventoryTerminalScreen(
+         // Always show a count for fluids (in mB), the bucket icon alone doesn't convey amount.
+         // Items keep the existing "hide on count ≤ 1" convention.
+         if (!entry.isFluid && entry.info.count <= 1) return null
+-        return countStringCache.getOrPut(entry.info.count) { formatCount(entry.info.count) }
++        return countStringCache.getOrPut(entry.info.count) { ShortCount.of(entry.info.count) }
+     }
+ 
+     private fun getItemStack(itemId: String): ItemStack =
+@@ -2186,15 +2186,6 @@ class InventoryTerminalScreen(
+         }
+     }
+ 
+-    private fun formatCount(count: Long): String {
+-        return when {
+-            count >= 1_000_000_000 -> String.format("%.1fB", count / 1_000_000_000.0)
+-            count >= 1_000_000 -> String.format("%.1fM", count / 1_000_000.0)
+-            count >= 1_000 -> String.format("%.1fK", count / 1_000.0)
+-            else -> count.toString()
+-        }
+-    }
+-
+     companion object {
+         /** Set in [init] so the JEI recipe-transfer handler can read this
+          *  screen's [repo]. Never cleared, callers validate by checking
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ShortCount.kt b/common/src/main/kotlin/damien/nodeworks/screen/ShortCount.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c3aefa4806d8aba94ab425de1592177e1544e2b5
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ShortCount.kt
+@@ -0,0 +1,17 @@
++package damien.nodeworks.screen
++
++/** Counts in a few characters, such as 2.1B, for where the whole number has no room. */
++object ShortCount {
++    private val UNITS = listOf("K", "M", "B", "T", "Qa", "Qi")
++
++    fun of(count: Long): String {
++        if (count < 1_000L) return count.toString()
++        var size = 1_000L
++        var unit = 0
++        while (unit < UNITS.lastIndex && count / size >= 1_000L) {
++            size *= 1_000L
++            unit++
++        }
++        return String.format("%.1f%s", count / size.toDouble(), UNITS[unit])
++    }
++}
+diff --git a/common/src/test/kotlin/damien/nodeworks/screen/ShortCountTest.kt b/common/src/test/kotlin/damien/nodeworks/screen/ShortCountTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4035bbbd9e7627fae5ebb5c2847e55a95914fcc3
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/screen/ShortCountTest.kt
+@@ -0,0 +1,24 @@
++package damien.nodeworks.screen
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++import java.util.Locale
++
++class ShortCountTest {
++
++    @Test
++    fun everyUnitUpToTheLargestCount() {
++        val before = Locale.getDefault()
++        Locale.setDefault(Locale.ROOT)
++        try {
++            val expected = mapOf(
++                0L to "0", 999L to "999", 1_000L to "1.0K", 64_500L to "64.5K", 1_000_000L to "1.0M",
++                Int.MAX_VALUE.toLong() to "2.1B", 5_000_000_000_000L to "5.0T", 1_500_000_000_000_000L to "1.5Qa",
++                Long.MAX_VALUE to "9.2Qi",
++            )
++            for ((count, text) in expected) assertEquals(text, ShortCount.of(count))
++        } finally {
++            Locale.setDefault(before)
++        }
++    }
++}

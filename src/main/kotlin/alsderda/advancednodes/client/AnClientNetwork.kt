@@ -10,11 +10,13 @@ import alsderda.advancednodes.network.GridGhostsPayload
 import alsderda.advancednodes.network.NodeWarningsPayload
 import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
+import alsderda.advancednodes.network.StarViewPayload
 import alsderda.advancednodes.network.StockViewPayload
 import alsderda.advancednodes.network.TerminalTagsPayload
 import alsderda.advancednodes.network.InstantMissedPayload
 import alsderda.advancednodes.network.ToolStatusPayload
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
+import alsderda.advancednodes.star.MicroStarMenu
 import damien.nodeworks.screen.ProcessingSetScreen
 import net.minecraft.client.Minecraft
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent
@@ -33,6 +35,12 @@ object AnClientNetwork {
         event.register(ToolStatusPayload.TYPE) { payload, _ -> ToolClient.status = payload }
         event.register(InstantMissedPayload.TYPE) { payload, _ -> InstantPlacing.missed(payload.first) }
         event.register(CardPanelPayload.TYPE) { payload, _ -> CardPanelClient.receive(payload) }
+        event.register(StarViewPayload.TYPE) { payload, _ ->
+            (Minecraft.getInstance().player?.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.let { menu ->
+                menu.view = payload.view
+                payload.settings?.let { menu.settings = it }
+            }
+        }
         event.register(DetectedRulesPayload.TYPE) { payload, _ ->
             // Not to the screen: JEI may show a recipe over it and bring it back later.
             (Minecraft.getInstance().player?.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.answer = payload

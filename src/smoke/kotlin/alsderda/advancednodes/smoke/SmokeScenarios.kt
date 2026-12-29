@@ -93,6 +93,7 @@ object SmokeScenarios {
             scenario("node reload") { NodeChecks.reloaded(level, base.offset(0, 0, 40)) }
             scenario("terminal reload") { TerminalChecks.reloaded(level, base.offset(0, 0, 28)) }
             scenario("antenna reload") { AntennaChecks.reloaded(level, base.offset(0, 0, 88)) }
+            scenario("micro star reload") { StarChecks.reloaded(server, level, base.offset(0, 0, 312)) }
             scenario("running order reload") { StockChecks.reloaded(server, level, base.offset(0, 0, 72)) }
         } else {
             scenario("CPU order setting") { CpuOrderChecks.run(server, level, base.offset(0, 0, 160)) }
@@ -126,6 +127,7 @@ object SmokeScenarios {
             scenario("full storage") { FullStorageChecks.run(server, level, base.offset(0, 0, 168)) }
             scenario("stock manager") { StockChecks.run(server, level, base.offset(0, 0, 64)) }
             scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }
+            scenario("micro star storage") { StarChecks.run(server, level, base.offset(0, 0, 296)) }
             scenario("network tool") { ToolChecks.run(server, level, base.offset(0, 0, 176)) }
             if (AntennaLinks.available) scenario("ME network as storage") { Ae2StorageChecks.run(server, level, base.offset(0, 0, 112)) }
             if (AntennaLinks.available) scenario("one item of an ME network") { Ae2StorageChecks.oneItemOfMany(server, level, base.offset(0, 0, 192)) }
@@ -134,6 +136,7 @@ object SmokeScenarios {
             scenario("antenna reload setup") { AntennaChecks.leave(level, base.offset(0, 0, 88)) }
             scenario("storage and terminal upgrades") { simpleUpgrades(level, base.offset(0, 0, 34)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
+            scenario("micro star reload setup") { StarChecks.leave(server, level, base.offset(0, 0, 312)) }
             // Last, so its order is still running when the server stops.
             scenario("running order setup") { StockChecks.leaveRunning(server, level, base.offset(0, 0, 72)) }
         }

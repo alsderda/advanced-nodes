@@ -1,0 +1,79 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "advanced_nodes:block/micro_star_storage",
+    "frame": "advanced_nodes:block/micro_star_storage",
+    "glass": {
+      "force_translucent": true,
+      "sprite": "advanced_nodes:block/micro_star_storage_glass"
+    }
+  },
+  "elements": [
+    {
+      "from": [0, 0, 0],
+      "to": [5, 5, 5],
+      "faces": {
+        "north": { "uv": [10, 10, 5, 5], "texture": "#frame" },
+        "south": { "uv": [5, 10, 10, 5], "texture": "#frame" },
+        "west": { "uv": [5, 10, 10, 5], "texture": "#frame" },
+        "east": { "uv": [10, 10, 5, 5], "texture": "#frame" },
+        "up": { "uv": [5, 5, 10, 10], "texture": "#frame" },
+        "down": { "uv": [5, 10, 10, 5], "texture": "#frame" }
+      }
+    },
+    {
+      "from": [5, 0.5, 0.5],
+      "to": [16, 3.5, 3.5],
+      "faces": {
+        "north": { "uv": [16, 3, 5, 0], "texture": "#frame" },
+        "south": { "uv": [5, 3, 16, 0], "texture": "#frame" },
+        "up": { "uv": [5, 0, 16, 3], "texture": "#frame" },
+        "down": { "uv": [5, 3, 16, 0], "texture": "#frame" }
+      }
+    },
+    {
+      "from": [0.5, 5, 0.5],
+      "to": [3.5, 16, 3.5],
+      "faces": {
+        "north": { "uv": [3, 16, 0, 5], "texture": "#frame" },
+        "south": { "uv": [0, 16, 3, 5], "texture": "#frame" },
+        "west": { "uv": [0, 16, 3, 5], "texture": "#frame" },
+        "east": { "uv": [3, 16, 0, 5], "texture": "#frame" }
+      }
+    },
+    {
+      "from": [0.5, 0.5, 5],
+      "to": [3.5, 3.5, 16],
+      "faces": {
+        "west": { "uv": [5, 3, 16, 0], "texture": "#frame" },
+        "east": { "uv": [16, 3, 5, 0], "texture": "#frame" },
+        "up": { "uv": [0, 5, 3, 16], "texture": "#frame" },
+        "down": { "uv": [0, 16, 3, 5], "texture": "#frame" }
+      }
+    },
+    {
+      "from": [2, 3.5, 3.5],
+      "to": [2, 16, 16],
+      "faces": {
+        "west": { "uv": [3.5, 16, 16, 3.5], "texture": "#glass" },
+        "east": { "uv": [16, 16, 3.5, 3.5], "texture": "#glass" }
+      }
+    },
+    {
+      "from": [3.5, 2, 3.5],
+      "to": [16, 2, 16],
+      "faces": {
+        "down": { "uv": [3.5, 16, 16, 3.5], "texture": "#glass" },
+        "up": { "uv": [3.5, 3.5, 16, 16], "texture": "#glass" }
+      }
+    },
+    {
+      "from": [3.5, 3.5, 2],
+      "to": [16, 16, 2],
+      "faces": {
+        "north": { "uv": [16, 16, 3.5, 3.5], "texture": "#glass" },
+        "south": { "uv": [3.5, 16, 16, 3.5], "texture": "#glass" }
+      }
+    }
+  ]
+}

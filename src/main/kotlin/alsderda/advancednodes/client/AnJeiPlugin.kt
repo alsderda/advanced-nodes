@@ -74,6 +74,7 @@ class AnJeiPlugin : IModPlugin {
         })
         registration.addGhostIngredientHandler(InventoryTerminalScreen::class.java, ProcessingTabDrop)
         registration.addGhostIngredientHandler(AdvancedTransferCardScreen::class.java, TransferCardDrop)
+        registration.addGhostIngredientHandler(MicroStarScreen::class.java, MicroStarDrop)
         registration.addGhostIngredientHandler(AdvancedMeterScreen::class.java, MeterDrop)
         registration.addGhostIngredientHandler(ToolScreen::class.java, ToolDrop)
     }
@@ -111,6 +112,23 @@ private object TransferCardDrop : IGhostIngredientHandler<AdvancedTransferCardSc
             override fun accept(ingredient: I) {
                 if (ingredient is ItemStack && !ingredient.isEmpty) gui.drop(ingredient)
                 if (ingredient is FluidStack && !ingredient.isEmpty) gui.dropFluid(FluidStacks.idOf(ingredient), ingredient.amount)
+            }
+        })
+    }
+
+    override fun onComplete() = Unit
+}
+
+/** Items and fluids dragged from JEI into the filter of a Micro Star Storage. */
+private object MicroStarDrop : IGhostIngredientHandler<MicroStarScreen> {
+    override fun <I : Any> getTargetsTyped(gui: MicroStarScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
+        val area = gui.dropArea()
+        if (area == null || (ingredient.ingredient !is ItemStack && ingredient.ingredient !is FluidStack)) return emptyList()
+        return listOf(object : IGhostIngredientHandler.Target<I> {
+            override fun getArea() = area
+            override fun accept(ingredient: I) {
+                if (ingredient is ItemStack && !ingredient.isEmpty) gui.drop(ingredient)
+                if (ingredient is FluidStack && !ingredient.isEmpty) gui.dropFluid(FluidStacks.idOf(ingredient))
             }
         })
     }

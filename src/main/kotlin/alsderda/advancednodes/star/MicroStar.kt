@@ -1,0 +1,169 @@
+package alsderda.advancednodes.star
+
+import com.mojang.datafixers.util.Either
+import com.mojang.serialization.Codec
+import com.mojang.serialization.codecs.RecordCodecBuilder
+import damien.nodeworks.platform.FluidStorageHandle
+import damien.nodeworks.platform.ItemStorageHandle
+import damien.nodeworks.platform.NeoForgeFluidStorageHandle
+import damien.nodeworks.platform.NeoForgeItemStorageHandle
+import damien.nodeworks.platform.NeoForgeSlottedStorageHandle
+import damien.nodeworks.platform.SlottedItemStorageHandle
+import net.minecraft.core.BlockPos
+import net.minecraft.nbt.CompoundTag
+import net.neoforged.neoforge.fluids.capability.IFluidHandler
+import net.neoforged.neoforge.items.IItemHandler
+import net.neoforged.neoforge.transfer.TransferPreconditions
+import net.neoforged.neoforge.transfer.energy.EnergyHandler
+import net.neoforged.neoforge.transfer.fluid.FluidResource
+import net.neoforged.neoforge.transfer.item.ItemResource
+import net.neoforged.neoforge.transfer.transaction.SnapshotJournal
+import net.neoforged.neoforge.transfer.transaction.TransactionContext
+import java.util.Optional
+
+/**
+ * What one Micro Star Storage holds and how it is set. It belongs to no single block: [MicroStars] keeps it
+ * for as long as one of its [blocks] is left, so it can be moved by building it again a few blocks further.
+ */
+class MicroStar(
+    blocks: Collection<BlockPos> = emptyList(),
+    /** The lowest block of the finished cube, null while it isn't one. */
+    var corner: BlockPos? = null,
+    stars: Int = 0,
+    items: List<Either<StarSlots.Saved<ItemResource>, CompoundTag>> = emptyList(),
+    fluids: List<Either<StarSlots.Saved<FluidResource>, CompoundTag>> = emptyList(),
+    energy: Long = 0L,
+    running: Boolean = false,
+    settings: StarSettings = StarSettings(),
+) {
+    val blocks: MutableSet<BlockPos> = blocks.toHashSet()
+
+    /** Marks the world's data as changed. */
+    internal var onChange: () -> Unit = {}
+
+    /** The Nether Stars it was given, which decide how many slots it has. */
+    var stars: Int = stars.coerceIn(0, StarRules.MAX_STARS)
+        private set
+
+    /** Between items and fluids it only changes while it is empty, and to a lower limit only while nothing is above it. */
+    var settings: StarSettings = settings
+        set(value) {
+            field = value.copy(
+                fluids = if (contents.used > 0) field.fluids else value.fluids,
+                limit = if (StarRules.fits(contents.most, value.limit)) value.limit else field.limit,
+            )
+            fitSlots()
+            onChange()
+        }
+
+    val items = StarSlots(ItemResource.EMPTY, { it.maxStackSize > 1 }, { this.settings.limit }, { onChange() })
+    val fluids = StarSlots(FluidResource.EMPTY, { true }, { this.settings.limit }, { onChange() })
+
+    /** The [items] or the [fluids], the other has no slots. */
+    val contents: StarSlots<*> get() = if (settings.fluids) fluids else items
+
+    val energy = Energy(energy)
+
+    /** False while it is out of FE. Its contents are locked then. */
+    var running: Boolean = running
+        private set
+
+    private var tickedAt = Long.MIN_VALUE
+
+    init {
+        fitSlots()
+        this.items.load(items)
+        this.fluids.load(fluids)
+    }
+
+    private fun fitSlots() {
+        items.resize(if (settings.fluids) 0 else StarRules.slots(stars, fluids = false))
+        fluids.resize(if (settings.fluids) StarRules.slots(stars, fluids = true) else 0)
+    }
+
+    /** Turns [offered] Nether Stars into slots. Gives back how many it used, a fluid slot takes several. */
+    fun addStars(offered: Int): Int {
+        val used = StarRules.starsUsed(stars, offered, settings.fluids)
+        if (used == 0) return 0
+        stars += used
+        fitSlots()
+        onChange()
+        return used
+    }
+
+    val cost: Long get() = StarRules.cost(contents.largest?.count ?: 0L)
+    val capacity: Long get() = StarRules.capacity(cost, energy.stored)
+
+    /** Pays for one tick. Each of its blocks calls this, so it goes on when some of them are unloaded. */
+    fun tick(now: Long) {
+        if (tickedAt == now) return
+        tickedAt = now
+        val cost = cost
+        if (!running && energy.stored >= StarRules.restartAt(cost)) running = true
+        if (running) {
+            if (energy.stored >= cost) energy.stored -= cost else running = false
+            onChange()
+        }
+    }
+
+    /** One of its blocks was loaded. The network looks at it before the first tick. */
+    fun loaded(now: Long) {
+        tickedAt = maxOf(tickedAt, now - 1)
+    }
+
+    /** Whether the network can use it at [now]. Not while it isn't built or out of FE, and not in chunks that
+     *  don't tick, where nobody would pay for it. */
+    private fun open(now: Long) = corner != null && running && now - tickedAt in 0L..MISSED_TICKS
+
+    fun itemStorage(now: Long): ItemStorageHandle? = if (!settings.fluids && open(now)) itemHandle else null
+    fun fluidStorage(now: Long): FluidStorageHandle? = if (settings.fluids && open(now)) fluidHandle else null
+
+    /** Its items for a script that only wants some of the slots. */
+    fun slottedStorage(now: Long): SlottedItemStorageHandle? = if (!settings.fluids && open(now)) NeoForgeSlottedStorageHandle(items) else null
+
+    private val itemHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeItemStorageHandle(IItemHandler.of(this.items), this.items) }
+    private val fluidHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeFluidStorageHandle(IFluidHandler.of(this.fluids), this.fluids) }
+
+    /** Its FE, filled by any mod's cables. Nothing can be taken out again. */
+    inner class Energy(internal var stored: Long) : SnapshotJournal<Long>(), EnergyHandler {
+        override fun getAmountAsLong(): Long = stored
+        override fun getCapacityAsLong(): Long = capacity
+
+        override fun insert(amount: Int, transaction: TransactionContext): Int {
+            TransferPreconditions.checkNonNegative(amount)
+            val taken = minOf(amount.toLong(), capacity - stored).toInt()
+            if (taken <= 0) return 0
+            updateSnapshots(transaction)
+            stored += taken
+            return taken
+        }
+
+        override fun extract(amount: Int, transaction: TransactionContext): Int = 0
+
+        override fun createSnapshot(): Long = stored
+        override fun revertToSnapshot(snapshot: Long) {
+            stored = snapshot
+        }
+        override fun onRootCommit(originalState: Long) = onChange()
+    }
+
+    companion object {
+        /** A tick can start before or after its blocks had their turn. */
+        private const val MISSED_TICKS = 2L
+
+        val CODEC: Codec<MicroStar> = RecordCodecBuilder.create { i ->
+            i.group(
+                BlockPos.CODEC.listOf().fieldOf("blocks").forGetter { it.blocks.toList() },
+                BlockPos.CODEC.optionalFieldOf("corner").forGetter { Optional.ofNullable(it.corner) },
+                Codec.INT.fieldOf("slots").forGetter(MicroStar::stars),
+                StarSlots.codec("item", ItemResource.CODEC).optionalFieldOf("items", emptyList()).forGetter { it.items.save() },
+                StarSlots.codec("fluid", FluidResource.CODEC).optionalFieldOf("fluids", emptyList()).forGetter { it.fluids.save() },
+                Codec.LONG.fieldOf("energy").forGetter { it.energy.stored },
+                Codec.BOOL.fieldOf("running").forGetter(MicroStar::running),
+                StarSettings.CODEC.optionalFieldOf("settings", StarSettings()).forGetter(MicroStar::settings),
+            ).apply(i) { blocks, corner, stars, items, fluids, energy, running, settings ->
+                MicroStar(blocks, corner.orElse(null), stars, items, fluids, energy, running, settings)
+            }
+        }
+    }
+}

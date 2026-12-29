@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": ["OCO", "CUC", "OCO"],
+  "key": {
+    "O": "minecraft:obsidian",
+    "C": "nodeworks:storage_card",
+    "U": "advanced_nodes:advanced_upgrade"
+  },
+  "result": {
+    "id": "advanced_nodes:micro_star_storage",
+    "count": 1
+  }
+}

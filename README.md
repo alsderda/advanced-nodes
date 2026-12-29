@@ -28,6 +28,11 @@ The **Stock Manager** crafts items and fluids whenever you run low. You sort the
 with its own amounts. The **Advanced Storage Meter** gives a redstone signal when an item or a fluid
 runs low, and can order more.
 
+### Store enormous amounts
+
+The **Micro Star Storage** is a 2x2x2 block that holds up to 256 kinds of items or 64 fluids, each up to the 64-bit
+limit. It joins your network with just a Vacuum Pipe. It runs on FE, and Nether Stars add its slots.
+
 ### Label your recipes
 
 Give your recipes a label such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of
