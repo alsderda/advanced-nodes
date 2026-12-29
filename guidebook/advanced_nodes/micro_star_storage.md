@@ -44,8 +44,9 @@ The cost depends on the item it has the most of. Other items don't add to it.
 
 | Most of one item | FE per tick |
 |---|---|
-| 1 | 62 |
-| 1 million | about 4,600 |
+| 1 | 5 |
+| 1,000 | about 100 |
+| 1 million | about 1,900 |
 | 2.1 billion (32-bit limit) | 50,000 |
 | 1 trillion | about 340,000 |
 | 9.2 quintillion (64-bit limit) | 50 million |

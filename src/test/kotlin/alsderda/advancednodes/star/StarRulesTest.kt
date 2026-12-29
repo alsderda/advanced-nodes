@@ -10,10 +10,12 @@ class StarRulesTest {
 
     @Test
     fun theCostFollowsTheLargestCount() {
+        assertEquals(5, StarRules.cost(1))
+        assertEquals(1_865, StarRules.cost(1_000_000))
         assertEquals(50_000, StarRules.cost(max32))
+        assertEquals(338_758, StarRules.cost(1_000_000_000_000))
         assertEquals(50_000_000, StarRules.cost(max64))
         assertEquals(StarRules.cost(1), StarRules.cost(0))
-        assertTrue(StarRules.cost(1) > 0)
         val counts = generateSequence(1L) { it * 2 }.takeWhile { it > 0 }.toList()
         assertEquals(63, counts.size)
         counts.zipWithNext { less, more -> assertTrue(StarRules.cost(less) < StarRules.cost(more)) { "$less and $more" } }
@@ -22,9 +24,9 @@ class StarRulesTest {
     @Test
     fun theCapacityOnlyShrinksWithTheEnergy() {
         assertEquals(50_000_000, StarRules.capacity(50_000, 0))
-        assertEquals(50_000_000, StarRules.capacity(62, 50_000_000))
-        assertEquals(49_999_938, StarRules.capacity(62, 49_999_938))
-        assertEquals(62_000, StarRules.capacity(62, 100))
+        assertEquals(50_000_000, StarRules.capacity(5, 50_000_000))
+        assertEquals(49_999_995, StarRules.capacity(5, 49_999_995))
+        assertEquals(5_000, StarRules.capacity(5, 100))
     }
 
     @Test
