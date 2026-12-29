@@ -293,7 +293,7 @@ internal object RuleOptionsChecks {
     }
 
     private fun crafting(net: LiveNetwork) {
-        fun planks(craft: CraftMode, stored: Int, keep: Int, amount: Int): Triple<Int, Int, Int> {
+        fun planks(craft: CraftMode, stored: Int, keep: Int, amount: Int, tag: Boolean = false): Triple<Int, Int, Int> {
             card(net, ItemStack.EMPTY)
             // The CPU goes on with an order after its card is gone, and the next card would take it over.
             check("the CPU is done with the last craft", net.runUntil(4000) { NetworkDiscovery.discoverNetwork(net.level, net.nodePos).cpus.none { it.isBusy } })
@@ -301,8 +301,10 @@ internal object RuleOptionsChecks {
             net.storage.setItem(0, ItemStack(Items.OAK_LOG, 64))
             if (stored > 0) net.storage.setItem(1, ItemStack(Items.OAK_PLANKS, stored))
             net.recount()
-            val planks = TransferSettings.Entry(ItemStackTemplate(Items.OAK_PLANKS), amount, options = RuleOptions(keep = keep))
-            card(net, advanced(TransferMode.STOCK, planks, craft = craft))
+            val planks = TransferSettings.Entry(ItemStackTemplate(Items.OAK_PLANKS), amount, options = RuleOptions(keep = if (tag) 0 else keep))
+            if (tag) net.target.setItem(0, ItemStack(Items.BIRCH_PLANKS))
+            val rules = if (tag) arrayOf(planks, entry("\$keep=$keep:#minecraft:planks", 1)) else arrayOf(planks)
+            card(net, advanced(TransferMode.STOCK, *rules, craft = craft))
             net.runUntil(if (craft == CraftMode.NEVER) 200 else 4000) { net.target.count(Items.OAK_PLANKS) >= amount }
             net.run(200)
             return Triple(net.target.count(Items.OAK_PLANKS), net.storage.count(Items.OAK_PLANKS), net.storage.count(Items.OAK_LOG))
@@ -320,6 +322,11 @@ internal object RuleOptionsChecks {
             fun planks(options: String) = TransferSettings.Entry(ItemStackTemplate(Items.OAK_PLANKS), 4, options = RuleOptions.split(options).first)
             card(net, advanced(TransferMode.STOCK, planks("\$only=name:"), planks("\$never=name:"), craft = craft))
             check("$craft works for a rule beside one that doesn't want what is made", net.runUntil(4000) { net.target.count(Items.OAK_PLANKS) == 4 }) { net.target.count(Items.OAK_PLANKS) }
+        }
+        for (mode in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
+            val result = planks(mode, 24, 20, 8, tag = true)
+            val expected = if (mode == CraftMode.MISSING) Triple(8, 20, 63) else Triple(8, 24, 62)
+            check("$mode crafts oak planks with a reserve on the plank tag", result == expected) { result }
         }
         val never = planks(CraftMode.NEVER, 20, 20, 8)
         check("and without crafting nothing moves", never == Triple(0, 20, 64)) { never }

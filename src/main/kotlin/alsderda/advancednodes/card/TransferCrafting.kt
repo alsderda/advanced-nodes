@@ -166,26 +166,36 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
 
     fun requestItem(
         run: TransferRun, order: Order, entry: TransferSettings.Entry, inBlock: Long, moved: Long,
-        matches: (ItemStack) -> Boolean, takes: (ItemStack) -> Boolean,
+        rule: SupplyRule<ItemStack>, takes: (ItemStack) -> Boolean,
     ) {
         val item = entry.single!!
         // What the rule keeps in storage is as good as not there.
         fun toUse(stored: Long) = (stored - entry.options.keep).coerceAtLeast(0L)
         val supply = Supply(
             room = { max -> room(run, item.create(), max.toInt()) },
-            stored = { all -> toUse(if (all) stored(run, item, matches, run.cards) else stored(run, item, matches)) },
+            stored = { all ->
+                val direct = stored(run, item, rule.direct, if (all) run.cards else run.sources(item.item().value()))
+                toUse(direct) + rule.reserves.sumOf { pool ->
+                    shared(run, item, pool, { rule.matches(it) && pool.matches(it) }, all)
+                }
+            },
             made = { all -> if (all) stored(run, item, takes, run.cards) else stored(run, item, takes) },
-            fits = { data -> matches(item.create().also { it.applyComponents(data) }) },
+            fits = { data -> rule.matches(item.create().also { it.applyComponents(data) }) },
         )
         order(run, order, entry.target!!, supply, (entry.amount - inBlock).coerceAtLeast(0L), moved)
     }
 
-    fun requestFluid(run: TransferRun, order: Order, entry: TransferSettings.Entry, inBlock: Long, moved: Long, matches: (String) -> Boolean) {
+    fun shared(run: TransferRun, item: ItemStackTemplate, pool: Reserve<ItemStack>, matches: (ItemStack) -> Boolean, all: Boolean): Long {
+        val held = stored(run, item, matches, if (all) run.cards else run.sources(item.item().value()))
+        return if (held == 0L) 0L else minOf(held, run.itemsToSpare(pool.entry, pool.matches))
+    }
+
+    fun requestFluid(run: TransferRun, order: Order, entry: TransferSettings.Entry, inBlock: Long, moved: Long, matches: (String) -> Boolean, available: () -> Long) {
         val target = entry.target!!
         val resource = target.resource!!
         val made = { _: Boolean -> run.storedFluid { it == resource.id } }
         val room = { max: Long -> resource.type.open(run.level, run.pos, run.face)?.simulateInsert(resource.id, max) ?: 0L }
-        order(run, order, target, Supply(room, { run.toSpare(entry, matches) }, made, { matches(resource.id) }), (entry.amount - inBlock).coerceAtLeast(0L), moved)
+        order(run, order, target, Supply(room, { available() }, made, { matches(resource.id) }), (entry.amount - inBlock).coerceAtLeast(0L), moved)
     }
 
     /** What [order] asks about the item or fluid it is for: how much of an amount the block would

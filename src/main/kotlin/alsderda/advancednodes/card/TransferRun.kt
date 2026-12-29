@@ -33,6 +33,14 @@ internal class TransferSource(level: ServerLevel, val card: CardSnapshot, items:
     val pos: BlockPos? get() = (card.capability as? StorageSideCapability)?.adjacentPos
 }
 
+internal class Reserve<T>(val entry: TransferSettings.Entry, val matches: (T) -> Boolean)
+
+internal class SupplyRule<T>(
+    val matches: (T) -> Boolean,
+    val direct: (T) -> Boolean,
+    val reserves: List<Reserve<T>>,
+)
+
 /** The storage the run may trade with, and what it needs to report moves. */
 internal class TransferRun(
     val level: ServerLevel,
@@ -84,16 +92,21 @@ internal class TransferRun(
     fun storedFluid(matches: (String) -> Boolean): Long =
         NetworkStorageHelper.countFluid(level, network, matches, cards = cards.filter { it.tank != null }.map { it.card })
 
-    /** Read once for all rules of a run: what one of them keeps, no other moves. */
-    private val contents by lazy(LazyThreadSafetyMode.NONE) { NetworkStorageHelper.contentsOf(level, cards.filter { it.storage != null }.map { it.card }) }
+    // A second rule can spend the same surplus only in Craft Missing mode.
+    var sharedReserves = false
+    private var contents: NetworkStorageHelper.Contents? = null
 
     fun itemsToSpare(entry: TransferSettings.Entry, matches: (ItemStack) -> Boolean): Long =
-        MoveDeadline.aside { spare(entry, contents.count(entry.single?.let { setOf(it.item().value()) }, matches)) }
+        MoveDeadline.aside {
+            val current = contents ?: NetworkStorageHelper.contentsOf(level, cards.filter { it.storage != null }.map { it.card }).also { contents = it }
+            spare(entry, current.count(entry.single?.let { setOf(it.item().value()) }, matches))
+        }
 
     private fun spare(entry: TransferSettings.Entry, stored: Long) = (stored - entry.options.keep).coerceAtLeast(0L)
 
     /** Keeps the network's counts in step, as Nodeworks' Transfer Card does. */
     fun note(stack: ItemStack, count: Long, card: CardSnapshot, intoNetwork: Boolean) {
+        if (sharedReserves) contents = null
         val inventory = cache ?: return
         val signed = if (intoNetwork) count else -count
         inventory.onMoved(card, stack, signed)

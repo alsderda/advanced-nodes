@@ -96,7 +96,7 @@ In **Insert** and **Stock** mode, the card can order crafts from your
 options:
 
 - **Don't craft**: only use what's in storage.
-- **Craft missing**: use what's in storage first and craft the rest. What a rule keeps in the network isn't used.
+- **Craft missing**: use what's in storage first and craft the rest. Only what's above **Keep** counts as available, even when another rule sets **Keep** for a whole tag.
 - **Always craft**: craft everything and leave what's in storage alone.
 
 The card only starts a craft when the block has room for the whole result. Finished items go to
