@@ -25,6 +25,7 @@ import damien.nodeworks.card.StorageCard
 import damien.nodeworks.card.StorageCard.Companion.FilterMode
 import damien.nodeworks.card.StorageCard.Companion.NbtFilter
 import damien.nodeworks.network.ChannelFilter
+import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.platform.PlatformServices
@@ -97,6 +98,16 @@ internal object StarChecks {
     private fun put(star: MicroStar, item: ItemResource, amount: Int, commit: Boolean = true): Int =
         Transaction.openRoot().use { transaction -> star.items.insert(item, amount, transaction).also { if (commit) transaction.commit() } }
 
+    private fun command(level: ServerLevel, text: String) =
+        level.server.commands.performPrefixedCommand(level.server.createCommandSourceStack().withSuppressedOutput(), text)
+
+    /** The card of the network's barrel. */
+    private fun store(net: LiveNetwork, priority: Int = 0) = (net.level.getBlockEntity(net.origin.east()) as NodeBlockEntity).setStack(Direction.UP, 0,
+        ItemStack(ModItems.STORAGE_CARD).also { card ->
+            card.set(DataComponents.CUSTOM_NAME, Component.literal("store"))
+            StorageCard.setPriority(card, priority)
+        })
+
     private fun counts(star: MicroStar) = star.contents.slots.filter { !it.isFree }.map { it.count }
 
     fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
@@ -135,8 +146,17 @@ internal object StarChecks {
         fluids(net, corner)
 
         player.setShiftKeyDown(false)
-        for (pos in cube + origin.north()) level.removeBlock(pos, false)
+        val behind = corner.north()
+        SmokeScenarios.place(level, behind, ModBlocks.PIPE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, origin)
+        net.run(3)
+        fun idOf(pos: BlockPos) = (level.getBlockEntity(pos) as Connectable).networkId
+        check("the network goes on behind it", idOf(behind) != null && idOf(behind) == idOf(origin)) { "${idOf(behind)} and ${idOf(origin)}" }
+        command(level, "fill ${corner.x} ${corner.y} ${corner.z} ${cube.last().x} ${cube.last().y} ${cube.last().z} minecraft:air")
+        net.run(3)
         check("nothing is left of it", cube.all { star(level, it) == null })
+        check("and what was behind it is off the network", idOf(behind) != idOf(origin)) { idOf(behind) }
+        for (pos in listOf(behind, origin.north())) level.removeBlock(pos, false)
         net.clear()
     }
 
@@ -252,6 +272,8 @@ internal object StarChecks {
 
         val out = ScriptChecks.script(net, "print(network:get('micro_star'):count('minecraft:grass_block'))")
         check("scripts find it as micro_star", out.any { "80" in it }) { out }
+        val some = ScriptChecks.script(net, "print(network:get('micro_star'):slots(1):count('*'))")
+        check("and can use only some of its slots", some.any { "70" in it }) { some }
 
         // Out of FE.
         star.energy.stored = star.cost * 2
@@ -320,9 +342,12 @@ internal object StarChecks {
             return star.items.slots.sumOf { it.count } == had + stack.count
         }
         val grass = ItemStack(GRASS)
-        set(before.copy(priority = 0))
-        net.storage.setItem(0, ItemStack(GRASS, 1))
-        check("without a priority others can come first", !goesIn(grass) || star.settings.priority == 0)
+        store(net, priority = 3)
+        set(before.copy(priority = 1))
+        val after = goesIn(grass)
+        set(before.copy(priority = 5))
+        check("the higher priority comes first", !after && goesIn(grass))
+        store(net)
         set(before.copy(mode = FilterMode.DENY, rules = listOf("minecraft:grass_block")))
         check("a blacklist keeps its items out", !goesIn(grass) && goesIn(ItemStack(Items.DIRT)))
         set(before.copy(mode = FilterMode.ALLOW, rules = listOf("minecraft:grass_block")))
@@ -386,14 +411,20 @@ internal object StarChecks {
         val card = ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setPriority(it, 99) }
         for (at in listOf(pos, pos.above())) {
             SmokeScenarios.place(level, at, ModBlocks.NODE.defaultBlockState())
-            (level.getBlockEntity(at) as NodeBlockEntity).setStack(Direction.EAST, 0, card.copy())
+            (level.getBlockEntity(at) as NodeBlockEntity).let {
+                it.setStack(Direction.EAST, 0, card.copy())
+                // Joined to it there, the face would have no use for a card.
+                it.toggleForcedPipeBlock(Direction.EAST)
+            }
         }
         SmokeScenarios.place(level, pos.south(), ModBlocks.PIPE.defaultBlockState())
         SmokeScenarios.place(level, pos.south(2), ModBlocks.PIPE.defaultBlockState())
         NodeConnectionHelper.propagateNetworkId(level, net.origin)
         net.run(3)
         val joined = NetworkDiscovery.discoverNetwork(level, net.origin).nodes.map { it.pos }
-        check("a Node next to it is on the network", pos in joined || pos.above() in joined) { joined }
+        check("Nodes next to it are on the network, with their cards on it", listOf(pos, pos.above()).all {
+            it in joined && (level.getBlockEntity(it) as NodeBlockEntity).getSideCapabilities(Direction.EAST).size == 1
+        }) { joined }
         check("a Storage Card there neither hides nor doubles what is inside", counted(net, GRASS) == before[0] + before[1] && net.runUntil(100) { cached() == before[0] }) {
             "${counted(net, GRASS)} and ${cached()} of $before"
         }
@@ -455,7 +486,7 @@ internal object StarChecks {
         val level = net.level
         val star = star(level, corner)!!
         val before = counts(star)
-        level.server.commands.performPrefixedCommand(level.server.createCommandSourceStack().withSuppressedOutput(), "setblock ${corner.x} ${corner.y} ${corner.z} minecraft:barrel")
+        command(level, "setblock ${corner.x} ${corner.y} ${corner.z} minecraft:barrel")
         (level.getBlockEntity(corner) as Container).setItem(0, ItemStack(Items.EMERALD, 9))
         net.run(3)
         check("a block set in place of one of its own takes it apart", star.corner == null && star(level, corner) == null && star.blocks.size == 7 &&
@@ -639,6 +670,11 @@ internal object StarChecks {
         check("what can't be read keeps its slot and isn't lost", without.items.used == loaded.items.used && without.items.slots[0].resource.isEmpty &&
             put(without, ItemResource.of(STONE), 1) == loaded.items.slots.count { it.isFree }.coerceAtMost(1) &&
             save(without).getListOrEmpty("items").getCompoundOrEmpty(0) == first) { save(without) }
+        first.putLong("count", MAX_32 + 1)
+        saved.getCompoundOrEmpty("settings").putString("limit", StarLimit.BITS_64.name)
+        val much = MicroStar.CODEC.parse(ops, saved).getOrThrow()
+        much.settings = much.settings.copy(limit = StarLimit.BITS_32)
+        check("nor does the limit go below how much of it there is", much.settings.limit == StarLimit.BITS_64 && much.items.slots[0].unknown != null) { much.settings }
         star.settings = star.settings.copy(rules = emptyList())
     }
 

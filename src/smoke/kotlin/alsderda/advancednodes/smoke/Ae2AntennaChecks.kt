@@ -3,6 +3,7 @@ package alsderda.advancednodes.smoke
 import alsderda.advancednodes.antenna.AdvancedAntennaMenu
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.card.FluidRules
+import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.LOG
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.PLANKS
@@ -28,6 +29,8 @@ import appeng.api.stacks.AEKey
 import appeng.api.stacks.GenericStack
 import appeng.blockentity.misc.InterfaceBlockEntity
 import appeng.blockentity.storage.DriveBlockEntity
+import alsderda.advancednodes.star.MicroStars
+import alsderda.advancednodes.star.StarSettings
 import com.google.common.collect.ImmutableSet
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
@@ -86,6 +89,7 @@ internal object Ae2AntennaChecks {
         items(grid!!)
         me(grid)
         fluids(grid)
+        star(grid)
         crafting(grid, node!!)
         limits(grid, point, antenna)
     }
@@ -301,6 +305,31 @@ internal object Ae2AntennaChecks {
         net.level.removeBlock(second, false)
         sides(grid, node, tank)
         net.level.removeBlock(tank, false)
+    }
+
+    /** A Micro Star Storage has no tank other mods can see, only the network does. */
+    private fun star(grid: IGrid) {
+        val level = net.level
+        val pipe = net.origin.north()
+        val cube = MicroStars.cube(net.origin.offset(0, 0, -3))
+        check("ae2: there is room for a storage", (cube + pipe).all { level.getBlockState(it).isAir })
+        place(level, pipe, ModBlocks.PIPE.defaultBlockState())
+        for (pos in cube) place(level, pos, AnBlocks.MICRO_STAR_STORAGE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.run(3)
+        val star = MicroStars.of(level).at(cube[0])!!
+        star.addStars(4)
+        star.settings = StarSettings(fluids = true, mode = StorageCard.Companion.FilterMode.DENY)
+        star.energy.stored = star.capacity
+        MicroStars.changed(level, star)
+        net.run(2)
+        val water = AEFluidKey.of(Fluids.WATER)
+        check("ae2: a fluid fits in a Micro Star Storage", grid.insert(water, 3000, Actionable.SIMULATE) == 3000L && star.fluids.used == 0 && grid.insert(water, 3000) == 3000L && star.fluids.largest?.count == 3000L)
+        net.run(1)
+        check("ae2: it is listed", grid.stored(water) == 3000L) { grid.stored(water) }
+        check("ae2: and comes out", grid.extract(water, 5000, Actionable.SIMULATE) == 3000L && grid.extract(water, 1000) == 1000L && star.fluids.largest?.count == 2000L) { star.fluids.largest?.count }
+        for (pos in cube + pipe) level.removeBlock(pos, false)
+        net.run(2)
     }
 
     /** A machine that shows other items and fluids on its top than on its side. */

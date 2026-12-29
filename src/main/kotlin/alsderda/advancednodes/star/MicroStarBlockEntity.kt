@@ -47,9 +47,11 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
 
     override fun setRemoved() {
         val lent = networkId?.takeIf { it == fallbackAnchorId }
+        val level = level as? ServerLevel
+        val gone = level != null && isGone(level)
+        if (gone) blockDestroyed = true
         super.setRemoved()
-        val level = level as? ServerLevel ?: return
-        if (!isGone(level)) return
+        if (level == null || !gone) return
         lent?.let(NetworkInventoryCache::removeByUUID)
         MicroStars.of(level).remove(level, worldPosition)
     }

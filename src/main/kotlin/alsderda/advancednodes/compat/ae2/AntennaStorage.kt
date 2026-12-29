@@ -18,6 +18,7 @@ import damien.nodeworks.compat.ae2.Ae2ItemStorageHandle
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.ItemInfo
+import damien.nodeworks.platform.NeoForgeFluidStorageHandle
 import damien.nodeworks.platform.FluidStacks
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.script.BufferKey
@@ -29,7 +30,6 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
-import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.transfer.ResourceHandler
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.transaction.Transaction
@@ -199,7 +199,7 @@ internal class AntennaStorage(private val grid: AntennaGrid) : MEStorage, IStora
         }
 
     private fun tank(level: ServerLevel, card: CardSnapshot): ResourceHandler<FluidResource>? =
-        (card.capability as? StorageSideCapability)?.let { level.getCapability(Capabilities.Fluid.BLOCK, it.adjacentPos, it.defaultFace) }
+        (NetworkStorageHelper.getFluidStorage(level, card) as? NeoForgeFluidStorageHandle)?.routed
 
     // ---- Listing -------------------------------------------------------------
 

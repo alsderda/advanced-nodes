@@ -68,6 +68,9 @@ class StarSlots<R : Resource>(
             return field
         }
 
+    /** The most any slot holds, also of something that can't be read now. */
+    val most: Long get() = slots.maxOfOrNull { it.unknown?.getLongOr("count", 0L) ?: it.count } ?: 0L
+
     val used: Int get() = slots.count { !it.isFree }
 
     /** Makes it [size] slots. Only an empty one can lose some. */

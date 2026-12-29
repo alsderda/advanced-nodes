@@ -31,6 +31,7 @@ import damien.nodeworks.network.NodeSnapshot
 import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.platform.SlottedItemStorageHandle
 import damien.nodeworks.screen.MultiProcessingHandlerOpenData
 import net.minecraft.core.BlockPos
 import net.minecraft.core.GlobalPos
@@ -292,6 +293,9 @@ object AnHooks {
     /** What is in the Micro Star Storage at [pos]. */
     @JvmStatic
     fun starItems(level: ServerLevel, pos: StarPos): ItemStorageHandle? = starAt(level, pos)?.itemStorage(level.gameTime)
+
+    @JvmStatic
+    fun starSlots(level: ServerLevel, pos: StarPos): SlottedItemStorageHandle? = starAt(level, pos)?.slottedStorage(level.gameTime)
 
     @JvmStatic
     fun starFluids(level: ServerLevel, pos: StarPos): FluidStorageHandle? = starAt(level, pos)?.fluidStorage(level.gameTime)

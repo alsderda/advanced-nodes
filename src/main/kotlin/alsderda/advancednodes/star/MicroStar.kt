@@ -7,6 +7,8 @@ import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.NeoForgeFluidStorageHandle
 import damien.nodeworks.platform.NeoForgeItemStorageHandle
+import damien.nodeworks.platform.NeoForgeSlottedStorageHandle
+import damien.nodeworks.platform.SlottedItemStorageHandle
 import net.minecraft.core.BlockPos
 import net.minecraft.nbt.CompoundTag
 import net.neoforged.neoforge.fluids.capability.IFluidHandler
@@ -48,7 +50,7 @@ class MicroStar(
         set(value) {
             field = value.copy(
                 fluids = if (contents.used > 0) field.fluids else value.fluids,
-                limit = if (StarRules.fits(contents.largest?.count ?: 0L, value.limit)) value.limit else field.limit,
+                limit = if (StarRules.fits(contents.most, value.limit)) value.limit else field.limit,
             )
             fitSlots()
             onChange()
@@ -115,6 +117,9 @@ class MicroStar(
 
     fun itemStorage(now: Long): ItemStorageHandle? = if (!settings.fluids && open(now)) itemHandle else null
     fun fluidStorage(now: Long): FluidStorageHandle? = if (settings.fluids && open(now)) fluidHandle else null
+
+    /** Its items for a script that only wants some of the slots. */
+    fun slottedStorage(now: Long): SlottedItemStorageHandle? = if (!settings.fluids && open(now)) NeoForgeSlottedStorageHandle(items) else null
 
     private val itemHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeItemStorageHandle(IItemHandler.of(this.items), this.items) }
     private val fluidHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeFluidStorageHandle(IFluidHandler.of(this.fluids), this.fluids) }

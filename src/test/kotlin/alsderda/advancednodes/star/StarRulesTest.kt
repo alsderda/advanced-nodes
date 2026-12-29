@@ -68,7 +68,7 @@ class StarRulesTest {
     }
 
     @Test
-    fun whatIsAlreadyAboveTheLimitStays() {
+    fun whatIsThereIsNeverLost() {
         assertEquals(max32 + 1000, StarRules.add(max32 + 1000, 64, StarLimit.BITS_32))
     }
 

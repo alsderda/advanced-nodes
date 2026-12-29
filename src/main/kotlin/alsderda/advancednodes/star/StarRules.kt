@@ -56,8 +56,7 @@ object StarRules {
     /** Whether [limit] can be chosen with [largest] of one thing inside. */
     fun fits(largest: Long, limit: StarLimit): Boolean = largest <= limit.max
 
-    /** What a slot with [count] holds after [amount] more. One above [limit] stays as it is, which only an item can be
-     *  whose mod was missing when the limit was lowered. */
+    /** What a slot with [count] holds after [amount] more. Only what is above [limit] is lost, never what was there. */
     fun add(count: Long, amount: Int, limit: StarLimit): Long = when {
         count >= limit.max -> count
         amount > limit.max - count -> limit.max
