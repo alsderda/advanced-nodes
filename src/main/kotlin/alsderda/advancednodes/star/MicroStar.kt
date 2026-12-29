@@ -129,10 +129,6 @@ class MicroStar(
     private val itemHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeItemStorageHandle(IItemHandler.of(this.items), this.items) }
     private val fluidHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeFluidStorageHandle(IFluidHandler.of(this.fluids), this.fluids) }
 
-    /** Where it puts what it pulled, see [StarSlots.sparing]. */
-    val pulledItems: ItemStorageHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeItemStorageHandle(IItemHandler.of(this.items.sparing), this.items.sparing) }
-    val pulledFluids: FluidStorageHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeFluidStorageHandle(IFluidHandler.of(this.fluids.sparing), this.fluids.sparing) }
-
     /** Its FE, filled by any mod's cables. Nothing can be taken out again. */
     inner class Energy(internal var stored: Long) : SnapshotJournal<Long>(), EnergyHandler {
         override fun getAmountAsLong(): Long = stored

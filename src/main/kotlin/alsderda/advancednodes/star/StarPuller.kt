@@ -28,7 +28,8 @@ import java.util.UUID
 
 /**
  * Brings what a Micro Star Storage wants, see [StarPull], out of the other storages of its network. The network's
- * counts say what is worth looking for, so nothing is searched while there is nothing to bring.
+ * counts say what is worth looking for, so nothing is searched while there is nothing to bring. At the limit it goes
+ * on, so whatever is too much is cleared out of the network.
  */
 internal class StarPuller(private val star: MicroStar) {
     /** What the settings say about one item or fluid. */
@@ -100,13 +101,13 @@ internal class StarPuller(private val star: MicroStar) {
 
     private fun wants(resource: ItemResource, registries: HolderLookup.Provider): Boolean {
         val verdict = items.getOrPut(resource) { resource.toStack(1).let { stack -> verdict { it.acceptsItem(stack, registries) } } }
-        return (verdict.listed || verdict.more && star.items.countOf(resource) > 0L) && star.items.roomFor(resource) > 0L
+        return (verdict.listed || verdict.more && star.items.countOf(resource) > 0L) && star.items.takes(resource)
     }
 
     private fun wants(fluid: String): Boolean {
         val resource = resourceOf(fluid) ?: return false
         val verdict = fluids.getOrPut(fluid) { FluidRules.resource(fluid).let { value -> verdict { it.accepts(value) } } }
-        return (verdict.listed || verdict.more && star.fluids.countOf(resource) > 0L) && star.fluids.roomFor(resource) > 0L
+        return (verdict.listed || verdict.more && star.fluids.countOf(resource) > 0L) && star.fluids.takes(resource)
     }
 
     private fun resourceOf(fluid: String): FluidResource? = fluidResources.getOrPut(fluid) { FluidStacks.of(fluid, 1)?.let(FluidResource::of) }
@@ -173,30 +174,43 @@ internal class StarPuller(private val star: MicroStar) {
 
     private fun pullItems(level: ServerLevel, own: CardSnapshot, cache: NetworkInventoryCache) {
         val registries = level.registryAccess()
+        val into = star.itemStorage(level.gameTime) ?: return
+        // Only what stays below the limit is noted as stored.
+        var held = 0L
         pull(TransferCard.maxItemsPerRun()) { card, most ->
             val from = NetworkStorageHelper.getStorage(level, card) ?: return@pull 0L
             val cursor = cursors.getOrPut(card.capability.adjacentPos, ::ScanCursor)
-            PlatformServices.storage.moveItems(from, star.pulledItems, { true }, most, cursor, { wants(ItemResource.of(it), registries) }) { stack, count ->
+            PlatformServices.storage.moveItems(from, into, { true }, most, cursor, { stack ->
+                val resource = ItemResource.of(stack)
+                held = star.items.countOf(resource)
+                wants(resource, registries)
+            }) { stack, count ->
+                val now = star.items.countOf(ItemResource.of(stack))
                 cache.onMoved(card, stack, -count)
-                cache.onMoved(own, stack, count)
+                cache.onMoved(own, stack, now - held)
+                held = now
             }
         }
     }
 
-    private fun pullFluids(level: ServerLevel, own: CardSnapshot, cache: NetworkInventoryCache) = pull(TransferCard.MAX_FLUID_PER_RUN) { card, most ->
-        val from = NetworkStorageHelper.getFluidStorage(level, card) ?: return@pull 0L
-        var moved = 0L
-        for (fluid in PlatformServices.storage.findAllFluidInfo(from, ::wants)) {
-            if (moved >= most || MoveDeadline.expired()) break
-            val id = fluid.fluidId
-            val amount = PlatformServices.storage.moveFluid(from, star.pulledFluids, { it == id }, most - moved)
-            if (amount <= 0L) continue
-            MoveDeadline.progressed()
-            cache.onFluidMoved(card, id, -amount)
-            cache.onFluidMoved(own, id, amount)
-            moved += amount
+    private fun pullFluids(level: ServerLevel, own: CardSnapshot, cache: NetworkInventoryCache) {
+        val into = star.fluidStorage(level.gameTime) ?: return
+        pull(TransferCard.MAX_FLUID_PER_RUN) { card, most ->
+            val from = NetworkStorageHelper.getFluidStorage(level, card) ?: return@pull 0L
+            var moved = 0L
+            for (fluid in PlatformServices.storage.findAllFluidInfo(from, ::wants)) {
+                if (moved >= most || MoveDeadline.expired()) break
+                val id = fluid.fluidId
+                val held = star.fluids.countOf(resourceOf(id)!!)
+                val amount = PlatformServices.storage.moveFluid(from, into, { it == id }, most - moved)
+                if (amount <= 0L) continue
+                MoveDeadline.progressed()
+                cache.onFluidMoved(card, id, -amount)
+                cache.onFluidMoved(own, id, star.fluids.countOf(resourceOf(id)!!) - held)
+                moved += amount
+            }
+            moved
         }
-        moved
     }
 
     private companion object {

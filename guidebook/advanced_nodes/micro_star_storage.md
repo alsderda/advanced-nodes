@@ -86,8 +86,10 @@ Set **Pull** to have it collect things from the other storages on your network b
 - **Contents:** more of what is already inside, even if the whitelist doesn't name it. Items on a blacklist stay out.
 - **Both:** the two together.
 
-It leaves storages with a higher priority alone, so raise the priority of a chest that should keep its items. It
-stops at the limit, so pulling never destroys anything.
+It keeps pulling at the limit and **destroys** what is above it. That way your other storage never fills up with
+things you have more than enough of.
+
+It leaves storages with a higher priority alone, so raise the priority of a chest that should keep its items.
 
 ## Breaking and moving it
 

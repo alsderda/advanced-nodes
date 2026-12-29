@@ -466,7 +466,7 @@ internal object StarChecks {
         star.addStars(1)
         empty(dirt)
         val had = star.items.countOf(grass)
-        check("there is grass in it and room for dirt", had > 0 && star.items.roomFor(dirt) > 0L) { counts(star) }
+        check("there is grass in it and room for dirt", had > 0 && star.items.takes(dirt)) { counts(star) }
 
         set(base)
         check("without pulling, other storage keeps everything", left() == 100 to 100) { left() }
@@ -498,7 +498,11 @@ internal object StarChecks {
         set(base.copy(pull = StarPull.BOTH, limit = StarLimit.BITS_32))
         put(star, grass, (MAX_32 - star.items.countOf(grass) - 70).toInt())
         fill(level, corner, star.capacity)
-        check("it stops at the limit and destroys nothing", left() == 30 to 0 && star.items.countOf(grass) == MAX_32) { "${left()}, ${counts(star)}" }
+        check("it goes on at the limit, what is above it is gone", left() == 0 to 0 && star.items.countOf(grass) == MAX_32) { "${left()}, ${counts(star)}" }
+        check("also when it was full before", left() == 0 to 0 && star.items.countOf(grass) == MAX_32) { "${left()}, ${counts(star)}" }
+        net.storage.setItem(5, ItemStack(GRASS, 64))
+        cache.readAllNow()
+        check("and the network counts only what is kept", net.runUntil(40) { net.storage.isEmpty } && cache.variantCount(BufferKey.of(ItemStack(GRASS))) == MAX_32) { cache.variantCount(BufferKey.of(ItemStack(GRASS))) }
         net.storage.clearContent()
         Transaction.openRoot().use { t ->
             star.items.extract(star.items.slots.indexOfFirst { it.resource == grass }, grass, (MAX_32 - had).toInt(), t)

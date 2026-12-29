@@ -123,23 +123,8 @@ class StarSlots<R : Resource>(
 
     fun countOf(resource: R): Long = byResource[resource]?.count ?: 0L
 
-    /** How much more of [resource] fits below the limit. */
-    fun roomFor(resource: R): Long = when {
-        !fits(resource) -> 0L
-        resource in byResource -> (limit().max - countOf(resource)).coerceAtLeast(0L)
-        else -> if (slots.any { it.isFree }) limit().max else 0L
-    }
-
-    /** The same slots, but nothing is lost: what is above the limit isn't taken. */
-    val sparing: ResourceHandler<R> = object : ResourceHandler<R> by this {
-        private fun fitting(resource: R, amount: Int) = minOf(amount.toLong(), roomFor(resource)).toInt()
-
-        override fun insert(resource: R, amount: Int, transaction: TransactionContext): Int =
-            this@StarSlots.insert(resource, fitting(resource, amount), transaction)
-
-        override fun insert(index: Int, resource: R, amount: Int, transaction: TransactionContext): Int =
-            this@StarSlots.insert(index, resource, fitting(resource, amount), transaction)
-    }
+    /** Whether [resource] goes in, also when all of it is above the limit and lost. */
+    fun takes(resource: R): Boolean = fits(resource) && (resource in byResource || slots.any { it.isFree })
 
     override fun extract(index: Int, resource: R, amount: Int, transaction: TransactionContext): Int {
         TransferPreconditions.checkNonEmptyNonNegative(resource, amount)

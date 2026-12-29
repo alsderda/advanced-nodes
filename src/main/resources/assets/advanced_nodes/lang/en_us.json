@@ -524,7 +524,7 @@
   "gui.advanced_nodes.star.pull.both": "Both",
   "gui.advanced_nodes.star.pull.both.tip": "Pull whitelist and contents\nTakes what its rules match out of other storage,\nand more of what is already inside",
   "gui.advanced_nodes.star.pull.no_whitelist.tip": "The filter is a blacklist now, so its rules pull nothing",
-  "gui.advanced_nodes.star.pull.from.tip": "Leaves storage with a higher priority alone\nStops at the limit, so nothing is destroyed",
+  "gui.advanced_nodes.star.pull.from.tip": "Leaves storage with a higher priority alone\nGoes on at the limit, what is above it is destroyed",
   "gui.advanced_nodes.star.filter": "Filter",
   "gui.advanced_nodes.star.mode.allow": "Whitelist",
   "gui.advanced_nodes.star.mode.allow.tip": "Whitelist\nTakes only what the rules match, so nothing without rules",
