@@ -37,7 +37,7 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
             stars.build(level, worldPosition)
             stars.show(level, worldPosition)
         } else if ((level.gameTime + worldPosition.asLong()) % SOCKET_TICKS == 0L) stars.show(level, worldPosition)
-        stars.at(worldPosition)?.takeIf { it.corner != null }?.tick(level.gameTime)
+        stars.at(worldPosition)?.takeIf { it.corner != null }?.tick(level, this)
     }
 
     /** Whether a pipe or another block of the network joins it on [side], or one that can bring FE. */

@@ -78,6 +78,17 @@ It has room for 1000 ticks' worth of FE, and that grows with the cost.
 
 Scripts find it as `micro_star`.
 
+## Pulling from other storage
+
+Set **Pull** to have it collect things from the other storages on your network by itself:
+
+- **Whitelist:** everything a rule of its whitelist matches.
+- **Contents:** more of what is already inside, even if the whitelist doesn't name it. Items on a blacklist stay out.
+- **Both:** the two together.
+
+It leaves storages with a higher priority alone, so raise the priority of a chest that should keep its items. It
+stops at the limit, so pulling never destroys anything.
+
 ## Breaking and moving it
 
 Sneak while you mine to break it. Everything inside stays for as long as one of its eight blocks is left, and

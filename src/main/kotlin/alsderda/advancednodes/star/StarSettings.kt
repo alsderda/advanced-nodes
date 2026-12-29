@@ -24,6 +24,7 @@ data class StarSettings(
     val mode: FilterMode = FilterMode.ALLOW,
     val data: NbtFilter = NbtFilter.ANY,
     val rules: List<String> = emptyList(),
+    val pull: StarPull = StarPull.OFF,
 ) {
     /** The settings with everything a client could have made up brought into range. */
     fun sane() = copy(
@@ -36,7 +37,7 @@ data class StarSettings(
         fun <T> pick(of: (StarSettings) -> T) = of(if (of(shown) == of(edited)) this else edited)
         return StarSettings(
             pick { it.fluids }, pick { it.limit }, pick { it.priority }, pick { it.channel }, pick { it.mode }, pick { it.data },
-            StarRules.merge(rules, shown.rules, edited.rules),
+            StarRules.merge(rules, shown.rules, edited.rules), pick { it.pull },
         )
     }
 
@@ -47,6 +48,13 @@ data class StarSettings(
     fun card(corner: BlockPos) = StorageSideCapability(
         StarPos(corner), FACE, priority, if (takesNothing) FilterMode.DENY else mode, if (takesNothing) EVERYTHING else rules, StackabilityFilter.STACKABLE, data,
     )
+
+    /** The filter for what [pull] brings because a rule names it, null when that is nothing. */
+    fun pullsListed(): StorageSideCapability? = if (pull.listed && mode == FilterMode.ALLOW && !takesNothing) card(BlockPos.ZERO) else null
+
+    /** The filter for more of what is inside. That needs no rule, but a rule can still keep it out. */
+    fun pullsMore(): StorageSideCapability? = if (!pull.more) null
+        else card(BlockPos.ZERO).copy(filterMode = mode, filterRules = if (mode == FilterMode.ALLOW) rules.filter(RuleOptions::isExcept) else rules)
 
     companion object {
         /** It is the same from every side. */
@@ -70,6 +78,7 @@ data class StarSettings(
                 byName<FilterMode>().optionalFieldOf("filterMode", FilterMode.ALLOW).forGetter(StarSettings::mode),
                 byName<NbtFilter>().optionalFieldOf("filterNbt", NbtFilter.ANY).forGetter(StarSettings::data),
                 Codec.STRING.listOf().optionalFieldOf("filterRules", emptyList()).forGetter(StarSettings::rules),
+                byName<StarPull>().optionalFieldOf("pull", StarPull.OFF).forGetter(StarSettings::pull),
             ).apply(i, ::StarSettings)
         }
 
@@ -82,12 +91,14 @@ data class StarSettings(
                 buf.writeEnum(s.mode)
                 buf.writeEnum(s.data)
                 buf.writeCollection(s.rules) { b, rule -> b.writeUtf(rule, MAX_RULE_LENGTH) }
+                buf.writeEnum(s.pull)
             },
             { buf ->
                 StarSettings(
                     buf.readBoolean(), buf.readEnum(StarLimit::class.java), buf.readVarInt(), buf.readEnum(DyeColor::class.java),
                     buf.readEnum(FilterMode::class.java), buf.readEnum(NbtFilter::class.java),
                     buf.readCollection(FriendlyByteBuf.limitValue({ ArrayList<String>(it) }, MAX_RULES)) { it.readUtf(MAX_RULE_LENGTH) },
+                    buf.readEnum(StarPull::class.java),
                 )
             },
         )

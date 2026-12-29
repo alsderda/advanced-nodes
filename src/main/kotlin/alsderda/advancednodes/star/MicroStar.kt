@@ -11,6 +11,7 @@ import damien.nodeworks.platform.NeoForgeSlottedStorageHandle
 import damien.nodeworks.platform.SlottedItemStorageHandle
 import net.minecraft.core.BlockPos
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.server.level.ServerLevel
 import net.neoforged.neoforge.fluids.capability.IFluidHandler
 import net.neoforged.neoforge.items.IItemHandler
 import net.neoforged.neoforge.transfer.TransferPreconditions
@@ -94,8 +95,11 @@ class MicroStar(
     val cost: Long get() = StarRules.cost(contents.largest?.count ?: 0L)
     val capacity: Long get() = StarRules.capacity(cost, energy.stored)
 
-    /** Pays for one tick. Each of its blocks calls this, so it goes on when some of them are unloaded. */
-    fun tick(now: Long) {
+    private val puller = StarPuller(this)
+
+    /** Pays for one tick and pulls. Each of its blocks calls this, so it goes on when some of them are unloaded. */
+    fun tick(level: ServerLevel, from: MicroStarBlockEntity) {
+        val now = level.gameTime
         if (tickedAt == now) return
         tickedAt = now
         val cost = cost
@@ -104,6 +108,7 @@ class MicroStar(
             if (energy.stored >= cost) energy.stored -= cost else running = false
             onChange()
         }
+        from.networkId?.let { puller.tick(level, from.blockPos, it) }
     }
 
     /** One of its blocks was loaded. The network looks at it before the first tick. */
@@ -113,16 +118,20 @@ class MicroStar(
 
     /** Whether the network can use it at [now]. Not while it isn't built or out of FE, and not in chunks that
      *  don't tick, where nobody would pay for it. */
-    private fun open(now: Long) = corner != null && running && now - tickedAt in 0L..MISSED_TICKS
+    fun isOpen(now: Long) = corner != null && running && now - tickedAt in 0L..MISSED_TICKS
 
-    fun itemStorage(now: Long): ItemStorageHandle? = if (!settings.fluids && open(now)) itemHandle else null
-    fun fluidStorage(now: Long): FluidStorageHandle? = if (settings.fluids && open(now)) fluidHandle else null
+    fun itemStorage(now: Long): ItemStorageHandle? = if (!settings.fluids && isOpen(now)) itemHandle else null
+    fun fluidStorage(now: Long): FluidStorageHandle? = if (settings.fluids && isOpen(now)) fluidHandle else null
 
     /** Its items for a script that only wants some of the slots. */
-    fun slottedStorage(now: Long): SlottedItemStorageHandle? = if (!settings.fluids && open(now)) NeoForgeSlottedStorageHandle(items) else null
+    fun slottedStorage(now: Long): SlottedItemStorageHandle? = if (!settings.fluids && isOpen(now)) NeoForgeSlottedStorageHandle(items) else null
 
     private val itemHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeItemStorageHandle(IItemHandler.of(this.items), this.items) }
     private val fluidHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeFluidStorageHandle(IFluidHandler.of(this.fluids), this.fluids) }
+
+    /** Where it puts what it pulled, see [StarSlots.sparing]. */
+    val pulledItems: ItemStorageHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeItemStorageHandle(IItemHandler.of(this.items.sparing), this.items.sparing) }
+    val pulledFluids: FluidStorageHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeFluidStorageHandle(IFluidHandler.of(this.fluids.sparing), this.fluids.sparing) }
 
     /** Its FE, filled by any mod's cables. Nothing can be taken out again. */
     inner class Energy(internal var stored: Long) : SnapshotJournal<Long>(), EnergyHandler {

@@ -10,6 +10,18 @@ enum class StarLimit(val max: Long) {
     BITS_64(Long.MAX_VALUE),
 }
 
+/** What a Micro Star Storage brings in from the other storages of its network. */
+enum class StarPull(val listed: Boolean, val more: Boolean) {
+    OFF(false, false),
+    /** What its whitelist names. */
+    WHITELIST(true, false),
+    /** More of what it has. */
+    CONTENTS(false, true),
+    BOTH(true, true);
+
+    val next: StarPull get() = entries[(ordinal + 1) % entries.size]
+}
+
 /** The numbers behind a Micro Star Storage. */
 object StarRules {
     const val MAX_STARS = 256
