@@ -14,8 +14,10 @@ import alsderda.advancednodes.star.StarOpenData
 import alsderda.advancednodes.star.StarPull
 import alsderda.advancednodes.star.StarRules
 import alsderda.advancednodes.star.StarSettings
+import alsderda.advancednodes.star.StarSide
 import alsderda.advancednodes.star.StarView
 import damien.nodeworks.block.BreakerBlock
+import damien.nodeworks.block.PipeBlock
 import damien.nodeworks.block.entity.BreakerBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.ExportChestBlockEntity
@@ -86,16 +88,26 @@ internal object StarChecks {
     private val GRASS = Items.GRASS_BLOCK
     private val STONE = Items.STONE
 
+    private const val SIZE = MicroStars.SIZE
+
     /** The pipe is next to the controller, the storage behind it. */
-    private fun corner(origin: BlockPos) = origin.offset(0, 0, -3)
+    private fun corner(origin: BlockPos) = origin.offset(0, 0, -1 - MicroStars.SIZE)
 
     private fun star(level: ServerLevel, pos: BlockPos): MicroStar? = MicroStars.of(level).at(pos)
 
     private fun placeCube(level: ServerLevel, corner: BlockPos) = MicroStars.cube(corner)
         .forEach { SmokeScenarios.place(level, it, AnBlocks.MICRO_STAR_STORAGE.defaultBlockState()) }
 
-    private fun fill(level: ServerLevel, pos: BlockPos, amount: Long) {
-        val energy = level.getCapability(Capabilities.Energy.BLOCK, pos, Direction.DOWN)!!
+    /** Where a pipe or cable south of the cube is connected, at its lowest corner. */
+    private fun front(corner: BlockPos) = corner.south(SIZE - 1)
+
+    private fun isBuilt(level: ServerLevel, pos: BlockPos) =
+        level.getBlockState(pos).let { state -> state.block is MicroStarBlock && MicroStarBlock.SIDES.values.any { state.getValue(it) == StarSide.JOINED } }
+
+    private fun energyAt(level: ServerLevel, pos: BlockPos, side: Direction) = level.getCapability(Capabilities.Energy.BLOCK, pos, side)
+
+    private fun fill(level: ServerLevel, pos: BlockPos, amount: Long, side: Direction = Direction.DOWN) {
+        val energy = energyAt(level, pos, side)!!
         var left = amount
         while (left > 0) Transaction.openRoot().use {
             val taken = energy.insert(left.coerceAtMost(MAX_32).toInt(), it)
@@ -148,12 +160,12 @@ internal object StarChecks {
         val star = star(level, corner)!!
         player.setShiftKeyDown(true)
         val cube = MicroStars.cube(corner)
-        cube.dropLast(1).forEach { level.destroyBlock(it, false) }
-        check("one block still holds everything", star(level, cube.last()) === star && star.items.used > 0) { counts(star) }
-        level.destroyBlock(cube.last(), false)
+        cube.drop(1).forEach { level.destroyBlock(it, false) }
+        check("one block still holds everything", star(level, corner) === star && star.items.used > 0) { counts(star) }
+        level.destroyBlock(corner, false)
         placeCube(level, corner)
         net.run(3)
-        check("with the last block all of it is gone", star(level, corner).let { it != null && it !== star && it.items.size() == 0 && it.energy.stored == 0L })
+        check("with the last block all of it is gone", star(level, corner).let { it != null && it !== star && it.stars == 0 && it.items.used == 0 && it.energy.stored == 0L })
 
         fluids(net, corner)
 
@@ -168,7 +180,16 @@ internal object StarChecks {
         net.run(3)
         check("nothing is left of it", cube.all { star(level, it) == null })
         check("and what was behind it is off the network", idOf(behind) != idOf(origin)) { idOf(behind) }
-        for (pos in listOf(behind, origin.north())) level.removeBlock(pos, false)
+
+        level.removeBlock(origin.north(), false)
+        placeCube(level, corner)
+        net.run(3)
+        check("without a controller it makes a network of its own", idOf(behind) != null && idOf(behind) == idOf(corner) && idOf(behind) != idOf(origin)) { idOf(behind) }
+        level.destroyBlock(cube.last(), false)
+        net.run(3)
+        check("which ends when it is taken apart", idOf(behind) == null && idOf(corner) == null && !level.getBlockState(behind).getValue(PipeBlock.PIPE_SOUTH)) { idOf(behind) }
+        cube.forEach { level.removeBlock(it, false) }
+        level.removeBlock(behind, false)
         net.clear()
     }
 
@@ -177,16 +198,23 @@ internal object StarChecks {
         val cube = MicroStars.cube(corner)
         cube.dropLast(1).forEach { SmokeScenarios.place(level, it, AnBlocks.MICRO_STAR_STORAGE.defaultBlockState()) }
         net.run(3)
-        check("seven blocks are no storage", cube.none { star(level, it) != null } && cube.dropLast(1).none { level.getBlockState(it).getValue(MicroStarBlock.BUILT) })
-        check("and take no FE", level.getCapability(Capabilities.Energy.BLOCK, corner, Direction.UP)!!.capacityAsLong == 0L)
-        check("the pipe has a socket already", socketsOf(level, cube) == setOf(corner.south() to Direction.SOUTH)) { socketsOf(level, cube) }
+        val pipe = net.origin.north()
+        fun pipeJoins() = PipeBlock.computePipeFlag(level, pipe, Direction.NORTH) && level.getBlockState(pipe).getValue(PipeBlock.PIPE_NORTH)
+        fun idOf(pos: BlockPos) = (level.getBlockEntity(pos) as Connectable).networkId
+        check("63 blocks are no storage", cube.none { star(level, it) != null || isBuilt(level, it) })
+        check("and nothing connects to them", cube.dropLast(1).none { idOf(it) != null || energyAt(level, it, Direction.UP) != null } && !pipeJoins() && socketsOf(level, cube).isEmpty()) { socketsOf(level, cube) }
         SmokeScenarios.place(level, cube.last(), AnBlocks.MICRO_STAR_STORAGE.defaultBlockState())
         net.run(3)
         val star = star(level, corner)
-        check("the eighth builds it", star != null && star.corner == corner && cube.all { star(level, it) === star }) { star?.corner }
-        check("each block shows its part", cube.withIndex().all { (i, pos) ->
-            level.getBlockState(pos).let { it.getValue(MicroStarBlock.BUILT) && it.getValue(MicroStarBlock.PART) == i }
+        check("the last one builds it", star != null && star.corner == corner && cube.all { star(level, it) === star }) { star?.corner }
+        check("each block shows which sides are joined", cube.all { pos ->
+            MicroStarBlock.SIDES.all { (side, property) -> (level.getBlockState(pos).getValue(property) == StarSide.JOINED) == (pos.relative(side) in cube) }
         }) { cube.map { level.getBlockState(it) } }
+        val edges = cube.filter { pos -> listOf(pos.x - corner.x, pos.y - corner.y, pos.z - corner.z).count { it == 0 || it == SIZE - 1 } >= 2 }
+        check("only its edges are on the network", edges.size == 32 && pipeJoins() && cube.all { (idOf(it) == idOf(net.origin)) == (it in edges) && (idOf(it) == null) == (it !in edges) }) {
+            cube.filter { idOf(it) != null }
+        }
+        check("and take FE, from outside", cube.all { pos -> Direction.entries.all { side -> (energyAt(level, pos, side) != null) == (pos in edges && pos.relative(side) !in cube) } })
         check("other mods see no inventory", level.getCapability(Capabilities.Item.BLOCK, corner, Direction.UP) == null)
     }
 
@@ -199,24 +227,32 @@ internal object StarChecks {
     }
 
     private fun socketsOf(level: ServerLevel, blocks: List<BlockPos>): Set<Pair<BlockPos, Direction>> = blocks.flatMapTo(HashSet()) { pos ->
-        MicroStarBlock.SOCKETS.filter { (_, socket) -> level.getBlockState(pos).getOptionalValue(socket).orElse(false) }.keys.map { pos to it }
+        MicroStarBlock.SIDES.filter { (_, side) -> level.getBlockState(pos).getOptionalValue(side).orElse(null) == StarSide.SOCKET }.keys.map { pos to it }
     }
 
     /** Where a pipe or a cable is, the glass has a socket. */
     private fun sockets(net: LiveNetwork, corner: BlockPos) {
         val level = net.level
         val cube = MicroStars.cube(corner)
-        val pipe = corner.south() to Direction.SOUTH
+        val pipe = front(corner) to Direction.SOUTH
         fun sockets() = socketsOf(level, cube)
         check("the pipe has the only socket", sockets() == setOf(pipe)) { sockets() }
-        val top = corner.offset(1, 1, 0)
+        val top = corner.offset(1, SIZE - 1, 0)
+        val middle = corner.offset(1, SIZE - 1, 1)
         SmokeScenarios.place(level, top.above(), CABLE.defaultBlockState())
         SmokeScenarios.place(level, corner.west(), Blocks.STONE.defaultBlockState())
-        net.run(2)
+        SmokeScenarios.place(level, middle.above(), CABLE.defaultBlockState())
+        val aside = corner.offset(-1, 1, 1)
+        SmokeScenarios.place(level, aside, ModBlocks.PIPE.defaultBlockState())
+        net.run(45)
         check("a cable gets one, a plain block doesn't", sockets() == setOf(pipe, top to Direction.UP)) { sockets() }
-        for (pos in listOf(top.above(), corner.west())) level.removeBlock(pos, false)
+        check("in the middle of a side nothing connects", !level.getBlockState(aside).getValue(PipeBlock.PIPE_EAST) && (level.getBlockEntity(aside) as Connectable).networkId == null) { level.getBlockState(aside) }
+        for (pos in listOf(top.above(), corner.west(), middle.above(), aside)) level.removeBlock(pos, false)
         net.run(2)
         check("without the cable it is gone", sockets() == setOf(pipe)) { sockets() }
+        val wrenched = level.getBlockEntity(aside.east()) as MicroStarBlockEntity
+        wrenched.toggleForcedPipeBlock(Direction.WEST)
+        check("nor does a wrench change anything there", !wrenched.forcedPipeBlocked(Direction.WEST))
         // As the wrench does it.
         fun toggle() {
             (level.getBlockEntity(pipe.first) as MicroStarBlockEntity).toggleForcedPipeBlock(Direction.SOUTH)
@@ -230,7 +266,7 @@ internal object StarChecks {
         net.run(2)
         check("joined again it does", sockets() == setOf(pipe)) { sockets() }
         // As a cable of another mod that lets go without a word.
-        level.setBlock(pipe.first, level.getBlockState(pipe.first).setValue(MicroStarBlock.SOCKETS.getValue(Direction.WEST), true), Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE)
+        level.setBlock(pipe.first, level.getBlockState(pipe.first).setValue(MicroStarBlock.SIDES.getValue(Direction.WEST), StarSide.SOCKET), Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE)
         check("a socket that is left over goes away", net.runUntil(45) { sockets() == setOf(pipe) }) { sockets() }
     }
 
@@ -238,17 +274,19 @@ internal object StarChecks {
         val level = net.level
         val star = star(level, corner)!!
         val player = FakePlayerFactory.getMinecraft(level)
-        check("it starts without slots", star.items.size() == 0 && put(star, ItemResource.of(STONE), 1) == 0)
+        check("it starts with four slots", star.items.size() == 4 && star.items.room == 4)
         val menu = MicroStarMenu(7, player.inventory, StarOpenData(corner, StarView.of(star), star.settings), star)
         val input = menu.getSlot(0)
         check("only Nether Stars go in the slot", input.mayPlace(ItemStack(Items.NETHER_STAR)) && !input.mayPlace(ItemStack(Items.DIAMOND)))
-        input.set(ItemStack(Items.NETHER_STAR, 3))
-        check("three stars are used up for three slots", star.items.size() == 3 && !input.hasItem()) { "${star.items.size()} slots, ${input.item} left" }
         val many = MicroStar(settings = StarSettings())
         val full = MicroStarMenu(8, player.inventory, StarOpenData(corner, StarView.of(many), many.settings), many).getSlot(0)
-        repeat(4) { full.set(ItemStack(Items.NETHER_STAR, 63)) }
+        full.set(ItemStack(Items.NETHER_STAR, 2))
+        check("each star is used up for one more", many.items.size() == 6 && !full.hasItem()) { "${many.items.size()} slots, ${full.item} left" }
+        full.set(ItemStack(Items.NETHER_STAR, 61))
+        repeat(3) { full.set(ItemStack(Items.NETHER_STAR, 63)) }
+        check("252 stars are all it takes", many.stars == 252 && !full.hasItem()) { "${many.stars} stars, ${full.item} left" }
         full.set(ItemStack(Items.NETHER_STAR, 64))
-        check("it stops at 256 slots and leaves the other stars", many.items.size() == 256 && full.item.count == 60) { "${many.items.size()} slots, ${full.item} left" }
+        check("it stops at 256 slots and leaves the other stars", many.items.size() == 256 && full.item.count == 64) { "${many.items.size()} slots, ${full.item} left" }
     }
 
     private fun energy(net: LiveNetwork, corner: BlockPos) {
@@ -260,7 +298,7 @@ internal object StarChecks {
         net.run(3)
         check("it waits for enough FE to last a moment", !star.running && star.energy.stored == StarRules.restartAt(minimum) - 1)
         // From another block of it, on another side.
-        fill(level, corner.offset(1, 1, 1), 1000 * minimum)
+        fill(level, corner.offset(SIZE - 1, SIZE - 1, SIZE - 1), 1000 * minimum, Direction.EAST)
         check("it takes no more FE than it has room for", star.energy.stored == star.capacity) { star.energy.stored }
         net.run(1)
         val before = star.energy.stored
@@ -290,10 +328,11 @@ internal object StarChecks {
         insert(net, ItemStack(Items.DIAMOND_SWORD))
         check("what doesn't stack goes elsewhere", star.items.used == 2 && net.storage.count(Items.DIAMOND_SWORD) == 1) { counts(star) }
         insert(net, ItemStack(STONE, 5))
+        insert(net, ItemStack(Items.SAND))
         insert(net, ItemStack(Items.DIRT, 5))
-        check("with all slots in use a new item goes elsewhere", counts(star) == listOf(70L, 10L, 5L) && net.storage.count(Items.DIRT) == 5) { counts(star) }
+        check("with all slots in use a new item goes elsewhere", counts(star) == listOf(70L, 10L, 5L, 1L) && net.storage.count(Items.DIRT) == 5) { counts(star) }
         val taken = NetworkStorageHelper.extractVariantAcrossNetwork(level, NetworkDiscovery.discoverNetwork(level, net.origin), "minecraft:stone", ItemStack(STONE).componentsPatch, 64)
-        check("taking the last one frees the slot", taken.sumOf { it.count } == 5 && star.items.used == 2 && insert(net, ItemStack(Items.DIRT, 5)) == 5 && star.items.used == 3) { counts(star) }
+        check("taking the last one frees the slot", taken.sumOf { it.count } == 5 && star.items.used == 3 && insert(net, ItemStack(Items.DIRT, 5)) == 5 && star.items.used == 4) { counts(star) }
 
         // Moves that are called off leave everything as it was.
         val before = counts(star)
@@ -320,7 +359,7 @@ internal object StarChecks {
         check("nor does one that gave its slot to something else", swapped && counts(star) == before && slotOf(dirt) == dirtSlot && slotOf(stone) == -1) { "$swapped, ${counts(star)}" }
         star.addStars(1)
         put(star, stone, 64, commit = false)
-        check("nor one that took a free slot", counts(star) == before && put(star, dirt, 2) == 2 && put(star, stone, 1) == 1 && counts(star) == listOf(70L, 10L, 7L, 1L)) { counts(star) }
+        check("nor one that took a free slot", counts(star) == before && put(star, dirt, 2) == 2 && put(star, stone, 1) == 1 && counts(star) == listOf(70L, 10L, 7L, 1L, 1L)) { counts(star) }
         Transaction.openRoot().use { transaction ->
             star.items.extract(slotOf(dirt), dirt, 2, transaction)
             star.items.extract(slotOf(stone), stone, 1, transaction)
@@ -355,7 +394,13 @@ internal object StarChecks {
         check("what is above the limit is taken and gone", put(star, grass, Int.MAX_VALUE) == Int.MAX_VALUE && star.items.largest!!.count == MAX_32 &&
             insert(net, ItemStack(GRASS, 64)) == 64 && star.items.largest!!.count == MAX_32) { counts(star) }
         check("it costs 50,000 FE at the 32-bit limit, with room for a thousand ticks", star.cost == 50_000L && star.capacity == 50_000_000L) { "${star.cost}, ${star.capacity}" }
+        star.addStars(63 - StarRules.slots(star.stars))
         star.settings = star.settings.copy(limit = StarLimit.BITS_64)
+        check("four items need 64 slots for the 64-bit limit", star.settings.limit == StarLimit.BITS_32 && star.items.room == 63) { star.items.room }
+        star.addStars(1)
+        star.settings = star.settings.copy(limit = StarLimit.BITS_64)
+        val coal = ItemResource.of(Items.COAL)
+        check("with those it can be chosen, and nothing else fits in", star.settings.limit == StarLimit.BITS_64 && star.items.size() == 4 && put(star, coal, 1) == 0 && !star.items.takes(coal)) { star.items.room }
         put(star, grass, Int.MAX_VALUE)
         put(star, grass, Int.MAX_VALUE)
         check("the 64-bit limit goes on from there", star.items.largest!!.count == 3 * MAX_32) { counts(star) }
@@ -381,7 +426,7 @@ internal object StarChecks {
         net.run(1)
         check("as they are used", star.energy.stored == stored - low && star.capacity == stored - low) { "${star.capacity} of $stored" }
         star.settings = star.settings.copy(limit = StarLimit.BITS_32)
-        check("with less inside it can", star.settings.limit == StarLimit.BITS_32)
+        check("with less inside it can, and has room for more items again", star.settings.limit == StarLimit.BITS_32 && star.items.takes(coal))
     }
 
     private fun settings(net: LiveNetwork, corner: BlockPos) {
@@ -535,12 +580,12 @@ internal object StarChecks {
         val level = net.level
         val star = star(level, corner)!!
         val dirt = ItemResource.of(Items.DIRT)
-        val second = corner.north(2)
+        val second = corner.north(SIZE)
         placeCube(level, second)
         NodeConnectionHelper.propagateNetworkId(level, net.origin)
         net.run(3)
         val other = star(level, second)!!
-        other.addStars(1)
+        other.addStars(12)
         fill(level, second, other.capacity)
         fun set(star: MicroStar, settings: StarSettings) {
             star.settings = settings
@@ -604,8 +649,8 @@ internal object StarChecks {
                 it.toggleForcedPipeBlock(Direction.EAST)
             }
         }
-        SmokeScenarios.place(level, pos.south(), ModBlocks.PIPE.defaultBlockState())
-        SmokeScenarios.place(level, pos.south(2), ModBlocks.PIPE.defaultBlockState())
+        val pipes = (1..SIZE).map(pos::south)
+        for (at in pipes) SmokeScenarios.place(level, at, ModBlocks.PIPE.defaultBlockState())
         NodeConnectionHelper.propagateNetworkId(level, net.origin)
         net.run(3)
         val joined = NetworkDiscovery.discoverNetwork(level, net.origin).nodes.map { it.pos }
@@ -622,7 +667,7 @@ internal object StarChecks {
         star.settings = settings
         MicroStars.changed(level, star)
         net.storage.clearContent()
-        for (at in listOf(pos, pos.above(), pos.south(), pos.south(2))) level.removeBlock(at, false)
+        for (at in pipes + pos + pos.above()) level.removeBlock(at, false)
         net.run(3)
     }
 
@@ -692,8 +737,8 @@ internal object StarChecks {
         command(level, "setblock ${corner.x} ${corner.y} ${corner.z} minecraft:barrel")
         (level.getBlockEntity(corner) as Container).setItem(0, ItemStack(Items.EMERALD, 9))
         net.run(3)
-        check("a block set in place of one of its own takes it apart", star.corner == null && star(level, corner) == null && star.blocks.size == 7 &&
-            MicroStars.cube(corner).drop(1).none { level.getBlockState(it).getValue(MicroStarBlock.BUILT) }) { star.corner }
+        check("a block set in place of one of its own takes it apart", star.corner == null && star(level, corner) == null && star.blocks.size == MicroStars.BLOCKS - 1 &&
+            MicroStars.cube(corner).none { isBuilt(level, it) }) { star.corner }
         check("and is no storage of the network", counted(net, Items.EMERALD) == 0L && insert(net, ItemStack(GRASS)) == 1 && net.storage.count(GRASS) == 1)
         net.storage.clearContent()
         (level.getBlockEntity(corner) as Container).clearContent()
@@ -739,9 +784,9 @@ internal object StarChecks {
         }
         check("and drops itself", broken && drops.singleOrNull()?.let { it.`is`(AnBlocks.MICRO_STAR_STORAGE.asItem()) && it.count == 1 } == true) { drops }
         net.run(2)
-        check("the other seven show that it isn't whole", star.corner == null && MicroStars.cube(corner).drop(1).none { level.getBlockState(it).getValue(MicroStarBlock.BUILT) } &&
+        check("the others show that it isn't whole", star.corner == null && MicroStars.cube(corner).none { isBuilt(level, it) } &&
             counted(net, GRASS) == 0L && star.items.used > 0) { counts(star) }
-        check("and take no FE", level.getCapability(Capabilities.Energy.BLOCK, corner.east(), Direction.UP)!!.capacityAsLong == 0L)
+        check("and take no FE", MicroStars.cube(corner).drop(1).none { energyAt(level, it, Direction.UP) != null })
         SmokeScenarios.place(level, corner, AnBlocks.MICRO_STAR_STORAGE.defaultBlockState())
         net.run(3)
         check("put back it is whole again", star(level, corner) === star && star.corner == corner && counted(net, GRASS) > 0) { counted(net, GRASS) }
@@ -768,29 +813,31 @@ internal object StarChecks {
             (new - old).forEach { SmokeScenarios.place(level, it, AnBlocks.MICRO_STAR_STORAGE.defaultBlockState()) }
             net.run(3)
         }
-        move(corner, corner.north())
-        check("built again on its other side it keeps everything", star(level, corner.north()) === star && star.corner == corner.north() && counts(star) == before &&
-            star.blocks == MicroStars.cube(corner.north()).toSet() && star(level, corner.south()) == null) { "${star.corner}, ${counts(star)}" }
+        val half = corner.north(SIZE / 2)
+        val next = corner.north(SIZE)
+        move(corner, half)
+        check("built again on its other side it keeps everything", star(level, half) === star && star.corner == half && counts(star) == before &&
+            star.blocks == MicroStars.cube(half).toSet() && star(level, front(corner)) == null) { "${star.corner}, ${counts(star)}" }
         // Right away, the blocks are saved long before the next autosave.
-        check("where it is now is saved", net.runUntil(40) { corner.north() in savedCorners(level) }) { savedCorners(level) }
-        move(corner.north(), corner.north(2))
-        check("and once more", star.corner == corner.north(2) && counts(star) == before) { "${star.corner}, ${counts(star)}" }
+        check("where it is now is saved", net.runUntil(40) { half in savedCorners(level) }) { savedCorners(level) }
+        move(half, next)
+        check("and once more", star.corner == next && counts(star) == before) { "${star.corner}, ${counts(star)}" }
 
         // A second one next to it. Half of each is a cube of two storages.
         placeCube(level, corner)
         net.run(3)
         val other = star(level, corner)!!
-        check("a storage next to it is another one", other !== star && other.corner == corner && star.corner == corner.north(2))
-        val halves = MicroStars.cube(corner.north())
-        for (pos in MicroStars.cube(corner) + MicroStars.cube(corner.north(2))) if (pos !in halves) level.destroyBlock(pos, false)
+        check("a storage next to it is another one", other !== star && other.corner == corner && star.corner == next)
+        val halves = MicroStars.cube(half)
+        for (pos in MicroStars.cube(corner) + MicroStars.cube(next)) if (pos !in halves) level.destroyBlock(pos, false)
         net.run(3)
         check("two halves don't become one", other.corner == null && star.corner == null && MicroStars.of(level).isMixed(level, corner) &&
             counts(star) == before) { "${other.corner}, ${star.corner}" }
         for (pos in halves) if (star(level, pos) === other) level.destroyBlock(pos, false)
-        check("the second is gone with its half", halves.count { star(level, it) === star } == 4)
+        check("the second is gone with its half", halves.count { star(level, it) === star } == MicroStars.BLOCKS / 2)
         (halves.filter { level.getBlockState(it).isAir }).forEach { SmokeScenarios.place(level, it, AnBlocks.MICRO_STAR_STORAGE.defaultBlockState()) }
         net.run(3)
-        move(corner.north(), corner)
+        move(half, corner)
         check("back in its place it works as before", star.corner == corner && counts(star) == before && net.runUntil(5) { counted(net, GRASS) > 0 }) { "${star.corner}, ${counts(star)}, running ${star.running}" }
         net.reload(corner)
         check("a block that loads finds its storage", (level.getBlockEntity(corner) as MicroStarBlockEntity).star === star)
@@ -813,12 +860,12 @@ internal object StarChecks {
 
         star.addStars(10)
         set { copy(fluids = true) }
-        check("for fluids ten stars are two slots", star.items.size() == 0 && star.fluids.size() == 2 && star.contents === star.fluids) { star.fluids.size() }
+        check("with ten stars there is room for three fluids", star.items.size() == 0 && star.fluids.size() == 3 && star.contents === star.fluids) { star.fluids.size() }
         val input = MicroStarMenu(9, player.inventory, StarOpenData(corner, StarView.of(star), star.settings), star).getSlot(0)
         input.set(ItemStack(Items.NETHER_STAR))
-        check("one more star isn't enough for a slot and stays", star.stars == 10 && input.item.count == 1)
-        input.set(ItemStack(Items.NETHER_STAR, 4))
-        check("only the stars that make a slot are used up", star.stars == 12 && star.fluids.size() == 3 && input.item.count == 2) { "${star.stars} stars, ${input.item} left" }
+        check("one more star is a slot, but no room for another", star.stars == 11 && star.fluids.size() == 3 && !input.hasItem()) { "${star.stars} stars, ${input.item} left" }
+        input.set(ItemStack(Items.NETHER_STAR))
+        check("the fourth slot is", star.stars == 12 && star.fluids.size() == 4 && !input.hasItem()) { "${star.stars} stars, ${input.item} left" }
         check("empty it costs the same as for items", star.cost == StarRules.cost(0) && star.capacity == 1000 * star.cost) { star.cost }
         fill(level, corner, star.capacity)
         net.run(2)
@@ -831,7 +878,7 @@ internal object StarChecks {
         check("items go elsewhere", insert(net, ItemStack(Items.DIRT, 5)) == 5 && net.storage.count(Items.DIRT) == 5 && star.items.used == 0)
         net.storage.clearContent()
         pour("minecraft:lava", 2000)
-        check("each fluid takes a slot", counts(star) == listOf(5000L, 2000L)) { counts(star) }
+        check("each fluid is on its own", counts(star) == listOf(5000L, 2000L)) { counts(star) }
         set { copy(fluids = false) }
         check("it can't be switched with something in it", star.settings.fluids && counts(star) == listOf(5000L, 2000L)) { star.settings }
         val printed = ScriptChecks.script(net, "print(network:get('micro_star'):count('\$fluid:minecraft:water'))")
@@ -839,7 +886,12 @@ internal object StarChecks {
 
         put(Int.MAX_VALUE)
         check("what is above the limit is taken and gone", counts(star).first() == MAX_32 && star.cost == 50_000L) { "${counts(star)}, ${star.cost}" }
+        star.addStars(127 - StarRules.slots(star.stars))
         set { copy(limit = StarLimit.BITS_64) }
+        check("two fluids need 128 slots for the 64-bit limit", star.settings.limit == StarLimit.BITS_32)
+        star.addStars(1)
+        set { copy(limit = StarLimit.BITS_64) }
+        check("with those it can be chosen", star.settings.limit == StarLimit.BITS_64 && star.fluids.size() == 2)
         put(Int.MAX_VALUE)
         put(Int.MAX_VALUE)
         fill(level, corner, star.capacity)
@@ -850,7 +902,7 @@ internal object StarChecks {
         }
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val loaded = MicroStar.CODEC.parse(ops, MicroStar.CODEC.encodeStart(ops, star).getOrThrow()).getOrThrow()
-        check("fluids are saved", counts(loaded) == counts(star) && loaded.stars == 12 && loaded.settings == star.settings && loaded.fluids.getResource(0) == water) { counts(loaded) }
+        check("fluids are saved", counts(loaded) == counts(star) && loaded.stars == 124 && loaded.settings == star.settings && loaded.fluids.getResource(0) == water) { counts(loaded) }
 
         val tankPos = net.nodePos.above()
         level.removeBlock(tankPos, false)
@@ -887,7 +939,7 @@ internal object StarChecks {
             t.commit()
         }
         set { copy(fluids = false) }
-        check("once it is empty it is for items again, with all its stars", !star.settings.fluids && star.items.size() == 12 && star.fluids.size() == 0) { star.settings }
+        check("once it is empty it is for items again, with all its stars", !star.settings.fluids && star.items.size() == 8 && star.fluids.size() == 0) { star.settings }
     }
 
     private fun saving(level: ServerLevel, star: MicroStar) {
@@ -907,6 +959,26 @@ internal object StarChecks {
         val same = MicroStar.CODEC.parse(ops, save(gaps)).getOrThrow()
         check("each item stays in its slot", same.items.slots.map { it.resource } == gaps.items.slots.map { it.resource } && same.items.used == 2 && put(same, ItemResource.of(STONE), 1) == 1 &&
             same.items.getResource(1) == ItemResource.of(STONE)) { save(gaps) }
+        // One from when the cube was 2x2x2.
+        val small = saved.copy()
+        small.store("blocks", BlockPos.CODEC.listOf(), star.blocks.take(8))
+        val old = MicroStar.CODEC.parse(ops, small).getOrThrow()
+        check("a smaller cube is no longer whole and keeps everything", old.corner == null && old.blocks.size == 8 && counts(old) == counts(star) && old.stars == star.stars) { old.corner }
+        // One from when the 64-bit limit took no more slots.
+        put(gaps, ItemResource.of(STONE), 1)
+        val over = MicroStar.CODEC.parse(ops, save(gaps).also { it.store("settings", StarSettings.CODEC, StarSettings(limit = StarLimit.BITS_64)) }).getOrThrow()
+        fun take(item: Item) = Transaction.openRoot().use { t ->
+            over.items.extract(over.items.slots.indexOfFirst { it.resource == ItemResource.of(item) }, ItemResource.of(item), 1, t)
+            t.commit()
+        }
+        check("more items than there is room for stay", over.items.room == 0 && over.items.used == 3 && put(over, ItemResource.of(STONE), 5) == 5 && put(over, ItemResource.of(Items.COAL), 1) == 0) { counts(over) }
+        over.addStars(20)
+        take(Items.DIRT)
+        val noRoom = put(over, ItemResource.of(Items.COAL), 1) == 0
+        take(GRASS)
+        val full = over.items.room == 1 && over.items.used == 1 && put(over, ItemResource.of(Items.COAL), 1) == 0
+        over.addStars(4)
+        check("and nothing new goes in until there is room", noRoom && full && put(over, ItemResource.of(Items.COAL), 1) == 1) { counts(over) }
         // The item of a mod that is missing.
         val first = saved.getListOrEmpty("items").getCompoundOrEmpty(0)
         first.getCompoundOrEmpty("item").putString("id", "missing_mod:thing")
@@ -934,7 +1006,7 @@ internal object StarChecks {
         placeCube(level, corner)
         net.run(3)
         val star = star(level, corner)!!
-        star.addStars(3)
+        star.addStars(28)
         star.settings = kept
         MicroStars.changed(level, star)
         repeat(3) { put(star, ItemResource.of(GRASS), Int.MAX_VALUE) }
@@ -948,7 +1020,7 @@ internal object StarChecks {
         val net = LiveNetwork(server, level, origin)
         net.resume()
         val star = star(level, corner(origin))
-        check("reload: the storage is there", star != null && star.corner == corner(origin) && star.items.size() == 3 && star.settings == kept) { star?.settings }
+        check("reload: the storage is there", star != null && star.corner == corner(origin) && star.items.size() == 2 && star.settings == kept) { star?.settings }
         check("reload: with everything in it", star != null && counts(star) == listOf(3 * MAX_32, 10L)) { star?.let(::counts) }
         check("reload: it goes on running", net.runUntil(20) { star!!.running && counted(net, GRASS) == 3 * MAX_32 + 10 }) { "${star?.energy?.stored} FE, ${counted(net, GRASS)}" }
     }

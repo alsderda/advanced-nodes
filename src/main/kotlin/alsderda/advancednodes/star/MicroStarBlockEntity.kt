@@ -5,6 +5,7 @@ import alsderda.advancednodes.registry.AnBlockEntities
 import damien.nodeworks.block.PipeBlock
 import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.NetworkIds
+import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.script.NetworkInventoryCache
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -36,7 +37,7 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
             stars.check(level, worldPosition)
             stars.build(level, worldPosition)
             stars.show(level, worldPosition)
-        } else if ((level.gameTime + worldPosition.asLong()) % SOCKET_TICKS == 0L) stars.show(level, worldPosition)
+        } else if (usesAdjacency() && (level.gameTime + worldPosition.asLong()) % SOCKET_TICKS == 0L) stars.show(level, worldPosition)
         val star = stars.at(worldPosition)?.takeIf { it.corner != null } ?: return
         star.tick(level.gameTime)
         if (star.corner == worldPosition) star.pull(level, this)
@@ -51,7 +52,21 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
         return joined || level.getCapability(Capabilities.Energy.BLOCK, next, side.opposite) != null
     }
 
+    /** Only the edges of a finished cube are on the network. Pipes ask for this on the client too. */
+    override fun usesAdjacency(): Boolean = MicroStarBlock.isEdge(blockState)
+
+    /** It is on an edge of a finished cube now, or no longer. */
+    fun edgeChanged(level: ServerLevel) {
+        if (usesAdjacency()) return NodeConnectionHelper.queueRevalidation(level, worldPosition)
+        val lent = networkId?.takeIf { it == fallbackAnchorId }
+        val joined = Direction.entries.map(worldPosition::relative).filter { level.isLoaded(it) && level.getBlockEntity(it) is Connectable } + worldPosition
+        for (pos in joined) NodeConnectionHelper.queueRevalidation(level, pos, joined)
+        lent?.let(NetworkInventoryCache::removeByUUID)
+    }
+
     override fun toggleForcedPipeBlock(side: Direction) {
+        // Where nothing connects, a wrench would cut off what may be an edge later, and nobody would see it.
+        if (!usesAdjacency() && !forcedPipeBlocked(side)) return
         super.toggleForcedPipeBlock(side)
         look()
     }
@@ -62,7 +77,7 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
     }
 
     // As a Node does, so a network without a Controller can use it too.
-    override fun isFallbackAnchor(): Boolean = true
+    override fun isFallbackAnchor(): Boolean = usesAdjacency()
     override val fallbackAnchorId: UUID? get() = level?.let { NetworkIds.nodeAnchor(it, worldPosition) }
 
     override fun setRemoved() {
@@ -82,8 +97,11 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
         return chunk != null && chunk.getBlockState(worldPosition).block !is MicroStarBlock
     }
 
-    /** The cube's FE. Stays the same object, so cables don't have to ask again when it is built or taken apart. */
-    val energy: EnergyHandler = object : EnergyHandler {
+    /** The cube's FE for what is on [side] of it, or for whom no side matters. */
+    fun energyAt(side: Direction?): EnergyHandler? =
+        energy.takeIf { usesAdjacency() && (side == null || blockState.getValue(MicroStarBlock.SIDES.getValue(side)) != StarSide.JOINED) }
+
+    private val energy = object : EnergyHandler {
         private val built get() = star?.takeIf { it.corner != null }?.energy
 
         override fun getAmountAsLong(): Long = built?.amountAsLong ?: 0L

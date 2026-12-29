@@ -121,13 +121,15 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     private val limits = ArrayList<Pair<StarLimit, ChoiceButton>>()
 
-    private fun canLimit(limit: StarLimit) = StarRules.fits(view.count, limit)
+    private fun canLimit(limit: StarLimit) = limit == settings.limit || StarRules.canLimit(limit, view.count, view.used, view.stars, settings.fluids)
 
     /** The server doesn't change what a button is for while it is locked. */
     private fun lockButtons() {
         kinds.forEach { it.active = it.selected || view.used == 0 }
-        limits.forEach { (limit, button) -> button.active = button.selected || canLimit(limit) }
+        limits.forEach { (limit, button) -> button.active = canLimit(limit) }
     }
+
+    private fun slotsEach(fluids: Boolean = settings.fluids, limit: StarLimit = settings.limit) = StarRules.slotsEach(fluids, limit)
 
     private fun change(next: StarSettings) {
         if (next == settings) return
@@ -154,14 +156,18 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         listOf(true, false).forEachIndexed { i, fluids ->
             val name = if (fluids) "fluids" else "items"
             kinds += add(pairButton(i, KIND_Y, tr("star.kind.$name"), settings.fluids == fluids) { change(settings.copy(fluids = fluids)) }) {
-                trLines("star.kind.$name.tip", StarRules.FLUID_STARS) + if (view.used > 0) listOf(tr("star.kind.locked.tip")) else emptyList()
+                trLines("star.kind.$name.tip", slotsEach(fluids = fluids)) + if (view.used > 0) listOf(tr("star.kind.locked.tip")) else emptyList()
             }
         }
         limits.clear()
         StarLimit.entries.reversed().forEachIndexed { i, limit ->
             val name = limit.name.lowercase()
             limits += limit to add(pairButton(i, LIMIT_Y, tr("star.limit.$name"), settings.limit == limit) { change(settings.copy(limit = limit)) }) {
-                trLines(kind("star.limit.$name.tip"), exact(limit.max)) + if (canLimit(limit)) emptyList() else listOf(tr("star.limit.locked.tip"))
+                trLines(kind("star.limit.$name.tip"), exact(limit.max), slotsEach(limit = limit)) + when {
+                    canLimit(limit) -> emptyList()
+                    view.count > limit.max -> listOf(tr("star.limit.locked.tip"))
+                    else -> listOf(tr("star.limit.slots.tip", view.used * slotsEach(limit = limit)))
+                }
             }
         }
         lockButtons()
@@ -234,10 +240,11 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         NineSlice.PANEL_INSET.draw(graphics, leftPos + PAD, topPos + PANEL_Y, INFO_W - 2 * PAD, PANEL_H)
         drawStarSlot(graphics, mouseX, mouseY)
 
-        val full = view.used >= view.slots
-        line(graphics, "star.slots", "${view.used} / ${view.slots}", SLOTS_Y, SHORT_END, mouseX, mouseY, if (full) WARNING else WHITE) {
-            val most = StarRules.slots(StarRules.MAX_STARS, settings.fluids)
-            if (settings.fluids) trLines("star.slots.tip.fluids", view.used, view.slots, StarRules.FLUID_STARS, most) else trLines("star.slots.tip", view.used, view.slots, most)
+        val slots = StarRules.slots(view.stars)
+        val inUse = view.used * slotsEach()
+        val full = inUse + slotsEach() > slots
+        line(graphics, "star.slots", "$inUse / $slots", SLOTS_Y, SHORT_END, mouseX, mouseY, if (full) WARNING else WHITE) {
+            trLines(kind("star.slots.tip"), inUse, slots, slotsEach(), StarRules.MAX_SLOTS)
         }
         drawLargest(graphics, mouseX, mouseY)
         line(graphics, "star.cost", tr("star.cost.value", exact(view.cost)), COST_Y, VALUE_END, mouseX, mouseY) { trLines(kind("star.cost.tip")) }
@@ -252,13 +259,13 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
         val (status, color) = when {
             !view.running -> "star.status.off" to PROBLEM
-            view.slots == 0 -> "star.status.no_slots" to WARNING
+            slots < slotsEach() -> "star.status.no_slots" to WARNING
             settings.takesNothing -> (if (settings.pull.more) "star.status.only_more" else "star.status.takes_nothing") to WARNING
             full -> "star.status.full" to WARNING
             else -> "star.status.running" to GOOD
         }
         line(graphics, status, "", STATUS_Y, VALUE_END, mouseX, mouseY, labelColor = color) {
-            if (view.running) trLines(if (view.slots == 0) kind("$status.tip") else "$status.tip", StarRules.FLUID_STARS) else trLines("$status.tip", exact(StarRules.restartAt(view.cost)))
+            trLines("$status.tip", if (view.running) slotsEach() else exact(StarRules.restartAt(view.cost)))
         }
 
         label(graphics, tr("star.kind"), LEFT, KIND_Y + 4)
@@ -307,11 +314,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         }
         if (!covered(mouseX, mouseY) && menu.carried.isEmpty && mouseX in x until x + 16 && mouseY in y until y + 16) {
             val left = StarRules.MAX_STARS - view.stars
-            tooltip(when {
-                left <= 0 -> trLines("star.input.full.tip", view.slots)
-                settings.fluids -> trLines("star.input.tip.fluids", StarRules.FLUID_STARS, left)
-                else -> trLines("star.input.tip", left)
-            })
+            tooltip(if (left > 0) trLines("star.input.tip", left) else trLines("star.input.full.tip", StarRules.MAX_SLOTS))
         }
     }
 

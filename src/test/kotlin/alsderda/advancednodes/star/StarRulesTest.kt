@@ -23,23 +23,20 @@ class StarRulesTest {
     }
 
     @Test
-    fun aFluidSlotTakesFourStars() {
-        assertEquals(256, StarRules.slots(StarRules.MAX_STARS, fluids = false))
-        assertEquals(64, StarRules.slots(StarRules.MAX_STARS, fluids = true))
-        assertEquals(listOf(0, 0, 1, 1, 2), listOf(0, 3, 4, 7, 8).map { StarRules.slots(it, fluids = true) })
+    fun itStartsWithFourSlots() {
+        assertEquals(4, StarRules.slots(0))
+        assertEquals(256, StarRules.slots(StarRules.MAX_STARS))
     }
 
     @Test
-    fun onlyWholeSlotsUseUpStars() {
-        assertEquals(3, StarRules.starsUsed(0, 3, fluids = false))
-        assertEquals(6, StarRules.starsUsed(250, 64, fluids = false))
-        assertEquals(0, StarRules.starsUsed(256, 64, fluids = false))
-        assertEquals(0, StarRules.starsUsed(0, 3, fluids = true))
-        assertEquals(8, StarRules.starsUsed(0, 11, fluids = true))
-        // Three are left over from when it was for items.
-        assertEquals(1, StarRules.starsUsed(3, 1, fluids = true))
-        assertEquals(0, StarRules.starsUsed(5, 2, fluids = true))
-        assertEquals(6, StarRules.starsUsed(250, 64, fluids = true))
+    fun fluidsAndTheHigherLimitTakeMoreSlots() {
+        assertEquals(listOf(1, 16, 4, 64), listOf(false, true).flatMap { fluids -> StarLimit.entries.map { StarRules.slotsEach(fluids, it) } })
+        fun room(stars: Int) = listOf(false, true).flatMap { fluids -> StarLimit.entries.map { StarRules.room(stars, fluids, it) } }
+        assertEquals(listOf(4, 0, 1, 0), room(0))
+        assertEquals(listOf(15, 0, 3, 0), room(11))
+        assertEquals(listOf(16, 1, 4, 0), room(12))
+        assertEquals(listOf(64, 4, 16, 1), room(60))
+        assertEquals(listOf(256, 16, 64, 4), room(StarRules.MAX_STARS))
     }
 
     @Test
@@ -61,10 +58,15 @@ class StarRulesTest {
 
     @Test
     fun aLimitHasToFitWhatIsStored() {
-        assertTrue(StarRules.fits(0, StarLimit.BITS_32))
-        assertTrue(StarRules.fits(max32, StarLimit.BITS_32))
-        assertFalse(StarRules.fits(max32 + 1, StarLimit.BITS_32))
-        assertTrue(StarRules.fits(max64, StarLimit.BITS_64))
+        fun canLimit(limit: StarLimit, largest: Long, used: Int = 1, stars: Int = 12, fluids: Boolean = false) = StarRules.canLimit(limit, largest, used, stars, fluids)
+        assertTrue(canLimit(StarLimit.BITS_32, max32))
+        assertFalse(canLimit(StarLimit.BITS_32, max32 + 1))
+        assertTrue(canLimit(StarLimit.BITS_64, max64))
+        assertFalse(canLimit(StarLimit.BITS_64, 1, used = 2))
+        assertFalse(canLimit(StarLimit.BITS_64, 1, stars = 11))
+        assertFalse(canLimit(StarLimit.BITS_64, 1, fluids = true))
+        // While it is empty, it can also be chosen before the stars are there.
+        assertTrue(canLimit(StarLimit.BITS_64, 0, used = 0, stars = 0))
     }
 
     @Test

@@ -311,14 +311,13 @@ internal object Ae2AntennaChecks {
     private fun star(grid: IGrid) {
         val level = net.level
         val pipe = net.origin.north()
-        val cube = MicroStars.cube(net.origin.offset(0, 0, -3))
+        val cube = MicroStars.cube(net.origin.offset(0, 0, -5))
         check("ae2: there is room for a storage", (cube + pipe).all { level.getBlockState(it).isAir })
         place(level, pipe, ModBlocks.PIPE.defaultBlockState())
         for (pos in cube) place(level, pos, AnBlocks.MICRO_STAR_STORAGE.defaultBlockState())
         NodeConnectionHelper.propagateNetworkId(level, net.origin)
         net.run(3)
         val star = MicroStars.of(level).at(cube[0])!!
-        star.addStars(4)
         star.settings = StarSettings(fluids = true, mode = StorageCard.Companion.FilterMode.DENY)
         star.energy.stored = star.capacity
         MicroStars.changed(level, star)
