@@ -42,6 +42,9 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
         star.loaded(level.gameTime)
         add(star)
         setDirty()
+        // Its blocks are saved within seconds, this only every few minutes. After a crash in between, nobody would
+        // know what the moved cube has inside.
+        if (left.isNotEmpty()) level.dataStorage.scheduleSave()
         (left + star.blocks).forEach { show(level, it) }
         changed(level, star)
     }

@@ -80,11 +80,12 @@ class StarSlots<R : Resource>(
     }
 
     internal fun load(saved: List<Either<Saved<R>, CompoundTag>>) = saved.take(slots.size).forEachIndexed { i, entry ->
-        entry.ifLeft { slots[i].set(it.resource, it.count) }.ifRight { slots[i].unknown = it }
+        entry.ifLeft { slots[i].set(it.resource, it.count) }.ifRight { if (!it.isEmpty) slots[i].unknown = it }
     }
 
-    internal fun save(): List<Either<Saved<R>, CompoundTag>> = slots.mapNotNull { slot ->
-        slot.unknown?.let { Either.right(it) } ?: if (slot.count > 0L) Either.left(Saved(slot.resource, slot.count)) else null
+    /** A free slot before others is an empty entry, so they stay where scripts have them. */
+    internal fun save(): List<Either<Saved<R>, CompoundTag>> = slots.dropLastWhile { it.isFree }.map { slot ->
+        if (slot.count > 0L) Either.left(Saved(slot.resource, slot.count)) else Either.right(slot.unknown ?: CompoundTag())
     }
 
     private fun moved(slot: Slot, to: R) {

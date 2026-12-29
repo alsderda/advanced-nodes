@@ -16,6 +16,7 @@ import alsderda.advancednodes.star.StarSettings
 import alsderda.advancednodes.star.StarView
 import damien.nodeworks.block.BreakerBlock
 import damien.nodeworks.block.entity.BreakerBlockEntity
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.ExportChestBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
@@ -44,6 +45,8 @@ import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.Registries
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.NbtAccounter
+import net.minecraft.nbt.NbtIo
 import net.minecraft.nbt.NbtOps
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.chat.Component
@@ -61,6 +64,7 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluids
+import net.minecraft.world.level.storage.LevelResource
 import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.FakePlayerFactory
@@ -68,6 +72,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.item.ItemResource
 import net.neoforged.neoforge.transfer.transaction.Transaction
+import java.nio.file.Files
 import java.util.function.Consumer
 
 /** The Micro Star Storage on a running network, joined by a Vacuum Pipe, and one left for the reload run. */
@@ -471,6 +476,22 @@ internal object StarChecks {
         put(star, ItemResource.of(Items.DIAMOND), 1)
         check("a job can pull its result from the storage", net.runUntil(1000) { job?.success == true } && waited) { "$order, $waited, ${job?.failReason}, ${terminal.lastError}" }
 
+        // As after a restart, when only the position of the storage is left.
+        net.target.clearContent()
+        net.storage.setItem(0, ItemStack(Items.COAL))
+        NetworkStorageHelper.extractVariantAcrossNetwork(level, NetworkDiscovery.discoverNetwork(level, net.origin), "minecraft:diamond", ItemStack(Items.DIAMOND).componentsPatch, 64)
+        net.run(40)
+        fun cpu() = level.getBlockEntity(net.origin.east(4)) as CraftingCoreBlockEntity
+        BlockCraftSubmitter.submit(level, net.nodePos, ItemStack(Items.DIAMOND), 1, ChannelFilter.All)
+        net.runUntil(1000) { net.target.count(Items.COAL) == 1 }
+        net.run(20)
+        net.reloadCpu()
+        PlatformServices.modState.stopScript(level, net.freePos)
+        net.run(100)
+        val waiting = !cpu().scheduler.isIdle
+        put(star, ItemResource.of(Items.DIAMOND), 1)
+        check("also after the CPU was loaded again", net.runUntil(1000) { cpu().scheduler.isIdle } && waiting && net.target.count(Items.COAL) == 1) { "waited $waiting, idle ${cpu().scheduler.isIdle}" }
+
         PlatformServices.modState.stopScript(level, net.freePos)
         for (pos in listOf(net.freePos, setsPos)) level.removeBlock(pos, false)
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
@@ -545,6 +566,14 @@ internal object StarChecks {
         player.setShiftKeyDown(false)
     }
 
+    /** Where the storages in the world's files are. */
+    private fun savedCorners(level: ServerLevel): List<BlockPos> = Files.walk(level.server.getWorldPath(LevelResource.ROOT)).use { files ->
+        files.filter { it.fileName.toString() == "micro_stars.dat" }.toList()
+    }.flatMap { file ->
+        val stars = runCatching { NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap()) }.getOrNull()?.getCompoundOrEmpty("data")?.getListOrEmpty("stars")
+        stars.orEmpty().mapNotNull { tag -> (tag as CompoundTag).getIntArray("corner").orElse(null)?.let { BlockPos(it[0], it[1], it[2]) } }
+    }
+
     private fun moving(net: LiveNetwork, corner: BlockPos) {
         val level = net.level
         val star = star(level, corner)!!
@@ -560,6 +589,8 @@ internal object StarChecks {
         move(corner, corner.north())
         check("built again on its other side it keeps everything", star(level, corner.north()) === star && star.corner == corner.north() && counts(star) == before &&
             star.blocks == MicroStars.cube(corner.north()).toSet() && star(level, corner.south()) == null) { "${star.corner}, ${counts(star)}" }
+        // Right away, the blocks are saved long before the next autosave.
+        check("where it is now is saved", net.runUntil(40) { corner.north() in savedCorners(level) }) { savedCorners(level) }
         move(corner.north(), corner.north(2))
         check("and once more", star.corner == corner.north(2) && counts(star) == before) { "${star.corner}, ${counts(star)}" }
 
@@ -661,8 +692,17 @@ internal object StarChecks {
         star.settings = star.settings.copy(rules = listOf("*"))
         val saved = save(star)
         val loaded = MicroStar.CODEC.parse(ops, saved).getOrThrow()
-        check("it is saved with everything in it", counts(loaded) == counts(star) && loaded.items.slots.map { it.resource } == star.items.slots.map { it.resource }.sortedBy { it.isEmpty } &&
+        check("it is saved with everything in it", counts(loaded) == counts(star) && loaded.items.slots.map { it.resource } == star.items.slots.map { it.resource } &&
             loaded.energy.stored == star.energy.stored && loaded.running == star.running && loaded.corner == star.corner && loaded.blocks == star.blocks && loaded.settings == star.settings) { saved }
+        val gaps = MicroStar(stars = 4)
+        for (item in listOf(GRASS, STONE, Items.DIRT)) put(gaps, ItemResource.of(item), 1)
+        Transaction.openRoot().use { transaction ->
+            gaps.items.extract(1, ItemResource.of(STONE), 1, transaction)
+            transaction.commit()
+        }
+        val same = MicroStar.CODEC.parse(ops, save(gaps)).getOrThrow()
+        check("each item stays in its slot", same.items.slots.map { it.resource } == gaps.items.slots.map { it.resource } && same.items.used == 2 && put(same, ItemResource.of(STONE), 1) == 1 &&
+            same.items.getResource(1) == ItemResource.of(STONE)) { save(gaps) }
         // The item of a mod that is missing.
         val first = saved.getListOrEmpty("items").getCompoundOrEmpty(0)
         first.getCompoundOrEmpty("item").putString("id", "missing_mod:thing")

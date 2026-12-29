@@ -34,8 +34,10 @@ import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.platform.SlottedItemStorageHandle
 import damien.nodeworks.screen.MultiProcessingHandlerOpenData
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
 import net.minecraft.core.GlobalPos
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.player.Player
@@ -288,6 +290,13 @@ object AnHooks {
         nodes.replaceAll { node ->
             if (node.sides.values.none { it.any(::hides) }) node else node.copy(sides = node.sides.mapValues { (_, cards) -> cards.filterNot(::hides) })
         }
+    }
+
+    /** The [targets] of a job, which name the position and side of what the network had there. */
+    @JvmStatic
+    fun starTargets(level: ServerLevel, dimension: ResourceKey<Level>?, targets: List<Pair<BlockPos, Direction>>): List<Pair<BlockPos, Direction>> {
+        val stars = MicroStars.of((if (dimension == null) level else level.server.getLevel(dimension)) ?: return targets)
+        return targets.map { (pos, face) -> (if (face == StarSettings.FACE && stars.at(pos)?.corner == pos) StarPos(pos) else pos) to face }
     }
 
     /** What is in the Micro Star Storage at [pos]. */
