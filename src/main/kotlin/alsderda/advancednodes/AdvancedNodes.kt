@@ -17,6 +17,7 @@ import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnCreativeTab
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
+import alsderda.advancednodes.star.MicroStarBlock
 import alsderda.advancednodes.terminal.AdvancedTerminal
 import alsderda.advancednodes.terminal.GridGhosts
 import alsderda.advancednodes.tool.CardPanel
@@ -38,6 +39,8 @@ import net.neoforged.fml.ModContainer
 import net.neoforged.fml.common.Mod
 import net.neoforged.fml.config.ModConfig
 import net.neoforged.fml.loading.FMLEnvironment
+import net.neoforged.neoforge.capabilities.Capabilities
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent
 import net.neoforged.neoforge.event.entity.player.PlayerEvent
@@ -62,6 +65,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         container.registerConfig(ModConfig.Type.SERVER, AnServerConfig.SPEC)
         modBus.addListener(AnServerConfig::onConfigEvent)
         modBus.addListener(::onRegister)
+        modBus.addListener(::onCapabilities)
         modBus.addListener(AnNetwork::register)
         modBus.addListener(OldSets::onWorldOpened)
 
@@ -71,6 +75,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NeoForge.EVENT_BUS.addListener(::onRightClickBlock)
         NeoForge.EVENT_BUS.addListener(::onContainerOpen)
         NeoForge.EVENT_BUS.addListener(::onLogin)
+        NeoForge.EVENT_BUS.addListener(MicroStarBlock::onBreak)
         NeoForge.EVENT_BUS.addListener(ToolPickup::onPickup)
         NeoForge.EVENT_BUS.addListener(ToolBuilding::onRightClickBlock)
         // First, so that other mods can still slow it down.
@@ -91,6 +96,10 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
             AnCreativeTab.register()
         }
         event.register(Registries.MENU) { AnMenus.register() }
+    }
+
+    private fun onCapabilities(event: RegisterCapabilitiesEvent) {
+        event.registerBlockEntity(Capabilities.Energy.BLOCK, AnBlockEntities.MICRO_STAR_STORAGE) { entity, _ -> entity.energy }
     }
 
     /** Before any chunk with sets in it loads. */

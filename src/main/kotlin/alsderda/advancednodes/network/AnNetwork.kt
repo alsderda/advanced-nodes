@@ -13,6 +13,7 @@ import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.policy.smallestCpuFirst
 import alsderda.advancednodes.policy.worksInBatches
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
+import alsderda.advancednodes.star.MicroStarMenu
 import alsderda.advancednodes.stock.StockViewer
 import alsderda.advancednodes.terminal.AdvancedTerminal
 import alsderda.advancednodes.tool.CardPanel
@@ -37,7 +38,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "17"
+    private const val VERSION = "18"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -61,6 +62,7 @@ object AnNetwork {
         registrar.playToClient(InstantMissedPayload.TYPE, InstantMissedPayload.CODEC)
         registrar.playToClient(CardPanelPayload.TYPE, CardPanelPayload.CODEC)
         registrar.playToClient(DetectedRulesPayload.TYPE, DetectedRulesPayload.CODEC)
+        registrar.playToClient(StarViewPayload.TYPE, StarViewPayload.CODEC)
     }
 
     /** The Advanced Multi-Processing Handler's settings. */
@@ -107,6 +109,9 @@ object AnNetwork {
         }
         registrar.toServer(SetStorageMeterPayload.TYPE, SetStorageMeterPayload.CODEC) { payload, player ->
             (player.containerMenu as? AdvancedMeterMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings)
+        }
+        registrar.toServer(SetStarPayload.TYPE, SetStarPayload.CODEC) { payload, player ->
+            (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings)
         }
         registrar.toServer(NameCardPayload.TYPE, NameCardPayload.CODEC) { payload, player ->
             (player.containerMenu as? AddonCardMenu)?.takeIf { it.containerId == payload.containerId }?.rename(player, payload.name)

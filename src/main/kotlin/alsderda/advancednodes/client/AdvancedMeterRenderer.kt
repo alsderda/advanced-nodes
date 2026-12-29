@@ -9,6 +9,7 @@ import damien.nodeworks.render.EmissiveCubeRenderer
 import damien.nodeworks.render.StorageMeterRenderer
 import damien.nodeworks.platform.FluidStacks
 import damien.nodeworks.resource.FluidIds
+import damien.nodeworks.screen.ShortCount
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.renderer.SubmitNodeCollector
@@ -49,7 +50,7 @@ class AdvancedMeterRenderer(context: BlockEntityRendererProvider.Context) : Bloc
         if (!entity.hasController) return
         val fluid = AdvancedMeter.fluidOf(entity) ?: return
         showFluid(entity, state, fluid)
-        if (entity.threshold > 0) state.count = Component.literal("${short(entity.displayCount)}/${short(entity.threshold.toLong())}").visualOrderText
+        if (entity.threshold > 0) state.count = Component.literal("${ShortCount.of(entity.displayCount)}/${ShortCount.of(entity.threshold.toLong())}").visualOrderText
     }
 
     private fun showFluid(entity: StorageMeterBlockEntity, state: State, id: String) {
@@ -92,13 +93,6 @@ class AdvancedMeterRenderer(context: BlockEntityRendererProvider.Context) : Bloc
             collector.submitText(pose, -font.width(count).toFloat(), 0f, count, true, Font.DisplayMode.POLYGON_OFFSET, FULL_BRIGHT, -1, 0, 0)
         }
         pose.popPose()
-    }
-
-    /** As Nodeworks shortens the count of an item. */
-    private fun short(count: Long): String = when {
-        count >= 1_000_000 -> "%.1fM".format(count / 1_000_000.0)
-        count >= 1_000 -> "%.1fK".format(count / 1_000.0)
-        else -> count.toString()
     }
 
     private companion object {

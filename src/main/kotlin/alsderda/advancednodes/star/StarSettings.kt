@@ -1,0 +1,74 @@
+package alsderda.advancednodes.star
+
+import com.mojang.serialization.Codec
+import com.mojang.serialization.codecs.RecordCodecBuilder
+import damien.nodeworks.card.StorageCard.Companion.FilterMode
+import damien.nodeworks.card.StorageCard.Companion.NbtFilter
+import damien.nodeworks.card.StorageCard.Companion.StackabilityFilter
+import damien.nodeworks.card.StorageSideCapability
+import damien.nodeworks.network.SetStorageCardFilterRulesPayload
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.network.FriendlyByteBuf
+import net.minecraft.network.codec.StreamCodec
+import net.minecraft.world.item.DyeColor
+
+/** What a player sets on a Micro Star Storage: its limit, and what a Storage Card would say about it. */
+data class StarSettings(
+    val limit: StarLimit = StarLimit.BITS_32,
+    val priority: Int = 0,
+    val channel: DyeColor = DyeColor.WHITE,
+    val mode: FilterMode = FilterMode.ALLOW,
+    val data: NbtFilter = NbtFilter.ANY,
+    val rules: List<String> = emptyList(),
+) {
+    /** The settings with everything a client could have made up brought into range. */
+    fun sane() = copy(
+        priority = priority.coerceIn(0, MAX_PRIORITY),
+        rules = rules.map { it.trim() }.filter { it.isNotEmpty() && it.length <= MAX_RULE_LENGTH }.take(MAX_RULES),
+    )
+
+    /** The storage as the network sees it, at [pos]. */
+    fun card(pos: BlockPos) = StorageSideCapability(pos, FACE, priority, mode, rules, StackabilityFilter.STACKABLE, data)
+
+    companion object {
+        /** It is the same from every side. */
+        val FACE = Direction.UP
+
+        /** As a Storage Card's. */
+        const val MAX_PRIORITY = 999
+        const val MAX_RULES = SetStorageCardFilterRulesPayload.MAX_RULES
+        const val MAX_RULE_LENGTH = SetStorageCardFilterRulesPayload.MAX_RULE_LENGTH
+
+        private inline fun <reified T : Enum<T>> byName(): Codec<T> = Codec.STRING.xmap({ name -> enumValues<T>().firstOrNull { it.name == name } ?: enumValues<T>()[0] }, { it.name })
+
+        val CODEC: Codec<StarSettings> = RecordCodecBuilder.create { i ->
+            i.group(
+                byName<StarLimit>().optionalFieldOf("limit", StarLimit.BITS_32).forGetter(StarSettings::limit),
+                Codec.INT.optionalFieldOf("priority", 0).forGetter(StarSettings::priority),
+                DyeColor.CODEC.optionalFieldOf("channel", DyeColor.WHITE).forGetter(StarSettings::channel),
+                byName<FilterMode>().optionalFieldOf("filterMode", FilterMode.ALLOW).forGetter(StarSettings::mode),
+                byName<NbtFilter>().optionalFieldOf("filterNbt", NbtFilter.ANY).forGetter(StarSettings::data),
+                Codec.STRING.listOf().optionalFieldOf("filterRules", emptyList()).forGetter(StarSettings::rules),
+            ).apply(i, ::StarSettings)
+        }
+
+        val STREAM_CODEC: StreamCodec<FriendlyByteBuf, StarSettings> = StreamCodec.of(
+            { buf, s ->
+                buf.writeEnum(s.limit)
+                buf.writeVarInt(s.priority)
+                buf.writeEnum(s.channel)
+                buf.writeEnum(s.mode)
+                buf.writeEnum(s.data)
+                buf.writeCollection(s.rules) { b, rule -> b.writeUtf(rule, MAX_RULE_LENGTH) }
+            },
+            { buf ->
+                StarSettings(
+                    buf.readEnum(StarLimit::class.java), buf.readVarInt(), buf.readEnum(DyeColor::class.java),
+                    buf.readEnum(FilterMode::class.java), buf.readEnum(NbtFilter::class.java),
+                    buf.readCollection({ ArrayList(it.coerceAtMost(MAX_RULES)) }) { it.readUtf(MAX_RULE_LENGTH) },
+                )
+            },
+        )
+    }
+}

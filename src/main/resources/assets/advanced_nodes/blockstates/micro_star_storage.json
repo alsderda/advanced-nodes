@@ -1,0 +1,41 @@
+{
+  "variants": {
+    "built=false": {
+      "model": "advanced_nodes:block/micro_star_storage"
+    },
+    "built=true,part=0": {
+      "model": "advanced_nodes:block/micro_star_storage_corner"
+    },
+    "built=true,part=1": {
+      "model": "advanced_nodes:block/micro_star_storage_corner",
+      "y": 90
+    },
+    "built=true,part=2": {
+      "model": "advanced_nodes:block/micro_star_storage_corner",
+      "x": 180,
+      "y": 90
+    },
+    "built=true,part=3": {
+      "model": "advanced_nodes:block/micro_star_storage_corner",
+      "x": 180,
+      "y": 180
+    },
+    "built=true,part=4": {
+      "model": "advanced_nodes:block/micro_star_storage_corner",
+      "y": 270
+    },
+    "built=true,part=5": {
+      "model": "advanced_nodes:block/micro_star_storage_corner",
+      "y": 180
+    },
+    "built=true,part=6": {
+      "model": "advanced_nodes:block/micro_star_storage_corner",
+      "x": 180
+    },
+    "built=true,part=7": {
+      "model": "advanced_nodes:block/micro_star_storage_corner",
+      "x": 180,
+      "y": 270
+    }
+  }
+}

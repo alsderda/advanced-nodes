@@ -129,6 +129,7 @@ The number after each line is the patch that makes the change.
 - Rules of Storage Cards, Transfer Cards and Export Chests can leave items out, ask for enchanted, damaged or renamed
   items, and ignore parts of an item's data. ([0105](../nodeworks-patches/patches/0105-Leave-items-out-of-a-rule-list-and-match-by-wear-enchantments-or-name.patch))
 - Transfer Cards and Export Chests can always keep an amount of an item or fluid in the network. ([0105](../nodeworks-patches/patches/0105-Leave-items-out-of-a-rule-list-and-match-by-wear-enchantments-or-name.patch))
+- Storage that holds more than 2,147,483,647 of an item in one slot is counted in full. ([0108](../nodeworks-patches/patches/0108-Count-slots-that-hold-more-than-2-billion-items-in-full.patch))
 
 ## Networks and chunk loading
 
@@ -165,6 +166,7 @@ The number after each line is the patch that makes the change.
 - Shift + scroll changes an amount in both directions on a Mac too. ([0079](../nodeworks-patches/patches/0079-Scroll-a-count-to-round-numbers-and-up-with-Shift-on-a-Mac.patch))
 - Fields for a whole number take calculations such as `13*7`, and `k`, `m`, `b` and `t` for thousand, million,
   billion and trillion. The result shows while you type. ([0071](../nodeworks-patches/patches/0071-Work-out-calculations-typed-into-a-number-field.patch))
+- Terminals, Crafting CPUs and Monitors shorten large counts the same way, up to quintillions: `6.4B`, `1.2T`. ([0109](../nodeworks-patches/patches/0109-Shorten-counts-past-the-billions.patch))
 - Enter on the numpad works wherever Enter does. ([0067](../nodeworks-patches/patches/0067-Let-the-numpad-s-Enter-confirm-wherever-Enter-does.patch))
 - Craft trees and the Diagnostic Tool can show long network, handler and item names. ([0103](../nodeworks-patches/patches/0103-Send-long-names-to-the-client-without-a-disconnect.patch))
 

@@ -16,11 +16,16 @@ import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import alsderda.advancednodes.star.MicroStarBlockEntity
+import alsderda.advancednodes.star.StarSettings
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
+import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.NetworkSnapshot
+import damien.nodeworks.network.NodeSnapshot
+import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.screen.MultiProcessingHandlerOpenData
 import net.minecraft.core.BlockPos
@@ -249,4 +254,25 @@ object AnHooks {
         heldTag.remove()
         if (!tag.isNullOrEmpty() && AdvancedProcessingSet.getRecipeTag(stack).isEmpty()) AdvancedProcessingSet.setRecipeTag(stack, tag)
     }
+
+    // ---- Micro Star Storage --------------------------------------------------
+
+    /** What scripts call it, with a number behind it when there are several. */
+    private const val STAR_ALIAS = "micro_star"
+
+    /** A walk of the network came by [connectable]. Nodeworks only knows storage behind a Storage Card in a
+     *  Node, so a Micro Star Storage goes on the list as one that has its own card. */
+    @JvmStatic
+    fun foundStar(connectable: Connectable?, nodes: MutableList<NodeSnapshot>) {
+        val entity = connectable as? MicroStarBlockEntity ?: return
+        val star = entity.star ?: return
+        val corner = star.corner ?: return
+        if (entity.level?.isLoaded(corner) != true || nodes.any { it.pos == corner }) return
+        val card = CardSnapshot(star.settings.card(corner), STAR_ALIAS, 0, star.settings.channel)
+        nodes += NodeSnapshot(corner, mapOf(StarSettings.FACE to listOf(card)))
+    }
+
+    /** The items of a Micro Star Storage at [pos]. Other mods don't get to see them. */
+    @JvmStatic
+    fun starStorage(level: ServerLevel, pos: BlockPos): ItemStorageHandle? = (level.getBlockEntity(pos) as? MicroStarBlockEntity)?.star?.storage(level.gameTime)
 }

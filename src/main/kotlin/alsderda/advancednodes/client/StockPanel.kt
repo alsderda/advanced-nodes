@@ -109,6 +109,7 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
         }
 
         internal fun short(n: Long): String = when {
+            n >= 1_000_000_000_000 -> "${n / 1_000_000_000_000}T"
             n >= 1_000_000_000 -> "${n / 1_000_000_000}B"
             n >= 1_000_000 -> "${n / 1_000_000}M"
             n >= 10_000 -> "${n / 1_000}K"
