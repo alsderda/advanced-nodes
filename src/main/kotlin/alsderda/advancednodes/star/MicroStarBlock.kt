@@ -71,7 +71,7 @@ class MicroStarBlock(properties: Properties) : NeighborAwareBlock(properties) {
     override fun onPlace(state: BlockState, level: Level, pos: BlockPos, oldState: BlockState, movedByPiston: Boolean) {
         super.onPlace(state, level, pos, oldState, movedByPiston)
         // Nothing may be left of one that vanished without a word, by a tool that edits the world for one.
-        if (!oldState.`is`(this)) (level as? ServerLevel)?.let { MicroStars.of(it).remove(it, pos) }
+        if (!oldState.`is`(this)) (level as? ServerLevel)?.let { MicroStars.of(it).remove(pos) }
         else if (isEdge(oldState) != isEdge(state)) level.invalidateCapabilities(pos)
     }
 
@@ -87,7 +87,7 @@ class MicroStarBlock(properties: Properties) : NeighborAwareBlock(properties) {
         val star = stars.at(pos)
         when {
             star?.corner != null -> MicroStarMenu.open(player, pos, star)
-            stars.isMixed(level, pos) -> player.sendSystemMessage(text("star.mixed"), true)
+            stars.isMixed(pos) -> player.sendSystemMessage(text("star.mixed"), true)
             else -> player.sendSystemMessage(text("star.not_built"), true)
         }
         return InteractionResult.SUCCESS
@@ -103,8 +103,10 @@ class MicroStarBlock(properties: Properties) : NeighborAwareBlock(properties) {
     override fun onDestroyedByPlayer(
         state: BlockState, level: Level, pos: BlockPos, player: Player, tool: ItemStack, willHarvest: Boolean, fluid: FluidState,
     ): Boolean {
+        // A mover in either hand lets its permission check through, even for a player in creative mode.
+        if (!player.isSecondaryUseActive) return false
         fun take() = super.onDestroyedByPlayer(state, level, pos, player, tool, willHarvest, fluid)
-        return if (level is ServerLevel) MicroStars.of(level).mining(::take) else take()
+        return if (level is ServerLevel) MicroStars.of(level).mining(pos, ::take) else take()
     }
 
     companion object {

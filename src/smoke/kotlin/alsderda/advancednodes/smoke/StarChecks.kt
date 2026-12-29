@@ -934,7 +934,7 @@ internal object StarChecks {
         val halves = MicroStars.cube(half)
         for (pos in MicroStars.cube(corner) + MicroStars.cube(next)) if (pos !in halves) level.destroyBlock(pos, false)
         net.run(3)
-        check("two halves don't become one", other.corner == null && star.corner == null && MicroStars.of(level).isMixed(level, corner) &&
+        check("two halves don't become one", other.corner == null && star.corner == null && MicroStars.of(level).isMixed(corner) &&
             counts(star) == before) { "${other.corner}, ${star.corner}" }
         for (pos in halves) if (star(level, pos) === other) level.destroyBlock(pos, false)
         check("the second is gone with its half", halves.count { star(level, it) === star } == MicroStars.BLOCKS / 2)
@@ -946,9 +946,12 @@ internal object StarChecks {
         check("a block that loads finds its storage", (level.getBlockEntity(corner) as MicroStarBlockEntity).star === star)
     }
 
+    private fun snapshot(level: ServerLevel, pos: BlockPos) =
+        level.getBlockState(pos) to level.getBlockEntity(pos)!!.saveWithFullMetadata(level.registryAccess())
+
     /** Takes [cube] away as the Cut and Paste Gadget of Building Gadgets does. Gives back what each block was. */
-    private fun cut(level: ServerLevel, cube: List<BlockPos>): List<Pair<BlockState, CompoundTag>> = cube.map { pos ->
-        val was = level.getBlockState(pos) to level.getBlockEntity(pos)!!.saveWithFullMetadata(level.registryAccess())
+    private fun cut(level: ServerLevel, cube: List<BlockPos>) = cube.map { pos ->
+        val was = snapshot(level, pos)
         level.removeBlockEntity(pos)
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_KNOWN_SHAPE or Block.UPDATE_SUPPRESS_DROPS)
         was
@@ -971,10 +974,12 @@ internal object StarChecks {
         val there = MicroStars.cube(corner.offset(0, SIZE + 2, 0))
         fun isAway() = star.blocks.isEmpty() && star in stars.all && star.goneSince != null
 
+        // A mover can reach a block from an older world before it has had a tick to learn its id.
+        paste(level, here.map { snapshot(level, it).also { (_, tag) -> tag.remove("storage") } }, here)
         val blocks = cut(level, here)
         net.run(1)
         check("cut out it has no blocks and is kept", isAway() && counts(star) == before) { star.blocks }
-        check("an admin finds it", star in stars.abandoned(level) && star.lastCorner == corner) { star.lastCorner }
+        check("an admin finds it", star in stars.abandoned() && star.lastCorner == corner) { star.lastCorner }
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val saved = MicroStar.CODEC.parse(ops, MicroStar.CODEC.encodeStart(ops, star).getOrThrow()).getOrThrow()
         check("it is saved without blocks", saved.id == star.id && saved.lastCorner == corner && saved.goneSince == star.goneSince && saved.isScattered && counts(saved) == before)
@@ -992,6 +997,17 @@ internal object StarChecks {
         cut(level, here)
         net.run(1)
         check("one that was never used isn't kept", copy !in stars.all)
+
+        // Even if the original needs a repair, a distant copy must not take its contents.
+        level.destroyBlock(there.last(), false)
+        paste(level, blocks, here)
+        net.run(2)
+        check("a copy leaves a damaged original alone", star(level, corner)?.isUntouched == true && star(level, there[0]) === star &&
+            star.corner == null && star.blocks.size == 63)
+        cut(level, here)
+        SmokeScenarios.place(level, there.last(), AnBlocks.MICRO_STAR_STORAGE.defaultBlockState())
+        net.run(2)
+        check("the repaired original has everything", star.corner == there[0] && counts(star) == before)
 
         // Half of it, with a block mined while the rest is away.
         val again = cut(level, there)
@@ -1029,7 +1045,7 @@ internal object StarChecks {
         check("in another dimension it has everything", star(nether, far[0]) === star && star.corner == far[0] && star !in stars.all && counts(star) == before) { star.corner }
         swap(nether, far, level, here)
         net.run(3)
-        check("and back again", star(level, corner) === star && star.corner == corner && MicroStars.of(nether).all.isEmpty() && counts(star) == before) { star.corner }
+        check("and back again", star(level, corner) === star && star.corner == corner && star !in MicroStars.of(nether).all && counts(star) == before) { star.corner }
 
         // A tool in the hand of a player who isn't sneaking. A stick is one here.
         fun mayTake(item: Item): Boolean {
@@ -1037,6 +1053,10 @@ internal object StarChecks {
             return !NeoForge.EVENT_BUS.post(BreakBlockEvent(level, corner, level.getBlockState(corner), player)).isCanceled
         }
         check("only a tool that moves blocks may take it without sneaking", mayTake(Items.STICK) && !mayTake(Items.IRON_PICKAXE))
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack(Items.STICK))
+        player.gameMode.destroyBlock(corner)
+        check("holding a mover doesn't allow accidental mining", level.getBlockState(corner).block is MicroStarBlock && star.corner == corner)
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY)
 
         // The command, on another one.
         placeCube(level, there[0])
@@ -1050,10 +1070,39 @@ internal object StarChecks {
         }
         val others = commanded("check")
         check("one that has blocks can't be deleted", commanded("delete ${lost.id}") == 0 && lost in stars.all)
+        val lifted = cut(level, there)
+        net.run(1)
+        paste(level, lifted, there)
+        check("a paste is protected even before its first tick", commanded("delete ${lost.id}") == 0 && lost in stars.all)
+        net.run(2)
+
+        // Exchange just the block data, without clearing either cube first.
+        fun exchange() {
+            val a = here.map { snapshot(level, it) }
+            val b = there.map { snapshot(level, it) }
+            paste(level, a, there)
+            paste(level, b, here)
+            net.run(2)
+        }
+        exchange()
+        check("two storages can exchange places", star(level, corner) === lost && star(level, there[0]) === star && counts(star) == before)
+        exchange()
+        check("they can exchange places again", star(level, corner) === star && star(level, there[0]) === lost)
         command(level, "fill ${there[0].x} ${there[0].y} ${there[0].z} ${there.last().x} ${there.last().y} ${there.last().z} minecraft:air")
         check("the command finds one more", commanded("check") == others + 1 && lost in stars.all) { "$others before, ${commanded("check")} now" }
         check("and deletes it when told to", commanded("delete ${lost.id.toString().take(13)}") == 1 && lost !in stars.all && star in stars.all && commanded("check") == others)
         check("an unknown id does nothing", commanded("delete ${lost.id}") == 0)
+
+        placeCube(level, there[0])
+        net.run(2)
+        fill(level, there[0], 200)
+        val charged = cut(level, there)
+        net.run(1)
+        paste(level, charged, there)
+        net.run(2)
+        check("a storage with only FE keeps its charge", star(level, there[0])?.energy?.stored == 200L)
+        cut(level, there)
+        net.run(1)
     }
 
     /** With the storage as it is when it was just built. */
@@ -1274,6 +1323,18 @@ internal object StarChecks {
         fill(level, corner, star.capacity)
         net.run(3)
         check("a storage is left for the reload", star.running && counted(net, GRASS) == 3 * MAX_32 + 10) { counts(star) }
+
+        // Two at identical coordinates, with one moved to the Nether. Only its location should change on disk.
+        val source = MicroStars.cube(corner.above(SIZE + 2))
+        placeCube(level, source.first())
+        net.run(2)
+        val moving = star(level, source.first())!!
+        moving.addStars(7)
+        val nether = server.getLevel(Level.NETHER)!!
+        paste(nether, cut(level, source), MicroStars.cube(corner))
+        net.run(2)
+        check("the other storage is left in the Nether", star(nether, corner) === moving && moving.corner == corner && star(level, corner) === star)
+        moving.addStars(4)
     }
 
     fun reloaded(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
@@ -1288,5 +1349,10 @@ internal object StarChecks {
         net.run(1)
         val ids = MicroStars.cube(corner(origin)).map { (level.getBlockEntity(it) as MicroStarBlockEntity).starId }.distinct()
         check("reload: its blocks know which one it is", ids == listOf(star?.id)) { ids }
+        val nether = server.getLevel(Level.NETHER)!!
+        val moved = star(nether, corner(origin))
+        check("reload: the moved storage kept later changes in its new dimension", moved != null && moved !== star &&
+            moved.stars == 11 && moved.corner == corner(origin) && (nether.getBlockEntity(corner(origin)) as? MicroStarBlockEntity)?.starId == moved.id)
+        check("reload: the moved storage only exists once", server.allLevels.sumOf { l -> MicroStars.of(l).all.count { it.id == moved?.id } } == 1)
     }
 }

@@ -119,11 +119,12 @@ is lost when you mine the last one. So are the Nether Stars you put in.
 To move it by hand, break the 16 blocks on one side and place them again on the opposite side. It can't be used until
 the cube is whole again.
 
-Mods that move blocks, such as the Cut and Paste Gadget or AE2's spatial storage, can move it with everything inside,
-also to another dimension. A copy of it starts empty.
+With the Cut and Paste Gadget or AE2's spatial storage, move all 64 blocks together. Everything inside comes along,
+even to another dimension. A copy starts empty.
 
-> **For admins:** `/advanced_nodes micro_star check` lists storages that have no blocks left anywhere, and
-> `/advanced_nodes micro_star delete <id>` deletes one. Check twice, some time apart: a player may just be moving it.
+> **Admins** can use `/advanced_nodes micro_star check` to find storages with no blocks at their last known location.
+> A player may be moving one. Note its ID and check again later before using
+> `/advanced_nodes micro_star delete <id>`. Deleting it also destroys its contents.
 
 A 2x2x2 cube from an older version still has everything inside. Build it up to 4x4x4 to use it again.
 

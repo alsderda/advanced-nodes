@@ -29,7 +29,6 @@ import appeng.api.stacks.AEKey
 import appeng.api.stacks.GenericStack
 import appeng.blockentity.misc.InterfaceBlockEntity
 import appeng.blockentity.storage.DriveBlockEntity
-import alsderda.advancednodes.star.MicroStarBlockEntity
 import alsderda.advancednodes.star.MicroStars
 import alsderda.advancednodes.star.StarSettings
 import appeng.spatial.SpatialStorageHelper
@@ -337,11 +336,19 @@ internal object Ae2AntennaChecks {
         val size = MicroStars.SIZE - 1
         fun swap() = SpatialStorageHelper.getInstance().swapRegions(level, cube[0].x, cube[0].y, cube[0].z, nether, there.x, there.y, there.z, size, size, size)
         swap()
-        for (pos in MicroStars.cube(there)) (nether.getBlockEntity(pos) as MicroStarBlockEntity).serverTick(nether)
+        net.run(2)
+        check("ae2: a storage in a chunk that doesn't tick isn't abandoned", star !in MicroStars.of(level).abandoned() &&
+            MicroStars.of(nether).at(there) === star)
         check("ae2: spatial storage takes it along with everything in it", star.corner == there && MicroStars.of(nether).at(there) === star && star.fluids.largest?.count == 2000L) { star.corner }
+        for (pos in cube) place(level, pos, AnBlocks.MICRO_STAR_STORAGE.defaultBlockState())
+        net.run(2)
+        val other = MicroStars.of(level).at(cube[0])!!
+        other.addStars(9)
         swap()
         net.run(3)
         check("ae2: and brings it back", star.corner == cube[0] && MicroStars.of(level).at(cube[0]) === star && grid.stored(water) == 2000L) { "${star.corner}, ${grid.stored(water)}" }
+        check("ae2: the second storage went the other way", MicroStars.of(nether).at(there) === other && other.corner == there && other.stars == 9)
+        for (pos in MicroStars.cube(there)) nether.removeBlock(pos, false)
         for (pos in cube + pipe) level.removeBlock(pos, false)
         net.run(2)
     }

@@ -17,8 +17,10 @@ import net.minecraft.core.UUIDUtil
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.Level
 import net.neoforged.neoforge.fluids.capability.IFluidHandler
 import net.neoforged.neoforge.items.IItemHandler
 import net.neoforged.neoforge.transfer.TransferPreconditions
@@ -51,6 +53,8 @@ class MicroStar(
     var goneSince: Long? = null,
     /** Whether a block went without a player mining it since the cube was last whole. It may turn up elsewhere. */
     var isScattered: Boolean = false,
+    /** Absent in older saves, where the storage is always in the dimension that saved it. */
+    var dimension: ResourceKey<Level>? = null,
 ) {
     val blocks: MutableSet<BlockPos> = blocks.toHashSet()
 
@@ -66,8 +70,11 @@ class MicroStar(
     var lastCorner: BlockPos? = lastCorner ?: corner ?: blocks.firstOrNull()
         private set
 
-    /** Marks the world's data as changed. */
-    internal var onChange: () -> Unit = {}
+    internal lateinit var savedIn: MicroStars
+
+    internal fun onChange() {
+        if (::savedIn.isInitialized) savedIn.setDirty()
+    }
 
     /** The Nether Stars it was given, each is a slot. */
     var stars: Int = stars.coerceIn(0, StarRules.MAX_STARS)
@@ -99,10 +106,10 @@ class MicroStar(
         private set
 
     /** For the log. */
-    override fun toString() = "$id ($stars Nether Stars, ${contents.used} kinds, ${contents.slots.sumOf { it.held.toDouble() }.toLong()} in all, ${energy.stored} FE)"
+    override fun toString() = "$id ($stars Nether Stars, ${contents.used} kinds, ${contents.slots.sumOf { it.held.toBigInteger() }} in all, ${energy.stored} FE)"
 
     /** Whether nobody put anything in it or set it up, so nothing is lost with it. */
-    val isUntouched get() = stars == 0 && items.used == 0 && fluids.used == 0 && settings == StarSettings()
+    val isUntouched get() = stars == 0 && items.used == 0 && fluids.used == 0 && energy.stored == 0L && settings == StarSettings()
 
     private var tickedAt = Long.MIN_VALUE
 
@@ -227,11 +234,12 @@ class MicroStar(
                 BlockPos.CODEC.optionalFieldOf("lastCorner").forGetter { Optional.ofNullable(it.lastCorner) },
                 Codec.LONG.optionalFieldOf("goneSince").forGetter { Optional.ofNullable(it.goneSince) },
                 Codec.BOOL.optionalFieldOf("scattered", false).forGetter(MicroStar::isScattered),
-            ).apply(i) { blocks, corner, stars, items, fluids, energy, running, saved, id, lastCorner, goneSince, scattered ->
+                Level.RESOURCE_KEY_CODEC.optionalFieldOf("dimension").forGetter { Optional.ofNullable(it.dimension) },
+            ).apply(i) { blocks, corner, stars, items, fluids, energy, running, saved, id, lastCorner, goneSince, scattered, dimension ->
                 MicroStar(
                     blocks, corner.orElse(null), stars, items, fluids, energy, running,
                     saved.map { it.settings }.orElseGet(::StarSettings), saved.map { it.rules }.orElse(emptyList()),
-                    id.orElseGet(UUID::randomUUID), lastCorner.orElse(null), goneSince.orElse(null), scattered,
+                    id.orElseGet(UUID::randomUUID), lastCorner.orElse(null), goneSince.orElse(null), scattered, dimension.orElse(null),
                 )
             }
         }

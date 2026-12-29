@@ -37,9 +37,10 @@ object StarCommand {
     }
 
     private fun check(source: CommandSourceStack): Int {
+        MicroStars.settle(source.server)
         val levels = source.server.allLevels.toList()
         val total = levels.sumOf { MicroStars.of(it).all.size }
-        val abandoned = levels.flatMap { level -> MicroStars.of(level).abandoned(level).map { level to it } }
+        val abandoned = levels.flatMap { level -> MicroStars.of(level).abandoned().map { level to it } }
         if (abandoned.isEmpty()) {
             source.sendSuccess({ text("star.command.none", total) }, false)
             return 0
@@ -53,22 +54,17 @@ object StarCommand {
 
     /** The start of an id is enough while no other has the same. */
     private fun delete(source: CommandSourceStack, id: String): Int {
+        MicroStars.settle(source.server)
         val found = source.server.allLevels.flatMap { level -> MicroStars.of(level).all.filter { it.id.toString().startsWith(id) }.map { level to it } }
-        // After a crash during a move between dimensions, one that has blocks and one without can have the same id.
-        for (level in found.map { it.first }.distinct()) MicroStars.of(level).abandoned(level)
-        val abandoned = found.filter { (_, star) -> star.blocks.isEmpty() }
-        val problem = when {
-            found.isEmpty() -> text("star.command.unknown", id)
-            abandoned.size > 1 || found.distinctBy { it.second.id }.size > 1 -> text("star.command.several", id)
-            abandoned.isEmpty() -> found.first().let { (level, star) -> text("star.command.in_use", id(star), star.blocks.size, place(star), dimension(level)) }
-            else -> null
-        }
-        if (problem != null) {
-            source.sendFailure(problem)
+        if (found.size != 1) {
+            source.sendFailure(if (found.isEmpty()) text("star.command.unknown", id) else text("star.command.several", id))
             return 0
         }
-        val (level, star) = abandoned.single()
-        MicroStars.of(level).delete(star)
+        val (level, star) = found.single()
+        if (!MicroStars.of(level).delete(star)) {
+            source.sendFailure(text("star.command.in_use", id(star), star.blocks.size, place(star), dimension(level)))
+            return 0
+        }
         source.sendSuccess({ text("star.command.deleted", star.id.toString(), contents(star)) }, true)
         return 1
     }

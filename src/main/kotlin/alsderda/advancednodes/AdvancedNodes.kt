@@ -131,7 +131,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NodeCardEdit.tick()
         tick++
         AdvancedHandlerTracker.tick(tick)
-        MicroStars.tick(event.server)
+        MicroStars.settle(event.server, discardUnused = true)
         NodeWarnings.tick(event.server, tick)
         ToolBuilding.sendSounds()
         ToolOrders.tick(event.server)
