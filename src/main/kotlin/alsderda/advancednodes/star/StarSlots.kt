@@ -12,17 +12,19 @@ import net.neoforged.neoforge.transfer.transaction.SnapshotJournal
 import net.neoforged.neoforge.transfer.transaction.TransactionContext
 
 /**
- * The items of a Micro Star Storage as the network sees them, or its fluids in mB. Something new goes into a free
- * slot, there is never more than one of a kind. Each stands for as many of the player's slots as
- * [StarRules.slotsEach] says.
+ * The items of a Micro Star Storage as the network sees them, or its fluids in mB. A slot is for one kind and there is
+ * never another for it. It stays for that kind when it is empty, so scripts find each where it was. Only a player frees
+ * it, see [free]. While [takesNew], something without a slot gets a free one as it goes in. Each stands for as many of
+ * the player's slots as [StarRules.slotsEach] says.
  */
 class StarSlots<R : Resource>(
     private val empty: R,
     private val fits: (R) -> Boolean,
     private val limit: () -> StarLimit,
+    private val takesNew: () -> Boolean,
     private val onChange: () -> Unit,
 ) : ResourceHandler<R> {
-    /** What is in a slot and how much, as it is saved. */
+    /** What a slot is for and how much is in it, as it is saved. */
     data class Saved<R : Resource>(val resource: R, val count: Long)
 
     /** One item or fluid, or room for one. */
@@ -38,6 +40,9 @@ class StarSlots<R : Resource>(
 
         val isFree get() = resource.isEmpty && unknown == null
 
+        /** How much is in it, also of something that can't be read now. */
+        val held: Long get() = unknown?.getLongOr("count", 0L) ?: count
+
         internal fun set(resource: R, count: Long) {
             moved(this, resource)
             this.resource = resource
@@ -46,7 +51,7 @@ class StarSlots<R : Resource>(
 
         fun change(resource: R, count: Long, transaction: TransactionContext) {
             updateSnapshots(transaction)
-            if (count > 0L) set(resource, count) else set(empty, 0L)
+            set(resource, count)
         }
 
         override fun createSnapshot() = Saved(resource, count)
@@ -56,7 +61,7 @@ class StarSlots<R : Resource>(
 
     val slots = ArrayList<Slot>()
 
-    /** How many slots may be in use. There can be more, from when it had room for them. */
+    /** How many slots may be for something. There can be more, from when it had room for them. */
     var room = 0
         private set
     private val byResource = HashMap<R, Slot>()
@@ -74,11 +79,12 @@ class StarSlots<R : Resource>(
         }
 
     /** The most any slot holds, also of something that can't be read now. */
-    val most: Long get() = slots.maxOfOrNull { it.unknown?.getLongOr("count", 0L) ?: it.count } ?: 0L
+    val most: Long get() = slots.maxOfOrNull { it.held } ?: 0L
 
+    /** How many slots are for something, with or without anything in them. */
     val used: Int get() = slots.count { !it.isFree }
 
-    /** Gives it [room]. Free slots go, those with something in them stay even when there are too many. */
+    /** Gives it [room]. Free slots go, those that are for something stay even when there are too many. */
     internal fun resize(room: Int) {
         this.room = room
         while (slots.size < room) slots += Slot()
@@ -94,7 +100,7 @@ class StarSlots<R : Resource>(
 
     /** A free slot before others is an empty entry, so they stay where scripts have them. */
     internal fun save(): List<Either<Saved<R>, CompoundTag>> = slots.dropLastWhile { it.isFree }.map { slot ->
-        if (slot.count > 0L) Either.left(Saved(slot.resource, slot.count)) else Either.right(slot.unknown ?: CompoundTag())
+        if (!slot.resource.isEmpty) Either.left(Saved(slot.resource, slot.count)) else Either.right(slot.unknown ?: CompoundTag())
     }
 
     private fun moved(slot: Slot, to: R) {
@@ -106,21 +112,24 @@ class StarSlots<R : Resource>(
     }
 
     override fun size(): Int = slots.size
-    override fun getResource(index: Int): R = slots[index].resource
+    override fun getResource(index: Int): R = slots[index].let { if (it.count > 0L) it.resource else empty }
     override fun getAmountAsLong(index: Int): Long = slots[index].count
-    override fun getCapacityAsLong(index: Int, resource: R): Long = limit().max
-    override fun isValid(index: Int, resource: R): Boolean = fits(resource)
+    override fun getCapacityAsLong(index: Int, resource: R): Long = if (resource.isEmpty || isValid(index, resource)) limit().max else 0L
+    override fun isValid(index: Int, resource: R): Boolean = takes(slots[index], resource)
+
+    private fun takes(slot: Slot, resource: R): Boolean =
+        fits(resource) && (slot.resource == resource || takesNew() && slot.isFree && hasRoom && resource !in byResource)
 
     override fun insert(resource: R, amount: Int, transaction: TransactionContext): Int {
         TransferPreconditions.checkNonEmptyNonNegative(resource, amount)
         if (!fits(resource)) return 0
-        return insert(byResource[resource] ?: freeSlot() ?: return 0, resource, amount, transaction)
+        return insert(byResource[resource] ?: (if (takesNew()) freeSlot() else null) ?: return 0, resource, amount, transaction)
     }
 
     override fun insert(index: Int, resource: R, amount: Int, transaction: TransactionContext): Int {
         TransferPreconditions.checkNonEmptyNonNegative(resource, amount)
         val slot = slots[index]
-        if (!fits(resource) || (byResource[resource] ?: slot) !== slot || !(slot.resource == resource || slot.isFree && hasRoom)) return 0
+        if (!takes(slot, resource)) return 0
         return insert(slot, resource, amount, transaction)
     }
 
@@ -136,7 +145,29 @@ class StarSlots<R : Resource>(
     fun countOf(resource: R): Long = byResource[resource]?.count ?: 0L
 
     /** Whether [resource] goes in, also when all of it is above the limit and lost. */
-    fun takes(resource: R): Boolean = fits(resource) && (resource in byResource || hasRoom)
+    fun takes(resource: R): Boolean = fits(resource) && (resource in byResource || takesNew() && hasRoom)
+
+    /** Whether a slot is for [resource]. */
+    operator fun contains(resource: R): Boolean = resource in byResource
+
+    /** Has a free slot be for [resource], the one at [index] if it is free. False when there is none, or already one for it. */
+    fun list(resource: R, index: Int = -1): Boolean {
+        if (resource.isEmpty || !fits(resource) || resource in byResource) return false
+        val free = freeSlot() ?: return false
+        (slots.getOrNull(index)?.takeIf { it.isFree } ?: free).set(resource, 0L)
+        onChange()
+        return true
+    }
+
+    /** Frees the slot at [index] while it is empty and still for [resource], which is empty for something that can't be read now. */
+    fun free(index: Int, resource: R): Boolean {
+        val slot = slots.getOrNull(index)?.takeIf { !it.isFree && it.held == 0L && it.resource == resource } ?: return false
+        slot.unknown = null
+        slot.set(empty, 0L)
+        resize(room)
+        onChange()
+        return true
+    }
 
     override fun extract(index: Int, resource: R, amount: Int, transaction: TransactionContext): Int {
         TransferPreconditions.checkNonEmptyNonNegative(resource, amount)

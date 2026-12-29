@@ -9,7 +9,9 @@ import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.meter.MeterSettings
 import alsderda.advancednodes.screen.RecipeTagSuggestions
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import alsderda.advancednodes.star.StarEntry
 import alsderda.advancednodes.star.StarSettings
+import alsderda.advancednodes.star.StarSuggestion
 import alsderda.advancednodes.star.StarView
 import alsderda.advancednodes.stock.StockAction
 import alsderda.advancednodes.stock.StockRules
@@ -490,6 +492,71 @@ data class SetStarPayload(val containerId: Int, val shown: StarSettings, val set
                 StarSettings.STREAM_CODEC.encode(buf, p.settings)
             },
             { buf -> SetStarPayload(buf.readVarInt(), StarSettings.STREAM_CODEC.decode(buf), StarSettings.STREAM_CODEC.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: the slot at [index] of the Micro Star Storage in the open menu should be for what [entry] is, or free of it when not [listed].
+ *  Without a slot in mind, [index] is -1. */
+data class ListInStarPayload(val containerId: Int, val index: Int, val entry: StarEntry, val listed: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<ListInStarPayload> = type("micro_star_list_change")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, ListInStarPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeVarInt(p.index)
+                StarEntry.STREAM_CODEC.encode(buf, p.entry)
+                buf.writeBoolean(p.listed)
+            },
+            { buf -> ListInStarPayload(buf.readVarInt(), buf.readVarInt(), StarEntry.STREAM_CODEC.decode(buf), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: what could go on the list of the Micro Star Storage in the open menu? */
+data class AskStarPayload(val containerId: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<AskStarPayload> = type("micro_star_ask")
+        val CODEC: StreamCodec<FriendlyByteBuf, AskStarPayload> = CustomPacketPayload.codec({ p, buf -> buf.writeVarInt(p.containerId) }, { buf -> AskStarPayload(buf.readVarInt()) })
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: the answer to [AskStarPayload], in parts. */
+data class StarSuggestionsPayload(val containerId: Int, val isFirst: Boolean, val isLast: Boolean, val part: List<StarSuggestion>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<StarSuggestionsPayload> = type("micro_star_suggestions")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, StarSuggestionsPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeBoolean(p.isFirst)
+                buf.writeBoolean(p.isLast)
+                buf.writeVarInt(p.part.size)
+                for (suggestion in p.part) StarSuggestion.STREAM_CODEC.encode(buf, suggestion)
+            },
+            { buf -> StarSuggestionsPayload(buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), List(buf.readVarInt()) { StarSuggestion.STREAM_CODEC.decode(buf) }) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: the slots of the open menu's Micro Star Storage that [changed], by their index, and how many there are. */
+data class StarListPayload(val containerId: Int, val size: Int, val changed: Map<Int, StarEntry>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<StarListPayload> = type("micro_star_list")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, StarListPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeVarInt(p.size)
+                buf.writeVarInt(p.changed.size)
+                for ((index, entry) in p.changed) {
+                    buf.writeVarInt(index)
+                    StarEntry.STREAM_CODEC.encode(buf, entry)
+                }
+            },
+            { buf -> StarListPayload(buf.readVarInt(), buf.readVarInt(), (0 until buf.readVarInt()).associate { buf.readVarInt() to StarEntry.STREAM_CODEC.decode(buf) }) },
         )
     }
     override fun type() = TYPE

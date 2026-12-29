@@ -1,6 +1,9 @@
 package alsderda.advancednodes.smoke
 
+import alsderda.advancednodes.network.ListInStarPayload
 import alsderda.advancednodes.network.SetStarPayload
+import alsderda.advancednodes.network.StarListPayload
+import alsderda.advancednodes.network.StarSuggestionsPayload
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
@@ -9,12 +12,13 @@ import alsderda.advancednodes.star.MicroStarBlock
 import alsderda.advancednodes.star.MicroStarBlockEntity
 import alsderda.advancednodes.star.MicroStarMenu
 import alsderda.advancednodes.star.MicroStars
+import alsderda.advancednodes.star.StarEntry
 import alsderda.advancednodes.star.StarLimit
 import alsderda.advancednodes.star.StarOpenData
-import alsderda.advancednodes.star.StarPull
 import alsderda.advancednodes.star.StarRules
 import alsderda.advancednodes.star.StarSettings
 import alsderda.advancednodes.star.StarSide
+import alsderda.advancednodes.star.StarSuggestion
 import alsderda.advancednodes.star.StarView
 import damien.nodeworks.block.BreakerBlock
 import damien.nodeworks.block.PipeBlock
@@ -26,8 +30,7 @@ import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.block.entity.TerminalBlockEntity
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.card.StorageCard
-import damien.nodeworks.card.StorageCard.Companion.FilterMode
-import damien.nodeworks.card.StorageCard.Companion.NbtFilter
+import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.NetworkDiscovery
@@ -48,9 +51,11 @@ import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.Registries
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.NbtAccounter
 import net.minecraft.nbt.NbtIo
 import net.minecraft.nbt.NbtOps
+import net.minecraft.nbt.StringTag
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
@@ -130,7 +135,21 @@ internal object StarChecks {
             StorageCard.setPriority(card, priority)
         })
 
-    private fun counts(star: MicroStar) = star.contents.slots.filter { !it.isFree }.map { it.count }
+    private fun counts(star: MicroStar) = star.contents.slots.filter { it.count > 0L }.map { it.count }
+
+    private fun slotOf(star: MicroStar, item: ItemResource) = star.items.slots.indexOfFirst { it.resource == item }
+
+    /** Takes all of [item] out. Its slot stays. */
+    private fun empty(star: MicroStar, item: ItemResource) = Transaction.openRoot().use { t ->
+        val slot = slotOf(star, item)
+        if (slot >= 0) while (star.items.countOf(item) > 0L) star.items.extract(slot, item, Int.MAX_VALUE, t)
+        t.commit()
+    }
+
+    private fun remove(star: MicroStar, item: ItemResource): Boolean {
+        empty(star, item)
+        return star.items.free(slotOf(star, item), item)
+    }
 
     fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
         check("the recipe micro_star_storage loads", server.recipeManager.byKey(
@@ -317,9 +336,9 @@ internal object StarChecks {
     private fun network(net: LiveNetwork, corner: BlockPos) {
         val level = net.level
         val star = star(level, corner)!!
-        check("a new one lets nothing in, its whitelist is empty", insert(net, ItemStack(GRASS, 64)) == 64 && star.items.used == 0 && net.storage.count(GRASS) == 64) { counts(star) }
+        check("a new one lets nothing in, its list is empty", insert(net, ItemStack(GRASS, 64)) == 64 && star.items.used == 0 && net.storage.count(GRASS) == 64) { counts(star) }
         net.storage.clearContent()
-        star.settings = star.settings.copy(priority = 5, mode = FilterMode.DENY)
+        star.settings = star.settings.copy(priority = 5, autoAccept = true)
         MicroStars.changed(level, star)
         check("the network puts items in through a Vacuum Pipe", insert(net, ItemStack(GRASS, 64)) == 64 && counts(star) == listOf(64L) && net.storage.isEmpty) { counts(star) }
         insert(net, named)
@@ -332,37 +351,31 @@ internal object StarChecks {
         insert(net, ItemStack(Items.DIRT, 5))
         check("with all slots in use a new item goes elsewhere", counts(star) == listOf(70L, 10L, 5L, 1L) && net.storage.count(Items.DIRT) == 5) { counts(star) }
         val taken = NetworkStorageHelper.extractVariantAcrossNetwork(level, NetworkDiscovery.discoverNetwork(level, net.origin), "minecraft:stone", ItemStack(STONE).componentsPatch, 64)
-        check("taking the last one frees the slot", taken.sumOf { it.count } == 5 && star.items.used == 3 && insert(net, ItemStack(Items.DIRT, 5)) == 5 && star.items.used == 4) { counts(star) }
+        val stone = ItemResource.of(STONE)
+        val dirt = ItemResource.of(Items.DIRT)
+        val slot = slotOf(star, stone)
+        check("taking the last one keeps its slot", taken.sumOf { it.count } == 5 && star.items.used == 4 && star.items.slots[slot].resource == stone &&
+            star.items.getResource(slot).isEmpty && insert(net, ItemStack(Items.DIRT, 5)) == 5 && dirt !in star.items) { counts(star) }
+        net.storage.clearContent()
+        check("only what is still inside can't be removed from the list", !star.items.free(0, ItemResource.of(GRASS)) && !star.items.free(slot, dirt) && star.items.free(slot, stone) && star.items.slots[slot].isFree)
+        check("then something new gets the slot", insert(net, ItemStack(Items.DIRT, 5)) == 5 && slotOf(star, dirt) == slot && counts(star) == listOf(70L, 10L, 5L, 1L)) { counts(star) }
 
         // Moves that are called off leave everything as it was.
         val before = counts(star)
-        val dirt = ItemResource.of(Items.DIRT)
-        val stone = ItemResource.of(STONE)
-        fun slotOf(item: ItemResource) = star.items.slots.indexOfFirst { it.resource == item }
         put(star, ItemResource.of(GRASS), 64, commit = false)
         check("a cancelled move changes nothing", counts(star) == before && put(star, stone, 1) == 0) { counts(star) }
-        val dirtSlot = slotOf(dirt)
-        val swapped = Transaction.openRoot().use { root ->
-            star.items.extract(dirtSlot, dirt, 5, root)
-            Transaction.open(root).use { inner ->
-                star.items.insert(stone, 7, inner)
-                star.items.extract(slotOf(stone), stone, 7, inner)
-                star.items.insert(dirt, 3, inner)
-            }
-            val free = star.items.slots[dirtSlot].isFree
-            Transaction.open(root).use { inner ->
-                star.items.insert(stone, 9, inner)
-                inner.commit()
-            }
-            free && slotOf(stone) == dirtSlot && star.items.insert(dirt, 1, root) == 0
+        val emptied = Transaction.openRoot().use { root ->
+            star.items.extract(slot, dirt, 5, root)
+            star.items.getResource(slot).isEmpty && star.items.insert(stone, 7, root) == 0 && star.items.insert(slot, stone, 7, root) == 0 && star.items.insert(dirt, 3, root) == 3
         }
-        check("nor does one that gave its slot to something else", swapped && counts(star) == before && slotOf(dirt) == dirtSlot && slotOf(stone) == -1) { "$swapped, ${counts(star)}" }
+        check("nor does one that emptied a slot", emptied && counts(star) == before && slotOf(star, dirt) == slot) { "$emptied, ${counts(star)}" }
         star.addStars(1)
         put(star, stone, 64, commit = false)
-        check("nor one that took a free slot", counts(star) == before && put(star, dirt, 2) == 2 && put(star, stone, 1) == 1 && counts(star) == listOf(70L, 10L, 7L, 1L, 1L)) { counts(star) }
+        check("nor one that took a free slot", counts(star) == before && stone !in star.items && put(star, dirt, 2) == 2 && put(star, stone, 1) == 1 && counts(star) == listOf(70L, 10L, 7L, 1L, 1L)) { counts(star) }
+        check("what has no slot can only go into a free one", star.items.isValid(slot, dirt) && !star.items.isValid(slot, stone) && star.items.getCapacityAsLong(slot, stone) == 0L)
+        remove(star, stone)
         Transaction.openRoot().use { transaction ->
-            star.items.extract(slotOf(dirt), dirt, 2, transaction)
-            star.items.extract(slotOf(stone), stone, 1, transaction)
+            star.items.extract(slot, dirt, 2, transaction)
             transaction.commit()
         }
 
@@ -450,25 +463,39 @@ internal object StarChecks {
         set(before.copy(priority = 5))
         check("the higher priority comes first", !after && goesIn(grass))
         store(net)
-        set(before.copy(mode = FilterMode.DENY, rules = listOf("minecraft:grass_block")))
-        check("a blacklist keeps its items out", !goesIn(grass) && goesIn(ItemStack(Items.DIRT)))
-        set(before.copy(mode = FilterMode.ALLOW, rules = listOf("minecraft:grass_block")))
-        check("a whitelist lets only its items in", goesIn(grass) && !goesIn(ItemStack(Items.DIRT)))
-        set(before.copy(mode = FilterMode.ALLOW, rules = listOf("\$not:minecraft:dirt")))
-        check("a whitelist that only leaves something out lets nothing in", !goesIn(grass) && star.settings.takesNothing)
-        set(before.copy(mode = FilterMode.ALLOW))
-        val had = star.items.largest!!.count
-        val taken = NetworkStorageHelper.extractVariantAcrossNetwork(level, NetworkDiscovery.discoverNetwork(level, net.origin), "minecraft:grass_block", grass.componentsPatch, 1)
-        check("with an empty whitelist nothing goes in, and what is inside comes out", !goesIn(grass) && taken.sumOf { it.count } == 1 && star.items.largest!!.count == had - 1) { counts(star) }
-        set(before.copy(data = NbtFilter.NO_DATA))
-        check("items with data can be kept out", goesIn(grass) && !goesIn(named))
+        val coal = ItemResource.of(Items.COAL)
+        fun card() = NetworkDiscovery.discoverNetwork(level, net.origin).storageCards.map { it.capability }.filterIsInstance<StorageSideCapability>().first { it.adjacentPos == corner }
+        fun takes(item: Item) = listOf(card().acceptsItem(ItemStack(item), level.registryAccess()), card().acceptsItem(BufferKey.itemId(item), false)).distinct().single()
+        set(before.copy(autoAccept = false))
+        check("a whitelist lets only in what has a slot", goesIn(grass) && !goesIn(ItemStack(Items.COAL)) && takes(GRASS) && !takes(Items.COAL) && coal !in star.items)
+        check("a player can list more", star.items.list(coal) && !star.items.list(coal) && takes(Items.COAL) && goesIn(ItemStack(Items.COAL)))
+        val at = slotOf(star, coal)
+        empty(star, coal)
+        check("which stays when it is empty", slotOf(star, coal) == at && goesIn(ItemStack(Items.COAL)) && slotOf(star, coal) == at) { counts(star) }
+        val jeb = ItemStack(Items.COAL).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("jeb")) }
+        check("the same item with a name is another one", !goesIn(jeb) && !card().acceptsItem(jeb, level.registryAccess()))
+        check("until it is removed", remove(star, coal) && !goesIn(ItemStack(Items.COAL)) && !takes(Items.COAL))
+        val namedCoal = ItemResource.of(jeb)
+        fun acceptsPatch(stack: ItemStack) = card().acceptsItem(BufferKey.itemId(Items.COAL), stack.componentsPatch, level.registryAccess())
+        check("a slot for named coal does not accept plain coal on a network route",
+            star.items.list(namedCoal) && acceptsPatch(jeb) && !acceptsPatch(ItemStack(Items.COAL)) && !takes(Items.COAL) && remove(star, namedCoal))
+        check("what doesn't stack can't be listed", !star.items.list(ItemResource.of(Items.DIAMOND_SWORD)))
+        val last = star.items.size() - 1
+        check("a slot can be chosen", star.items.list(coal, last) && slotOf(star, coal) == last && remove(star, coal))
+        set(before)
+        check("something new is listed as it goes in", takes(Items.COAL) && goesIn(ItemStack(Items.COAL)) && coal in star.items)
+        empty(star, coal)
+        set(before.copy(autoAccept = false))
+        check("and still is when it is out again", goesIn(ItemStack(Items.COAL)) && remove(star, coal))
+        check("no fluid goes in with the items", !card().accepts(Resource(FluidResourceType, "minecraft:water")))
+        listing(net, star, corner)
         set(before.copy(channel = DyeColor.RED))
         check("it is on its channel", counted(net, GRASS, ChannelFilter.Color(DyeColor.RED)) > 0 && counted(net, GRASS, ChannelFilter.Color(DyeColor.WHITE)) == 0L) {
             "${counted(net, GRASS, ChannelFilter.Color(DyeColor.RED))} red"
         }
         set(before)
 
-        val made = StarSettings(true, StarLimit.BITS_64, 7, DyeColor.LIME, FilterMode.DENY, NbtFilter.HAS_DATA, listOf("#c:ores", "minecraft:stone"), StarPull.BOTH)
+        val made = StarSettings(true, StarLimit.BITS_64, 7, DyeColor.LIME, autoAccept = true, pull = true)
         val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess())
         val open = StarOpenData(corner, StarView.of(star), made)
         StarOpenData.STREAM_CODEC.encode(buf, open)
@@ -476,11 +503,52 @@ internal object StarChecks {
         val payload = SetStarPayload(3, before, made)
         SetStarPayload.CODEC.encode(buf, payload)
         check("so does what a player changes", SetStarPayload.CODEC.decode(buf) == payload && buf.readableBytes() == 0)
-        val newer = made.copy(priority = 9, rules = made.rules + "minecraft:dirt")
-        check("two players' changes don't undo each other", newer.changed(made, made.copy(channel = DyeColor.RED, rules = made.rules.drop(1))) ==
-            newer.copy(channel = DyeColor.RED, rules = newer.rules.drop(1)) && newer.changed(made, made) == newer)
-        val wild = StarSettings(priority = -4, rules = listOf(" ", "x".repeat(5000), " a ") + List(500) { "b$it" }).sane()
-        check("made-up settings are brought into range", wild.priority == 0 && wild.rules.size == StarSettings.MAX_RULES && wild.rules[0] == "a") { wild.rules.size }
+        val entries = listOf(StarEntry(item = ItemResource.of(named), count = 3 * MAX_32), StarEntry(fluid = FluidResource.of(Fluids.LAVA)), StarEntry(count = 4, missing = "missing_mod:thing"), StarEntry.FREE)
+        val list = StarListPayload(3, 9, entries.withIndex().associate { (i, entry) -> 2 * i to entry })
+        StarListPayload.CODEC.encode(buf, list)
+        check("and the list", StarListPayload.CODEC.decode(buf) == list && buf.readableBytes() == 0)
+        val change = ListInStarPayload(3, -1, entries[0], true)
+        ListInStarPayload.CODEC.encode(buf, change)
+        check("and a change to it", ListInStarPayload.CODEC.decode(buf) == change && buf.readableBytes() == 0)
+        val suggestions = StarSuggestionsPayload(3, true, false, entries.map { StarSuggestion(it, it.count > 0L) })
+        StarSuggestionsPayload.CODEC.encode(buf, suggestions)
+        check("and what could go on it", StarSuggestionsPayload.CODEC.decode(buf) == suggestions && buf.readableBytes() == 0)
+        val newer = made.copy(priority = 9)
+        check("two players' changes don't undo each other", newer.changed(made, made.copy(channel = DyeColor.RED)) == newer.copy(channel = DyeColor.RED) && newer.changed(made, made) == newer)
+        check("made-up settings are brought into range", StarSettings(priority = -4).sane().priority == 0 && StarSettings(priority = 5000).sane().priority == StarSettings.MAX_PRIORITY)
+    }
+
+    /** The list on the screen, as the server and the client have it. */
+    private fun listing(net: LiveNetwork, star: MicroStar, corner: BlockPos) {
+        val player = FakePlayerFactory.getMinecraft(net.level)
+        val coal = StarEntry(item = ItemResource.of(Items.COAL))
+        val data = StarOpenData(corner, StarView.of(star), star.settings)
+        val menu = MicroStarMenu(7, player.inventory, data, star)
+        fun shown(): List<StarEntry> {
+            menu.broadcastChanges()
+            return menu.entries
+        }
+        check("the list has every slot", shown().map { it.resource to it.count } == star.items.slots.map { (if (it.resource.isEmpty) FluidResource.EMPTY else it.resource) to it.count }) { menu.entries }
+        player.setPos(corner.x + 100.0, corner.y.toDouble(), corner.z.toDouble())
+        menu.list(player, 5, coal, true)
+        check("from far away nobody can change it", coal.item !in star.items)
+        player.setPos(corner.x.toDouble(), corner.y.toDouble(), corner.z.toDouble())
+        menu.list(player, 5, coal, true)
+        check("a player puts an item in the slot they point at", star.items.slots[5].resource == coal.item && shown()[5] == coal) { menu.entries }
+        put(star, coal.item, 3)
+        menu.list(player, 5, coal, false)
+        check("it can't be removed with something inside", star.items.slots[5].resource == coal.item)
+        empty(star, coal.item)
+        menu.list(player, 5, StarEntry(item = ItemResource.of(STONE)), false)
+        check("nor when the slot is for something else by now", star.items.slots[5].resource == coal.item)
+        menu.list(player, 5, coal, false)
+        check("empty it can", star.items.slots[5].isFree && shown()[5].isFree)
+        val client = MicroStarMenu(7, player.inventory, data)
+        client.show(3, mapOf(1 to coal))
+        client.show(4, mapOf(3 to coal.copy(count = 9)))
+        check("the client puts the changes together", client.entries == listOf(StarEntry.FREE, coal, StarEntry.FREE, coal.copy(count = 9))) { client.entries }
+        client.show(1, emptyMap())
+        check("also when there are fewer slots", client.entries == listOf(StarEntry.FREE))
     }
 
     /** It takes things out of the network's other storage by itself. */
@@ -494,11 +562,6 @@ internal object StarChecks {
             star.settings = settings
             MicroStars.changed(level, star)
         }
-        fun empty(item: ItemResource) = Transaction.openRoot().use { t ->
-            val slot = star.items.slots.indexOfFirst { it.resource == item }
-            if (slot >= 0) while (star.items.countOf(item) > 0L) star.items.extract(slot, item, Int.MAX_VALUE, t)
-            t.commit()
-        }
         /** What is left of 100 grass blocks and 100 dirt a few seconds after they are in the barrel. */
         fun left(): Pair<Int, Int> {
             net.storage.clearContent()
@@ -506,49 +569,43 @@ internal object StarChecks {
             net.run(100)
             return net.storage.count(GRASS) to net.storage.count(Items.DIRT)
         }
-        val base = before.copy(mode = FilterMode.ALLOW, rules = listOf("minecraft:dirt"), priority = 0)
+        val base = before.copy(autoAccept = false, priority = 0)
         fill(level, corner, star.capacity)
-        star.addStars(1)
-        empty(dirt)
+        remove(star, dirt)
         val had = star.items.countOf(grass)
-        check("there is grass in it and room for dirt", had > 0 && star.items.takes(dirt)) { counts(star) }
+        check("there is grass in it and room for dirt", had > 0 && dirt !in star.items && star.items.used < star.items.room) { counts(star) }
 
         set(base)
         check("without pulling, other storage keeps everything", left() == 100 to 100) { left() }
-        set(base.copy(pull = StarPull.WHITELIST))
-        check("it pulls what the whitelist names", left() == 100 to 0 && star.items.countOf(dirt) == 100L && star.items.countOf(grass) == had) { counts(star) }
+        set(base.copy(pull = true))
+        check("it pulls what is on the list", left() == 0 to 100 && star.items.countOf(grass) == had + 100) { counts(star) }
+        star.items.list(dirt)
+        check("also when there is none of it yet", left() == 0 to 0 && star.items.countOf(dirt) == 100L) { counts(star) }
         val cache = NetworkInventoryCache.getOrCreate(level, net.origin)
         check("and the network's counts stay right", cache.variantCount(BufferKey.of(ItemStack(Items.DIRT))) == 100L) { cache.variantCount(BufferKey.of(ItemStack(Items.DIRT))) }
-        empty(dirt)
-        set(base.copy(pull = StarPull.CONTENTS))
-        check("or more of what is inside, which the whitelist doesn't name", left() == 0 to 100 && star.items.countOf(grass) == had + 100) { counts(star) }
-        set(base.copy(pull = StarPull.BOTH))
-        check("or both", left() == 0 to 0 && star.items.countOf(dirt) == 100L) { counts(star) }
-        set(base.copy(pull = StarPull.WHITELIST, rules = emptyList()))
-        check("an empty whitelist pulls nothing", left() == 100 to 100) { counts(star) }
-        set(base.copy(pull = StarPull.BOTH, rules = listOf("\$not:minecraft:grass_block")))
-        check("a rule can keep out what is inside", left() == 100 to 0) { counts(star) }
-        set(base.copy(pull = StarPull.BOTH, mode = FilterMode.DENY))
-        check("a blacklist keeps its items out and pulls only what is inside", left() == 0 to 100) { counts(star) }
-        empty(dirt)
-        check("and nothing new", left() == 0 to 100 && star.items.countOf(dirt) == 0L) { counts(star) }
+        empty(star, dirt)
+        check("and when it is empty again", left() == 0 to 0 && star.items.countOf(dirt) == 100L) { counts(star) }
+        remove(star, dirt)
+        set(base.copy(pull = true, autoAccept = true))
+        check("with auto accept it pulls nothing new either", left() == 0 to 100 && dirt !in star.items) { counts(star) }
+        star.items.list(dirt)
 
         store(net, priority = 1)
-        set(base.copy(pull = StarPull.BOTH))
+        set(base.copy(pull = true))
         check("storage with a higher priority is left alone", left() == 100 to 100) { counts(star) }
-        set(base.copy(pull = StarPull.BOTH, priority = 1))
+        set(base.copy(pull = true, priority = 1))
         check("with the same it isn't", left() == 0 to 0) { counts(star) }
         store(net)
 
         set(base)
         left()
-        for (mode in listOf(StarPull.WHITELIST, StarPull.CONTENTS, StarPull.BOTH, StarPull.OFF)) {
-            set(base.copy(pull = mode))
-            net.run(25)
+        for (pull in listOf(true, false)) {
+            set(base.copy(pull = pull))
+            net.run(35)
         }
-        check("clicking through the modes pulls nothing", net.storage.count(GRASS) == 100 && net.storage.count(Items.DIRT) == 100) { counts(star) }
+        check("turned off again right away it pulls nothing", net.storage.count(GRASS) == 100 && net.storage.count(Items.DIRT) == 100) { counts(star) }
         val storageNode = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
-        set(base.copy(pull = StarPull.BOTH))
+        set(base.copy(pull = true))
         net.run(55)
         cache.readAllNow()
         storageNode.setStack(Direction.UP, 0, ItemStack.EMPTY)
@@ -556,7 +613,7 @@ internal object StarChecks {
         check("nothing is taken once the Storage Card is gone", net.storage.count(GRASS) == 100 && net.storage.count(Items.DIRT) == 100) { counts(star) }
         store(net)
 
-        set(base.copy(pull = StarPull.BOTH, limit = StarLimit.BITS_32))
+        set(base.copy(pull = true, limit = StarLimit.BITS_32))
         put(star, grass, (MAX_32 - star.items.countOf(grass) - 70).toInt())
         fill(level, corner, star.capacity)
         check("it goes on at the limit, what is above it is gone", left() == 0 to 0 && star.items.countOf(grass) == MAX_32) { "${left()}, ${counts(star)}" }
@@ -570,8 +627,8 @@ internal object StarChecks {
             t.commit()
         }
 
-        twoStars(net, corner, base.copy(pull = StarPull.BOTH))
-        empty(dirt)
+        twoStars(net, corner, base.copy(pull = true))
+        empty(star, dirt)
         net.storage.clearContent()
         set(before)
     }
@@ -591,16 +648,18 @@ internal object StarChecks {
             star.settings = settings
             MicroStars.changed(level, star)
         }
+        suggesting(net, star, other)
         val total = star.items.countOf(dirt) + 40
+        other.items.list(dirt)
         put(other, dirt, 40)
         set(star, settings)
         set(other, settings)
         net.run(100)
         check("two that pull at the same priority leave each other alone", other.items.countOf(dirt) == 40L && star.items.countOf(dirt) == total - 40) { "${counts(star)}, ${counts(other)}" }
-        set(other, settings.copy(pull = StarPull.OFF))
+        set(other, settings.copy(pull = false))
         net.run(100)
-        check("one that is off is emptied", other.items.used == 0 && star.items.countOf(dirt) == total) { "${counts(star)}, ${counts(other)}" }
-        set(other, settings.copy(pull = StarPull.WHITELIST, rules = listOf("minecraft:dirt"), limit = StarLimit.BITS_64))
+        check("one that is off is emptied", other.items.countOf(dirt) == 0L && star.items.countOf(dirt) == total) { "${counts(star)}, ${counts(other)}" }
+        set(other, settings.copy(pull = true, limit = StarLimit.BITS_64))
         repeat(3) { put(star, dirt, Int.MAX_VALUE) }
         val much = star.items.countOf(dirt)
         fill(level, second, other.capacity)
@@ -611,6 +670,40 @@ internal object StarChecks {
         MicroStars.cube(second).forEach { level.destroyBlock(it, false) }
         FakePlayerFactory.getMinecraft(level).setShiftKeyDown(false)
         net.run(3)
+    }
+
+    /** What the screen offers to list in [star]. */
+    private fun suggesting(net: LiveNetwork, star: MicroStar, other: MicroStar) {
+        val level = net.level
+        val before = star.settings
+        for (one in listOf(star, other)) one.settings = one.settings.copy(pull = false, autoAccept = false)
+        MicroStars.changed(level, star)
+        val coal = ItemResource.of(Items.COAL)
+        val jeb = ItemResource.of(ItemStack(Items.COAL).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("jeb")) })
+        net.storage.clearContent()
+        for ((i, stack) in listOf(ItemStack(Items.COAL, 9), jeb.toStack(12), ItemStack(GRASS, 5), ItemStack(Items.DIAMOND_SWORD), ItemStack(Items.EMERALD, 3)).withIndex()) net.storage.setItem(i, stack)
+        NetworkInventoryCache.getOrCreate(level, net.origin).readAllNow()
+        fun offered() = StarSuggestion.of(level, star).map { Triple(it.entry.item, it.entry.count, it.taken) }
+        val emerald = ItemResource.of(Items.EMERALD)
+        val all = listOf(Triple(jeb, 12L, false), Triple(coal, 9L, false), Triple(emerald, 3L, false))
+        check("what the network has and could be listed is offered, the most first", offered() == all) { offered() }
+        other.items.list(coal)
+        check("what another storage has a slot for is only marked", offered() == listOf(all[0], all[2], Triple(coal, 9L, true))) { offered() }
+        star.items.list(jeb)
+        check("what this one lists is gone", offered() == listOf(all[2], Triple(coal, 9L, true))) { offered() }
+        remove(other, coal)
+        remove(star, jeb)
+        val player = FakePlayerFactory.getMinecraft(level)
+        val client = MicroStarMenu(7, player.inventory, StarOpenData(star.corner!!, StarView.of(star), star.settings))
+        val parts = offered().map { StarSuggestion(StarEntry(item = it.first), it.third) }
+        client.receive(parts.take(1), isFirst = true, isLast = false)
+        val waits = client.suggestions == null
+        client.receive(parts.drop(1), isFirst = false, isLast = true)
+        check("the client has them once all parts are there", waits && client.suggestions == parts)
+        net.storage.clearContent()
+        star.settings = before
+        MicroStars.changed(level, star)
+        NetworkInventoryCache.getOrCreate(level, net.origin).readAllNow()
     }
 
     /** Only the network gets in, and blocks next to it are in nobody's way. */
@@ -661,7 +754,7 @@ internal object StarChecks {
             "${counted(net, GRASS)} and ${cached()} of $before"
         }
         val settings = star.settings
-        star.settings = settings.copy(mode = FilterMode.ALLOW)
+        star.settings = settings.copy(autoAccept = false)
         MicroStars.changed(level, star)
         check("nor does it get around the whitelist", insert(net, ItemStack(Items.COAL)) == 1 && net.storage.count(Items.COAL) == 1 && counts(star) == before) { counts(star) }
         star.settings = settings
@@ -870,11 +963,11 @@ internal object StarChecks {
         fill(level, corner, star.capacity)
         net.run(2)
 
-        check("the empty whitelist keeps fluids out as well", star.running && pour("minecraft:water", 1000) == 0L && star.fluids.used == 0)
-        set { copy(rules = listOf("\$fluid:minecraft:water")) }
-        check("the network puts in what the whitelist has", pour("minecraft:water", 5000) == 5000L && pour("minecraft:lava", 1000) == 0L && counts(star) == listOf(5000L)) { counts(star) }
+        check("the empty list keeps fluids out as well", star.running && pour("minecraft:water", 1000) == 0L && star.fluids.used == 0)
+        star.fluids.list(water)
+        check("the network puts in what is on the list", pour("minecraft:water", 5000) == 5000L && pour("minecraft:lava", 1000) == 0L && counts(star) == listOf(5000L)) { counts(star) }
         check("other mods see no tank", level.getCapability(Capabilities.Fluid.BLOCK, corner, Direction.UP) == null)
-        set { copy(mode = FilterMode.DENY, rules = emptyList(), priority = 5) }
+        set { copy(autoAccept = true, priority = 5) }
         check("items go elsewhere", insert(net, ItemStack(Items.DIRT, 5)) == 5 && net.storage.count(Items.DIRT) == 5 && star.items.used == 0)
         net.storage.clearContent()
         pour("minecraft:lava", 2000)
@@ -882,6 +975,10 @@ internal object StarChecks {
         set { copy(fluids = false) }
         check("it can't be switched with something in it", star.settings.fluids && counts(star) == listOf(5000L, 2000L)) { star.settings }
         val printed = ScriptChecks.script(net, "print(network:get('micro_star'):count('\$fluid:minecraft:water'))")
+        val bare = MicroStar(settings = StarSettings(fluids = true)).also { it.corner = null }
+        check("nothing is offered for one that isn't built", StarSuggestion.of(level, bare).isEmpty())
+        val offered = StarSuggestion.of(level, star)
+        check("nor fluids that have a slot", offered.none { it.entry.fluid == water }) { offered }
         check("scripts find its fluids", printed.any { "5000" in it }) { printed }
 
         put(Int.MAX_VALUE)
@@ -911,12 +1008,12 @@ internal object StarChecks {
         val had = counts(star).first()
         fun card(priority: Int) = net.node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setPriority(it, priority) })
         card(1)
-        set { copy(pull = StarPull.CONTENTS, priority = 0) }
+        set { copy(pull = true, priority = 0) }
         net.run(120)
         check("a tank with a higher priority is left alone", level.getBlockState(tankPos).`is`(Blocks.WATER_CAULDRON) && counts(star).first() == had) { "${level.getBlockState(tankPos)}, ${counts(star)}" }
         card(0)
         check("it pulls more of a fluid it has", net.runUntil(100) { level.getBlockState(tankPos).`is`(Blocks.CAULDRON) } && counts(star).first() == had + 1000) { "${level.getBlockState(tankPos)}, ${counts(star)}" }
-        set { copy(pull = StarPull.OFF, priority = 5) }
+        set { copy(pull = false, priority = 5) }
         Transaction.openRoot().use { t ->
             star.fluids.extract(0, water, 1000, t)
             t.commit()
@@ -939,23 +1036,25 @@ internal object StarChecks {
             t.commit()
         }
         set { copy(fluids = false) }
-        check("once it is empty it is for items again, with all its stars", !star.settings.fluids && star.items.size() == 8 && star.fluids.size() == 0) { star.settings }
+        check("empty slots for fluids still keep it from items", star.settings.fluids && star.fluids.used == 2) { star.settings }
+        for (index in 0..1) star.fluids.free(index, star.fluids.slots[index].resource)
+        set { copy(fluids = false) }
+        check("once its list is empty it is for items again, with all its stars", !star.settings.fluids && star.items.size() == 8 && star.fluids.size() == 0) { star.settings }
     }
 
     private fun saving(level: ServerLevel, star: MicroStar) {
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         fun save(it: MicroStar) = MicroStar.CODEC.encodeStart(ops, it).getOrThrow() as CompoundTag
-        star.settings = star.settings.copy(rules = listOf("*"))
         val saved = save(star)
         val loaded = MicroStar.CODEC.parse(ops, saved).getOrThrow()
         check("it is saved with everything in it", counts(loaded) == counts(star) && loaded.items.slots.map { it.resource } == star.items.slots.map { it.resource } &&
             loaded.energy.stored == star.energy.stored && loaded.running == star.running && loaded.corner == star.corner && loaded.blocks == star.blocks && loaded.settings == star.settings) { saved }
-        val gaps = MicroStar(stars = 4)
+        val gaps = MicroStar(stars = 4, settings = StarSettings(autoAccept = true))
         for (item in listOf(GRASS, STONE, Items.DIRT)) put(gaps, ItemResource.of(item), 1)
-        Transaction.openRoot().use { transaction ->
-            gaps.items.extract(1, ItemResource.of(STONE), 1, transaction)
-            transaction.commit()
-        }
+        empty(gaps, ItemResource.of(STONE))
+        val kept = MicroStar.CODEC.parse(ops, save(gaps)).getOrThrow()
+        check("an empty slot is saved with what it is for", kept.items.used == 3 && kept.items.slots[1].let { it.resource == ItemResource.of(STONE) && it.count == 0L }) { save(gaps) }
+        remove(gaps, ItemResource.of(STONE))
         val same = MicroStar.CODEC.parse(ops, save(gaps)).getOrThrow()
         check("each item stays in its slot", same.items.slots.map { it.resource } == gaps.items.slots.map { it.resource } && same.items.used == 2 && put(same, ItemResource.of(STONE), 1) == 1 &&
             same.items.getResource(1) == ItemResource.of(STONE)) { save(gaps) }
@@ -966,11 +1065,8 @@ internal object StarChecks {
         check("a smaller cube is no longer whole and keeps everything", old.corner == null && old.blocks.size == 8 && counts(old) == counts(star) && old.stars == star.stars) { old.corner }
         // One from when the 64-bit limit took no more slots.
         put(gaps, ItemResource.of(STONE), 1)
-        val over = MicroStar.CODEC.parse(ops, save(gaps).also { it.store("settings", StarSettings.CODEC, StarSettings(limit = StarLimit.BITS_64)) }).getOrThrow()
-        fun take(item: Item) = Transaction.openRoot().use { t ->
-            over.items.extract(over.items.slots.indexOfFirst { it.resource == ItemResource.of(item) }, ItemResource.of(item), 1, t)
-            t.commit()
-        }
+        val over = MicroStar.CODEC.parse(ops, save(gaps).also { it.store("settings", StarSettings.Saved.CODEC, StarSettings.Saved(StarSettings(limit = StarLimit.BITS_64, autoAccept = true))) }).getOrThrow()
+        fun take(item: Item) = remove(over, ItemResource.of(item))
         check("more items than there is room for stay", over.items.room == 0 && over.items.used == 3 && put(over, ItemResource.of(STONE), 5) == 5 && put(over, ItemResource.of(Items.COAL), 1) == 0) { counts(over) }
         over.addStars(20)
         take(Items.DIRT)
@@ -990,17 +1086,56 @@ internal object StarChecks {
         check("what can't be read keeps its slot and isn't lost", without.items.used == loaded.items.used && without.items.slots[0].resource.isEmpty &&
             put(without, ItemResource.of(STONE), 1) == loaded.items.slots.count { it.isFree }.coerceAtMost(1) &&
             save(without).getListOrEmpty("items").getCompoundOrEmpty(0) == first) { save(without) }
+        check("nor can it be removed", !without.items.free(0, ItemResource.EMPTY) && StarEntry.of(without.items.slots[0]).let { it.missing == "missing_mod:thing" && it.count == counts(loaded)[0] }) { StarEntry.of(without.items.slots[0]) }
+        first.putLong("count", 0L)
+        val none = MicroStar.CODEC.parse(ops, saved).getOrThrow()
+        check("without any inside it can", none.items.slots[0].unknown != null && none.items.free(0, ItemResource.EMPTY) && none.items.slots[0].isFree)
         first.putLong("count", MAX_32 + 1)
         saved.getCompoundOrEmpty("settings").putString("limit", StarLimit.BITS_64.name)
         val much = MicroStar.CODEC.parse(ops, saved).getOrThrow()
         much.settings = much.settings.copy(limit = StarLimit.BITS_32)
         check("nor does the limit go below how much of it there is", much.settings.limit == StarLimit.BITS_64 && much.items.slots[0].unknown != null) { much.settings }
-        star.settings = star.settings.copy(rules = emptyList())
+        olderFilters(::save) { MicroStar.CODEC.parse(ops, it).getOrThrow() }
+    }
+
+    /** Storages from when they had rules as a Storage Card has. */
+    private fun olderFilters(save: (MicroStar) -> CompoundTag, load: (CompoundTag) -> MicroStar) {
+        val stone = ItemResource.of(STONE)
+        val dirt = ItemResource.of(Items.DIRT)
+        val grass = ItemResource.of(GRASS)
+        fun older(mode: String, vararg rules: String, data: String = "ANY", pull: String = "OFF"): MicroStar {
+            val star = MicroStar(stars = 4, settings = StarSettings(autoAccept = true))
+            put(star, dirt, 5)
+            val tag = save(star)
+            tag.put("settings", CompoundTag().also { settings ->
+                settings.putString("filterMode", mode)
+                settings.putString("filterNbt", data)
+                settings.putString("pull", pull)
+                settings.put("filterRules", ListTag().also { list -> rules.forEach { list.add(StringTag.valueOf(it)) } })
+            })
+            return load(tag)
+        }
+        val white = older("ALLOW", "minecraft:stone", "#c:ores", "minecraft:dirt", "mod:*", "\$not:minecraft:sand", "minecraft:grass_block", pull = "WHITELIST")
+        check("an older whitelist becomes slots, behind what is inside", !white.settings.autoAccept && white.settings.pull && white.items.used == 3 &&
+            listOf(dirt, stone, grass) == white.items.slots.take(3).map { it.resource } && counts(white) == listOf(5L)) { save(white) }
+        check("and is saved as that", load(save(white)).let { it.settings == white.settings && it.items.slots.map { slot -> slot.resource } == white.items.slots.map { slot -> slot.resource } }) { save(white) }
+        val all = older("DENY", pull = "WHITELIST")
+        check("a blacklist without rules becomes auto accept", all.settings.autoAccept && !all.settings.pull && all.items.used == 1) { all.settings }
+        val black = older("DENY", "minecraft:stone", pull = "CONTENTS")
+        check("one with rules lets nothing new in", !black.settings.autoAccept && black.settings.pull && black.items.used == 1 && stone !in black.items) { black.settings }
+        check("nor does one that only kept out data", !older("DENY", data = "NO_DATA").settings.autoAccept)
+        val fluid = load(save(MicroStar(stars = 4)).also { tag ->
+            tag.put("settings", CompoundTag().also { settings ->
+                settings.putBoolean("fluids", true)
+                settings.put("filterRules", ListTag().also { it.add(StringTag.valueOf("\$fluid:minecraft:water")) })
+            })
+        })
+        check("a whitelist for fluids does too", fluid.settings.fluids && FluidResource.of(Fluids.WATER) in fluid.fluids && fluid.fluids.used == 1) { save(fluid) }
     }
 
     // ---- Reload ----
 
-    private val kept = StarSettings(false, StarLimit.BITS_64, 5, DyeColor.WHITE, FilterMode.DENY, NbtFilter.ANY, listOf("minecraft:dirt"), StarPull.CONTENTS)
+    private val kept = StarSettings(false, StarLimit.BITS_64, 5, DyeColor.WHITE, autoAccept = true, pull = true)
 
     fun leave(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
         val net = LiveNetwork(server, level, origin)
@@ -1010,11 +1145,12 @@ internal object StarChecks {
         placeCube(level, corner)
         net.run(3)
         val star = star(level, corner)!!
-        star.addStars(28)
+        star.addStars(44)
         star.settings = kept
         MicroStars.changed(level, star)
         repeat(3) { put(star, ItemResource.of(GRASS), Int.MAX_VALUE) }
         put(star, ItemResource.of(named), 10)
+        star.items.list(ItemResource.of(STONE))
         fill(level, corner, star.capacity)
         net.run(3)
         check("a storage is left for the reload", star.running && counted(net, GRASS) == 3 * MAX_32 + 10) { counts(star) }
@@ -1024,8 +1160,9 @@ internal object StarChecks {
         val net = LiveNetwork(server, level, origin)
         net.resume()
         val star = star(level, corner(origin))
-        check("reload: the storage is there", star != null && star.corner == corner(origin) && star.items.size() == 2 && star.settings == kept) { star?.settings }
+        check("reload: the storage is there", star != null && star.corner == corner(origin) && star.items.size() == 3 && star.settings == kept) { star?.settings }
         check("reload: with everything in it", star != null && counts(star) == listOf(3 * MAX_32, 10L)) { star?.let(::counts) }
+        check("reload: the empty slot is still for its item", star?.items?.slots?.get(2)?.resource == ItemResource.of(STONE))
         check("reload: it goes on running", net.runUntil(20) { star!!.running && counted(net, GRASS) == 3 * MAX_32 + 10 }) { "${star?.energy?.stored} FE, ${counted(net, GRASS)}" }
     }
 }

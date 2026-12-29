@@ -10,18 +10,6 @@ enum class StarLimit(val max: Long) {
     BITS_64(Long.MAX_VALUE),
 }
 
-/** What a Micro Star Storage brings in from the other storages of its network. */
-enum class StarPull(val listed: Boolean, val more: Boolean) {
-    OFF(false, false),
-    /** What its whitelist names. */
-    WHITELIST(true, false),
-    /** More of what it has. */
-    CONTENTS(false, true),
-    BOTH(true, true);
-
-    val next: StarPull get() = entries[(ordinal + 1) % entries.size]
-}
-
 /** The numbers behind a Micro Star Storage. */
 object StarRules {
     const val MAX_SLOTS = 256
@@ -72,7 +60,7 @@ object StarRules {
 
     fun restartAt(cost: Long): Long = cost * RESTART_TICKS
 
-    /** Whether [limit] can be chosen with [used] kinds inside and [largest] of one of them. */
+    /** Whether [limit] can be chosen with slots for [used] kinds and [largest] of one of them. */
     fun canLimit(limit: StarLimit, largest: Long, used: Int, stars: Int, fluids: Boolean): Boolean =
         largest <= limit.max && used <= room(stars, fluids, limit)
 
@@ -82,9 +70,4 @@ object StarRules {
         amount > limit.max - count -> limit.max
         else -> count + amount
     }
-
-    /** The rules a filter has [now], with a player's change from [shown] to [edited]. Someone else may have changed
-     *  it since it was shown. */
-    fun merge(now: List<String>, shown: List<String>, edited: List<String>): List<String> =
-        if (now == shown) edited else ((now - (shown - edited.toSet()).toSet()) + (edited - shown.toSet())).distinct()
 }

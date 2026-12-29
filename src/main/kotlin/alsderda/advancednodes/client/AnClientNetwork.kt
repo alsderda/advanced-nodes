@@ -10,6 +10,8 @@ import alsderda.advancednodes.network.GridGhostsPayload
 import alsderda.advancednodes.network.NodeWarningsPayload
 import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
+import alsderda.advancednodes.network.StarListPayload
+import alsderda.advancednodes.network.StarSuggestionsPayload
 import alsderda.advancednodes.network.StarViewPayload
 import alsderda.advancednodes.network.StockViewPayload
 import alsderda.advancednodes.network.TerminalTagsPayload
@@ -40,6 +42,12 @@ object AnClientNetwork {
                 menu.view = payload.view
                 payload.settings?.let { menu.settings = it }
             }
+        }
+        event.register(StarListPayload.TYPE) { payload, _ ->
+            (Minecraft.getInstance().player?.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.show(payload.size, payload.changed)
+        }
+        event.register(StarSuggestionsPayload.TYPE) { payload, _ ->
+            (Minecraft.getInstance().player?.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.receive(payload.part, payload.isFirst, payload.isLast)
         }
         event.register(DetectedRulesPayload.TYPE) { payload, _ ->
             // Not to the screen: JEI may show a recipe over it and bring it back later.

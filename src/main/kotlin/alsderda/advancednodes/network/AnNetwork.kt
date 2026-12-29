@@ -38,7 +38,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "20"
+    private const val VERSION = "21"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -63,6 +63,8 @@ object AnNetwork {
         registrar.playToClient(CardPanelPayload.TYPE, CardPanelPayload.CODEC)
         registrar.playToClient(DetectedRulesPayload.TYPE, DetectedRulesPayload.CODEC)
         registrar.playToClient(StarViewPayload.TYPE, StarViewPayload.CODEC)
+        registrar.playToClient(StarListPayload.TYPE, StarListPayload.CODEC)
+        registrar.playToClient(StarSuggestionsPayload.TYPE, StarSuggestionsPayload.CODEC)
     }
 
     /** The Advanced Multi-Processing Handler's settings. */
@@ -112,6 +114,12 @@ object AnNetwork {
         }
         registrar.toServer(SetStarPayload.TYPE, SetStarPayload.CODEC) { payload, player ->
             (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.shown, payload.settings)
+        }
+        registrar.toServer(AskStarPayload.TYPE, AskStarPayload.CODEC) { payload, player ->
+            (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.suggest(player)
+        }
+        registrar.toServer(ListInStarPayload.TYPE, ListInStarPayload.CODEC) { payload, player ->
+            (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.list(player, payload.index, payload.entry, payload.listed)
         }
         registrar.toServer(NameCardPayload.TYPE, NameCardPayload.CODEC) { payload, player ->
             (player.containerMenu as? AddonCardMenu)?.takeIf { it.containerId == payload.containerId }?.rename(player, payload.name)

@@ -72,6 +72,9 @@ class AnJeiPlugin : IModPlugin {
         registration.addGuiContainerHandler(AdvancedHandlerScreen::class.java, object : IGuiContainerHandler<AdvancedHandlerScreen> {
             override fun getGuiExtraAreas(screen: AdvancedHandlerScreen): List<Rect2i> = listOf(BatchesToggle.area(screen.guiLeft, screen.guiTop))
         })
+        registration.addGuiContainerHandler(MicroStarScreen::class.java, object : IGuiContainerHandler<MicroStarScreen> {
+            override fun getGuiExtraAreas(screen: MicroStarScreen): List<Rect2i> = listOf(screen.sideArea())
+        })
         registration.addGhostIngredientHandler(InventoryTerminalScreen::class.java, ProcessingTabDrop)
         registration.addGhostIngredientHandler(AdvancedTransferCardScreen::class.java, TransferCardDrop)
         registration.addGhostIngredientHandler(MicroStarScreen::class.java, MicroStarDrop)
@@ -119,16 +122,15 @@ private object TransferCardDrop : IGhostIngredientHandler<AdvancedTransferCardSc
     override fun onComplete() = Unit
 }
 
-/** Items and fluids dragged from JEI into the filter of a Micro Star Storage. */
+/** Items and fluids dragged from JEI onto the list of a Micro Star Storage. */
 private object MicroStarDrop : IGhostIngredientHandler<MicroStarScreen> {
     override fun <I : Any> getTargetsTyped(gui: MicroStarScreen, ingredient: ITypedIngredient<I>, doStart: Boolean): List<IGhostIngredientHandler.Target<I>> {
         val area = gui.dropArea()
-        if (area == null || (ingredient.ingredient !is ItemStack && ingredient.ingredient !is FluidStack)) return emptyList()
+        if (area == null || gui.entryOf(ingredient.ingredient) == null) return emptyList()
         return listOf(object : IGhostIngredientHandler.Target<I> {
             override fun getArea() = area
             override fun accept(ingredient: I) {
-                if (ingredient is ItemStack && !ingredient.isEmpty) gui.drop(ingredient)
-                if (ingredient is FluidStack && !ingredient.isEmpty) gui.dropFluid(FluidStacks.idOf(ingredient))
+                gui.entryOf(ingredient)?.let(gui::drop)
             }
         })
     }

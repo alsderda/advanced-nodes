@@ -49,6 +49,25 @@ open class SideToggle(x: Int, y: Int, private val icon: Icons, label: Component,
     }
 }
 
+/** A button beside the window like a [SideToggle], for a setting whose icon shows what is set. */
+class SideButton(x: Int, y: Int, label: Component, private val icon: (GuiGraphicsExtractor, Int, Int) -> Unit, private val onPress: () -> Unit) :
+    AbstractWidget(x, y, SideToggle.SIZE, SideToggle.SIZE, label) {
+
+    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        (if (isHovered && active) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, x, y, width, height)
+        icon(graphics, x + (width - 16) / 2, y + (height - 16) / 2)
+        if (!active) graphics.fill(x + 2, y + 2, x + width - 2, y + height - 2, LOCKED)
+    }
+
+    override fun onClick(event: MouseButtonEvent, doubleClick: Boolean) = onPress()
+
+    override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
+
+    private companion object {
+        const val LOCKED = 0x50202020
+    }
+}
+
 /** A square Nodeworks-style button showing an item, drawn pressed while [selected]. */
 class ItemIconButton(
     x: Int, y: Int, size: Int,
