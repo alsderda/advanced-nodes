@@ -81,7 +81,10 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
         if (!level.isLoaded(pos)) return
         val state = level.getBlockState(pos)
         if (state.block !is MicroStarBlock) return
-        val shown = MicroStarBlock.stateAt(state, pos, at(pos)?.corner)
+        val shown = MicroStarBlock.SOCKETS.entries.fold(MicroStarBlock.stateAt(state, pos, at(pos)?.corner)) { shown, (side, socket) ->
+            // Towards what isn't loaded it stays as it is.
+            if (level.isLoaded(pos.relative(side))) shown.setValue(socket, blockEntity(level, pos)?.isConnected(level, side) == true) else shown
+        }
         if (shown != state) level.setBlockAndUpdate(pos, shown)
     }
 

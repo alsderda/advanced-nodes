@@ -18,6 +18,7 @@ class SmokeMod(modBus: IEventBus) {
     init {
         modBus.addListener(TestTanks::register)
         modBus.addListener(TestInventories::register)
+        modBus.addListener(StarChecks::register)
         modBus.addListener(TestData::register)
         if (FMLEnvironment.getDist() == Dist.CLIENT) modBus.addListener(::onClientLoaded)
         NeoForge.EVENT_BUS.addListener(::onServerStarted)

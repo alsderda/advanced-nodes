@@ -6,14 +6,19 @@ import com.mojang.serialization.MapCodec
 import damien.nodeworks.item.DiagnosticToolItem
 import damien.nodeworks.item.NetworkWrenchItem
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.util.RandomSource
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.LevelReader
+import net.minecraft.world.level.ScheduledTickAccess
 import net.minecraft.world.level.block.BaseEntityBlock
 import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.PipeBlock
 import net.minecraft.world.level.block.RenderShape
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityTicker
@@ -31,12 +36,12 @@ import net.neoforged.neoforge.event.level.block.BreakBlockEvent
 /** Eight of these in a cube are a Micro Star Storage, see [MicroStars]. Only a sneaking player can break one. */
 class MicroStarBlock(properties: Properties) : BaseEntityBlock(properties) {
     init {
-        registerDefaultState(stateDefinition.any().setValue(BUILT, false).setValue(PART, 0))
+        registerDefaultState(SOCKETS.values.fold(stateDefinition.any().setValue(BUILT, false).setValue(PART, 0)) { state, socket -> state.setValue(socket, false) })
     }
 
     override fun codec(): MapCodec<out BaseEntityBlock> = CODEC
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block, BlockState>) {
-        builder.add(BUILT, PART)
+        builder.add(BUILT, PART, *SOCKETS.values.toTypedArray())
     }
     override fun getRenderShape(state: BlockState): RenderShape = RenderShape.MODEL
     override fun newBlockEntity(pos: BlockPos, state: BlockState): BlockEntity = MicroStarBlockEntity(pos, state)
@@ -54,6 +59,13 @@ class MicroStarBlock(properties: Properties) : BaseEntityBlock(properties) {
         super.onPlace(state, level, pos, oldState, movedByPiston)
         // Nothing may be left of one that vanished without a word, by a tool that edits the world for one.
         if (!oldState.`is`(this) && level is ServerLevel) MicroStars.of(level).remove(level, pos)
+    }
+
+    override fun updateShape(
+        state: BlockState, level: LevelReader, ticks: ScheduledTickAccess, pos: BlockPos, side: Direction, neighborPos: BlockPos, neighbor: BlockState, random: RandomSource,
+    ): BlockState {
+        if (level is ServerLevel) (level.getBlockEntity(pos) as? MicroStarBlockEntity)?.look()
+        return super.updateShape(state, level, ticks, pos, side, neighborPos, neighbor, random)
     }
 
     override fun useWithoutItem(state: BlockState, level: Level, pos: BlockPos, player: Player, hit: BlockHitResult): InteractionResult {
@@ -84,6 +96,9 @@ class MicroStarBlock(properties: Properties) : BaseEntityBlock(properties) {
         val BUILT: BooleanProperty = BooleanProperty.create("built")
         /** Which part, as [MicroStars.cube] lists them. */
         val PART: IntegerProperty = IntegerProperty.create("part", 0, 7)
+
+        /** The sides something is connected on, which have a socket on the glass. */
+        val SOCKETS: Map<Direction, BooleanProperty> = PipeBlock.PROPERTY_BY_DIRECTION
 
         /** [state] for the block at [pos] of the cube at [corner], null for one that isn't in a finished cube. */
         fun stateAt(state: BlockState, pos: BlockPos, corner: BlockPos?): BlockState =

@@ -62,13 +62,16 @@ import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluids
 import net.minecraft.world.level.storage.LevelResource
 import net.neoforged.neoforge.capabilities.Capabilities
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent
+import net.neoforged.neoforge.transfer.energy.SimpleEnergyHandler
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.item.ItemResource
 import net.neoforged.neoforge.transfer.transaction.Transaction
@@ -125,6 +128,7 @@ internal object StarChecks {
         val player = FakePlayerFactory.getMinecraft(level)
 
         building(net, corner)
+        sockets(net, corner)
         slots(net, corner)
         energy(net, corner)
         network(net, corner)
@@ -172,6 +176,7 @@ internal object StarChecks {
         net.run(3)
         check("seven blocks are no storage", cube.none { star(level, it) != null } && cube.dropLast(1).none { level.getBlockState(it).getValue(MicroStarBlock.BUILT) })
         check("and take no FE", level.getCapability(Capabilities.Energy.BLOCK, corner, Direction.UP)!!.capacityAsLong == 0L)
+        check("the pipe has a socket already", socketsOf(level, cube) == setOf(corner.south() to Direction.SOUTH)) { socketsOf(level, cube) }
         SmokeScenarios.place(level, cube.last(), AnBlocks.MICRO_STAR_STORAGE.defaultBlockState())
         net.run(3)
         val star = star(level, corner)
@@ -180,6 +185,50 @@ internal object StarChecks {
             level.getBlockState(pos).let { it.getValue(MicroStarBlock.BUILT) && it.getValue(MicroStarBlock.PART) == i }
         }) { cube.map { level.getBlockState(it) } }
         check("other mods see no inventory", level.getCapability(Capabilities.Item.BLOCK, corner, Direction.UP) == null)
+    }
+
+    /** What a power cable of another mod is here. */
+    private val CABLE = Blocks.IRON_CHAIN
+
+    fun register(event: RegisterCapabilitiesEvent) {
+        val energy = SimpleEnergyHandler(1000)
+        event.registerBlock(Capabilities.Energy.BLOCK, { _, _, _, _, _ -> energy }, CABLE)
+    }
+
+    private fun socketsOf(level: ServerLevel, blocks: List<BlockPos>): Set<Pair<BlockPos, Direction>> = blocks.flatMapTo(HashSet()) { pos ->
+        MicroStarBlock.SOCKETS.filter { (_, socket) -> level.getBlockState(pos).getOptionalValue(socket).orElse(false) }.keys.map { pos to it }
+    }
+
+    /** Where a pipe or a cable is, the glass has a socket. */
+    private fun sockets(net: LiveNetwork, corner: BlockPos) {
+        val level = net.level
+        val cube = MicroStars.cube(corner)
+        val pipe = corner.south() to Direction.SOUTH
+        fun sockets() = socketsOf(level, cube)
+        check("the pipe has the only socket", sockets() == setOf(pipe)) { sockets() }
+        val top = corner.offset(1, 1, 0)
+        SmokeScenarios.place(level, top.above(), CABLE.defaultBlockState())
+        SmokeScenarios.place(level, corner.west(), Blocks.STONE.defaultBlockState())
+        net.run(2)
+        check("a cable gets one, a plain block doesn't", sockets() == setOf(pipe, top to Direction.UP)) { sockets() }
+        for (pos in listOf(top.above(), corner.west())) level.removeBlock(pos, false)
+        net.run(2)
+        check("without the cable it is gone", sockets() == setOf(pipe)) { sockets() }
+        // As the wrench does it.
+        fun toggle() {
+            (level.getBlockEntity(pipe.first) as MicroStarBlockEntity).toggleForcedPipeBlock(Direction.SOUTH)
+            val apart = listOf(pipe.first, pipe.first.south())
+            apart.forEach { NodeConnectionHelper.propagateNetworkId(level, it, apart) }
+        }
+        toggle()
+        net.run(2)
+        check("cut off with a wrench the pipe has none", sockets().isEmpty()) { sockets() }
+        toggle()
+        net.run(2)
+        check("joined again it does", sockets() == setOf(pipe)) { sockets() }
+        // As a cable of another mod that lets go without a word.
+        level.setBlock(pipe.first, level.getBlockState(pipe.first).setValue(MicroStarBlock.SOCKETS.getValue(Direction.WEST), true), Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE)
+        check("a socket that is left over goes away", net.runUntil(45) { sockets() == setOf(pipe) }) { sockets() }
     }
 
     private fun slots(net: LiveNetwork, corner: BlockPos) {
