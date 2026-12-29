@@ -1,6 +1,7 @@
 package alsderda.advancednodes.star
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -59,7 +60,26 @@ class StarRulesTest {
     }
 
     @Test
-    fun aLowerLimitKeepsWhatIsStored() {
+    fun aLimitHasToFitWhatIsStored() {
+        assertTrue(StarRules.fits(0, StarLimit.BITS_32))
+        assertTrue(StarRules.fits(max32, StarLimit.BITS_32))
+        assertFalse(StarRules.fits(max32 + 1, StarLimit.BITS_32))
+        assertTrue(StarRules.fits(max64, StarLimit.BITS_64))
+    }
+
+    @Test
+    fun whatIsAlreadyAboveTheLimitStays() {
         assertEquals(max32 + 1000, StarRules.add(max32 + 1000, 64, StarLimit.BITS_32))
+    }
+
+    @Test
+    fun twoPlayersCanChangeTheRules() {
+        val shown = listOf("a", "b")
+        assertEquals(listOf("a", "c"), StarRules.merge(shown, shown, listOf("a", "c")))
+        // The other one added c and removed a meanwhile.
+        assertEquals(listOf("b", "c", "d"), StarRules.merge(listOf("b", "c"), shown, listOf("a", "b", "d")))
+        assertEquals(listOf("c", "b2"), StarRules.merge(listOf("b", "c"), shown, listOf("a", "b2")))
+        assertEquals(listOf("c"), StarRules.merge(listOf("a", "c"), shown, listOf("b")))
+        assertEquals(listOf("a", "b", "c"), StarRules.merge(listOf("a", "b", "c"), shown, listOf("a", "b", "c")))
     }
 }

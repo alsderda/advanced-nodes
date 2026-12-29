@@ -15,17 +15,27 @@ import alsderda.advancednodes.star.StarSettings
 import alsderda.advancednodes.star.StarView
 import damien.nodeworks.block.BreakerBlock
 import damien.nodeworks.block.entity.BreakerBlockEntity
+import damien.nodeworks.block.entity.ExportChestBlockEntity
+import damien.nodeworks.block.entity.NodeBlockEntity
+import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
+import damien.nodeworks.block.entity.TerminalBlockEntity
+import damien.nodeworks.card.ProcessingSet
+import damien.nodeworks.card.StorageCard
 import damien.nodeworks.card.StorageCard.Companion.FilterMode
 import damien.nodeworks.card.StorageCard.Companion.NbtFilter
 import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
+import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.registry.ModItems
 import damien.nodeworks.resource.FluidResourceType
 import damien.nodeworks.resource.Resource
+import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.BufferKey
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkStorageHelper
+import damien.nodeworks.script.RecipeIngredient
 import io.netty.buffer.Unpooled
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -39,6 +49,7 @@ import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.Container
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.item.DyeColor
@@ -102,7 +113,10 @@ internal object StarChecks {
         network(net, corner)
         limits(net, corner)
         settings(net, corner)
+        neighbors(net, corner)
+        pulling(net, corner)
         breaking(net, corner)
+        replacing(net, corner)
         moving(net, corner)
         saving(level, star(level, corner)!!)
 
@@ -203,11 +217,37 @@ internal object StarChecks {
         val taken = NetworkStorageHelper.extractVariantAcrossNetwork(level, NetworkDiscovery.discoverNetwork(level, net.origin), "minecraft:stone", ItemStack(STONE).componentsPatch, 64)
         check("taking the last one frees the slot", taken.sumOf { it.count } == 5 && star.items.used == 2 && insert(net, ItemStack(Items.DIRT, 5)) == 5 && star.items.used == 3) { counts(star) }
 
-        // A move that is called off leaves everything as it was.
+        // Moves that are called off leave everything as it was.
         val before = counts(star)
+        val dirt = ItemResource.of(Items.DIRT)
+        val stone = ItemResource.of(STONE)
+        fun slotOf(item: ItemResource) = star.items.slots.indexOfFirst { it.resource == item }
         put(star, ItemResource.of(GRASS), 64, commit = false)
-        put(star, ItemResource.of(STONE), 64, commit = false)
-        check("a cancelled move changes nothing", counts(star) == before && put(star, ItemResource.of(STONE), 1) == 0) { counts(star) }
+        check("a cancelled move changes nothing", counts(star) == before && put(star, stone, 1) == 0) { counts(star) }
+        val dirtSlot = slotOf(dirt)
+        val swapped = Transaction.openRoot().use { root ->
+            star.items.extract(dirtSlot, dirt, 5, root)
+            Transaction.open(root).use { inner ->
+                star.items.insert(stone, 7, inner)
+                star.items.extract(slotOf(stone), stone, 7, inner)
+                star.items.insert(dirt, 3, inner)
+            }
+            val free = star.items.slots[dirtSlot].isFree
+            Transaction.open(root).use { inner ->
+                star.items.insert(stone, 9, inner)
+                inner.commit()
+            }
+            free && slotOf(stone) == dirtSlot && star.items.insert(dirt, 1, root) == 0
+        }
+        check("nor does one that gave its slot to something else", swapped && counts(star) == before && slotOf(dirt) == dirtSlot && slotOf(stone) == -1) { "$swapped, ${counts(star)}" }
+        star.addStars(1)
+        put(star, stone, 64, commit = false)
+        check("nor one that took a free slot", counts(star) == before && put(star, dirt, 2) == 2 && put(star, stone, 1) == 1 && counts(star) == listOf(70L, 10L, 7L, 1L)) { counts(star) }
+        Transaction.openRoot().use { transaction ->
+            star.items.extract(slotOf(dirt), dirt, 2, transaction)
+            star.items.extract(slotOf(stone), stone, 1, transaction)
+            transaction.commit()
+        }
 
         val out = ScriptChecks.script(net, "print(network:get('micro_star'):count('minecraft:grass_block'))")
         check("scripts find it as micro_star", out.any { "80" in it }) { out }
@@ -245,8 +285,9 @@ internal object StarChecks {
         check("also in the terminal", net.runUntil(100) { NetworkInventoryCache.getOrCreate(level, net.origin).variantCount(BufferKey.of(ItemStack(GRASS))) == 3 * MAX_32 }) {
             NetworkInventoryCache.getOrCreate(level, net.origin).getAllItems().map { it.itemId to it.count }
         }
-        star.settings = star.settings.copy(limit = StarLimit.BITS_32)
-        check("a lower limit deletes nothing", put(star, grass, 64) == 64 && star.items.largest!!.count == 3 * MAX_32) { counts(star) }
+        star.settings = star.settings.copy(limit = StarLimit.BITS_32, priority = 6)
+        check("it can't go back to the lower limit with more than that inside", star.settings.limit == StarLimit.BITS_64 && star.settings.priority == 6 && star.items.largest!!.count == 3 * MAX_32) { star.settings }
+        star.settings = star.settings.copy(priority = 5)
 
         // The FE that no longer fit stay, and are used up first.
         val stored = star.energy.stored
@@ -259,6 +300,8 @@ internal object StarChecks {
         check("the capacity only sinks with the FE", star.cost == low && star.capacity == stored) { "${star.capacity} of $stored" }
         net.run(1)
         check("as they are used", star.energy.stored == stored - low && star.capacity == stored - low) { "${star.capacity} of $stored" }
+        star.settings = star.settings.copy(limit = StarLimit.BITS_32)
+        check("with less inside it can", star.settings.limit == StarLimit.BITS_32)
     }
 
     private fun settings(net: LiveNetwork, corner: BlockPos) {
@@ -304,6 +347,118 @@ internal object StarChecks {
         check("what the screen shows survives sending", StarOpenData.STREAM_CODEC.decode(buf) == open && buf.readableBytes() == 0)
         val wild = StarSettings(priority = -4, rules = listOf(" ", "x".repeat(5000), " a ") + List(500) { "b$it" }).sane()
         check("made-up settings are brought into range", wild.priority == 0 && wild.rules.size == StarSettings.MAX_RULES && wild.rules[0] == "a") { wild.rules.size }
+    }
+
+    /** Only the network gets in, and blocks next to it are in nobody's way. */
+    private fun neighbors(net: LiveNetwork, corner: BlockPos) {
+        val level = net.level
+        val star = star(level, corner)!!
+        val before = counts(star)
+        val pos = corner.west()
+        fun cached() = NetworkInventoryCache.getOrCreate(level, net.origin).variantCount(BufferKey.of(ItemStack(GRASS)))
+
+        for (at in listOf(pos, pos.above())) {
+            SmokeScenarios.place(level, at, ModBlocks.EXPORT_CHEST.defaultBlockState())
+            val chest = level.getBlockEntity(at) as ExportChestBlockEntity
+            chest.tickInterval = 1
+            chest.pushFace = Direction.EAST
+            chest.setItem(0, ItemStack(GRASS, 5))
+        }
+        net.run(20)
+        check("an Export Chest next to it can't push anything in", counts(star) == before &&
+            listOf(pos, pos.above()).all { (level.getBlockEntity(it) as ExportChestBlockEntity).getItem(0).count == 5 }) { counts(star) }
+        SmokeScenarios.place(level, pos.west(), Blocks.BARREL.defaultBlockState())
+        (level.getBlockEntity(pos) as ExportChestBlockEntity).pushFace = Direction.WEST
+        check("but into a barrel it does", net.runUntil(20) { (level.getBlockEntity(pos.west()) as Container).count(GRASS) == 5 })
+        for (at in listOf(pos, pos.above(), pos.west())) {
+            (level.getBlockEntity(at) as Container).clearContent()
+            level.removeBlock(at, false)
+        }
+
+        // As a player might who expects to need a Node. The card comes before the storage's own.
+        val card = ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setPriority(it, 99) }
+        for (at in listOf(pos, pos.above())) {
+            SmokeScenarios.place(level, at, ModBlocks.NODE.defaultBlockState())
+            (level.getBlockEntity(at) as NodeBlockEntity).setStack(Direction.EAST, 0, card.copy())
+        }
+        SmokeScenarios.place(level, pos.south(), ModBlocks.PIPE.defaultBlockState())
+        SmokeScenarios.place(level, pos.south(2), ModBlocks.PIPE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.run(3)
+        val joined = NetworkDiscovery.discoverNetwork(level, net.origin).nodes.map { it.pos }
+        check("a Node next to it is on the network", pos in joined || pos.above() in joined) { joined }
+        check("a Storage Card there neither hides nor doubles what is inside", counted(net, GRASS) == before[0] + before[1] && net.runUntil(100) { cached() == before[0] }) {
+            "${counted(net, GRASS)} and ${cached()} of $before"
+        }
+        val settings = star.settings
+        star.settings = settings.copy(mode = FilterMode.ALLOW)
+        MicroStars.changed(level, star)
+        check("nor does it get around the whitelist", insert(net, ItemStack(Items.COAL)) == 1 && net.storage.count(Items.COAL) == 1 && counts(star) == before) { counts(star) }
+        star.settings = settings
+        MicroStars.changed(level, star)
+        net.storage.clearContent()
+        for (at in listOf(pos, pos.above(), pos.south(), pos.south(2))) level.removeBlock(at, false)
+        net.run(3)
+    }
+
+    /** A script's job gets its result from the storage. */
+    private fun pulling(net: LiveNetwork, corner: BlockPos) {
+        val level = net.level
+        val star = star(level, corner)!!
+        val before = counts(star)
+        val setsPos = net.origin.south()
+        SmokeScenarios.place(level, setsPos, ModBlocks.PROCESSING_STORAGE.defaultBlockState())
+        SmokeScenarios.place(level, net.freePos, ModBlocks.TERMINAL.defaultBlockState())
+        net.node.setStack(Direction.UP, 0, ItemStack(ModItems.IO_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("box")) })
+        val set = ItemStack(ModItems.PROCESSING_SET)
+        ProcessingSet.setRecipe(set, "", listOf(RecipeIngredient(ItemStack(Items.COAL), 1)), listOf(RecipeIngredient(ItemStack(Items.DIAMOND), 1)), 0, registryAccess = level.registryAccess())
+        (level.getBlockEntity(setsPos) as ProcessingStorageBlockEntity).setItem(0, set)
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.run(5)
+        val terminal = level.getBlockEntity(net.freePos) as TerminalBlockEntity
+        terminal.setScript("main", """
+            network:handle('${ProcessingSet.computeRecipeId(set, level.registryAccess())}', function(job, items)
+                network:get('box'):insert(items.coal)
+                job:pull(network:get('micro_star'))
+            end)
+        """.trimIndent())
+        PlatformServices.modState.startScript(level, net.freePos)
+        net.storage.setItem(0, ItemStack(Items.COAL))
+        net.run(40)
+        val order = BlockCraftSubmitter.submit(level, net.nodePos, ItemStack(Items.DIAMOND), 1, ChannelFilter.All)
+        val job = (order as? BlockCraftSubmitter.Result.Submitted)?.pending
+        net.runUntil(1000) { net.target.count(Items.COAL) == 1 }
+        net.run(20)
+        val waited = job?.isComplete == false
+        put(star, ItemResource.of(Items.DIAMOND), 1)
+        check("a job can pull its result from the storage", net.runUntil(1000) { job?.success == true } && waited) { "$order, $waited, ${job?.failReason}, ${terminal.lastError}" }
+
+        PlatformServices.modState.stopScript(level, net.freePos)
+        for (pos in listOf(net.freePos, setsPos)) level.removeBlock(pos, false)
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.target.clearContent()
+        net.run(20)
+        net.storage.clearContent()
+        NetworkStorageHelper.extractVariantAcrossNetwork(level, NetworkDiscovery.discoverNetwork(level, net.origin), "minecraft:diamond", ItemStack(Items.DIAMOND).componentsPatch, 64)
+        check("and nothing else changed in it", counts(star) == before) { counts(star) }
+    }
+
+    /** `/setblock` and `/fill` put a block in place of another without the usual notice. */
+    private fun replacing(net: LiveNetwork, corner: BlockPos) {
+        val level = net.level
+        val star = star(level, corner)!!
+        val before = counts(star)
+        level.server.commands.performPrefixedCommand(level.server.createCommandSourceStack().withSuppressedOutput(), "setblock ${corner.x} ${corner.y} ${corner.z} minecraft:barrel")
+        (level.getBlockEntity(corner) as Container).setItem(0, ItemStack(Items.EMERALD, 9))
+        net.run(3)
+        check("a block set in place of one of its own takes it apart", star.corner == null && star(level, corner) == null && star.blocks.size == 7 &&
+            MicroStars.cube(corner).drop(1).none { level.getBlockState(it).getValue(MicroStarBlock.BUILT) }) { star.corner }
+        check("and is no storage of the network", counted(net, Items.EMERALD) == 0L && insert(net, ItemStack(GRASS)) == 1 && net.storage.count(GRASS) == 1)
+        net.storage.clearContent()
+        (level.getBlockEntity(corner) as Container).clearContent()
+        SmokeScenarios.place(level, corner, AnBlocks.MICRO_STAR_STORAGE.defaultBlockState())
+        net.run(3)
+        check("whole again it has everything", star(level, corner) === star && star.corner == corner && counts(star) == before) { counts(star) }
     }
 
     private fun breaking(net: LiveNetwork, corner: BlockPos) {

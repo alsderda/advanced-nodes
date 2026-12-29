@@ -5,6 +5,7 @@ import alsderda.advancednodes.registry.AnBlockEntities
 import damien.nodeworks.network.NetworkIds
 import damien.nodeworks.script.NetworkInventoryCache
 import net.minecraft.core.BlockPos
+import net.minecraft.core.SectionPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.block.state.BlockState
 import net.neoforged.neoforge.transfer.energy.EnergyHandler
@@ -28,6 +29,7 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
         val stars = MicroStars.of(level)
         if (looking) {
             looking = false
+            stars.check(level, worldPosition)
             stars.build(level, worldPosition)
             stars.show(level, worldPosition)
         }
@@ -39,11 +41,6 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
         star?.loaded(level!!.gameTime)
     }
 
-    override fun preRemoveSideEffects(pos: BlockPos, state: BlockState) {
-        super.preRemoveSideEffects(pos, state)
-        (level as? ServerLevel)?.let { MicroStars.of(it).remove(it, pos) }
-    }
-
     // As a Node does, so a network without a Controller can use it too.
     override fun isFallbackAnchor(): Boolean = true
     override val fallbackAnchorId: UUID? get() = level?.let { NetworkIds.nodeAnchor(it, worldPosition) }
@@ -51,7 +48,16 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
     override fun setRemoved() {
         val lent = networkId?.takeIf { it == fallbackAnchorId }
         super.setRemoved()
-        if (blockDestroyed && level is ServerLevel) lent?.let(NetworkInventoryCache::removeByUUID)
+        val level = level as? ServerLevel ?: return
+        if (!isGone(level)) return
+        lent?.let(NetworkInventoryCache::removeByUUID)
+        MicroStars.of(level).remove(level, worldPosition)
+    }
+
+    /** Whether another block is here now, and it isn't just unloaded. `/setblock` and `/fill` tell in no other way. */
+    private fun isGone(level: ServerLevel): Boolean {
+        val chunk = level.chunkSource.getChunkNow(SectionPos.blockToSectionCoord(worldPosition.x), SectionPos.blockToSectionCoord(worldPosition.z))
+        return chunk != null && chunk.getBlockState(worldPosition).block !is MicroStarBlock
     }
 
     /** The cube's FE. Stays the same object, so cables don't have to ask again when it is built or taken apart. */

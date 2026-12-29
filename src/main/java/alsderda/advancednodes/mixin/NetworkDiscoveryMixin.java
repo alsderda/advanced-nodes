@@ -35,4 +35,9 @@ public abstract class NetworkDiscoveryMixin {
         AnHooks.foundStar(found, nodes);
         return found;
     }
+
+    @Inject(method = "doDiscoverNetwork", at = @At(value = "INVOKE", target = "Ldamien/nodeworks/network/NetworkDiscovery;assignAutoAliases(Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;)V"))
+    private void advancedNodes$walked(CallbackInfoReturnable<NetworkSnapshot> cir, @Local(ordinal = 0) List<NodeSnapshot> nodes) {
+        AnHooks.foundAll(nodes);
+    }
 }

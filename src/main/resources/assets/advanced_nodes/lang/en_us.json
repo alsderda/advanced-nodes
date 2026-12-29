@@ -510,6 +510,7 @@
   "gui.advanced_nodes.star.limit.bits_64": "64-bit",
   "gui.advanced_nodes.star.limit.bits_64.tip": "64-bit limit\nKeeps up to %s of each item\nWhat goes in beyond that is destroyed",
   "gui.advanced_nodes.star.limit.bits_64.tip.fluids": "64-bit limit\nKeeps up to %s mB of each fluid\nWhat goes in beyond that is destroyed",
+  "gui.advanced_nodes.star.limit.locked.tip": "Can't be chosen while more than that is stored",
   "gui.advanced_nodes.star.priority": "Priority",
   "gui.advanced_nodes.star.priority.tip": "Priority\nItems go to the storage with the highest priority first\nScroll to change, Shift 10, Ctrl 64",
   "gui.advanced_nodes.star.channel": "Channel",

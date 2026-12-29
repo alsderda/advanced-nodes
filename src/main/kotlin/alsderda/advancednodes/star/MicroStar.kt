@@ -43,10 +43,13 @@ class MicroStar(
     var stars: Int = stars.coerceIn(0, StarRules.MAX_STARS)
         private set
 
-    /** Between items and fluids it only changes while it is empty. */
+    /** Between items and fluids it only changes while it is empty, and to a lower limit only while nothing is above it. */
     var settings: StarSettings = settings
         set(value) {
-            field = if (contents.used > 0) value.copy(fluids = field.fluids) else value
+            field = value.copy(
+                fluids = if (contents.used > 0) field.fluids else value.fluids,
+                limit = if (StarRules.fits(contents.largest?.count ?: 0L, value.limit)) value.limit else field.limit,
+            )
             fitSlots()
             onChange()
         }

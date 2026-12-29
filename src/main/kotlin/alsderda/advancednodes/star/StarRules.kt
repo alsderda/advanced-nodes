@@ -53,10 +53,19 @@ object StarRules {
 
     fun restartAt(cost: Long): Long = cost * RESTART_TICKS
 
-    /** What a slot with [count] holds after [amount] more. One already above [limit] stays as it is. */
+    /** Whether [limit] can be chosen with [largest] of one thing inside. */
+    fun fits(largest: Long, limit: StarLimit): Boolean = largest <= limit.max
+
+    /** What a slot with [count] holds after [amount] more. One above [limit] stays as it is, which only an item can be
+     *  whose mod was missing when the limit was lowered. */
     fun add(count: Long, amount: Int, limit: StarLimit): Long = when {
         count >= limit.max -> count
         amount > limit.max - count -> limit.max
         else -> count + amount
     }
+
+    /** The rules a filter has [now], with a player's change from [shown] to [edited]. Someone else may have changed
+     *  it since it was shown. */
+    fun merge(now: List<String>, shown: List<String>, edited: List<String>): List<String> =
+        if (now == shown) edited else ((now - (shown - edited.toSet()).toSet()) + (edited - shown.toSet())).distinct()
 }

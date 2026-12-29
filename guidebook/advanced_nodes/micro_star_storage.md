@@ -71,8 +71,8 @@ It has room for 1000 ticks' worth of FE, and that grows with the cost.
 ## Settings
 
 - **Limit:** how much it keeps of each item, or mB of each fluid: 32-bit (2,147,483,647) or 64-bit
-  (9,223,372,036,854,775,807). Anything above the limit is still taken in, and **destroyed**. Going back to 32-bit removes nothing that is
-  already inside.
+  (9,223,372,036,854,775,807). Anything above the limit is still taken in, and **destroyed**. You can't go back to
+  32-bit while it holds more than that of anything.
 - **Priority**, **channel** and **filter** work as on a [Storage Card](../items-blocks/storage_card.md), except that a
   whitelist without rules takes nothing. The filter only decides what goes in, not what can be taken out.
 

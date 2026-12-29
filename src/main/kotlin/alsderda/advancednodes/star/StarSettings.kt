@@ -34,9 +34,9 @@ data class StarSettings(
     /** A whitelist that names nothing. */
     val takesNothing: Boolean get() = mode == FilterMode.ALLOW && rules.all(RuleOptions::isExcept)
 
-    /** The storage as the network sees it, at [pos]. */
-    fun card(pos: BlockPos) = StorageSideCapability(
-        pos, FACE, priority, if (takesNothing) FilterMode.DENY else mode, if (takesNothing) EVERYTHING else rules, StackabilityFilter.STACKABLE, data,
+    /** The storage as the network sees it, with its [corner]. */
+    fun card(corner: BlockPos) = StorageSideCapability(
+        StarPos(corner), FACE, priority, if (takesNothing) FilterMode.DENY else mode, if (takesNothing) EVERYTHING else rules, StackabilityFilter.STACKABLE, data,
     )
 
     companion object {
@@ -78,7 +78,7 @@ data class StarSettings(
                 StarSettings(
                     buf.readBoolean(), buf.readEnum(StarLimit::class.java), buf.readVarInt(), buf.readEnum(DyeColor::class.java),
                     buf.readEnum(FilterMode::class.java), buf.readEnum(NbtFilter::class.java),
-                    buf.readCollection({ ArrayList(it.coerceAtMost(MAX_RULES)) }) { it.readUtf(MAX_RULE_LENGTH) },
+                    buf.readCollection(FriendlyByteBuf.limitValue({ ArrayList<String>(it) }, MAX_RULES)) { it.readUtf(MAX_RULE_LENGTH) },
                 )
             },
         )

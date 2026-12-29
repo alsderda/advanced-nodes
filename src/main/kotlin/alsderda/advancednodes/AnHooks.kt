@@ -17,10 +17,13 @@ import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import alsderda.advancednodes.star.MicroStarBlockEntity
+import alsderda.advancednodes.star.MicroStars
+import alsderda.advancednodes.star.StarPos
 import alsderda.advancednodes.star.StarSettings
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
+import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.NetworkSnapshot
@@ -273,12 +276,25 @@ object AnHooks {
         nodes += NodeSnapshot(corner, mapOf(StarSettings.FACE to listOf(card)))
     }
 
-    /** What is in a Micro Star Storage at [pos]. Other mods don't get to see it. */
+    /** The network has all its [nodes]. A Storage Card in a Node that faces a Micro Star Storage finds nothing there,
+     *  but Nodeworks reads each block for one card only, which could be that one. */
     @JvmStatic
-    fun starItems(level: ServerLevel, pos: BlockPos): ItemStorageHandle? = starAt(level, pos)?.itemStorage(level.gameTime)
+    fun foundAll(nodes: MutableList<NodeSnapshot>) {
+        val stars = HashSet<BlockPos>()
+        for (node in nodes) for (cards in node.sides.values) for (card in cards) (card.capability.adjacentPos as? StarPos)?.let(stars::add)
+        if (stars.isEmpty()) return
+        fun hides(card: CardSnapshot) = card.capability is StorageSideCapability && card.capability.adjacentPos.let { it !is StarPos && it in stars }
+        nodes.replaceAll { node ->
+            if (node.sides.values.none { it.any(::hides) }) node else node.copy(sides = node.sides.mapValues { (_, cards) -> cards.filterNot(::hides) })
+        }
+    }
+
+    /** What is in the Micro Star Storage at [pos]. */
+    @JvmStatic
+    fun starItems(level: ServerLevel, pos: StarPos): ItemStorageHandle? = starAt(level, pos)?.itemStorage(level.gameTime)
 
     @JvmStatic
-    fun starFluids(level: ServerLevel, pos: BlockPos): FluidStorageHandle? = starAt(level, pos)?.fluidStorage(level.gameTime)
+    fun starFluids(level: ServerLevel, pos: StarPos): FluidStorageHandle? = starAt(level, pos)?.fluidStorage(level.gameTime)
 
-    private fun starAt(level: ServerLevel, pos: BlockPos) = (level.getBlockEntity(pos) as? MicroStarBlockEntity)?.star
+    private fun starAt(level: ServerLevel, pos: StarPos) = MicroStars.of(level).at(pos)?.takeIf { it.corner == pos }
 }

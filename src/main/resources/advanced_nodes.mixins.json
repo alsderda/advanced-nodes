@@ -11,6 +11,7 @@
 		"BlockProcessingHandlerMixin",
 		"BroadcastAntennaBlockEntityMixin",
 		"BroadcastAntennaBlockMixin",
+		"CardHandleMixin",
 		"CardMenuHandMixin",
 		"CardProgrammerMenuMixin",
 		"CardProgrammerSlotMixin",

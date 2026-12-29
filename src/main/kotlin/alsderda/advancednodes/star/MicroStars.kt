@@ -46,6 +46,11 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
         changed(level, star)
     }
 
+    /** Lets go of blocks that something put others in place of without telling, such as a world editor. */
+    fun check(level: ServerLevel, pos: BlockPos) {
+        at(pos)?.blocks?.filter { level.isLoaded(it) && level.getBlockState(it).block !is MicroStarBlock }?.forEach { remove(level, it) }
+    }
+
     /** Whether the only cubes around [pos] have blocks of two storages, which can't become one. */
     fun isMixed(level: ServerLevel, pos: BlockPos): Boolean = wholeCubes(level, pos).any { (_, stars) -> stars.size > 1 }
 

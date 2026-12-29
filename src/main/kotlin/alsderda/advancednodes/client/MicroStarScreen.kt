@@ -95,9 +95,19 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
     private var settings = menu.settings
     private var wait = 0
 
+    /** The rules as [rules] has them. It doesn't take over others while one is open in its editor. */
+    private var listed = settings.rules
+
     private val rules = FilterRuleList(font, ROWS, StarSettings.MAX_RULES, StarSettings.MAX_RULE_LENGTH, settings.rules,
         emptyText = { tr("star.no_rules.${settings.mode.name.lowercase()}") }) {
-        change(settings.copy(rules = it))
+        change(settings.copy(rules = StarRules.merge(settings.rules, listed, it).take(StarSettings.MAX_RULES)))
+        listed = it
+    }
+
+    private fun listRules() {
+        if (rules.editor.isOpen) return
+        rules.sync(settings.rules)
+        listed = settings.rules
     }
 
     /** [key] of the texts, or what it is for fluids. */
@@ -106,8 +116,15 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
     /** The buttons for items and for fluids. */
     private val kinds = ArrayList<ChoiceButton>()
 
-    /** The server only changes it while nothing is stored. */
-    private fun lockKind() = kinds.forEach { it.active = it.selected || view.used == 0 }
+    private val limits = ArrayList<Pair<StarLimit, ChoiceButton>>()
+
+    private fun canLimit(limit: StarLimit) = StarRules.fits(view.count, limit)
+
+    /** The server doesn't change what a button is for while it is locked. */
+    private fun lockButtons() {
+        kinds.forEach { it.active = it.selected || view.used == 0 }
+        limits.forEach { (limit, button) -> button.active = button.selected || canLimit(limit) }
+    }
 
     private fun change(next: StarSettings) {
         if (next == settings) return
@@ -118,13 +135,13 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     override fun containerTick() {
         super.containerTick()
-        lockKind()
+        lockButtons()
         if (wait > 0) wait--
         else if (settings != menu.settings) {
             settings = menu.settings
-            rules.sync(settings.rules)
             rebuildWidgets()
         }
+        listRules()
     }
 
     // ---- Layout ----
@@ -137,11 +154,14 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
                 trLines("star.kind.$name.tip", StarRules.FLUID_STARS) + if (view.used > 0) listOf(tr("star.kind.locked.tip")) else emptyList()
             }
         }
-        lockKind()
+        limits.clear()
         StarLimit.entries.reversed().forEachIndexed { i, limit ->
             val name = limit.name.lowercase()
-            add(pairButton(i, LIMIT_Y, tr("star.limit.$name"), settings.limit == limit) { change(settings.copy(limit = limit)) }) { trLines(kind("star.limit.$name.tip"), exact(limit.max)) }
+            limits += limit to add(pairButton(i, LIMIT_Y, tr("star.limit.$name"), settings.limit == limit) { change(settings.copy(limit = limit)) }) {
+                trLines(kind("star.limit.$name.tip"), exact(limit.max)) + if (canLimit(limit)) emptyList() else listOf(tr("star.limit.locked.tip"))
+            }
         }
+        lockButtons()
 
         val fieldX = LEFT + font.width(tr("star.priority")) + 6 + STEP + 2
         val priority = add(ScrollableCountField(font, leftPos + fieldX, topPos + PRIORITY_Y + 1, FIELD_W, STEP, settings.priority) { change(settings.copy(priority = it)) }) { trLines("star.priority.tip") }
@@ -297,7 +317,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         val rule = FluidRules.rule(fluid)
         if (rule in settings.rules || rule.length > StarSettings.MAX_RULE_LENGTH || settings.rules.size >= StarSettings.MAX_RULES) return
         change(settings.copy(rules = settings.rules + rule))
-        rules.sync(settings.rules)
+        listRules()
     }
 
     /** A click with an item on the list or the open menu, which would take it as an item. */
