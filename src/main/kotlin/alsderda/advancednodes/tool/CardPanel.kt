@@ -161,6 +161,8 @@ object CardPanel {
     fun space(into: ToolOrders.Destination, card: ItemStackTemplate): Int? {
         val node = nodeAt(into) ?: return null
         if (!NodeCardRules.fits(node, card.create()) || node.faceRole(into.side) == NodeBlockEntity.FaceRole.PIPE) return null
+        val delivery = into.delivery
+        if (delivery != null) return delivery.slot.takeIf { delivery.fits(node) && node.getStack(into.side, it).isEmpty }
         return freeSlots(node, into.side).firstOrNull()
     }
 

@@ -29,6 +29,7 @@ import net.minecraft.util.Mth
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
+import net.minecraft.world.item.Items
 import org.lwjgl.glfw.GLFW
 
 /** The settings of a building tool: the blocks to scroll through, how many to order at once and when.
@@ -53,6 +54,7 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         private const val FIELD_W = 44
         private const val TOGGLE_W = 28
         private const val FIELD_X = WIDTH - PAD - STEP - 2 - FIELD_W
+        private const val ACTION = 0xFF55FFFF.toInt()
         private const val CONNECTED = 0xFF55E055.toInt()
         private const val HOVER = 0x60FFFFFF
         /** The name of a block that already has a slot. */
@@ -80,7 +82,7 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
     /** Whether the mouse has left [pressed] since, which makes it a drag and not a click. */
     private var dragging = false
 
-    private fun cells() = 0 until menu.data.slots
+    private fun cells() = if (settings.configuring) IntRange.EMPTY else 0 until menu.data.slots
 
     private fun send() {
         if (settings == sent) return
@@ -119,6 +121,16 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
     override fun build() {
         list.place(leftPos + PAD, topPos + LIST_Y, WIDTH - 2 * PAD, (imageHeight - LIST_Y - PAD) / SLOT)
         if (choosing != null) return
+        if (tool is NetworkTool) {
+            val mode = if (settings.configuring) "tool.configuration" else "tool.building"
+            val bricks = ItemStack(Items.BRICKS)
+            val icon: (GuiGraphicsExtractor) -> Unit = if (settings.configuring) ToolClient::drawGear else { g -> g.renderItem(bricks, 0, 0) }
+            add(ItemIconButton(leftPos + WIDTH - 20, topPos + 2, 16, icon, text(mode), settings.configuring) {
+                change(settings.copy(configuring = !settings.configuring))
+                rebuildWidgets()
+            }) { listOf(tr(mode)) + trLines("$mode.tip") }
+        }
+        if (settings.configuring) return
         amount(BATCH_Y, settings.batch, 1, "tool.batch.tip") { settings = settings.copy(batch = it) }
         amount(ORDER_Y, settings.orderAt, 0, "tool.order_at.tip") { settings = settings.copy(orderAt = it) }
         toggle(INSTANT_Y, settings.instant, "tool.instant.tip") { settings.copy(instant = it) }
@@ -168,6 +180,14 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         if (choosing != null) return drawList(graphics, mouseX, mouseY)
         val problem = menu.data.problem
         label(graphics, fit(if (problem.isEmpty()) tr("tool.connected") else tr("tool.problem.$problem"), WIDTH - 2 * PAD), PAD, STATUS_Y, if (problem.isEmpty()) CONNECTED else PROBLEM)
+        if (settings.configuring) {
+            label(graphics, tr("tool.configuration"), PAD, 42, WHITE)
+            label(graphics, tr("tool.copy_action"), PAD, 60, ACTION)
+            graphics.drawWordWrap(font, text("tool.copy_help"), leftPos + PAD, topPos + 72, WIDTH - 2 * PAD, LABEL_GRAY)
+            label(graphics, tr("tool.paste_action"), PAD, 99, ACTION)
+            graphics.drawWordWrap(font, text("tool.paste_help"), leftPos + PAD, topPos + 111, WIDTH - 2 * PAD, LABEL_GRAY)
+            return
+        }
         label(graphics, tr("tool.batch"), PAD, BATCH_Y + 3)
         label(graphics, tr("tool.order_at"), PAD, ORDER_Y + 3)
         label(graphics, tr("tool.instant"), PAD, INSTANT_Y + 3)

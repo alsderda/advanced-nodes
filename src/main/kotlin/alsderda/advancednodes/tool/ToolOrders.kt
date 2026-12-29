@@ -23,7 +23,9 @@ import java.util.UUID
  *  them, just nobody is told. */
 object ToolOrders {
     /** Where in a node a card goes once it is made. */
-    data class Destination(val level: ServerLevel, val node: BlockPos, val side: Direction)
+    data class Destination(val level: ServerLevel, val node: BlockPos, val side: Direction, val delivery: NodeConfiguration.Delivery? = null) {
+        fun sameSide(other: Destination?) = other != null && level === other.level && node == other.node && side == other.side
+    }
 
     private class Pending(val player: UUID, val network: ToolNetwork, val target: CraftTarget, val order: CraftOrder, val into: Destination?) {
         /** Since when a finished card is waited for. */
@@ -76,7 +78,7 @@ object ToolOrders {
     }
 
     /** How many cards are being made for that side of a node. */
-    fun onTheWay(into: Destination): Int = pending.count { it.into == into } + waiting.count { it.into == into }
+    fun onTheWay(into: Destination): Int = pending.count { into.sameSide(it.into) } + waiting.count { into.sameSide(it.into) }
 
     /** Orders one [card] for a node. */
     fun orderCard(player: ServerPlayer, network: ToolNetwork, card: ItemStackTemplate, into: Destination) =
@@ -182,7 +184,7 @@ object ToolOrders {
         val space = CardPanel.space(into, card)
         val taken = if (space == null) null else p.network.take(card)
         if (space != null && taken == null && p.waits++ < ARRIVAL_TICKS) return false
-        if (space != null && taken != null) CardPanel.insert(into, space, taken)
+        if (space != null && taken != null) CardPanel.insert(into, space, into.delivery?.apply(taken) ?: taken)
         val key = if (taken != null) "tool.card_inserted" else "tool.card_ready"
         player?.let { ToolBuilding.tell(it, text(key, p.target.name()).withStyle(ChatFormatting.GREEN)) }
         return true

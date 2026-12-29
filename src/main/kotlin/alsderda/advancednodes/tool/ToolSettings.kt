@@ -35,6 +35,7 @@ data class ToolSettings(
     val pickup: Boolean = false,
     /** The blocks to scroll through, by slot. */
     val slots: Map<Int, ItemStackTemplate> = emptyMap(),
+    val configuring: Boolean = false,
 ) {
     /** With [block] in [slot], or nothing. A block is only there once, so it moves when it already is. */
     fun withSlot(slot: Int, block: ItemStackTemplate?): ToolSettings {
@@ -48,6 +49,7 @@ data class ToolSettings(
 
     /** What a client sent, brought into range. The link and the selected block aren't its to change this way. */
     fun sane(now: ToolSettings, tool: BuildTool, capacity: Int, registries: HolderLookup.Provider): ToolSettings = copy(
+        configuring = tool is NetworkTool && configuring,
         antenna = now.antenna, selected = now.selected,
         batch = batch.coerceIn(1, MAX_AMOUNT),
         orderAt = orderAt.coerceIn(0, MAX_AMOUNT),
@@ -78,9 +80,10 @@ data class ToolSettings(
                 Codec.BOOL.optionalFieldOf("instant", false).forGetter(ToolSettings::instant),
                 Codec.BOOL.optionalFieldOf("pickup", false).forGetter(ToolSettings::pickup),
                 SLOT.listOf().optionalFieldOf("slots", emptyList()).forGetter { s -> s.slots.map { it.toPair() } },
-            ).apply(i) { antenna, selected, hidden, order, advanced, batch, orderAt, instant, pickup, slots ->
+                Codec.BOOL.optionalFieldOf("configuring", false).forGetter(ToolSettings::configuring),
+            ).apply(i) { antenna, selected, hidden, order, advanced, batch, orderAt, instant, pickup, slots, configuring ->
                 val blocks = if (hidden.isEmpty() && order.isEmpty()) slots.toMap() else NetworkTool.slotsOf(hidden.toSet(), order)
-                ToolSettings(antenna.getOrNull(), selected.getOrNull(), advanced, batch, orderAt, instant, pickup, blocks)
+                ToolSettings(antenna.getOrNull(), selected.getOrNull(), advanced, batch, orderAt, instant, pickup, blocks, configuring)
             }
         }
 

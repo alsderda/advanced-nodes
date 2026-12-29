@@ -1,6 +1,9 @@
 package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.antenna.AntennaLinks
+import alsderda.advancednodes.card.TransferSettings
+import damien.nodeworks.card.CardChannel
+import net.minecraft.world.item.DyeColor
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
@@ -97,6 +100,7 @@ internal object ToolChecks {
         building(net, player)
         ordering(net, player)
         cards(net, player)
+        configuration(net, player)
         settings(player)
         freeTool(net, player)
         instant(net, player)
@@ -254,6 +258,66 @@ internal object ToolChecks {
         check("without the tool there is no panel", CardPanel.view(player, menu) == null)
         player.setItemInHand(InteractionHand.MAIN_HAND, tool)
         player.containerMenu = player.inventoryMenu
+    }
+
+    private fun configuration(net: LiveNetwork, player: ServerPlayer) {
+        val level = net.level
+        val from = net.origin.above(4)
+        val to = from.east(2)
+        SmokeScenarios.place(level, from, AnBlocks.ADVANCED_NODE.defaultBlockState())
+        SmokeScenarios.place(level, to, AnBlocks.ADVANCED_NODE.defaultBlockState())
+        val source = level.getBlockEntity(from) as NodeBlockEntity
+        val target = level.getBlockEntity(to) as NodeBlockEntity
+        val tool = player.mainHandItem
+        val before = ToolSettings.of(tool)
+        ToolSettings.set(tool, before.copy(configuring = true, instant = true))
+        val transfer = TransferChecks.card(TransferSettings(interval = 37))
+        val io = ItemStack(ModItems.IO_CARD)
+        CardChannel.set(io, DyeColor.BLUE)
+        source.setStack(Direction.UP, 2, transfer)
+        source.setStack(Direction.NORTH, 7, io)
+        source.toggleForcedPipeBlock(Direction.DOWN)
+        target.setStack(Direction.WEST, 0, ItemStack(AnItems.ADVANCED_TRANSFER_CARD))
+        player.setShiftKeyDown(false)
+        click(player, from, Direction.UP)
+        source.setStack(Direction.NORTH, 7, ItemStack.EMPTY)
+        player.setShiftKeyDown(true)
+        click(player, net.origin.east(), Direction.UP)
+        check("a normal node refuses advanced cards without changing its storage card",
+            !(level.getBlockEntity(net.origin.east()) as NodeBlockEntity).getStack(Direction.UP, 0).isEmpty)
+        click(player, to, Direction.WEST)
+        check("paste reuses a card on another side and copies its settings and disconnected faces",
+            ItemStack.matches(target.getStack(Direction.UP, 2), transfer) && target.getStack(Direction.WEST, 0).isEmpty &&
+                target.forcedPipeBlocked(Direction.DOWN) && ItemStack.matches(source.getStack(Direction.UP, 2), transfer))
+        val into = ToolOrders.Destination(level, to, Direction.NORTH)
+        click(player, to, Direction.WEST)
+        check("a missing card is ordered once and arrives configured in the copied slot", ToolOrders.onTheWay(into) == 1 &&
+            net.runUntil(6000) { ItemStack.matches(target.getStack(Direction.NORTH, 7), io) })
+        player.setShiftKeyDown(false)
+        val ordinary = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        ordinary.setStack(Direction.SOUTH, 3, io.copy())
+        click(player, ordinary.blockPos, Direction.SOUTH)
+        player.setShiftKeyDown(true)
+        target.setStack(Direction.NORTH, 7, ItemStack.EMPTY)
+        ToolSettings.set(tool, ToolSettings.of(tool).copy(antenna = null))
+        click(player, to, Direction.WEST)
+        check("no supply leaves the old setup intact", ItemStack.matches(target.getStack(Direction.UP, 2), transfer))
+        ToolSettings.set(tool, before.copy(configuring = true))
+        player.inventory.setItem(8, ItemStack(ModItems.STORAGE_CARD))
+        net.storage.setItem(12, ItemStack(ModItems.IO_CARD))
+        net.recount()
+        click(player, to, Direction.WEST)
+        check("paste from a normal node uses inventory and storage and returns spare cards",
+            player.inventory.getItem(8).isEmpty && ItemStack.matches(target.getStack(Direction.SOUTH, 3), io) &&
+                target.getStack(Direction.UP, 0).item === ModItems.STORAGE_CARD && net.storage.count(ModItems.IO_CARD) == 3 &&
+                net.storage.count(AnItems.ADVANCED_TRANSFER_CARD) == 1 && !target.forcedPipeBlocked(Direction.DOWN))
+        ordinary.setStack(Direction.SOUTH, 3, ItemStack.EMPTY)
+        player.setShiftKeyDown(false)
+        ToolSettings.set(tool, before)
+        for (pos in listOf(from, to)) {
+            (level.getBlockEntity(pos) as NodeBlockEntity).clearContent()
+            level.removeBlock(pos, false)
+        }
     }
 
     private fun settings(player: ServerPlayer) {

@@ -48,6 +48,7 @@ abstract class BuildTool(properties: Properties) : Item(properties) {
 
     /** The block to place, the first one when the selected one is no longer among the [options]. */
     fun selected(settings: ToolSettings): ItemStackTemplate? {
+        if (settings.configuring) return null
         val options = options(settings)
         return settings.selected?.takeIf { it in options } ?: options.firstOrNull()
     }

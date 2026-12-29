@@ -52,11 +52,14 @@ open class SideToggle(x: Int, y: Int, private val icon: Icons, label: Component,
 /** A square Nodeworks-style button showing an item, drawn pressed while [selected]. */
 class ItemIconButton(
     x: Int, y: Int, size: Int,
-    var icon: ItemStack,
+    private val drawIcon: (GuiGraphicsExtractor) -> Unit,
     label: Component,
     var selected: Boolean = false,
     private val onPress: () -> Unit,
 ) : AbstractWidget(x, y, size, size, label) {
+
+    constructor(x: Int, y: Int, size: Int, icon: ItemStack, label: Component, selected: Boolean = false, onPress: () -> Unit) :
+        this(x, y, size, { it.renderItem(icon, 0, 0) }, label, selected, onPress)
 
     override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
         val slice = when {
@@ -69,7 +72,7 @@ class ItemIconButton(
         graphics.pose().pushMatrix()
         graphics.pose().translate(x + 2f, y + 2f)
         graphics.pose().scale(scale, scale)
-        graphics.renderItem(icon, 0, 0)
+        drawIcon(graphics)
         graphics.pose().popMatrix()
     }
 

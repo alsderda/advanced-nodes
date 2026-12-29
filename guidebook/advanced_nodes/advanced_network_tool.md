@@ -22,6 +22,17 @@ and orders more before you run out.
 Sneak and right-click an <ItemLink id="advanced_nodes:advanced_broadcast_antenna" /> next to your network, or
 put the tool in the antenna's slot for a moment. The antenna's range counts, and its range upgrades work here too.
 
+## Configuration mode
+
+Press `G` and click the bricks beside the title to switch from building to configuration. Click the gear to switch back.
+
+- **Right-click** a Node or Advanced Node to copy its cards, their settings and the sides disconnected with a wrench.
+- **Shift + right-click** another node to replace its setup. Cards keep their sides and slots. You can paste again.
+
+The tool reuses cards in the destination, takes blank cards from your inventory and linked storage, then orders
+missing cards. They go into their slots when ready. Spare cards go to storage or back to you.
+Advanced cards still need an Advanced Node.
+
 ## Building
 
 - **Shift + scroll** goes through the blocks you chose in the settings.
