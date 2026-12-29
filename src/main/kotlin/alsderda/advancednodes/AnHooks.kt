@@ -317,7 +317,7 @@ object AnHooks {
     fun starAccepts(card: StorageSideCapability, stack: ItemStack): Boolean? = starOf(card)?.accepts(stack)
 
     @JvmStatic
-    fun starAccepts(card: StorageSideCapability, itemId: String): Boolean? = starOf(card)?.acceptsSome(itemId)
+    fun starAccepts(card: StorageSideCapability, itemId: String, hasData: Boolean): Boolean? = starOf(card)?.accepts(itemId, hasData)
 
     @JvmStatic
     fun starAccepts(card: StorageSideCapability, resource: Resource): Boolean? = starOf(card)?.let { resource.type === FluidResourceType && it.acceptsFluid(resource.id) }

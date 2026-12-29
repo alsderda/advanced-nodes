@@ -457,12 +457,12 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     /** Lists [entry] in the free slot at the mouse, or the first one. What is on the list already is scrolled to. */
     fun drop(entry: StarEntry) {
-        val there = rows.indexOfFirst { menu.entries[it].resource == entry.resource }
+        val there = rows.indexOfFirst { menu.entries.getOrNull(it)?.resource == entry.resource }
         if (there >= 0) {
             if (there !in list.first until list.first + list.visible) list.first = there
             return
         }
-        val index = if (picker.isOpen) -1 else list.rowAt(pointerX, pointerY)?.let(rows::getOrNull)?.takeIf { menu.entries[it].isFree } ?: -1
+        val index = if (picker.isOpen) -1 else list.rowAt(pointerX, pointerY)?.let(rows::getOrNull)?.takeIf { menu.entries.getOrNull(it)?.isFree == true } ?: -1
         PlatformServices.clientNetworking.sendToServer(ListInStarPayload(menu.containerId, index, entry, true))
     }
 
@@ -503,7 +503,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
             return true
         }
         val index = list.rowAt(pointerX, pointerY)?.let(rows::getOrNull) ?: return true
-        val entry = menu.entries[index]
+        val entry = menu.entries.getOrNull(index) ?: return true
         if (event.buttonNum == 0 && overRemove(pointerX) && !entry.isFree && entry.count == 0L) {
             click()
             PlatformServices.clientNetworking.sendToServer(ListInStarPayload(menu.containerId, index, entry, false))

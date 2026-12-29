@@ -99,10 +99,10 @@ class MicroStar(
 
     fun accepts(stack: ItemStack): Boolean = !settings.fluids && items.takes(ItemResource.of(stack))
 
-    /** Whether some variant of the item with this [id] goes in. */
-    fun acceptsSome(id: String): Boolean {
+    /** Nodeworks also uses this overload for a known empty component patch, which must match exactly. */
+    fun accepts(id: String, hasData: Boolean): Boolean {
         val item = Identifier.tryParse(id)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return false
-        return !settings.fluids && (items.takes(ItemResource.of(item)) || items.slots.any { it.resource.item === item })
+        return !settings.fluids && (items.takes(ItemResource.of(item)) || hasData && items.slots.any { it.resource.item === item })
     }
 
     fun acceptsFluid(id: String): Boolean = settings.fluids && FluidStacks.of(id, 1)?.let { fluids.takes(FluidResource.of(it)) } == true

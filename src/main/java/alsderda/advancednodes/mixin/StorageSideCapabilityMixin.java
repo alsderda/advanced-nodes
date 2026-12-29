@@ -23,7 +23,7 @@ public abstract class StorageSideCapabilityMixin {
 
     @Inject(method = "acceptsItem(Ljava/lang/String;Z)Z", at = @At("HEAD"), cancellable = true)
     private void advancedNodes$starItemId(String itemId, boolean hasData, CallbackInfoReturnable<Boolean> cir) {
-        Boolean accepts = AnHooks.starAccepts((StorageSideCapability) (Object) this, itemId);
+        Boolean accepts = AnHooks.starAccepts((StorageSideCapability) (Object) this, itemId, hasData);
         if (accepts != null) cir.setReturnValue(accepts);
     }
 

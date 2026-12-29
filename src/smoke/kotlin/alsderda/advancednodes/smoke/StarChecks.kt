@@ -475,6 +475,10 @@ internal object StarChecks {
         val jeb = ItemStack(Items.COAL).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("jeb")) }
         check("the same item with a name is another one", !goesIn(jeb) && !card().acceptsItem(jeb, level.registryAccess()))
         check("until it is removed", remove(star, coal) && !goesIn(ItemStack(Items.COAL)) && !takes(Items.COAL))
+        val namedCoal = ItemResource.of(jeb)
+        fun acceptsPatch(stack: ItemStack) = card().acceptsItem(BufferKey.itemId(Items.COAL), stack.componentsPatch, level.registryAccess())
+        check("a slot for named coal does not accept plain coal on a network route",
+            star.items.list(namedCoal) && acceptsPatch(jeb) && !acceptsPatch(ItemStack(Items.COAL)) && !takes(Items.COAL) && remove(star, namedCoal))
         check("what doesn't stack can't be listed", !star.items.list(ItemResource.of(Items.DIAMOND_SWORD)))
         val last = star.items.size() - 1
         check("a slot can be chosen", star.items.list(coal, last) && slotOf(star, coal) == last && remove(star, coal))
