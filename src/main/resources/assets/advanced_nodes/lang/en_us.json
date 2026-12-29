@@ -492,6 +492,8 @@
   "gui.advanced_nodes.star.status.no_slots.tip.fluids": "No slots\nEvery %s Nether Stars make room for one fluid",
   "gui.advanced_nodes.star.status.takes_nothing": "The whitelist is empty",
   "gui.advanced_nodes.star.status.takes_nothing.tip": "The whitelist is empty\nNothing can go in until it has a rule, or is a blacklist\nWhat is inside can still be used",
+  "gui.advanced_nodes.star.status.only_more": "The whitelist is empty",
+  "gui.advanced_nodes.star.status.only_more.tip": "The whitelist is empty\nIt only pulls more of what is inside, nothing else goes in",
   "gui.advanced_nodes.star.status.full": "All slots are in use",
   "gui.advanced_nodes.star.status.full.tip": "All slots are in use\nIt only takes more of what it already has",
   "gui.advanced_nodes.star.input.tip": "Nether Stars\nEach one is used up and adds a slot\nRoom for %s more",

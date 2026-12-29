@@ -495,6 +495,22 @@ internal object StarChecks {
         check("with the same it isn't", left() == 0 to 0) { counts(star) }
         store(net)
 
+        set(base)
+        left()
+        for (mode in listOf(StarPull.WHITELIST, StarPull.CONTENTS, StarPull.BOTH, StarPull.OFF)) {
+            set(base.copy(pull = mode))
+            net.run(25)
+        }
+        check("clicking through the modes pulls nothing", net.storage.count(GRASS) == 100 && net.storage.count(Items.DIRT) == 100) { counts(star) }
+        val storageNode = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        set(base.copy(pull = StarPull.BOTH))
+        net.run(55)
+        cache.readAllNow()
+        storageNode.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.run(30)
+        check("nothing is taken once the Storage Card is gone", net.storage.count(GRASS) == 100 && net.storage.count(Items.DIRT) == 100) { counts(star) }
+        store(net)
+
         set(base.copy(pull = StarPull.BOTH, limit = StarLimit.BITS_32))
         put(star, grass, (MAX_32 - star.items.countOf(grass) - 70).toInt())
         fill(level, corner, star.capacity)
@@ -536,9 +552,16 @@ internal object StarChecks {
         set(other, settings)
         net.run(100)
         check("two that pull at the same priority leave each other alone", other.items.countOf(dirt) == 40L && star.items.countOf(dirt) == total - 40) { "${counts(star)}, ${counts(other)}" }
-        set(other, settings.copy(priority = 1))
+        set(other, settings.copy(pull = StarPull.OFF))
         net.run(100)
-        check("the one with the higher priority gets it", other.items.countOf(dirt) == total && star.items.countOf(dirt) == 0L) { "${counts(star)}, ${counts(other)}" }
+        check("one that is off is emptied", other.items.used == 0 && star.items.countOf(dirt) == total) { "${counts(star)}, ${counts(other)}" }
+        set(other, settings.copy(pull = StarPull.WHITELIST, rules = listOf("minecraft:dirt"), limit = StarLimit.BITS_64))
+        repeat(3) { put(star, dirt, Int.MAX_VALUE) }
+        val much = star.items.countOf(dirt)
+        fill(level, second, other.capacity)
+        fill(level, corner, star.capacity)
+        set(other, other.settings.copy(priority = 1))
+        check("the one with the higher priority gets it, billions in no time", net.runUntil(120) { star.items.countOf(dirt) == 0L } && other.items.countOf(dirt) == much) { "$much, ${counts(star)}, ${counts(other)}" }
         FakePlayerFactory.getMinecraft(level).setShiftKeyDown(true)
         MicroStars.cube(second).forEach { level.destroyBlock(it, false) }
         FakePlayerFactory.getMinecraft(level).setShiftKeyDown(false)
@@ -834,7 +857,12 @@ internal object StarChecks {
         SmokeScenarios.place(level, tankPos, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3))
         net.node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))
         val had = counts(star).first()
+        fun card(priority: Int) = net.node.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD).also { StorageCard.setPriority(it, priority) })
+        card(1)
         set { copy(pull = StarPull.CONTENTS, priority = 0) }
+        net.run(120)
+        check("a tank with a higher priority is left alone", level.getBlockState(tankPos).`is`(Blocks.WATER_CAULDRON) && counts(star).first() == had) { "${level.getBlockState(tankPos)}, ${counts(star)}" }
+        card(0)
         check("it pulls more of a fluid it has", net.runUntil(100) { level.getBlockState(tankPos).`is`(Blocks.CAULDRON) } && counts(star).first() == had + 1000) { "${level.getBlockState(tankPos)}, ${counts(star)}" }
         set { copy(pull = StarPull.OFF, priority = 5) }
         Transaction.openRoot().use { t ->

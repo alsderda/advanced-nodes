@@ -253,7 +253,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         val (status, color) = when {
             !view.running -> "star.status.off" to PROBLEM
             view.slots == 0 -> "star.status.no_slots" to WARNING
-            settings.takesNothing -> "star.status.takes_nothing" to WARNING
+            settings.takesNothing -> (if (settings.pull.more) "star.status.only_more" else "star.status.takes_nothing") to WARNING
             full -> "star.status.full" to WARNING
             else -> "star.status.running" to GOOD
         }

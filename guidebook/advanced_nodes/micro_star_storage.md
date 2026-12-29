@@ -90,6 +90,7 @@ It keeps pulling at the limit and **destroys** what is above it. That way your o
 things you have more than enough of.
 
 It leaves storages with a higher priority alone, so raise the priority of a chest that should keep its items.
+Two that pull at the same priority don't take from each other. After a change, pulling starts a few seconds later.
 
 ## Breaking and moving it
 

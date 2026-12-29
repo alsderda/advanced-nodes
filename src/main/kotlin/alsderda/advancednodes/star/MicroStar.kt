@@ -28,8 +28,7 @@ import java.util.Optional
  */
 class MicroStar(
     blocks: Collection<BlockPos> = emptyList(),
-    /** The lowest block of the finished cube, null while it isn't one. */
-    var corner: BlockPos? = null,
+    corner: BlockPos? = null,
     stars: Int = 0,
     items: List<Either<StarSlots.Saved<ItemResource>, CompoundTag>> = emptyList(),
     fluids: List<Either<StarSlots.Saved<FluidResource>, CompoundTag>> = emptyList(),
@@ -38,6 +37,13 @@ class MicroStar(
     settings: StarSettings = StarSettings(),
 ) {
     val blocks: MutableSet<BlockPos> = blocks.toHashSet()
+
+    /** The lowest block of the finished cube, null while it isn't one. */
+    var corner: BlockPos? = corner
+        set(value) {
+            field = value
+            puller = null
+        }
 
     /** Marks the world's data as changed. */
     internal var onChange: () -> Unit = {}
@@ -95,11 +101,11 @@ class MicroStar(
     val cost: Long get() = StarRules.cost(contents.largest?.count ?: 0L)
     val capacity: Long get() = StarRules.capacity(cost, energy.stored)
 
-    private val puller = StarPuller(this)
+    /** Only there while it pulls, it remembers a lot about a big network. */
+    private var puller: StarPuller? = null
 
-    /** Pays for one tick and pulls. Each of its blocks calls this, so it goes on when some of them are unloaded. */
-    fun tick(level: ServerLevel, from: MicroStarBlockEntity) {
-        val now = level.gameTime
+    /** Pays for one tick. Each of its blocks calls this, so it goes on when some of them are unloaded. */
+    fun tick(now: Long) {
         if (tickedAt == now) return
         tickedAt = now
         val cost = cost
@@ -108,7 +114,12 @@ class MicroStar(
             if (energy.stored >= cost) energy.stored -= cost else running = false
             onChange()
         }
-        from.networkId?.let { puller.tick(level, from.blockPos, it) }
+    }
+
+    /** Only its lowest block calls this. A wrench can split the cube between two networks, which would take turns. */
+    fun pull(level: ServerLevel, from: MicroStarBlockEntity) {
+        if (settings.pull == StarPull.OFF) puller = null
+        else from.networkId?.let { (puller ?: StarPuller(this).also { new -> puller = new }).tick(level, from.blockPos, it) }
     }
 
     /** One of its blocks was loaded. The network looks at it before the first tick. */
