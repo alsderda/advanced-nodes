@@ -100,10 +100,10 @@ class MicroStarMenu(syncId: Int, private val inventory: Inventory, data: StarOpe
         if (used > 0) input.removeItem(0, used)
     }
 
-    /** The client changed something, it sends all settings each time. */
-    fun apply(player: ServerPlayer, settings: StarSettings) {
+    /** The client changed something from what it had [shown]. */
+    fun apply(player: ServerPlayer, shown: StarSettings, settings: StarSettings) {
         if (star == null || player.isSpectator || !stillValid(player)) return
-        star.settings = settings.sane()
+        star.settings = star.settings.changed(shown, settings).sane()
         // What is in the slot can make a slot of the other kind.
         consume()
         MicroStars.changed(player.level(), star)

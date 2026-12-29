@@ -479,16 +479,17 @@ data class SetCpuOrderPayload(val containerId: Int, val smallestFirst: Boolean) 
 
 // ---- Micro Star Storage ------------------------------------------------------
 
-/** C2S: the settings of the Micro Star Storage in the player's open menu. */
-data class SetStarPayload(val containerId: Int, val settings: StarSettings) : CustomPacketPayload {
+/** C2S: the player changed the settings of the Micro Star Storage in the open menu, from what was [shown] to [settings]. */
+data class SetStarPayload(val containerId: Int, val shown: StarSettings, val settings: StarSettings) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<SetStarPayload> = type("micro_star_settings")
         val CODEC: StreamCodec<FriendlyByteBuf, SetStarPayload> = CustomPacketPayload.codec(
             { p, buf ->
                 buf.writeVarInt(p.containerId)
+                StarSettings.STREAM_CODEC.encode(buf, p.shown)
                 StarSettings.STREAM_CODEC.encode(buf, p.settings)
             },
-            { buf -> SetStarPayload(buf.readVarInt(), StarSettings.STREAM_CODEC.decode(buf)) },
+            { buf -> SetStarPayload(buf.readVarInt(), StarSettings.STREAM_CODEC.decode(buf), StarSettings.STREAM_CODEC.decode(buf)) },
         )
     }
     override fun type() = TYPE

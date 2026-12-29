@@ -111,7 +111,7 @@ object AnNetwork {
             (player.containerMenu as? AdvancedMeterMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings)
         }
         registrar.toServer(SetStarPayload.TYPE, SetStarPayload.CODEC) { payload, player ->
-            (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings)
+            (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.shown, payload.settings)
         }
         registrar.toServer(NameCardPayload.TYPE, NameCardPayload.CODEC) { payload, player ->
             (player.containerMenu as? AddonCardMenu)?.takeIf { it.containerId == payload.containerId }?.rename(player, payload.name)

@@ -31,6 +31,15 @@ data class StarSettings(
         rules = rules.map { it.trim() }.filter { it.isNotEmpty() && it.length <= MAX_RULE_LENGTH }.take(MAX_RULES),
     )
 
+    /** These with only what a player changed from [shown] to [edited]. The rest may be someone else's newer change. */
+    fun changed(shown: StarSettings, edited: StarSettings): StarSettings {
+        fun <T> pick(of: (StarSettings) -> T) = of(if (of(shown) == of(edited)) this else edited)
+        return StarSettings(
+            pick { it.fluids }, pick { it.limit }, pick { it.priority }, pick { it.channel }, pick { it.mode }, pick { it.data },
+            StarRules.merge(rules, shown.rules, edited.rules),
+        )
+    }
+
     /** A whitelist that names nothing. */
     val takesNothing: Boolean get() = mode == FilterMode.ALLOW && rules.all(RuleOptions::isExcept)
 

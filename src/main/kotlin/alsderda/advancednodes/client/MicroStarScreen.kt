@@ -128,9 +128,9 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     private fun change(next: StarSettings) {
         if (next == settings) return
+        PlatformServices.clientNetworking.sendToServer(SetStarPayload(menu.containerId, settings, next))
         settings = next
         wait = ECHO_TICKS
-        PlatformServices.clientNetworking.sendToServer(SetStarPayload(menu.containerId, settings))
     }
 
     override fun containerTick() {

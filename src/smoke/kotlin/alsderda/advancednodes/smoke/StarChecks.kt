@@ -1,5 +1,6 @@
 package alsderda.advancednodes.smoke
 
+import alsderda.advancednodes.network.SetStarPayload
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
@@ -345,6 +346,12 @@ internal object StarChecks {
         val open = StarOpenData(corner, StarView.of(star), made)
         StarOpenData.STREAM_CODEC.encode(buf, open)
         check("what the screen shows survives sending", StarOpenData.STREAM_CODEC.decode(buf) == open && buf.readableBytes() == 0)
+        val payload = SetStarPayload(3, before, made)
+        SetStarPayload.CODEC.encode(buf, payload)
+        check("so does what a player changes", SetStarPayload.CODEC.decode(buf) == payload && buf.readableBytes() == 0)
+        val newer = made.copy(priority = 9, rules = made.rules + "minecraft:dirt")
+        check("two players' changes don't undo each other", newer.changed(made, made.copy(channel = DyeColor.RED, rules = made.rules.drop(1))) ==
+            newer.copy(channel = DyeColor.RED, rules = newer.rules.drop(1)) && newer.changed(made, made) == newer)
         val wild = StarSettings(priority = -4, rules = listOf(" ", "x".repeat(5000), " a ") + List(500) { "b$it" }).sane()
         check("made-up settings are brought into range", wild.priority == 0 && wild.rules.size == StarSettings.MAX_RULES && wild.rules[0] == "a") { wild.rules.size }
     }
