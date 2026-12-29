@@ -13,11 +13,14 @@ import damien.nodeworks.platform.NeoForgeItemStorageHandle
 import damien.nodeworks.platform.NeoForgeSlottedStorageHandle
 import damien.nodeworks.platform.SlottedItemStorageHandle
 import net.minecraft.core.BlockPos
+import net.minecraft.core.UUIDUtil
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.Level
 import net.neoforged.neoforge.fluids.capability.IFluidHandler
 import net.neoforged.neoforge.items.IItemHandler
 import net.neoforged.neoforge.transfer.TransferPreconditions
@@ -27,10 +30,12 @@ import net.neoforged.neoforge.transfer.item.ItemResource
 import net.neoforged.neoforge.transfer.transaction.SnapshotJournal
 import net.neoforged.neoforge.transfer.transaction.TransactionContext
 import java.util.Optional
+import java.util.UUID
 
 /**
- * What one Micro Star Storage holds and how it is set. It belongs to no single block: [MicroStars] keeps it
- * for as long as one of its [blocks] is left, so it can be moved by building it again a few blocks further.
+ * What one Micro Star Storage holds and how it is set. It belongs to no single block: [MicroStars] keeps it until
+ * a player mines the last of its [blocks]. Each of them has its [id], so it can be moved a few blocks at a time by
+ * building it again, or all at once by another mod.
  */
 class MicroStar(
     blocks: Collection<BlockPos> = emptyList(),
@@ -42,6 +47,14 @@ class MicroStar(
     running: Boolean = false,
     settings: StarSettings = StarSettings(),
     rules: List<String> = emptyList(),
+    val id: UUID = UUID.randomUUID(),
+    lastCorner: BlockPos? = null,
+    /** Since when none of its blocks are left, in ms since 1970. They can be on the move with another mod. */
+    var goneSince: Long? = null,
+    /** Whether a block went without a player mining it since the cube was last whole. It may turn up elsewhere. */
+    var isScattered: Boolean = false,
+    /** Absent in older saves, where the storage is always in the dimension that saved it. */
+    var dimension: ResourceKey<Level>? = null,
 ) {
     val blocks: MutableSet<BlockPos> = blocks.toHashSet()
 
@@ -50,10 +63,18 @@ class MicroStar(
         set(value) {
             field = value
             puller = null
+            if (value != null) lastCorner = value
         }
 
-    /** Marks the world's data as changed. */
-    internal var onChange: () -> Unit = {}
+    /** Where the cube is, or last was. */
+    var lastCorner: BlockPos? = lastCorner ?: corner ?: blocks.firstOrNull()
+        private set
+
+    internal lateinit var savedIn: MicroStars
+
+    internal fun onChange() {
+        if (::savedIn.isInitialized) savedIn.setDirty()
+    }
 
     /** The Nether Stars it was given, each is a slot. */
     var stars: Int = stars.coerceIn(0, StarRules.MAX_STARS)
@@ -83,6 +104,12 @@ class MicroStar(
     /** False while it is out of FE. Its contents are locked then. */
     var running: Boolean = running
         private set
+
+    /** For the log. */
+    override fun toString() = "$id ($stars Nether Stars, ${contents.used} kinds, ${contents.slots.sumOf { it.held.toBigInteger() }} in all, ${energy.stored} FE)"
+
+    /** Whether nobody put anything in it or set it up, so nothing is lost with it. */
+    val isUntouched get() = stars == 0 && items.used == 0 && fluids.used == 0 && energy.stored == 0L && settings == StarSettings()
 
     private var tickedAt = Long.MIN_VALUE
 
@@ -202,8 +229,18 @@ class MicroStar(
                 Codec.LONG.fieldOf("energy").forGetter { it.energy.stored },
                 Codec.BOOL.fieldOf("running").forGetter(MicroStar::running),
                 StarSettings.Saved.CODEC.optionalFieldOf("settings").forGetter { Optional.of(StarSettings.Saved(it.settings)) },
-            ).apply(i) { blocks, corner, stars, items, fluids, energy, running, saved ->
-                MicroStar(blocks, corner.orElse(null), stars, items, fluids, energy, running, saved.map { it.settings }.orElseGet(::StarSettings), saved.map { it.rules }.orElse(emptyList()))
+                // One from an older version gets a new id, which its blocks learn as they load.
+                UUIDUtil.CODEC.optionalFieldOf("id").forGetter { Optional.of(it.id) },
+                BlockPos.CODEC.optionalFieldOf("lastCorner").forGetter { Optional.ofNullable(it.lastCorner) },
+                Codec.LONG.optionalFieldOf("goneSince").forGetter { Optional.ofNullable(it.goneSince) },
+                Codec.BOOL.optionalFieldOf("scattered", false).forGetter(MicroStar::isScattered),
+                Level.RESOURCE_KEY_CODEC.optionalFieldOf("dimension").forGetter { Optional.ofNullable(it.dimension) },
+            ).apply(i) { blocks, corner, stars, items, fluids, energy, running, saved, id, lastCorner, goneSince, scattered, dimension ->
+                MicroStar(
+                    blocks, corner.orElse(null), stars, items, fluids, energy, running,
+                    saved.map { it.settings }.orElseGet(::StarSettings), saved.map { it.rules }.orElse(emptyList()),
+                    id.orElseGet(UUID::randomUUID), lastCorner.orElse(null), goneSince.orElse(null), scattered, dimension.orElse(null),
+                )
             }
         }
     }

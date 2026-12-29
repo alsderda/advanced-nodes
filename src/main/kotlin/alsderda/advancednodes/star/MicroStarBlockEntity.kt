@@ -10,8 +10,12 @@ import damien.nodeworks.script.NetworkInventoryCache
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.SectionPos
+import net.minecraft.core.UUIDUtil
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.storage.ValueInput
+import net.minecraft.world.level.storage.ValueOutput
 import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.transfer.energy.EnergyHandler
 import net.neoforged.neoforge.transfer.transaction.TransactionContext
@@ -22,6 +26,14 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
 
     private val stars get() = (level as? ServerLevel)?.let(MicroStars::of)
     val star: MicroStar? get() = stars?.at(worldPosition)
+
+    /** The storage it is part of. Other mods that move the block take this along, and [MicroStars.claim] finds it again. */
+    var starId: UUID? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            setChanged()
+        }
 
     /** Whether to look around on the next tick, for a cube and for what is connected, after the block or one next to it changed or was loaded. */
     private var looking = true
@@ -34,10 +46,11 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
         val stars = MicroStars.of(level)
         if (looking) {
             looking = false
-            stars.check(level, worldPosition)
-            stars.build(level, worldPosition)
-            stars.show(level, worldPosition)
-        } else if (usesAdjacency() && (level.gameTime + worldPosition.asLong()) % SOCKET_TICKS == 0L) stars.show(level, worldPosition)
+            stars.check(worldPosition)
+            stars.claim(worldPosition)
+            stars.build(worldPosition)
+            stars.show(worldPosition)
+        } else if (usesAdjacency() && (level.gameTime + worldPosition.asLong()) % SOCKET_TICKS == 0L) stars.show(worldPosition)
         val star = stars.at(worldPosition)?.takeIf { it.corner != null } ?: return
         star.tick(level.gameTime)
         if (star.corner == worldPosition) star.pull(level, this)
@@ -76,9 +89,32 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
         star?.loaded(level!!.gameTime)
     }
 
+    override fun setLevel(level: Level) {
+        super.setLevel(level)
+        if (starId != null && level is ServerLevel && level.server.isSameThread) {
+            val stars = MicroStars.of(level)
+            if (starId != stars.at(worldPosition)?.id) stars.recheck(worldPosition)
+        }
+    }
+
     // As a Node does, so a network without a Controller can use it too.
     override fun isFallbackAnchor(): Boolean = usesAdjacency()
     override val fallbackAnchorId: UUID? get() = level?.let { NetworkIds.nodeAnchor(it, worldPosition) }
+
+    override fun saveAdditional(output: ValueOutput) {
+        super.saveAdditional(output)
+        // A mover can save a block from an older world before it ticks for the first time.
+        val id = starId ?: if ((level as? ServerLevel)?.server?.isSameThread == true) star?.id else null
+        output.storeNullable("storage", UUIDUtil.CODEC, id)
+    }
+
+    override fun loadAdditional(input: ValueInput) {
+        super.loadAdditional(input)
+        starId = input.read("storage", UUIDUtil.CODEC).orElse(null)
+        // Some movers load into an existing block, others load it before setting its level.
+        if (starId != null) stars?.recheck(worldPosition)
+        look()
+    }
 
     override fun setRemoved() {
         val lent = networkId?.takeIf { it == fallbackAnchorId }
@@ -86,9 +122,10 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
         val gone = level != null && isGone(level)
         if (gone) blockDestroyed = true
         super.setRemoved()
-        if (level == null || !gone) return
+        if (level == null) return
+        if (!gone) return MicroStars.of(level).recheck(worldPosition)
         lent?.let(NetworkInventoryCache::removeByUUID)
-        MicroStars.of(level).remove(level, worldPosition)
+        MicroStars.of(level).remove(worldPosition)
     }
 
     /** Whether another block is here now, and it isn't just unloaded. `/setblock` and `/fill` tell in no other way. */
