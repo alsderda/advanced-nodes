@@ -82,7 +82,8 @@ class StarSlots<R : Resource>(
     internal fun resize(room: Int) {
         this.room = room
         while (slots.size < room) slots += Slot()
-        for (i in slots.indices.reversed()) if (slots.size > room && slots[i].isFree) slots.removeAt(i)
+        // Scripts address slots by index, so a gap before an occupied slot must stay.
+        while (slots.size > room && slots.last().isFree) slots.removeLast()
     }
 
     internal fun load(saved: List<Either<Saved<R>, CompoundTag>>) {

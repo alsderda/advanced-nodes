@@ -977,6 +977,10 @@ internal object StarChecks {
         val noRoom = put(over, ItemResource.of(Items.COAL), 1) == 0
         take(GRASS)
         val full = over.items.room == 1 && over.items.used == 1 && put(over, ItemResource.of(Items.COAL), 1) == 0
+        val reloaded = MicroStar.CODEC.parse(ops, save(over)).getOrThrow()
+        check("a gap in an old 64-bit storage keeps the next item at its script index",
+            reloaded.items.size() == 2 && reloaded.items.getResource(1) == ItemResource.of(STONE) &&
+                reloaded.items.room == 1 && put(reloaded, ItemResource.of(Items.COAL), 1) == 0) { save(reloaded) }
         over.addStars(4)
         check("and nothing new goes in until there is room", noRoom && full && put(over, ItemResource.of(Items.COAL), 1) == 1) { counts(over) }
         // The item of a mod that is missing.
