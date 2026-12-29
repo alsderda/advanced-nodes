@@ -9,6 +9,7 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.saveddata.SavedData
 import net.minecraft.world.level.saveddata.SavedDataType
+import org.slf4j.LoggerFactory
 import java.util.UUID
 
 /** Every Micro Star Storage of a dimension, and which blocks each of them is in. */
@@ -21,7 +22,10 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
     private var isMining = false
 
     init {
-        saved.forEach(::add)
+        saved.forEach {
+            add(it)
+            logger.info("Loaded Micro Star Storage {}, last at {}, {} blocks", it, it.lastCorner?.toShortString(), it.blocks.size)
+        }
     }
 
     /** The storage the block at [pos] is part of, or was until the cube around it was taken apart. */
@@ -41,6 +45,7 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
             .maxByOrNull { (_, stars) -> stars.size }
             ?.let { (corner, stars) -> corner to (stars.firstOrNull() ?: MicroStar()) } ?: return
         val left = star.blocks.toSet()
+        if (left.isEmpty() || star.isScattered) logger.info("Micro Star Storage {} is {} at {} {}", star, if (left.isEmpty()) "new" else "whole again", level.dimension().identifier(), corner.toShortString())
         left.forEach { byBlock.remove(it) }
         star.blocks.clear()
         star.blocks += cube(corner)
@@ -106,7 +111,7 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
                     home.dataStorage.scheduleSave()
                 }
             }
-        }
+        } ?: logger.warn("A Micro Star Storage block at {} {} is from {}, which doesn't exist", level.dimension().identifier(), pos.toShortString(), id)
         val own = at(pos)?.id
         if (block.starId == own) return
         block.starId = own
@@ -159,11 +164,18 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
     fun remove(level: ServerLevel, pos: BlockPos) {
         val star = byBlock.remove(pos) ?: return
         val wasBuilt = star.corner != null
+        val at = "${level.dimension().identifier()} ${pos.toShortString()}"
         star.blocks -= pos
         star.corner = null
         if (!isMining) star.isScattered = true
         if (star.blocks.isEmpty()) {
-            if (star.isUntouched || !star.isScattered) stars.remove(star.id) else star.goneSince = System.currentTimeMillis()
+            if (star.isUntouched || !star.isScattered) {
+                stars.remove(star.id)
+                logger.info("Deleted Micro Star Storage {}, {} at {}", star, if (star.isUntouched) "never used" else "mined by a player", at)
+            } else {
+                star.goneSince = System.currentTimeMillis()
+                logger.info("Micro Star Storage {} has no blocks left, the last one was at {}. Kept in case they turn up elsewhere", star, at)
+            }
         }
         setDirty()
         if (wasBuilt) changed(level, star)
@@ -191,6 +203,7 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
     companion object {
         /** How many blocks long, wide and high the cube is. */
         const val SIZE = 4
+        private val logger = LoggerFactory.getLogger(AdvancedNodes.MOD_ID)
         const val BLOCKS = SIZE * SIZE * SIZE
 
         private val CODEC: Codec<MicroStars> = MicroStar.CODEC.listOf().fieldOf("stars").codec().xmap(::MicroStars) { it.stars.values.toList() }

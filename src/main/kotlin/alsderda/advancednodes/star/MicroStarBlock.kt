@@ -13,15 +13,12 @@ import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.tags.TagKey
-import net.minecraft.util.RandomSource
 import net.minecraft.util.StringRepresentable
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.Level
-import net.minecraft.world.level.LevelReader
-import net.minecraft.world.level.ScheduledTickAccess
 import net.minecraft.world.level.block.BaseEntityBlock
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.RenderShape
@@ -50,7 +47,7 @@ enum class StarSide(private val key: String) : StringRepresentable {
 }
 
 /** A solid cube of these is a Micro Star Storage, see [MicroStars]. Only a sneaking player can break one. */
-class MicroStarBlock(properties: Properties) : BaseEntityBlock(properties) {
+class MicroStarBlock(properties: Properties) : NeighborAwareBlock(properties) {
     init {
         registerDefaultState(stateAt(stateDefinition.any(), BlockPos.ZERO, null) { false })
     }
@@ -78,11 +75,8 @@ class MicroStarBlock(properties: Properties) : BaseEntityBlock(properties) {
         else if (isEdge(oldState) != isEdge(state)) level.invalidateCapabilities(pos)
     }
 
-    override fun updateShape(
-        state: BlockState, level: LevelReader, ticks: ScheduledTickAccess, pos: BlockPos, side: Direction, neighborPos: BlockPos, neighbor: BlockState, random: RandomSource,
-    ): BlockState {
-        if (level is ServerLevel) (level.getBlockEntity(pos) as? MicroStarBlockEntity)?.look()
-        return super.updateShape(state, level, ticks, pos, side, neighborPos, neighbor, random)
+    override fun neighborUpdated(level: ServerLevel, pos: BlockPos) {
+        (level.getBlockEntity(pos) as? MicroStarBlockEntity)?.look()
     }
 
     override fun useWithoutItem(state: BlockState, level: Level, pos: BlockPos, player: Player, hit: BlockHitResult): InteractionResult {

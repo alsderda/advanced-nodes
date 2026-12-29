@@ -98,6 +98,9 @@ class MicroStar(
     var running: Boolean = running
         private set
 
+    /** For the log. */
+    override fun toString() = "$id ($stars Nether Stars, ${contents.used} kinds, ${contents.slots.sumOf { it.held.toDouble() }.toLong()} in all, ${energy.stored} FE)"
+
     /** Whether nobody put anything in it or set it up, so nothing is lost with it. */
     val isUntouched get() = stars == 0 && items.used == 0 && fluids.used == 0 && settings == StarSettings()
 
