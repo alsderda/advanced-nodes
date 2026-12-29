@@ -100,12 +100,15 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private var countdown = 0
     /** How often the wait is doubled, up to four times the interval, see [TransferRules.Pace]. */
     private var idle = 0
-    /** What each entry moves, read from the rules once. See [combined] and for extract [extracted]. */
+    /** What each entry moves, read from the rules once. See [rules] and for extract [extracted]. */
     private var matchers: List<(ItemStack) -> Boolean>? = null
     /** The same for fluids. */
     private var fluidMatchers: List<(String) -> Boolean> = emptyList()
     /** Round robin starts the next fluid transfer at this Storage Card. */
     private var nextTank = 0
+    private var itemRules = emptyList<SupplyRule<ItemStack>>()
+    private var fluidRules = emptyList<SupplyRule<String>>()
+    private var sharedReserves = false
     private var passPace = TransferRules.Pace.SLOWER
     /** When fluids and direct transfers last ran during a long search. */
     private var othersAt: Long? = null
@@ -168,16 +171,29 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private fun moves(type: TransferType) = type in settings.types &&
         (settings.wanted.any { it.type == type } || (settings.wanted.isEmpty() && settings.mode == TransferMode.EXTRACT))
 
-    /** What each entry moves of what it is [about]: nothing an exception leaves out, nor what another keeps some of
-     *  in the network. Of two that do, the first has the say. */
-    private fun <T> combined(entries: List<TransferSettings.Entry>, about: List<(T) -> Boolean>): List<(T) -> Boolean> {
+    private fun <T> rules(about: List<(T) -> Boolean>): List<SupplyRule<T>> {
+        val entries = settings.entries
         val excepts = about.filterIndexed { i, _ -> entries[i].options.except }
         val keeping = entries.indices.filter { entries[it].options.keep > 0 && !entries[it].options.except }
-        return about.mapIndexed { i, matches ->
-            if (entries[i].options.except) return@mapIndexed { false }
-            val before = keeping.filter { it != i && (it < i || i !in keeping) }.map(about::get)
-            if (excepts.isEmpty() && before.isEmpty()) matches
-            else { it -> matches(it) && excepts.none { except -> except(it) } && before.none { other -> other(it) } }
+        val allowed = about.mapIndexed { i, matches ->
+            if (entries[i].options.except) { _: T -> false }
+            else if (excepts.isEmpty()) matches
+            else { value: T -> matches(value) && excepts.none { it(value) } }
+        }
+        // Each reserve owns a disjoint set. A tag keeps one amount across all its variants.
+        val direct = allowed.mapIndexed { i, matches ->
+            val before = keeping.takeWhile { it != i }.map(about::get)
+            if (before.isEmpty()) matches else { value: T -> matches(value) && before.none { it(value) } }
+        }
+        val pools = keeping.associateWith { Reserve(entries[it], direct[it]) }
+        return entries.mapIndexed { i, entry ->
+            val craft = settings.craft != CraftMode.NEVER && settings.mode != TransferMode.EXTRACT && entry.target != null
+            val shared = if (craft && settings.craft == CraftMode.MISSING) {
+                keeping.takeWhile { it != i }.map(pools::getValue).filter {
+                    it.entry.type == entry.type && (entry.single == null || it.entry.single == null || entry.single.item() == it.entry.single.item())
+                }
+            } else emptyList()
+            SupplyRule(if (craft) allowed[i] else direct[i], direct[i], shared)
         }
     }
 
@@ -254,15 +270,19 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             val items = settings.entries.map { it.matcher(registries) }
             val fluidsOf = settings.entries.map { it.fluidMatcher(registries) }
             val extracts = settings.mode == TransferMode.EXTRACT
-            fluidMatchers = combined(settings.entries, fluidsOf).let { if (extracts) extracted(it, fluidsOf) else it }
-            combined(settings.entries, items).let { if (extracts) extracted(it, items) else it }.also { matchers = it }
+            fluidRules = rules(fluidsOf)
+            itemRules = rules(items)
+            sharedReserves = itemRules.indices.any { !settings.entries[it].isFluid && itemRules[it].reserves.isNotEmpty() }
+            fluidMatchers = fluidRules.map { it.matches }.let { if (extracts) extracted(it, fluidsOf) else it }
+            itemRules.map { it.matches }.let { if (extracts) extracted(it, items) else it }.also { matchers = it }
         }
+        run.sharedReserves = sharedReserves
         MoveSpill.onTopOf(level, node.blockPos) { NetworkRateLimits.forTransferCards(node.networkId).timedMove(tick, atomic = false) {
             if (settings.mode == TransferMode.EXTRACT) {
                 if (others) extractFluids(run)
                 transfers.extract(run, matchers, cards)
             } else {
-                bringEntries(run, matchers, others)
+                bringEntries(run, others)
             }
         } }
         allowance = run.left
@@ -270,7 +290,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         return if (extracted) TransferRules.Pace.FULL else run.pace
     }
 
-    private fun bringEntries(run: TransferRun, matchers: List<(ItemStack) -> Boolean>, others: Boolean) {
+    private fun bringEntries(run: TransferRun, others: Boolean) {
         // Ticks between intervals only resume searches. They must not spend the turn
         // reserved for a direct item or fluid rule that ran out of time.
         val from = if (others) nextEntry else 0
@@ -285,8 +305,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             if (entry.options.except) continue
             // When the time for searching is used up, the others can still have their turn.
             if (!transfers.due(i, run.tick, others)) continue
-            if (entry.isFluid) bringFluid(run, entry, fluidMatchers[i])
-            else transfers.bring(run, i, matchers[i])
+            if (entry.isFluid) bringFluid(run, entry, fluidRules[i])
+            else transfers.bring(run, i, itemRules[i])
         }
     }
 
@@ -314,7 +334,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         }
     }
 
-    private fun bringFluid(run: TransferRun, entry: TransferSettings.Entry, matches: (String) -> Boolean) {
+    private fun bringFluid(run: TransferRun, entry: TransferSettings.Entry, rule: SupplyRule<String>) {
+        val matches = rule.matches
         val tank = run.tank ?: return
         val storage = PlatformServices.storage
         val inBlock = if (settings.mode == TransferMode.STOCK) storage.countFluid(tank, matches) else 0L
@@ -326,12 +347,21 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.fluidLeft)
         if (always) wanted = minOf(wanted, order.made)
         else if (misfit && settings.craft == CraftMode.ALWAYS) wanted = 0L
-        else if (wanted > 0L && entry.options.keep > 0) wanted = minOf(wanted, run.toSpare(entry, matches))
-        val takes: (String) -> Boolean = if (always) { id -> id == target!!.resource!!.id && matches(id) } else matches
-        val moved = moveFluids(run, tank, takes, wanted)
+        fun shared(pool: Reserve<String>): Long {
+            val held = run.storedFluid { matches(it) && pool.matches(it) }
+            return if (held == 0L) 0L else minOf(held, run.toSpare(pool.entry, pool.matches))
+        }
+        fun available() = run.toSpare(entry, rule.direct) + rule.reserves.sumOf(::shared)
+        val direct = if (!always && wanted > 0L && entry.options.keep > 0) minOf(wanted, run.toSpare(entry, rule.direct)) else wanted
+        val takes: (String) -> Boolean = if (always) { id -> id == target!!.resource!!.id && matches(id) } else rule.direct
+        var moved = moveFluids(run, tank, takes, direct)
+        for (pool in rule.reserves) {
+            if (moved >= wanted || MoveDeadline.expired()) break
+            moved += moveFluids(run, tank, { matches(it) && pool.matches(it) }, minOf(wanted - moved, shared(pool)))
+        }
         run.brought(moved) { if (settings.mode == TransferMode.STOCK) inBlock + moved else storage.countFluid(tank, matches) }
         if (always) order.collected(moved)
-        if (order != null) crafting.requestFluid(run, order, entry, inBlock, moved, matches)
+        if (order != null) crafting.requestFluid(run, order, entry, inBlock, moved, matches, ::available)
     }
 
     /** From storage into [tank]. Returns how much. */

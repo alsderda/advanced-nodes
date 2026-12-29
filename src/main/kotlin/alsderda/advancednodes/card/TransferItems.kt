@@ -140,8 +140,8 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         return delay
     }
 
-    fun bring(run: TransferRun, index: Int, matches: (ItemStack) -> Boolean) {
-        ItemTransfer(run, run.target ?: return, index, settings.entries[index], matches).move()
+    fun bring(run: TransferRun, index: Int, rule: SupplyRule<ItemStack>) {
+        ItemTransfer(run, run.target ?: return, index, settings.entries[index], rule).move()
     }
 
     fun extract(run: TransferRun, matchers: List<(ItemStack) -> Boolean>, cards: List<CardSnapshot>) {
@@ -283,8 +283,9 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         val target: ItemStorageHandle,
         val index: Int,
         val entry: TransferSettings.Entry,
-        val matches: (ItemStack) -> Boolean,
+        val rule: SupplyRule<ItemStack>,
     ) {
+        private val matches = rule.matches
         private val storage = PlatformServices.storage
         private val stock = settings.mode == TransferMode.STOCK
         private var known = counted[index]?.takeIf { run.tick - it.at < RECOUNT_TICKS }
@@ -292,7 +293,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         private var wanted = TransferRules.wanted(settings.mode, entry.amount, inBlock, run.left)
         private var moved = 0L
         /** What the rule keeps in storage isn't for this run. Counted before anything moves. */
-        private val spare: Long by lazy(LazyThreadSafetyMode.NONE) { run.itemsToSpare(entry, matches) }
+        private val spare: Long by lazy(LazyThreadSafetyMode.NONE) { run.itemsToSpare(entry, rule.direct) }
 
         private fun leaveWhatItKeeps() {
             if (wanted > 0L && entry.options.keep > 0) wanted = minOf(wanted, spare)
@@ -304,18 +305,29 @@ internal class TransferItems(private val crafting: TransferCrafting) {
             val order = if (template != null && !misfit) crafting.pending(run, entry.target) else null
             val always = order != null && settings.craft == CraftMode.ALWAYS
             // What was crafted for the card came on top of what was there.
+            val limit = wanted
             if (always) wanted = minOf(wanted, order.made)
             else if (misfit && settings.craft == CraftMode.ALWAYS) wanted = 0L
             else leaveWhatItKeeps()
             val made = if (always) order.crafted(template!!) else matches
-            val takes: (ItemStack) -> Boolean = if (always) { stack -> made(stack) && matches(stack) } else matches
+            val takes: (ItemStack) -> Boolean = if (always) { stack -> made(stack) && matches(stack) } else rule.direct
 
             if (entry.isBroad) bringMatching()
             else if (wanted > 0L) bringItem(template?.item()?.value(), takes)
+            if (template != null && moved < limit && !always) {
+                for (pool in rule.reserves) {
+                    if (moved >= limit || MoveDeadline.expired()) break
+                    val shared = { stack: ItemStack -> matches(stack) && pool.matches(stack) }
+                    val available = crafting.shared(run, template, pool, shared, false)
+                    if (available == 0L) continue
+                    wanted = moved + minOf(limit - moved, available)
+                    bringItem(template.item().value(), shared)
+                }
+            }
             finish()
 
             if (always) order.collected(moved)
-            if (order != null) crafting.requestItem(run, order, entry, inBlock, moved, matches, made)
+            if (order != null) crafting.requestItem(run, order, entry, inBlock, moved, rule, made)
         }
 
         private fun finish() {

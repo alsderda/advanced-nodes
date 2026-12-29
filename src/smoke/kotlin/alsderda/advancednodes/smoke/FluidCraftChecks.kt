@@ -680,6 +680,21 @@ internal object FluidCraftChecks {
             check("$mode makes no fluid that another rule leaves out", block.count(LAVA) == 0 && tank.count(LAVA) == lavaBefore && tank.count(WATER) == water) { "${block.count(LAVA)} in the block, ${state()}" }
         }
         net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+        for (mode in listOf(CraftMode.MISSING, CraftMode.ALWAYS)) {
+            block.empty()
+            block.put(0, LAVA, 500)
+            tank.put(1, LAVA, 2000)
+            net.run(25)
+            net.node.setStack(Direction.DOWN, 0, TransferChecks.card(TransferSettings(TransferMode.STOCK, mode, interval = 1,
+                types = setOf(TransferType.FLUID), entries = listOf(
+                    TransferSettings.Entry("\$fluid:#minecraft:lava", 500, RuleOptions(keep = 2000)),
+                    FluidChecks.rule("\$fluid:minecraft:lava", 1500)))))
+            check("$mode crafts lava covered by a Keep rule", until(6000) { block.count(LAVA) == 1500 } && tank.count(LAVA) == 2000) {
+                "${block.count(LAVA)} in the block, ${state()}"
+            }
+            net.node.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
+            until(4000) { !cpu.isCrafting }
+        }
         // The tank to fill is in storage too, through another of its blocks.
         val joined = net.origin.east().north()
         TestTanks.extend(level, out, joined)
