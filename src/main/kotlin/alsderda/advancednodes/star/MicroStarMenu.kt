@@ -1,6 +1,7 @@
 package alsderda.advancednodes.star
 
 import alsderda.advancednodes.network.StarListPayload
+import alsderda.advancednodes.network.StarSuggestionsPayload
 import alsderda.advancednodes.network.StarViewPayload
 import alsderda.advancednodes.registry.AnMenus
 import damien.nodeworks.platform.PlatformServices
@@ -128,6 +129,11 @@ class MicroStarMenu(syncId: Int, private val inventory: Inventory, data: StarOpe
         private set
     private var listAt = 0L
 
+    /** What the client got for its last question about the network, null until all of it is there. */
+    var suggestions: List<StarSuggestion>? = null
+    private val arriving = ArrayList<StarSuggestion>()
+    private var suggestAt = 0L
+
     override val blockBackingPos: BlockPos get() = pos
 
     private val input = object : SimpleContainer(1) {
@@ -168,6 +174,21 @@ class MicroStarMenu(syncId: Int, private val inventory: Inventory, data: StarOpe
     private fun changed(player: ServerPlayer, star: MicroStar) {
         listAt = 0L
         MicroStars.changed(player.level(), star)
+    }
+
+    /** The client asks what could go on the list. */
+    fun suggest(player: ServerPlayer) {
+        val now = player.level().gameTime
+        if (star == null || now < suggestAt || !mayChange(player)) return
+        suggestAt = now + SUGGEST_TICKS
+        val parts = StarSuggestion.of(player.level(), star).chunked(LIST_PART).ifEmpty { listOf(emptyList()) }
+        parts.forEachIndexed { i, part -> player.connection.send(StarSuggestionsPayload(containerId, i == 0, i == parts.lastIndex, part)) }
+    }
+
+    fun receive(part: List<StarSuggestion>, isFirst: Boolean, isLast: Boolean) {
+        if (isFirst) arriving.clear()
+        arriving += part
+        if (isLast) suggestions = arriving.toList()
     }
 
     /** The client is told what changed on the list, which has [size] slots now. */
@@ -228,6 +249,8 @@ class MicroStarMenu(syncId: Int, private val inventory: Inventory, data: StarOpe
         private const val LIST_TICKS = 5L
         /** How many slots go into one packet, some items have a lot of data. */
         private const val LIST_PART = 32
+        /** The least time between two questions about the network. */
+        private const val SUGGEST_TICKS = 10L
 
         fun open(player: ServerPlayer, pos: BlockPos, star: MicroStar) {
             val data = StarOpenData(pos, StarView.of(star), star.settings)

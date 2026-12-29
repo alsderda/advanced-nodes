@@ -64,6 +64,7 @@ object AnNetwork {
         registrar.playToClient(DetectedRulesPayload.TYPE, DetectedRulesPayload.CODEC)
         registrar.playToClient(StarViewPayload.TYPE, StarViewPayload.CODEC)
         registrar.playToClient(StarListPayload.TYPE, StarListPayload.CODEC)
+        registrar.playToClient(StarSuggestionsPayload.TYPE, StarSuggestionsPayload.CODEC)
     }
 
     /** The Advanced Multi-Processing Handler's settings. */
@@ -113,6 +114,9 @@ object AnNetwork {
         }
         registrar.toServer(SetStarPayload.TYPE, SetStarPayload.CODEC) { payload, player ->
             (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.shown, payload.settings)
+        }
+        registrar.toServer(AskStarPayload.TYPE, AskStarPayload.CODEC) { payload, player ->
+            (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.suggest(player)
         }
         registrar.toServer(ListInStarPayload.TYPE, ListInStarPayload.CODEC) { payload, player ->
             (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.list(player, payload.index, payload.entry, payload.listed)

@@ -23,8 +23,8 @@ Holds up to 256 kinds of items or 64 fluids, and billions of each. It runs on FE
 1. Place 64 of the blocks in a solid 4x4x4 cube. They join by themselves.
 2. Connect one of its edges to your network with a <ItemLink id="pipe" />. It needs no Node and no Storage Card.
 3. Connect another block on its edges to a source of FE.
-4. Right-click it and say what goes in: click the list on the right with an item, or drag one there from JEI. A new
-   storage takes **nothing** that isn't on the list. To let everything in, click the lock at the right edge to switch to
+4. Right-click it, click the **+** above the list and choose what goes in. You can also drag items from JEI onto the
+   list. A new storage takes **nothing** that isn't on the list. To let everything in, click the lock at the right edge to switch to
    **Auto accept**.
 
 > **Nothing connects?** Pipes and cables only join the outer ring of blocks on each side, corners included. The four
@@ -51,7 +51,9 @@ When there are no slots left for them, new kinds of items go to your other stora
 Each line on the right is one slot, and a slot is for exactly one item. It stays that way when the last one is taken
 out: the item is still on the list, with a count of 0, and comes back to the same slot.
 
-- **Add:** click a free slot with an item. It isn't used up.
+- **Add:** click the **+** at the top. It shows what is in your network and has no slot in any Micro Star Storage yet,
+  and the search finds everything else. Click an item to give it the first free slot. To choose the slot yourself,
+  click it with an item in your hand. The item isn't used up.
 - **Remove:** click the **x**. This only works while the count is 0, and is the only way to free a slot.
 - **Sort:** the button at the top shows the largest amounts first. This only changes the view, nothing moves.
 
@@ -70,7 +72,7 @@ The third button at the right edge switches between items and fluids. This only 
 A fluid takes four times the slots of an item, so there is room for one without any Nether Stars, and for up to 64
 with all of them. Amounts are in mB, a bucket is 1000.
 
-To add a fluid to the list, click a free slot with a full bucket, or drag the fluid there from JEI.
+To add a fluid to the list, use the **+**, click a free slot with a full bucket, or drag the fluid there from JEI.
 
 ## FE
 

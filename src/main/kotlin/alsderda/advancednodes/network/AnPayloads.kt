@@ -11,6 +11,7 @@ import alsderda.advancednodes.screen.RecipeTagSuggestions
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
 import alsderda.advancednodes.star.StarEntry
 import alsderda.advancednodes.star.StarSettings
+import alsderda.advancednodes.star.StarSuggestion
 import alsderda.advancednodes.star.StarView
 import alsderda.advancednodes.stock.StockAction
 import alsderda.advancednodes.stock.StockRules
@@ -509,6 +510,33 @@ data class ListInStarPayload(val containerId: Int, val index: Int, val entry: St
                 buf.writeBoolean(p.listed)
             },
             { buf -> ListInStarPayload(buf.readVarInt(), buf.readVarInt(), StarEntry.STREAM_CODEC.decode(buf), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: what could go on the list of the Micro Star Storage in the open menu? */
+data class AskStarPayload(val containerId: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<AskStarPayload> = type("micro_star_ask")
+        val CODEC: StreamCodec<FriendlyByteBuf, AskStarPayload> = CustomPacketPayload.codec({ p, buf -> buf.writeVarInt(p.containerId) }, { buf -> AskStarPayload(buf.readVarInt()) })
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: the answer to [AskStarPayload], in parts. */
+data class StarSuggestionsPayload(val containerId: Int, val isFirst: Boolean, val isLast: Boolean, val part: List<StarSuggestion>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<StarSuggestionsPayload> = type("micro_star_suggestions")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, StarSuggestionsPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeBoolean(p.isFirst)
+                buf.writeBoolean(p.isLast)
+                buf.writeVarInt(p.part.size)
+                for (suggestion in p.part) StarSuggestion.STREAM_CODEC.encode(buf, suggestion)
+            },
+            { buf -> StarSuggestionsPayload(buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), List(buf.readVarInt()) { StarSuggestion.STREAM_CODEC.decode(buf) }) },
         )
     }
     override fun type() = TYPE

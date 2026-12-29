@@ -1,6 +1,5 @@
 package alsderda.advancednodes.client
 
-import alsderda.advancednodes.card.FluidRules
 import alsderda.advancednodes.network.ListInStarPayload
 import alsderda.advancednodes.network.SetStarPayload
 import alsderda.advancednodes.star.MicroStarMenu
@@ -26,6 +25,8 @@ import damien.nodeworks.screen.ShortCount
 import damien.nodeworks.screen.widget.ChannelPickerWidget
 import damien.nodeworks.screen.widget.ScrollableCountField
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.renderer.Rect2i
 import net.minecraft.network.chat.Component
@@ -35,6 +36,7 @@ import net.minecraft.world.item.Items
 import net.neoforged.neoforge.fluids.FluidStack
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.item.ItemResource
+import org.lwjgl.glfw.GLFW
 import java.text.NumberFormat
 
 /** What a Micro Star Storage holds and costs, the slot for Nether Stars, and beside it a list of all its slots, where a
@@ -79,6 +81,11 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         private const val NAME_X = 43
         private const val REMOVE = 11
         private const val SORT_W = 58
+        private const val ADD_X = WIDTH - PAD - SORT_W - 2 - STEP
+
+        // What can be added, below the search field.
+        private const val FOUND_Y = PANEL_Y + 18
+        private const val FOUND_ROWS = 10
 
         private const val BUTTONS = 4
 
@@ -103,7 +110,8 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
     private var wait = 0
 
     private val list = ScrollPane(ROW_H)
-    override val panes = listOf(list)
+    private val picker = StarPicker(menu, ROW_H)
+    override val panes get() = listOf(if (picker.isOpen) picker.list else list)
     /** The slots as they are listed, by their index. Only the screen sorts them. */
     private var rows = emptyList<Int>()
 
@@ -112,6 +120,13 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     private var kindButton: SideButton? = null
     private var limitButton: SideButton? = null
+    private var addButton: ChoiceButton? = null
+    private var searchField: EditBox? = null
+    /** The click that opens the search gives the focus to its button after that, so the field gets it a tick later. */
+    private var startsSearch = false
+
+    /** Whether a slot is left for something new. */
+    private val hasRoom get() = view.used < StarRules.room(view.stars, settings.fluids, settings.limit)
 
     private val otherLimit get() = if (settings.limit == StarLimit.BITS_32) StarLimit.BITS_64 else StarLimit.BITS_32
 
@@ -121,6 +136,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     private fun change(next: StarSettings) {
         if (next == settings) return
+        if (next.fluids != settings.fluids) picker.close()
         PlatformServices.clientNetworking.sendToServer(SetStarPayload(menu.containerId, settings, next))
         settings = next
         wait = ECHO_TICKS
@@ -130,16 +146,29 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         super.containerTick()
         if (wait > 0) wait--
         else if (settings != menu.settings) {
+            if (menu.settings.fluids != settings.fluids) picker.close()
             settings = menu.settings
             rebuildWidgets()
         }
         update()
+        if (picker.isOpen && !hasRoom) pick(false)
+        picker.tick()
+        if (startsSearch) focused = searchField
+        startsSearch = false
+    }
+
+    /** Opens or closes what can be added, in place of the list. */
+    private fun pick(open: Boolean) {
+        if (open) picker.open() else picker.close()
+        rebuildWidgets()
+        startsSearch = open
     }
 
     private fun update() {
         // The server doesn't change these while they are locked.
         kindButton?.active = view.used == 0
         limitButton?.active = canLimit(otherLimit)
+        addButton?.active = hasRoom
         rows = menu.entries.indices.toList()
         if (byAmount) rows = rows.filterNot { menu.entries[it].isFree }.sortedByDescending { menu.entries[it].count }
         list.rows = rows.size
@@ -161,6 +190,26 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
             if (color != null) change(settings.copy(channel = color))
         })
 
+        if (picker.isOpen) buildPicker() else buildList()
+        buttons()
+        update()
+    }
+
+    private fun buildPicker() {
+        addButton = null
+        add(ChoiceButton(leftPos + WIDTH - PAD - SORT_W, topPos + 3, SORT_W, STEP, tr("star.add.back")) {
+            click()
+            pick(false)
+        })
+        searchField = textField(LIST_X + PAD, PANEL_Y, LIST_W - 2 * PAD, tr("star.add.search"), picker.search) { picker.search = it }
+        picker.list.place(leftPos + LIST_X + PAD + ROWS_PAD, topPos + FOUND_Y + ROWS_PAD, LIST_W - 2 * (PAD + ROWS_PAD), FOUND_ROWS)
+    }
+
+    private fun buildList() {
+        addButton = add(ChoiceButton(leftPos + ADD_X, topPos + 3, STEP, STEP, "+") {
+            click()
+            pick(true)
+        }) { trLines(if (hasRoom) kind("star.add.tip") else "star.add.full.tip") }
         val sort = if (byAmount) "amount" else "slot"
         add(ChoiceButton(leftPos + WIDTH - PAD - SORT_W, topPos + 3, SORT_W, STEP, tr("star.sort.$sort")) {
             click()
@@ -169,9 +218,6 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
             rebuildWidgets()
         }) { trLines("star.sort.$sort.tip") }
         list.place(leftPos + LIST_X + PAD + ROWS_PAD, topPos + PANEL_Y + ROWS_PAD, LIST_W - 2 * (PAD + ROWS_PAD), ROWS)
-
-        buttons()
-        update()
     }
 
     private fun buttons() {
@@ -230,7 +276,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     override fun drawTitle(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, INFO_W, TITLE_H)
-        NineSlice.drawTitleBar(graphics, font, Component.literal(tr(kind("star.list"))), leftPos + LIST_X, topPos, LIST_W, TITLE_H)
+        NineSlice.drawTitleBar(graphics, font, Component.literal(tr(kind(if (picker.isOpen) "star.add" else "star.list"))), leftPos + LIST_X, topPos, LIST_W, TITLE_H)
     }
 
     override fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
@@ -266,7 +312,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         }
         label(graphics, tr("star.priority"), LABEL_X, PRIORITY_Y + 3)
 
-        drawList(graphics, mouseX, mouseY)
+        if (picker.isOpen) drawPicker(graphics, mouseX, mouseY) else drawList(graphics, mouseX, mouseY)
 
         label(graphics, playerInventoryTitle.string, MicroStarMenu.INVENTORY_X - 1, INVENTORY_PANEL_Y + 4)
         NineSlice.drawPlayerInventory(graphics, leftPos + MicroStarMenu.INVENTORY_X - 1, topPos + MicroStarMenu.INVENTORY_Y - 1, 4)
@@ -286,22 +332,9 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         val largest = StarEntry(view.item, view.fluid, view.count)
         val value = if (largest.isFree) tr("star.nothing") else tr(kind("star.largest.value"), ShortCount.of(view.count))
         line(graphics, kind("star.largest"), value, LARGEST_Y, VALUE_END, mouseX, mouseY) {
-            if (largest.isFree) trLines("star.largest.none.tip") else trLines(kind("star.largest.tip"), nameOf(largest), exact(view.count))
+            if (largest.isFree) trLines("star.largest.none.tip") else trLines(kind("star.largest.tip"), largest.name, exact(view.count))
         }
-        drawIcon(graphics, largest, leftPos + VALUE_END - font.width(value) - 19, topPos + LARGEST_Y - 4)
-    }
-
-    private fun idOf(fluid: FluidResource): String = FluidStacks.idOf(fluid.toStack(1))
-
-    private fun nameOf(entry: StarEntry): String = when {
-        entry.missing.isNotEmpty() -> entry.missing
-        entry.item.isEmpty -> FluidRules.nameOf(idOf(entry.fluid)).string
-        else -> entry.item.toStack(1).hoverName.string
-    }
-
-    private fun drawIcon(graphics: GuiGraphicsExtractor, entry: StarEntry, x: Int, y: Int) {
-        if (!entry.item.isEmpty) graphics.renderItem(entry.item.toStack(1), x, y)
-        else if (!entry.fluid.isEmpty) PlatformServices.fluidRenderer.render(graphics, idOf(entry.fluid), x, y, 16)
+        largest.drawIcon(graphics, leftPos + VALUE_END - font.width(value) - 19, topPos + LARGEST_Y - 4)
     }
 
     private fun drawStarSlot(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
@@ -324,14 +357,47 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
     private fun overRemove(mouseX: Int) = mouseX in removeX() until removeX() + REMOVE
     private fun removeX() = list.x + list.w - REMOVE - 3
 
-    private fun drawList(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
-        NineSlice.PANEL_INSET.draw(graphics, leftPos + LIST_X + PAD, topPos + PANEL_Y, LIST_W - 2 * PAD, ROWS * ROW_H + 2 * ROWS_PAD)
-        for (i in 0 until ROWS) {
-            val y = list.y + i * ROW_H
-            (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).draw(graphics, list.x, y, list.w, ROW_H)
-            if (i < ROWS - 1) NineSlice.SEPARATOR.draw(graphics, list.x, y + ROW_H - 2, list.w, 3)
+    private fun drawRows(graphics: GuiGraphicsExtractor, pane: ScrollPane, mouseX: Int, mouseY: Int) {
+        NineSlice.PANEL_INSET.draw(graphics, pane.x - ROWS_PAD, pane.y - ROWS_PAD, LIST_W - 2 * PAD, pane.h + 2 * ROWS_PAD)
+        for (i in 0 until pane.visible) {
+            val y = pane.y + i * ROW_H
+            (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).draw(graphics, pane.x, y, pane.w, ROW_H)
+            if (i < pane.visible - 1) NineSlice.SEPARATOR.draw(graphics, pane.x, y + ROW_H - 2, pane.w, 3)
         }
-        list.drawBar(graphics, mouseX, mouseY)
+        pane.drawBar(graphics, mouseX, mouseY)
+    }
+
+    private fun drawMessage(graphics: GuiGraphicsExtractor, pane: ScrollPane, lines: List<String>) = lines.forEachIndexed { i, text ->
+        graphics.drawString(font, text, pane.x + (pane.w - font.width(text)) / 2, pane.y + pane.h / 2 + (2 * i - lines.size) * (font.lineHeight + 2) / 2, LABEL_GRAY)
+    }
+
+    private fun drawPicker(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        val found = picker.list
+        drawRows(graphics, found, mouseX, mouseY)
+        val hovered = found.rowAt(mouseX, mouseY)
+        found.forEachShown { row, y ->
+            val (entry, taken) = picker.rows[row]
+            if (row == hovered) {
+                graphics.fill(found.x + 1, y + 1, found.x + found.w - 1, y + ROW_H - 2, HOVER)
+                if (menu.carried.isEmpty) tooltip(listOfNotNull(
+                    entry.name,
+                    if (entry.count > 0L) tr(kind("star.add.count"), exact(entry.count)) else tr("star.add.none"),
+                    if (taken) tr("star.add.taken") else null,
+                    tr("star.add.click"),
+                ))
+            }
+            NineSlice.SLOT.draw(graphics, found.x + 2, y - 1, 18, 18)
+            entry.drawIcon(graphics, found.x + 3, y)
+            val count = if (entry.count > 0L) ShortCount.of(entry.count) else ""
+            val countX = found.x + found.w - 4 - font.width(count)
+            graphics.drawString(font, fit(entry.name, countX - 4 - found.x - 23), found.x + 23, y + 4, if (taken) DIM else WHITE)
+            graphics.drawString(font, count, countX, y + 4, LABEL_GRAY)
+        }
+        if (picker.rows.isEmpty() && picker.isReady) drawMessage(graphics, found, trLines(if (picker.search.isBlank()) "star.add.empty" else "star.add.no_match"))
+    }
+
+    private fun drawList(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        drawRows(graphics, list, mouseX, mouseY)
         val hovered = list.rowAt(mouseX, mouseY)
         val empty = ArrayList<Pair<Int, Int>>()
         list.forEachShown { row, y ->
@@ -347,21 +413,18 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
                 graphics.drawString(font, tr("star.free"), list.x + NAME_X, y + 4, DIM)
                 return@forEachShown
             }
-            drawIcon(graphics, entry, list.x + ICON_X, y)
+            entry.drawIcon(graphics, list.x + ICON_X, y)
             if (entry.count == 0L) empty += list.x + ICON_X to y
             val count = ShortCount.of(entry.count)
             val countX = removeX() - 4 - font.width(count)
             val color = if (entry.count == 0L) DIM else WHITE
-            graphics.drawString(font, fit(nameOf(entry), countX - 4 - list.x - NAME_X), list.x + NAME_X, y + 4, if (entry.missing.isEmpty()) color else PROBLEM)
+            graphics.drawString(font, fit(entry.name, countX - 4 - list.x - NAME_X), list.x + NAME_X, y + 4, if (entry.missing.isEmpty()) color else PROBLEM)
             graphics.drawString(font, count, countX, y + 4, color)
             val removable = entry.count == 0L
             (if (removable && row == hovered && overRemove(mouseX)) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, removeX(), y + 3, REMOVE, REMOVE)
             graphics.drawString(font, "x", removeX() + (REMOVE - font.width("x")) / 2 + 1, y + 4, if (removable) WHITE else DIM)
         }
-        if (rows.isEmpty() && menu.entries.isNotEmpty()) {
-            val text = tr("star.list.empty")
-            graphics.drawString(font, text, list.x + (list.w - font.width(text)) / 2, list.y + (list.h - font.lineHeight) / 2, LABEL_GRAY)
-        }
+        if (rows.isEmpty() && menu.entries.isNotEmpty()) drawMessage(graphics, list, listOf(tr("star.list.empty")))
         if (empty.isEmpty()) return
         graphics.nextStratum()
         for ((x, y) in empty) graphics.fill(x, y, x + 16, y + 16, SHADE)
@@ -371,7 +434,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         entry.isFree -> trLines(kind("star.free.tip"), index + 1)
         remove -> if (entry.count == 0L) trLines("star.remove.tip") else trLines("star.remove.locked.tip")
         else -> listOfNotNull(
-            nameOf(entry),
+            entry.name,
             if (entry.count > 0L) tr(kind("star.entry.count"), exact(entry.count)) else tr("star.entry.reserved"),
             if (entry.missing.isEmpty()) null else tr("star.entry.missing"),
             // Scripts only pick slots of items.
@@ -382,7 +445,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
     private fun exact(number: Long): String = NumberFormat.getIntegerInstance().format(number)
 
     /** Where JEI may drop an item or fluid, null while there is no slot left for it. */
-    fun dropArea(): Rect2i? = if (menu.entries.any { it.isFree }) Rect2i(list.x, list.y, list.w, list.h) else null
+    fun dropArea(): Rect2i? = if (hasRoom) panes[0].let { Rect2i(it.x, it.y, it.w, it.h) } else null
 
     /** What a slot for [ingredient], a stack of items or fluid, would be. Null for one that can't have any. */
     fun entryOf(ingredient: Any): StarEntry? = when {
@@ -399,7 +462,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
             if (there !in list.first until list.first + list.visible) list.first = there
             return
         }
-        val index = list.rowAt(pointerX, pointerY)?.let(rows::getOrNull)?.takeIf { menu.entries[it].isFree } ?: -1
+        val index = if (picker.isOpen) -1 else list.rowAt(pointerX, pointerY)?.let(rows::getOrNull)?.takeIf { menu.entries[it].isFree } ?: -1
         PlatformServices.clientNetworking.sendToServer(ListInStarPayload(menu.containerId, index, entry, true))
     }
 
@@ -412,16 +475,31 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         super.extractRenderState(graphics, mouseX, mouseY, partialTick)
     }
 
+    override fun keyPressed(event: KeyEvent): Boolean {
+        if (!picker.isOpen || event.key != GLFW.GLFW_KEY_ESCAPE) return super.keyPressed(event)
+        pick(false)
+        return true
+    }
+
     override fun panelClicked(event: MouseButtonEvent): Boolean {
         pointerX = event.mouseX.toInt()
         pointerY = event.mouseY.toInt()
-        if (!list.contains(pointerX, pointerY)) return false
+        if (!panes[0].contains(pointerX, pointerY)) return false
         setFocused(null)
         if (!menu.carried.isEmpty) {
             entryOf(menu.carried)?.let {
                 click()
                 drop(it)
             }
+            return true
+        }
+        if (picker.isOpen) {
+            picker.list.rowAt(pointerX, pointerY)?.let(picker.rows::getOrNull)?.let {
+                click()
+                drop(it.entry.copy(count = 0L))
+            }
+            // More can be searched for right away.
+            focused = searchField
             return true
         }
         val index = list.rowAt(pointerX, pointerY)?.let(rows::getOrNull) ?: return true

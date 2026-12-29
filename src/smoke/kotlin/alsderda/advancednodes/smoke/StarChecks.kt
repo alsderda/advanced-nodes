@@ -3,6 +3,7 @@ package alsderda.advancednodes.smoke
 import alsderda.advancednodes.network.ListInStarPayload
 import alsderda.advancednodes.network.SetStarPayload
 import alsderda.advancednodes.network.StarListPayload
+import alsderda.advancednodes.network.StarSuggestionsPayload
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
@@ -17,6 +18,7 @@ import alsderda.advancednodes.star.StarOpenData
 import alsderda.advancednodes.star.StarRules
 import alsderda.advancednodes.star.StarSettings
 import alsderda.advancednodes.star.StarSide
+import alsderda.advancednodes.star.StarSuggestion
 import alsderda.advancednodes.star.StarView
 import damien.nodeworks.block.BreakerBlock
 import damien.nodeworks.block.PipeBlock
@@ -504,6 +506,9 @@ internal object StarChecks {
         val change = ListInStarPayload(3, -1, entries[0], true)
         ListInStarPayload.CODEC.encode(buf, change)
         check("and a change to it", ListInStarPayload.CODEC.decode(buf) == change && buf.readableBytes() == 0)
+        val suggestions = StarSuggestionsPayload(3, true, false, entries.map { StarSuggestion(it, it.count > 0L) })
+        StarSuggestionsPayload.CODEC.encode(buf, suggestions)
+        check("and what could go on it", StarSuggestionsPayload.CODEC.decode(buf) == suggestions && buf.readableBytes() == 0)
         val newer = made.copy(priority = 9)
         check("two players' changes don't undo each other", newer.changed(made, made.copy(channel = DyeColor.RED)) == newer.copy(channel = DyeColor.RED) && newer.changed(made, made) == newer)
         check("made-up settings are brought into range", StarSettings(priority = -4).sane().priority == 0 && StarSettings(priority = 5000).sane().priority == StarSettings.MAX_PRIORITY)
@@ -639,6 +644,7 @@ internal object StarChecks {
             star.settings = settings
             MicroStars.changed(level, star)
         }
+        suggesting(net, star, other)
         val total = star.items.countOf(dirt) + 40
         other.items.list(dirt)
         put(other, dirt, 40)
@@ -660,6 +666,40 @@ internal object StarChecks {
         MicroStars.cube(second).forEach { level.destroyBlock(it, false) }
         FakePlayerFactory.getMinecraft(level).setShiftKeyDown(false)
         net.run(3)
+    }
+
+    /** What the screen offers to list in [star]. */
+    private fun suggesting(net: LiveNetwork, star: MicroStar, other: MicroStar) {
+        val level = net.level
+        val before = star.settings
+        for (one in listOf(star, other)) one.settings = one.settings.copy(pull = false, autoAccept = false)
+        MicroStars.changed(level, star)
+        val coal = ItemResource.of(Items.COAL)
+        val jeb = ItemResource.of(ItemStack(Items.COAL).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("jeb")) })
+        net.storage.clearContent()
+        for ((i, stack) in listOf(ItemStack(Items.COAL, 9), jeb.toStack(12), ItemStack(GRASS, 5), ItemStack(Items.DIAMOND_SWORD), ItemStack(Items.EMERALD, 3)).withIndex()) net.storage.setItem(i, stack)
+        NetworkInventoryCache.getOrCreate(level, net.origin).readAllNow()
+        fun offered() = StarSuggestion.of(level, star).map { Triple(it.entry.item, it.entry.count, it.taken) }
+        val emerald = ItemResource.of(Items.EMERALD)
+        val all = listOf(Triple(jeb, 12L, false), Triple(coal, 9L, false), Triple(emerald, 3L, false))
+        check("what the network has and could be listed is offered, the most first", offered() == all) { offered() }
+        other.items.list(coal)
+        check("what another storage has a slot for is only marked", offered() == listOf(all[0], all[2], Triple(coal, 9L, true))) { offered() }
+        star.items.list(jeb)
+        check("what this one lists is gone", offered() == listOf(all[2], Triple(coal, 9L, true))) { offered() }
+        remove(other, coal)
+        remove(star, jeb)
+        val player = FakePlayerFactory.getMinecraft(level)
+        val client = MicroStarMenu(7, player.inventory, StarOpenData(star.corner!!, StarView.of(star), star.settings))
+        val parts = offered().map { StarSuggestion(StarEntry(item = it.first), it.third) }
+        client.receive(parts.take(1), isFirst = true, isLast = false)
+        val waits = client.suggestions == null
+        client.receive(parts.drop(1), isFirst = false, isLast = true)
+        check("the client has them once all parts are there", waits && client.suggestions == parts)
+        net.storage.clearContent()
+        star.settings = before
+        MicroStars.changed(level, star)
+        NetworkInventoryCache.getOrCreate(level, net.origin).readAllNow()
     }
 
     /** Only the network gets in, and blocks next to it are in nobody's way. */
@@ -931,6 +971,10 @@ internal object StarChecks {
         set { copy(fluids = false) }
         check("it can't be switched with something in it", star.settings.fluids && counts(star) == listOf(5000L, 2000L)) { star.settings }
         val printed = ScriptChecks.script(net, "print(network:get('micro_star'):count('\$fluid:minecraft:water'))")
+        val bare = MicroStar(settings = StarSettings(fluids = true)).also { it.corner = null }
+        check("nothing is offered for one that isn't built", StarSuggestion.of(level, bare).isEmpty())
+        val offered = StarSuggestion.of(level, star)
+        check("nor fluids that have a slot", offered.none { it.entry.fluid == water }) { offered }
         check("scripts find its fluids", printed.any { "5000" in it }) { printed }
 
         put(Int.MAX_VALUE)
