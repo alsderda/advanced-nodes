@@ -3,6 +3,7 @@ package alsderda.advancednodes.tool
 import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.network.InstantMissedPayload
 import alsderda.advancednodes.text
+import damien.nodeworks.block.NodeBlock
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.item.NodeBlockItem
 import damien.nodeworks.registry.ModBlocks
@@ -46,6 +47,10 @@ object ToolBuilding {
     /** With Tool Reach, a click on a part of a network can come from too far away for its screen, so it places instead. */
     fun onRightClickBlock(event: PlayerInteractEvent.RightClickBlock) {
         if (event.itemStack.item !is BuildTool) return
+        if (event.hand == InteractionHand.MAIN_HAND && ToolSettings.of(event.itemStack).configuring) {
+            if (event.level.getBlockState(event.pos).block is NodeBlock) event.useBlock = TriState.FALSE
+            return
+        }
         val pos = AdvancedAntenna.base(event.level, event.pos)
         if (BuiltInRegistries.BLOCK.getKey(event.level.getBlockState(pos).block).namespace !in NetworkTool.NAMESPACES) return
         val player = event.entity
@@ -62,6 +67,7 @@ object ToolBuilding {
         if (player.isShiftKeyDown && link(player, level, stack, pos)) return InteractionResult.SUCCESS_SERVER
 
         val settings = ToolSettings.of(stack)
+        if (settings.configuring) return NodeConfiguration.use(player, level, stack, pos)
         val hit = BlockHitResult(context.clickLocation, context.clickedFace, pos, context.isInside)
         val replacement = if (player.isShiftKeyDown) tool.replacement(settings, level.getBlockState(pos)) else null
         if (!settings.instant || replacement != null) return build(player, level, tool, stack, hit, replacement) ?: InteractionResult.FAIL
@@ -139,7 +145,7 @@ object ToolBuilding {
         carried(player.inventory, block) + network.stored(block)
 
     /** To storage, and to the inventory what doesn't fit there. */
-    private fun giveBack(player: ServerPlayer, network: ToolNetwork?, items: ItemStack) {
+    internal fun giveBack(player: ServerPlayer, network: ToolNetwork?, items: ItemStack) {
         val rest = items.copyWithCount(items.count - (network?.store(items) ?: 0))
         if (!rest.isEmpty) player.inventory.placeItemBackInInventory(rest)
     }

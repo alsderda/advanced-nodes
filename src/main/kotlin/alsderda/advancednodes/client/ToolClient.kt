@@ -9,6 +9,7 @@ import alsderda.advancednodes.text
 import alsderda.advancednodes.tool.BuildTool
 import alsderda.advancednodes.tool.ToolBuilding
 import alsderda.advancednodes.tool.ToolSettings
+import damien.nodeworks.compat.blit
 import damien.nodeworks.compat.drawCenteredString
 import damien.nodeworks.compat.renderItem
 import damien.nodeworks.platform.PlatformServices
@@ -100,6 +101,7 @@ object ToolClient {
         if (minecraft.screen != null || minecraft.player?.isShiftKeyDown != true) return false
         val (tool, stack) = held() ?: return false
         val settings = ToolSettings.of(stack)
+        if (settings.configuring) return false
         val options = tool.options(settings)
         // macOS turns the wheel sideways while Shift is held.
         val steps = if (event.accumulatedScrollY != 0) event.accumulatedScrollY else -event.accumulatedScrollX
@@ -113,14 +115,26 @@ object ToolClient {
         return true
     }
 
+    private val gear = id("textures/gui/configuration.png")
+
+    internal fun drawGear(graphics: GuiGraphicsExtractor) {
+        graphics.blit(gear, 0, 0, 16, 16, 0f, 0f, 24, 24, 24, 24)
+    }
+
     /** The selected block, small on the tool's own icon. */
     private fun decorate(graphics: GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int): Boolean {
         val tool = stack.item as? BuildTool ?: return false
-        val block = (if (held()?.second === stack) selected(tool, ToolSettings.of(stack)) else tool.selected(ToolSettings.of(stack))) ?: return false
+        val settings = ToolSettings.of(stack)
+        val block = when {
+            settings.configuring -> null
+            held()?.second === stack -> selected(tool, settings)
+            else -> tool.selected(settings)
+        }
+        if (block == null && !settings.configuring) return false
         graphics.pose().pushMatrix()
         graphics.pose().translate(x + 8f, y + 8f)
         graphics.pose().scale(0.55f, 0.55f)
-        graphics.renderItem(block.create(), 0, 0)
+        if (block == null) drawGear(graphics) else graphics.renderItem(block.create(), 0, 0)
         graphics.pose().popMatrix()
         return false
     }
