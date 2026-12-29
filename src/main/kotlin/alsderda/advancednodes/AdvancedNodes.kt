@@ -101,7 +101,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
     }
 
     private fun onCapabilities(event: RegisterCapabilitiesEvent) {
-        event.registerBlockEntity(Capabilities.Energy.BLOCK, AnBlockEntities.MICRO_STAR_STORAGE) { entity, _ -> entity.energy }
+        event.registerBlockEntity(Capabilities.Energy.BLOCK, AnBlockEntities.MICRO_STAR_STORAGE) { entity, side -> entity.energyAt(side) }
     }
 
     /** Before any chunk with sets in it loads. */

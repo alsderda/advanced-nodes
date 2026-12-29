@@ -24,10 +24,17 @@ enum class StarPull(val listed: Boolean, val more: Boolean) {
 
 /** The numbers behind a Micro Star Storage. */
 object StarRules {
-    const val MAX_STARS = 256
+    const val MAX_SLOTS = 256
 
-    /** How many Nether Stars a slot for a fluid takes. One for an item takes one. */
-    const val FLUID_STARS = 4
+    /** The slots it has without any Nether Stars. Each star adds one. */
+    const val BASE_SLOTS = 4
+    const val MAX_STARS = MAX_SLOTS - BASE_SLOTS
+
+    /** How many slots a fluid takes with the 32-bit limit. An item takes one. */
+    private const val FLUID_SLOTS = 4
+
+    /** With the 64-bit limit, everything takes this many times the slots. */
+    private const val SLOTS_64 = 16
 
     /** What it costs with one item in it, in FE per tick. */
     private const val COST_1 = 5.0
@@ -43,13 +50,13 @@ object StarRules {
     /** How long the FE have to last before a storage that ran out starts again. */
     private const val RESTART_TICKS = 100L
 
-    fun slots(stars: Int, fluids: Boolean): Int = if (fluids) stars / FLUID_STARS else stars
+    fun slots(stars: Int): Int = BASE_SLOTS + stars
 
-    /** How many of the [offered] Nether Stars go in on top of the [stars] that are there. Only as many as make whole slots. */
-    fun starsUsed(stars: Int, offered: Int, fluids: Boolean): Int {
-        val all = minOf(stars + offered, MAX_STARS)
-        return ((if (fluids) all - all % FLUID_STARS else all) - stars).coerceAtLeast(0)
-    }
+    /** How many slots each item or fluid takes. */
+    fun slotsEach(fluids: Boolean, limit: StarLimit): Int = (if (fluids) FLUID_SLOTS else 1) * (if (limit == StarLimit.BITS_64) SLOTS_64 else 1)
+
+    /** How many kinds of items or fluids fit in. */
+    fun room(stars: Int, fluids: Boolean, limit: StarLimit): Int = slots(stars) / slotsEach(fluids, limit)
 
     /** FE per tick for the [largest] count of one item, or mB of one fluid. Each doubling adds the same share, a
      *  bigger one below the 32-bit limit than above it. */
@@ -65,8 +72,9 @@ object StarRules {
 
     fun restartAt(cost: Long): Long = cost * RESTART_TICKS
 
-    /** Whether [limit] can be chosen with [largest] of one thing inside. */
-    fun fits(largest: Long, limit: StarLimit): Boolean = largest <= limit.max
+    /** Whether [limit] can be chosen with [used] kinds inside and [largest] of one of them. */
+    fun canLimit(limit: StarLimit, largest: Long, used: Int, stars: Int, fluids: Boolean): Boolean =
+        largest <= limit.max && used <= room(stars, fluids, limit)
 
     /** What a slot with [count] holds after [amount] more. Only what is above [limit] is lost, never what was there. */
     fun add(count: Long, amount: Int, limit: StarLimit): Long = when {

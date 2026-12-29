@@ -30,8 +30,9 @@ runs low, and can order more.
 
 ### Store enormous amounts
 
-The **Micro Star Storage** is a 2x2x2 block that holds up to 256 kinds of items or 64 fluids, each up to the 64-bit
-limit. It joins your network with just a Vacuum Pipe. It runs on FE, and Nether Stars add its slots.
+The **Micro Star Storage** is a 4x4x4 cube that holds up to 256 kinds of items or 64 fluids, billions of each. With
+the 64-bit limit it holds fewer kinds, but quintillions of each. It joins your network with just a Vacuum Pipe. It runs
+on FE, and Nether Stars add slots.
 
 ### Label your recipes
 

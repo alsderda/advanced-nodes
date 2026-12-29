@@ -38,8 +38,8 @@ class MicroStar(
 ) {
     val blocks: MutableSet<BlockPos> = blocks.toHashSet()
 
-    /** The lowest block of the finished cube, null while it isn't one. */
-    var corner: BlockPos? = corner
+    /** The lowest block of the finished cube, null while it isn't one. Neither is one saved when the cube was smaller. */
+    var corner: BlockPos? = corner.takeIf { blocks.size == MicroStars.BLOCKS }
         set(value) {
             field = value
             puller = null
@@ -48,16 +48,18 @@ class MicroStar(
     /** Marks the world's data as changed. */
     internal var onChange: () -> Unit = {}
 
-    /** The Nether Stars it was given, which decide how many slots it has. */
+    /** The Nether Stars it was given, each is a slot. */
     var stars: Int = stars.coerceIn(0, StarRules.MAX_STARS)
         private set
 
-    /** Between items and fluids it only changes while it is empty, and to a lower limit only while nothing is above it. */
+    /** Between items and fluids it only changes while it is empty, and to another limit only while everything fits in it. */
     var settings: StarSettings = settings
         set(value) {
+            val used = contents.used
+            val fluids = if (used > 0) field.fluids else value.fluids
             field = value.copy(
-                fluids = if (contents.used > 0) field.fluids else value.fluids,
-                limit = if (StarRules.fits(contents.most, value.limit)) value.limit else field.limit,
+                fluids = fluids,
+                limit = if (StarRules.canLimit(value.limit, contents.most, used, stars, fluids)) value.limit else field.limit,
             )
             fitSlots()
             onChange()
@@ -84,13 +86,14 @@ class MicroStar(
     }
 
     private fun fitSlots() {
-        items.resize(if (settings.fluids) 0 else StarRules.slots(stars, fluids = false))
-        fluids.resize(if (settings.fluids) StarRules.slots(stars, fluids = true) else 0)
+        val room = StarRules.room(stars, settings.fluids, settings.limit)
+        items.resize(if (settings.fluids) 0 else room)
+        fluids.resize(if (settings.fluids) room else 0)
     }
 
-    /** Turns [offered] Nether Stars into slots. Gives back how many it used, a fluid slot takes several. */
+    /** Turns [offered] Nether Stars into slots. Gives back how many it used, which is all until it has the most. */
     fun addStars(offered: Int): Int {
-        val used = StarRules.starsUsed(stars, offered, settings.fluids)
+        val used = minOf(offered, StarRules.MAX_STARS - stars)
         if (used == 0) return 0
         stars += used
         fitSlots()

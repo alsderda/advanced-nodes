@@ -10,6 +10,7 @@ import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.util.RandomSource
+import net.minecraft.util.StringRepresentable
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.BlockGetter
@@ -18,30 +19,39 @@ import net.minecraft.world.level.LevelReader
 import net.minecraft.world.level.ScheduledTickAccess
 import net.minecraft.world.level.block.BaseEntityBlock
 import net.minecraft.world.level.block.Block
-import net.minecraft.world.level.block.PipeBlock
 import net.minecraft.world.level.block.RenderShape
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.entity.BlockEntityTicker
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.StateDefinition
-import net.minecraft.world.level.block.state.properties.BooleanProperty
-import net.minecraft.world.level.block.state.properties.IntegerProperty
+import net.minecraft.world.level.block.state.properties.EnumProperty
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.shapes.CollisionContext
 import net.minecraft.world.phys.shapes.Shapes
 import net.minecraft.world.phys.shapes.VoxelShape
 import net.neoforged.neoforge.event.level.block.BreakBlockEvent
 
-/** Eight of these in a cube are a Micro Star Storage, see [MicroStars]. Only a sneaking player can break one. */
+/** What a block of a Micro Star Storage has on one of its sides. */
+enum class StarSide(private val key: String) : StringRepresentable {
+    OPEN("open"),
+    /** Something is connected, for which the glass has a socket. */
+    SOCKET("socket"),
+    /** Another block of the same finished cube. */
+    JOINED("joined");
+
+    override fun getSerializedName(): String = key
+}
+
+/** A solid cube of these is a Micro Star Storage, see [MicroStars]. Only a sneaking player can break one. */
 class MicroStarBlock(properties: Properties) : BaseEntityBlock(properties) {
     init {
-        registerDefaultState(SOCKETS.values.fold(stateDefinition.any().setValue(BUILT, false).setValue(PART, 0)) { state, socket -> state.setValue(socket, false) })
+        registerDefaultState(stateAt(stateDefinition.any(), BlockPos.ZERO, null) { false })
     }
 
     override fun codec(): MapCodec<out BaseEntityBlock> = CODEC
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block, BlockState>) {
-        builder.add(BUILT, PART, *SOCKETS.values.toTypedArray())
+        builder.add(*SIDES.values.toTypedArray())
     }
     override fun getRenderShape(state: BlockState): RenderShape = RenderShape.MODEL
     override fun newBlockEntity(pos: BlockPos, state: BlockState): BlockEntity = MicroStarBlockEntity(pos, state)
@@ -58,7 +68,8 @@ class MicroStarBlock(properties: Properties) : BaseEntityBlock(properties) {
     override fun onPlace(state: BlockState, level: Level, pos: BlockPos, oldState: BlockState, movedByPiston: Boolean) {
         super.onPlace(state, level, pos, oldState, movedByPiston)
         // Nothing may be left of one that vanished without a word, by a tool that edits the world for one.
-        if (!oldState.`is`(this) && level is ServerLevel) MicroStars.of(level).remove(level, pos)
+        if (!oldState.`is`(this)) (level as? ServerLevel)?.let { MicroStars.of(it).remove(it, pos) }
+        else if (isEdge(oldState) != isEdge(state)) level.invalidateCapabilities(pos)
     }
 
     override fun updateShape(
@@ -92,17 +103,20 @@ class MicroStarBlock(properties: Properties) : BaseEntityBlock(properties) {
     companion object {
         val CODEC: MapCodec<MicroStarBlock> = simpleCodec(::MicroStarBlock)
 
-        /** Whether it is part of a finished cube. */
-        val BUILT: BooleanProperty = BooleanProperty.create("built")
-        /** Which part, as [MicroStars.cube] lists them. */
-        val PART: IntegerProperty = IntegerProperty.create("part", 0, 7)
+        val SIDES: Map<Direction, EnumProperty<StarSide>> = Direction.entries.associateWith { EnumProperty.create(it.serializedName, StarSide::class.java) }
 
-        /** The sides something is connected on, which have a socket on the glass. */
-        val SOCKETS: Map<Direction, BooleanProperty> = PipeBlock.PROPERTY_BY_DIRECTION
+        /** Whether it is on an edge or a corner of a finished cube. Only there can something connect. */
+        fun isEdge(state: BlockState): Boolean = SIDES.values.count { state.getValue(it) == StarSide.JOINED } in 3..4
 
         /** [state] for the block at [pos] of the cube at [corner], null for one that isn't in a finished cube. */
-        fun stateAt(state: BlockState, pos: BlockPos, corner: BlockPos?): BlockState =
-            state.setValue(BUILT, corner != null).setValue(PART, if (corner == null) 0 else MicroStars.cube(corner).indexOf(pos))
+        fun stateAt(state: BlockState, pos: BlockPos, corner: BlockPos?, isConnected: (Direction) -> Boolean): BlockState {
+            val shown = SIDES.entries.fold(state) { shown, (side, property) ->
+                shown.setValue(property, if (corner != null && MicroStars.isIn(pos.relative(side), corner)) StarSide.JOINED else StarSide.OPEN)
+            }
+            return if (!isEdge(shown)) shown else SIDES.entries.fold(shown) { with, (side, property) ->
+                if (with.getValue(property) == StarSide.OPEN && isConnected(side)) with.setValue(property, StarSide.SOCKET) else with
+            }
+        }
 
         /** Also for what breaks blocks without mining them: a player in creative mode, a Breaker or another mod's machine. */
         fun onBreak(event: BreakBlockEvent) {

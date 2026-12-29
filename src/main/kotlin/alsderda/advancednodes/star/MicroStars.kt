@@ -59,9 +59,12 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
 
     /** The cubes [pos] is in that have all their blocks, and the storages those are part of. */
     private fun wholeCubes(level: ServerLevel, pos: BlockPos): List<Pair<BlockPos, Set<MicroStar>>> =
-        (0..7).map { pos.offset(-(it and 1), -(it shr 1 and 1), -(it shr 2)) }
-            .filter { corner -> cube(corner).all { level.isLoaded(it) && level.getBlockState(it).block is MicroStarBlock } }
+        cube(pos.offset(1 - SIZE, 1 - SIZE, 1 - SIZE))
+            // Most fail at the opposite corner already.
+            .filter { corner -> isBlock(level, corner.offset(SIZE - 1, SIZE - 1, SIZE - 1)) && cube(corner).all { isBlock(level, it) } }
             .map { corner -> corner to cube(corner).mapNotNullTo(HashSet(), ::at) }
+
+    private fun isBlock(level: ServerLevel, pos: BlockPos) = level.isLoaded(pos) && level.getBlockState(pos).block is MicroStarBlock
 
     /** The block at [pos] is gone. With the last one of a storage goes everything in it. */
     fun remove(level: ServerLevel, pos: BlockPos) {
@@ -81,16 +84,23 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
         if (!level.isLoaded(pos)) return
         val state = level.getBlockState(pos)
         if (state.block !is MicroStarBlock) return
-        val shown = MicroStarBlock.SOCKETS.entries.fold(MicroStarBlock.stateAt(state, pos, at(pos)?.corner)) { shown, (side, socket) ->
+        val entity = blockEntity(level, pos) ?: return
+        val shown = MicroStarBlock.stateAt(state, pos, at(pos)?.corner) { side ->
             // Towards what isn't loaded it stays as it is.
-            if (level.isLoaded(pos.relative(side))) shown.setValue(socket, blockEntity(level, pos)?.isConnected(level, side) == true) else shown
+            if (level.isLoaded(pos.relative(side))) entity.isConnected(level, side) else state.getValue(MicroStarBlock.SIDES.getValue(side)) == StarSide.SOCKET
         }
-        if (shown != state) level.setBlockAndUpdate(pos, shown)
+        if (shown == state) return
+        level.setBlockAndUpdate(pos, shown)
+        if (MicroStarBlock.isEdge(shown) != MicroStarBlock.isEdge(state)) entity.edgeChanged(level)
     }
 
     private fun blockEntity(level: ServerLevel, pos: BlockPos) = if (level.isLoaded(pos)) level.getBlockEntity(pos) as? MicroStarBlockEntity else null
 
     companion object {
+        /** How many blocks long, wide and high the cube is. */
+        const val SIZE = 4
+        const val BLOCKS = SIZE * SIZE * SIZE
+
         private val CODEC: Codec<MicroStars> = MicroStar.CODEC.listOf().fieldOf("stars").codec().xmap(::MicroStars) { it.stars.toList() }
 
         private val TYPE = SavedDataType(Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, "micro_stars"), { MicroStars() }, CODEC)
@@ -101,6 +111,9 @@ class MicroStars(saved: List<MicroStar> = emptyList()) : SavedData() {
         fun changed(level: ServerLevel, star: MicroStar) = star.blocks.forEach { NetworkDiscovery.changed(level, it) }
 
         /** The blocks of the cube with [corner] as its lowest. */
-        fun cube(corner: BlockPos): List<BlockPos> = (0..7).map { corner.offset(it and 1, it shr 1 and 1, it shr 2) }
+        fun cube(corner: BlockPos): List<BlockPos> = List(BLOCKS) { corner.offset(it % SIZE, it / SIZE % SIZE, it / (SIZE * SIZE)) }
+
+        fun isIn(pos: BlockPos, corner: BlockPos): Boolean =
+            pos.x - corner.x in 0 until SIZE && pos.y - corner.y in 0 until SIZE && pos.z - corner.z in 0 until SIZE
     }
 }

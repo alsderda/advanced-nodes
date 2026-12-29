@@ -1,11 +1,11 @@
 {
   "type": "minecraft:crafting_shaped",
   "category": "misc",
-  "pattern": ["OCO", "CUC", "OCO"],
+  "pattern": ["OCO", "CGC", "OCO"],
   "key": {
     "O": "minecraft:obsidian",
-    "C": "nodeworks:storage_card",
-    "U": "advanced_nodes:advanced_upgrade"
+    "C": "nodeworks:celestine_shard",
+    "G": "minecraft:glass"
   },
   "result": {
     "id": "advanced_nodes:micro_star_storage",

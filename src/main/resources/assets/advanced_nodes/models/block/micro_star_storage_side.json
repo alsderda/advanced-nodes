@@ -1,0 +1,20 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "advanced_nodes:block/micro_star_storage",
+    "glass": {
+      "force_translucent": true,
+      "sprite": "advanced_nodes:block/micro_star_storage_glass_side"
+    }
+  },
+  "elements": [
+    {
+      "from": [0, 0, 2],
+      "to": [16, 16, 2],
+      "faces": {
+        "north": { "uv": [16, 16, 0, 0], "texture": "#glass" },
+        "south": { "uv": [0, 16, 16, 0], "texture": "#glass" }
+      }
+    }
+  ]
+}

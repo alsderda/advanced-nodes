@@ -12,8 +12,9 @@ import net.neoforged.neoforge.transfer.transaction.SnapshotJournal
 import net.neoforged.neoforge.transfer.transaction.TransactionContext
 
 /**
- * The slots of a Micro Star Storage as the network sees them, for items or for fluids in mB. Something new goes
- * into a free one, there is never more than one of a kind.
+ * The items of a Micro Star Storage as the network sees them, or its fluids in mB. Something new goes into a free
+ * slot, there is never more than one of a kind. Each stands for as many of the player's slots as
+ * [StarRules.slotsEach] says.
  */
 class StarSlots<R : Resource>(
     private val empty: R,
@@ -54,6 +55,10 @@ class StarSlots<R : Resource>(
     }
 
     val slots = ArrayList<Slot>()
+
+    /** How many slots may be in use. There can be more, from when it had room for them. */
+    var room = 0
+        private set
     private val byResource = HashMap<R, Slot>()
     private var counted = false
 
@@ -73,14 +78,18 @@ class StarSlots<R : Resource>(
 
     val used: Int get() = slots.count { !it.isFree }
 
-    /** Makes it [size] slots. Only an empty one can lose some. */
-    internal fun resize(size: Int) {
-        while (slots.size < size) slots += Slot()
-        while (slots.size > size) slots.removeLast()
+    /** Gives it [room]. Free slots go, those with something in them stay even when there are too many. */
+    internal fun resize(room: Int) {
+        this.room = room
+        while (slots.size < room) slots += Slot()
+        // Scripts address slots by index, so a gap before an occupied slot must stay.
+        while (slots.size > room && slots.last().isFree) slots.removeLast()
     }
 
-    internal fun load(saved: List<Either<Saved<R>, CompoundTag>>) = saved.take(slots.size).forEachIndexed { i, entry ->
-        entry.ifLeft { slots[i].set(it.resource, it.count) }.ifRight { if (!it.isEmpty) slots[i].unknown = it }
+    internal fun load(saved: List<Either<Saved<R>, CompoundTag>>) {
+        while (slots.size < saved.size) slots += Slot()
+        saved.forEachIndexed { i, entry -> entry.ifLeft { slots[i].set(it.resource, it.count) }.ifRight { if (!it.isEmpty) slots[i].unknown = it } }
+        resize(room)
     }
 
     /** A free slot before others is an empty entry, so they stay where scripts have them. */
@@ -105,15 +114,18 @@ class StarSlots<R : Resource>(
     override fun insert(resource: R, amount: Int, transaction: TransactionContext): Int {
         TransferPreconditions.checkNonEmptyNonNegative(resource, amount)
         if (!fits(resource)) return 0
-        return insert(byResource[resource] ?: slots.firstOrNull { it.isFree } ?: return 0, resource, amount, transaction)
+        return insert(byResource[resource] ?: freeSlot() ?: return 0, resource, amount, transaction)
     }
 
     override fun insert(index: Int, resource: R, amount: Int, transaction: TransactionContext): Int {
         TransferPreconditions.checkNonEmptyNonNegative(resource, amount)
         val slot = slots[index]
-        if (!fits(resource) || (byResource[resource] ?: slot) !== slot || !(slot.isFree || slot.resource == resource)) return 0
+        if (!fits(resource) || (byResource[resource] ?: slot) !== slot || !(slot.resource == resource || slot.isFree && hasRoom)) return 0
         return insert(slot, resource, amount, transaction)
     }
+
+    private val hasRoom get() = used < room
+    private fun freeSlot() = if (hasRoom) slots.firstOrNull { it.isFree } else null
 
     /** Takes all of it, also what is above the limit and lost. */
     private fun insert(slot: Slot, resource: R, amount: Int, transaction: TransactionContext): Int {
@@ -124,7 +136,7 @@ class StarSlots<R : Resource>(
     fun countOf(resource: R): Long = byResource[resource]?.count ?: 0L
 
     /** Whether [resource] goes in, also when all of it is above the limit and lost. */
-    fun takes(resource: R): Boolean = fits(resource) && (resource in byResource || slots.any { it.isFree })
+    fun takes(resource: R): Boolean = fits(resource) && (resource in byResource || hasRoom)
 
     override fun extract(index: Int, resource: R, amount: Int, transaction: TransactionContext): Int {
         TransferPreconditions.checkNonEmptyNonNegative(resource, amount)
