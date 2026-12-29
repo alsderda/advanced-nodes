@@ -4,6 +4,7 @@ import alsderda.advancednodes.card.FluidRules
 import alsderda.advancednodes.network.SetStarPayload
 import alsderda.advancednodes.star.MicroStarMenu
 import alsderda.advancednodes.star.StarLimit
+import alsderda.advancednodes.star.StarPull
 import alsderda.advancednodes.star.StarRules
 import alsderda.advancednodes.star.StarSettings
 import alsderda.advancednodes.star.StarView
@@ -69,15 +70,17 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         private const val KIND_Y = 25
         private const val LIMIT_Y = 44
         private const val PRIORITY_Y = 63
-        private const val FILTER_Y = 82
-        private const val RULES_Y = 101
-        private const val ROWS = 4
+        private const val PULL_Y = 82
+        private const val FILTER_Y = 101
+        private const val RULES_Y = 120
+        private const val ROWS = 3
         private const val BUTTON_H = 16
         private const val PAIR_W = 42
         private const val STEP = 14
         private const val FIELD_W = 30
         private const val MODE_W = 56
         private const val DATA_W = 60
+        private const val PULL_W = 60
         private const val EDITOR_W = 220
 
         /** Ticks to wait for the server to have the last change, until then it still sends older settings. */
@@ -174,6 +177,17 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
             if (color != null) change(settings.copy(channel = color))
         })
 
+        val pull = settings.pull.name.lowercase()
+        add(ChoiceButton(leftPos + RIGHT - PULL_W, topPos + PULL_Y, PULL_W, BUTTON_H, tr("star.pull.$pull"), settings.pull != StarPull.OFF, GOOD) {
+            click()
+            change(settings.copy(pull = settings.pull.next))
+            rebuildWidgets()
+        }) {
+            trLines("star.pull.$pull.tip") +
+                (if (settings.pull.listed && settings.mode == FilterMode.DENY) listOf(tr("star.pull.no_whitelist.tip")) else emptyList()) +
+                (if (settings.pull != StarPull.OFF) trLines("star.pull.from.tip") else emptyList())
+        }
+
         // Fluids are only told apart by the rules.
         if (!settings.fluids) {
             val data = settings.data.name.lowercase()
@@ -239,7 +253,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         val (status, color) = when {
             !view.running -> "star.status.off" to PROBLEM
             view.slots == 0 -> "star.status.no_slots" to WARNING
-            settings.takesNothing -> "star.status.takes_nothing" to WARNING
+            settings.takesNothing -> (if (settings.pull.more) "star.status.only_more" else "star.status.takes_nothing") to WARNING
             full -> "star.status.full" to WARNING
             else -> "star.status.running" to GOOD
         }
@@ -250,6 +264,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         label(graphics, tr("star.kind"), LEFT, KIND_Y + 4)
         label(graphics, tr("star.limit"), LEFT, LIMIT_Y + 4)
         label(graphics, tr("star.priority"), LEFT, PRIORITY_Y + 4)
+        label(graphics, tr("star.pull"), LEFT, PULL_Y + 4)
         label(graphics, tr("star.filter"), LEFT, FILTER_Y + 4)
         rules.render(graphics, mouseX, mouseY)
 

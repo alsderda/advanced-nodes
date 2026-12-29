@@ -121,6 +121,11 @@ class StarSlots<R : Resource>(
         return amount
     }
 
+    fun countOf(resource: R): Long = byResource[resource]?.count ?: 0L
+
+    /** Whether [resource] goes in, also when all of it is above the limit and lost. */
+    fun takes(resource: R): Boolean = fits(resource) && (resource in byResource || slots.any { it.isFree })
+
     override fun extract(index: Int, resource: R, amount: Int, transaction: TransactionContext): Int {
         TransferPreconditions.checkNonEmptyNonNegative(resource, amount)
         val slot = slots[index]

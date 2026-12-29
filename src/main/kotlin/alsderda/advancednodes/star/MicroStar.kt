@@ -11,6 +11,7 @@ import damien.nodeworks.platform.NeoForgeSlottedStorageHandle
 import damien.nodeworks.platform.SlottedItemStorageHandle
 import net.minecraft.core.BlockPos
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.server.level.ServerLevel
 import net.neoforged.neoforge.fluids.capability.IFluidHandler
 import net.neoforged.neoforge.items.IItemHandler
 import net.neoforged.neoforge.transfer.TransferPreconditions
@@ -27,8 +28,7 @@ import java.util.Optional
  */
 class MicroStar(
     blocks: Collection<BlockPos> = emptyList(),
-    /** The lowest block of the finished cube, null while it isn't one. */
-    var corner: BlockPos? = null,
+    corner: BlockPos? = null,
     stars: Int = 0,
     items: List<Either<StarSlots.Saved<ItemResource>, CompoundTag>> = emptyList(),
     fluids: List<Either<StarSlots.Saved<FluidResource>, CompoundTag>> = emptyList(),
@@ -37,6 +37,13 @@ class MicroStar(
     settings: StarSettings = StarSettings(),
 ) {
     val blocks: MutableSet<BlockPos> = blocks.toHashSet()
+
+    /** The lowest block of the finished cube, null while it isn't one. */
+    var corner: BlockPos? = corner
+        set(value) {
+            field = value
+            puller = null
+        }
 
     /** Marks the world's data as changed. */
     internal var onChange: () -> Unit = {}
@@ -94,6 +101,9 @@ class MicroStar(
     val cost: Long get() = StarRules.cost(contents.largest?.count ?: 0L)
     val capacity: Long get() = StarRules.capacity(cost, energy.stored)
 
+    /** Only there while it pulls, it remembers a lot about a big network. */
+    private var puller: StarPuller? = null
+
     /** Pays for one tick. Each of its blocks calls this, so it goes on when some of them are unloaded. */
     fun tick(now: Long) {
         if (tickedAt == now) return
@@ -106,6 +116,12 @@ class MicroStar(
         }
     }
 
+    /** Only its lowest block calls this. A wrench can split the cube between two networks, which would take turns. */
+    fun pull(level: ServerLevel, from: MicroStarBlockEntity) {
+        if (settings.pull == StarPull.OFF) puller = null
+        else from.networkId?.let { (puller ?: StarPuller(this).also { new -> puller = new }).tick(level, from.blockPos, it) }
+    }
+
     /** One of its blocks was loaded. The network looks at it before the first tick. */
     fun loaded(now: Long) {
         tickedAt = maxOf(tickedAt, now - 1)
@@ -113,13 +129,13 @@ class MicroStar(
 
     /** Whether the network can use it at [now]. Not while it isn't built or out of FE, and not in chunks that
      *  don't tick, where nobody would pay for it. */
-    private fun open(now: Long) = corner != null && running && now - tickedAt in 0L..MISSED_TICKS
+    fun isOpen(now: Long) = corner != null && running && now - tickedAt in 0L..MISSED_TICKS
 
-    fun itemStorage(now: Long): ItemStorageHandle? = if (!settings.fluids && open(now)) itemHandle else null
-    fun fluidStorage(now: Long): FluidStorageHandle? = if (settings.fluids && open(now)) fluidHandle else null
+    fun itemStorage(now: Long): ItemStorageHandle? = if (!settings.fluids && isOpen(now)) itemHandle else null
+    fun fluidStorage(now: Long): FluidStorageHandle? = if (settings.fluids && isOpen(now)) fluidHandle else null
 
     /** Its items for a script that only wants some of the slots. */
-    fun slottedStorage(now: Long): SlottedItemStorageHandle? = if (!settings.fluids && open(now)) NeoForgeSlottedStorageHandle(items) else null
+    fun slottedStorage(now: Long): SlottedItemStorageHandle? = if (!settings.fluids && isOpen(now)) NeoForgeSlottedStorageHandle(items) else null
 
     private val itemHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeItemStorageHandle(IItemHandler.of(this.items), this.items) }
     private val fluidHandle by lazy(LazyThreadSafetyMode.NONE) { NeoForgeFluidStorageHandle(IFluidHandler.of(this.fluids), this.fluids) }
