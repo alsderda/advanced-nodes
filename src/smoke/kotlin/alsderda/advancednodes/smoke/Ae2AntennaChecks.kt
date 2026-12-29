@@ -318,7 +318,7 @@ internal object Ae2AntennaChecks {
         NodeConnectionHelper.propagateNetworkId(level, net.origin)
         net.run(3)
         val star = MicroStars.of(level).at(cube[0])!!
-        star.settings = StarSettings(fluids = true, mode = StorageCard.Companion.FilterMode.DENY)
+        star.settings = StarSettings(fluids = true, autoAccept = true)
         star.energy.stored = star.capacity
         MicroStars.changed(level, star)
         net.run(2)

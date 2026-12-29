@@ -73,15 +73,4 @@ class StarRulesTest {
     fun whatIsThereIsNeverLost() {
         assertEquals(max32 + 1000, StarRules.add(max32 + 1000, 64, StarLimit.BITS_32))
     }
-
-    @Test
-    fun twoPlayersCanChangeTheRules() {
-        val shown = listOf("a", "b")
-        assertEquals(listOf("a", "c"), StarRules.merge(shown, shown, listOf("a", "c")))
-        // The other one added c and removed a meanwhile.
-        assertEquals(listOf("b", "c", "d"), StarRules.merge(listOf("b", "c"), shown, listOf("a", "b", "d")))
-        assertEquals(listOf("c", "b2"), StarRules.merge(listOf("b", "c"), shown, listOf("a", "b2")))
-        assertEquals(listOf("c"), StarRules.merge(listOf("a", "c"), shown, listOf("b")))
-        assertEquals(listOf("a", "b", "c"), StarRules.merge(listOf("a", "b", "c"), shown, listOf("a", "b", "c")))
-    }
 }

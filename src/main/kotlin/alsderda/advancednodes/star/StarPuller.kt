@@ -1,13 +1,11 @@
 package alsderda.advancednodes.star
 
-import alsderda.advancednodes.card.FluidRules
 import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.FluidStacks
-import damien.nodeworks.platform.ItemInfo
 import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.MoveSpill
 import damien.nodeworks.platform.NeoForgeItemStorageHandle
@@ -19,12 +17,8 @@ import damien.nodeworks.script.NetworkRateLimits
 import damien.nodeworks.script.NetworkStorageHelper
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
-import net.minecraft.core.HolderLookup
-import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
-import net.neoforged.neoforge.event.TagsUpdatedEvent
 import net.neoforged.neoforge.transfer.ResourceHandler
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.item.ItemResource
@@ -32,22 +26,12 @@ import net.neoforged.neoforge.transfer.transaction.Transaction
 import java.util.UUID
 
 /**
- * Brings what a Micro Star Storage wants, see [StarPull], out of the other storages of its network. The network's
+ * Brings everything a Micro Star Storage has a slot for out of the other storages of its network. The network's
  * counts say what is worth looking for, so nothing is searched while there is nothing to bring. At the limit it goes
  * on, so whatever is too much is cleared out of the network.
  */
 internal class StarPuller(private val star: MicroStar) {
-    /** What the settings say about one item or fluid. */
-    private class Verdict(val listed: Boolean, val more: Boolean)
-
     private var settings: StarSettings? = null
-    private var tags = 0
-    private var listed: StorageSideCapability? = null
-    private var more: StorageSideCapability? = null
-    private val items = HashMap<ItemResource, Verdict>()
-    private val fluids = HashMap<String, Verdict>()
-    private val resources = HashMap<BufferKey.Key, ItemResource>()
-    private val fluidResources = HashMap<String, FluidResource?>()
     /** Where the search goes on in a storage that is too big for one tick. */
     private val cursors = HashMap<Pair<BlockPos, Direction>, ScanCursor>()
 
@@ -59,7 +43,12 @@ internal class StarPuller(private val star: MicroStar) {
     /** One tick, seen from the block at [pos] on the network [id]. */
     fun tick(level: ServerLevel, pos: BlockPos, id: UUID) {
         val now = level.gameTime
-        if (settings !== star.settings || tags != tagUpdates || items.size > MOST_KNOWN || fluids.size > MOST_KNOWN) read(now)
+        if (settings !== star.settings) {
+            settings = star.settings
+            sources.clear()
+            // A click on the wrong button can be taken back before anything moves.
+            nextRound = now + SETTLE_TICKS
+        }
         if (sources.isEmpty() && now < nextRound || !star.isOpen(now) || NetworkDiscovery.isCutOff(level, pos)) return
         val tick = PlatformServices.modState.tickCount
         val budget = NetworkRateLimits.forTransferCards(id)
@@ -85,63 +74,20 @@ internal class StarPuller(private val star: MicroStar) {
         }
     }
 
-    private fun read(now: Long) {
-        val next = star.settings
-        if (settings !== next) {
-            sources.clear()
-            // The button goes through other modes on the way to one, which would take things nobody meant.
-            nextRound = now + SETTLE_TICKS
-        }
-        settings = next
-        tags = tagUpdates
-        listed = next.pullsListed()
-        more = next.pullsMore()
-        for (known in listOf(items, fluids, resources, fluidResources)) known.clear()
-    }
-
-    // ---- What it wants ----
-
-    private fun verdict(accepts: (StorageSideCapability) -> Boolean) = Verdict(listed?.let(accepts) == true, more?.let(accepts) == true)
-
-    private fun wants(resource: ItemResource, registries: HolderLookup.Provider): Boolean {
-        val verdict = items.getOrPut(resource) { resource.toStack(1).let { stack -> verdict { it.acceptsItem(stack, registries) } } }
-        return (verdict.listed || verdict.more && star.items.countOf(resource) > 0L) && star.items.takes(resource)
-    }
-
-    private fun wants(fluid: String): Boolean {
-        val resource = resourceOf(fluid) ?: return false
-        val verdict = fluids.getOrPut(fluid) { FluidRules.resource(fluid).let { value -> verdict { it.accepts(value) } } }
-        return (verdict.listed || verdict.more && star.fluids.countOf(resource) > 0L) && star.fluids.takes(resource)
-    }
-
-    private fun resourceOf(fluid: String): FluidResource? = fluidResources.getOrPut(fluid) { FluidStacks.of(fluid, 1)?.let(FluidResource::of) }
-
-    private fun resourceOf(info: ItemInfo): ItemResource {
-        val item = Identifier.tryParse(info.itemId)?.let(BuiltInRegistries.ITEM::getValue) ?: return ItemResource.EMPTY
-        return ItemResource.of(ItemStack(item).also { it.applyComponents(info.componentsPatch) })
-    }
-
     // ---- Where it is ----
 
     private fun findSources(level: ServerLevel, network: NetworkSnapshot, own: CardSnapshot, cache: NetworkInventoryCache): Set<CardSnapshot> {
         val holding = HashSet<Pair<BlockPos, Direction>>()
         if (star.settings.fluids) {
-            val wanted = HashSet<String>()
-            cache.forEachFluidEntry { id, entry -> if (wants(id) && isElsewhere(entry.info.amount, star.fluids.countOf(resourceOf(id)!!))) wanted += id }
+            val wanted = star.fluids.slots.filter { !it.resource.isEmpty }.associate { FluidStacks.idOf(it.resource.toStack(1)) to it.count }
+                .filter { (id, here) -> isElsewhere(cache.fluidAmount(id), here) }.keys
             if (wanted.isEmpty()) return emptySet()
             for (card in network.storageCards) {
                 if (NetworkStorageHelper.getFluidStorage(level, card)?.let { PlatformServices.storage.countFluid(it, wanted::contains) > 0L } == true) holding += placeOf(card)
             }
         } else {
-            val registries = level.registryAccess()
-            val wanted = HashSet<String>()
-            cache.forEachEntry { key, entry ->
-                // Also has what can only be crafted.
-                if (entry.info.count != 0L) {
-                    val resource = resources.getOrPut(key) { resourceOf(entry.info) }
-                    if (!resource.isEmpty && wants(resource, registries) && isElsewhere(entry.info.count, star.items.countOf(resource))) wanted += key.itemId
-                }
-            }
+            val wanted = star.items.slots.filter { !it.resource.isEmpty }.map { BufferKey.of(it.resource.toStack(1)) to it.count }
+                .filter { (key, here) -> isElsewhere(cache.variantCount(key), here) }.mapTo(HashSet()) { (key, _) -> key.itemId }
             for (id in wanted) cache.storagesHolding(id).mapTo(holding, ::placeOf)
         }
         if (holding.isEmpty()) return emptySet()
@@ -163,7 +109,7 @@ internal class StarPuller(private val star: MicroStar) {
         val pos = storage.adjacentPos
         if (pos is StarPos && pos == star.corner) return true
         if (storage.priority != star.settings.priority) return storage.priority > star.settings.priority
-        return pos is StarPos && MicroStars.of(level).at(pos)?.settings?.pull != StarPull.OFF
+        return pos is StarPos && MicroStars.of(level).at(pos)?.settings?.pull != false
     }
 
     /** What stands for the inventory behind [card]. Always its block too: some give out a new object each time they are
@@ -192,13 +138,12 @@ internal class StarPuller(private val star: MicroStar) {
     }
 
     private fun pullItems(level: ServerLevel, own: CardSnapshot, cache: NetworkInventoryCache) {
-        val registries = level.registryAccess()
         val into = star.itemStorage(level.gameTime) ?: return
         // Only what stays below the limit is noted as stored.
         var held = 0L
         val accept = { resource: ItemResource ->
             held = star.items.countOf(resource)
-            wants(resource, registries)
+            resource in star.items
         }
         val note = { card: CardSnapshot, stack: ItemStack, count: Long ->
             val now = star.items.countOf(ItemResource.of(stack))
@@ -250,34 +195,26 @@ internal class StarPuller(private val star: MicroStar) {
         pull(level, TransferCard.MAX_FLUID_PER_RUN) { card, most ->
             val from = NetworkStorageHelper.getFluidStorage(level, card) ?: return@pull 0L
             var moved = 0L
-            for (fluid in PlatformServices.storage.findAllFluidInfo(from, ::wants)) {
+            for (fluid in PlatformServices.storage.findAllFluidInfo(from) { resourceOf(it) in star.fluids }) {
                 if (moved >= most || MoveDeadline.expired()) break
                 val id = fluid.fluidId
-                val held = star.fluids.countOf(resourceOf(id)!!)
+                val resource = resourceOf(id)
+                val held = star.fluids.countOf(resource)
                 val amount = PlatformServices.storage.moveFluid(from, into, { it == id }, most - moved)
                 if (amount <= 0L) continue
                 MoveDeadline.progressed()
                 cache.onFluidMoved(card, id, -amount)
-                cache.onFluidMoved(own, id, star.fluids.countOf(resourceOf(id)!!) - held)
+                cache.onFluidMoved(own, id, star.fluids.countOf(resource) - held)
                 moved += amount
             }
             moved
         }
     }
 
+    private fun resourceOf(fluid: String): FluidResource = FluidStacks.of(fluid, 1)?.let(FluidResource::of) ?: FluidResource.EMPTY
+
     companion object {
         private const val ROUND_TICKS = 20L
         private const val SETTLE_TICKS = 60L
-
-        /** Items and fluids to remember what the settings say about, before it starts over. */
-        private const val MOST_KNOWN = 65_536
-
-        /** Goes up when the tags in the rules may match something else. */
-        @Volatile
-        private var tagUpdates = 0
-
-        fun onTagsUpdated(@Suppress("UNUSED_PARAMETER") event: TagsUpdatedEvent) {
-            tagUpdates++
-        }
     }
 }

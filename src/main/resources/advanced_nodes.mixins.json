@@ -57,6 +57,7 @@
 		"StepSlotAccessor",
 		"StorageMeterBlockEntityMixin",
 		"StorageMeterBlockMixin",
+		"StorageSideCapabilityMixin",
 		"WipeConfigRecipeMixin"
 	],
 	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "StockManagerScreenMixin", "InventoryRepoMixin",

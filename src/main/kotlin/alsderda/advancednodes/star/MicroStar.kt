@@ -1,8 +1,11 @@
 package alsderda.advancednodes.star
 
+import alsderda.advancednodes.card.FluidRules
 import com.mojang.datafixers.util.Either
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
+import damien.nodeworks.card.StorageSideCapability
+import damien.nodeworks.platform.FluidStacks
 import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.NeoForgeFluidStorageHandle
@@ -10,8 +13,11 @@ import damien.nodeworks.platform.NeoForgeItemStorageHandle
 import damien.nodeworks.platform.NeoForgeSlottedStorageHandle
 import damien.nodeworks.platform.SlottedItemStorageHandle
 import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.item.ItemStack
 import net.neoforged.neoforge.fluids.capability.IFluidHandler
 import net.neoforged.neoforge.items.IItemHandler
 import net.neoforged.neoforge.transfer.TransferPreconditions
@@ -35,6 +41,7 @@ class MicroStar(
     energy: Long = 0L,
     running: Boolean = false,
     settings: StarSettings = StarSettings(),
+    rules: List<String> = emptyList(),
 ) {
     val blocks: MutableSet<BlockPos> = blocks.toHashSet()
 
@@ -52,7 +59,7 @@ class MicroStar(
     var stars: Int = stars.coerceIn(0, StarRules.MAX_STARS)
         private set
 
-    /** Between items and fluids it only changes while it is empty, and to another limit only while everything fits in it. */
+    /** Between items and fluids it only changes while no slot is for anything, and to another limit only while everything fits in it. */
     var settings: StarSettings = settings
         set(value) {
             val used = contents.used
@@ -65,8 +72,8 @@ class MicroStar(
             onChange()
         }
 
-    val items = StarSlots(ItemResource.EMPTY, { it.maxStackSize > 1 }, { this.settings.limit }, { onChange() })
-    val fluids = StarSlots(FluidResource.EMPTY, { true }, { this.settings.limit }, { onChange() })
+    val items = StarSlots(ItemResource.EMPTY, { it.maxStackSize > 1 }, { this.settings.limit }, { this.settings.autoAccept }, { onChange() })
+    val fluids = StarSlots(FluidResource.EMPTY, { true }, { this.settings.limit }, { this.settings.autoAccept }, { onChange() })
 
     /** The [items] or the [fluids], the other has no slots. */
     val contents: StarSlots<*> get() = if (settings.fluids) fluids else items
@@ -83,7 +90,22 @@ class MicroStar(
         fitSlots()
         this.items.load(items)
         this.fluids.load(fluids)
+        if (settings.fluids) rules.mapNotNull(FluidRules::fluidOf).mapNotNull { FluidStacks.of(it, 1) }.forEach { this.fluids.list(FluidResource.of(it)) }
+        else rules.mapNotNull(Identifier::tryParse).mapNotNull { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }.forEach { this.items.list(ItemResource.of(it)) }
     }
+
+    /** The storage as the network sees it, with its [corner]. Its slots say what goes in, see [accepts]. */
+    fun card(corner: BlockPos) = StorageSideCapability(StarPos(corner, this), StarSettings.FACE, settings.priority)
+
+    fun accepts(stack: ItemStack): Boolean = !settings.fluids && items.takes(ItemResource.of(stack))
+
+    /** Whether some variant of the item with this [id] goes in. */
+    fun acceptsSome(id: String): Boolean {
+        val item = Identifier.tryParse(id)?.let { BuiltInRegistries.ITEM.getOptional(it).orElse(null) } ?: return false
+        return !settings.fluids && (items.takes(ItemResource.of(item)) || items.slots.any { it.resource.item === item })
+    }
+
+    fun acceptsFluid(id: String): Boolean = settings.fluids && FluidStacks.of(id, 1)?.let { fluids.takes(FluidResource.of(it)) } == true
 
     private fun fitSlots() {
         val room = StarRules.room(stars, settings.fluids, settings.limit)
@@ -121,7 +143,7 @@ class MicroStar(
 
     /** Only its lowest block calls this. A wrench can split the cube between two networks, which would take turns. */
     fun pull(level: ServerLevel, from: MicroStarBlockEntity) {
-        if (settings.pull == StarPull.OFF) puller = null
+        if (!settings.pull) puller = null
         else from.networkId?.let { (puller ?: StarPuller(this).also { new -> puller = new }).tick(level, from.blockPos, it) }
     }
 
@@ -179,9 +201,9 @@ class MicroStar(
                 StarSlots.codec("fluid", FluidResource.CODEC).optionalFieldOf("fluids", emptyList()).forGetter { it.fluids.save() },
                 Codec.LONG.fieldOf("energy").forGetter { it.energy.stored },
                 Codec.BOOL.fieldOf("running").forGetter(MicroStar::running),
-                StarSettings.CODEC.optionalFieldOf("settings", StarSettings()).forGetter(MicroStar::settings),
-            ).apply(i) { blocks, corner, stars, items, fluids, energy, running, settings ->
-                MicroStar(blocks, corner.orElse(null), stars, items, fluids, energy, running, settings)
+                StarSettings.Saved.CODEC.optionalFieldOf("settings").forGetter { Optional.of(StarSettings.Saved(it.settings)) },
+            ).apply(i) { blocks, corner, stars, items, fluids, energy, running, saved ->
+                MicroStar(blocks, corner.orElse(null), stars, items, fluids, energy, running, saved.map { it.settings }.orElseGet(::StarSettings), saved.map { it.rules }.orElse(emptyList()))
             }
         }
     }

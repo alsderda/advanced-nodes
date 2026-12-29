@@ -16,6 +16,7 @@ import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
+import alsderda.advancednodes.star.MicroStar
 import alsderda.advancednodes.star.MicroStarBlockEntity
 import alsderda.advancednodes.star.MicroStars
 import alsderda.advancednodes.star.StarPos
@@ -32,6 +33,8 @@ import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.platform.SlottedItemStorageHandle
+import damien.nodeworks.resource.FluidResourceType
+import damien.nodeworks.resource.Resource
 import damien.nodeworks.screen.MultiProcessingHandlerOpenData
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -275,7 +278,7 @@ object AnHooks {
         val star = entity.star ?: return
         val corner = star.corner ?: return
         if (entity.level?.isLoaded(corner) != true || nodes.any { it.pos == corner }) return
-        val card = CardSnapshot(star.settings.card(corner), STAR_ALIAS, 0, star.settings.channel)
+        val card = CardSnapshot(star.card(corner), STAR_ALIAS, 0, star.settings.channel)
         nodes += NodeSnapshot(corner, mapOf(StarSettings.FACE to listOf(card)))
     }
 
@@ -308,6 +311,18 @@ object AnHooks {
 
     @JvmStatic
     fun starFluids(level: ServerLevel, pos: StarPos): FluidStorageHandle? = starAt(level, pos)?.fluidStorage(level.gameTime)
+
+    /** Whether the Micro Star Storage behind [card] takes [stack]. Null for any other storage, whose rules say so. */
+    @JvmStatic
+    fun starAccepts(card: StorageSideCapability, stack: ItemStack): Boolean? = starOf(card)?.accepts(stack)
+
+    @JvmStatic
+    fun starAccepts(card: StorageSideCapability, itemId: String): Boolean? = starOf(card)?.acceptsSome(itemId)
+
+    @JvmStatic
+    fun starAccepts(card: StorageSideCapability, resource: Resource): Boolean? = starOf(card)?.let { resource.type === FluidResourceType && it.acceptsFluid(resource.id) }
+
+    private fun starOf(card: StorageSideCapability): MicroStar? = (card.adjacentPos as? StarPos)?.star
 
     private fun starAt(level: ServerLevel, pos: StarPos) = MicroStars.of(level).at(pos)?.takeIf { it.corner == pos }
 }
