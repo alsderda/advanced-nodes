@@ -25,6 +25,7 @@ import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.network.NodeSnapshot
+import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.screen.MultiProcessingHandlerOpenData
@@ -272,7 +273,12 @@ object AnHooks {
         nodes += NodeSnapshot(corner, mapOf(StarSettings.FACE to listOf(card)))
     }
 
-    /** The items of a Micro Star Storage at [pos]. Other mods don't get to see them. */
+    /** What is in a Micro Star Storage at [pos]. Other mods don't get to see it. */
     @JvmStatic
-    fun starStorage(level: ServerLevel, pos: BlockPos): ItemStorageHandle? = (level.getBlockEntity(pos) as? MicroStarBlockEntity)?.star?.storage(level.gameTime)
+    fun starItems(level: ServerLevel, pos: BlockPos): ItemStorageHandle? = starAt(level, pos)?.itemStorage(level.gameTime)
+
+    @JvmStatic
+    fun starFluids(level: ServerLevel, pos: BlockPos): FluidStorageHandle? = starAt(level, pos)?.fluidStorage(level.gameTime)
+
+    private fun starAt(level: ServerLevel, pos: BlockPos) = (level.getBlockEntity(pos) as? MicroStarBlockEntity)?.star
 }

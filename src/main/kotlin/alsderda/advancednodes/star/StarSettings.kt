@@ -7,14 +7,17 @@ import damien.nodeworks.card.StorageCard.Companion.NbtFilter
 import damien.nodeworks.card.StorageCard.Companion.StackabilityFilter
 import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.network.SetStorageCardFilterRulesPayload
+import damien.nodeworks.script.RuleOptions
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.world.item.DyeColor
 
-/** What a player sets on a Micro Star Storage: its limit, and what a Storage Card would say about it. */
+/** What a player sets on a Micro Star Storage: what it is for and its limit, and what a Storage Card would say
+ *  about it. Unlike on a card, a whitelist without rules lets nothing in. */
 data class StarSettings(
+    val fluids: Boolean = false,
     val limit: StarLimit = StarLimit.BITS_32,
     val priority: Int = 0,
     val channel: DyeColor = DyeColor.WHITE,
@@ -28,12 +31,19 @@ data class StarSettings(
         rules = rules.map { it.trim() }.filter { it.isNotEmpty() && it.length <= MAX_RULE_LENGTH }.take(MAX_RULES),
     )
 
+    /** A whitelist that names nothing. */
+    val takesNothing: Boolean get() = mode == FilterMode.ALLOW && rules.all(RuleOptions::isExcept)
+
     /** The storage as the network sees it, at [pos]. */
-    fun card(pos: BlockPos) = StorageSideCapability(pos, FACE, priority, mode, rules, StackabilityFilter.STACKABLE, data)
+    fun card(pos: BlockPos) = StorageSideCapability(
+        pos, FACE, priority, if (takesNothing) FilterMode.DENY else mode, if (takesNothing) EVERYTHING else rules, StackabilityFilter.STACKABLE, data,
+    )
 
     companion object {
         /** It is the same from every side. */
         val FACE = Direction.UP
+
+        private val EVERYTHING = listOf("*")
 
         /** As a Storage Card's. */
         const val MAX_PRIORITY = 999
@@ -44,6 +54,7 @@ data class StarSettings(
 
         val CODEC: Codec<StarSettings> = RecordCodecBuilder.create { i ->
             i.group(
+                Codec.BOOL.optionalFieldOf("fluids", false).forGetter(StarSettings::fluids),
                 byName<StarLimit>().optionalFieldOf("limit", StarLimit.BITS_32).forGetter(StarSettings::limit),
                 Codec.INT.optionalFieldOf("priority", 0).forGetter(StarSettings::priority),
                 DyeColor.CODEC.optionalFieldOf("channel", DyeColor.WHITE).forGetter(StarSettings::channel),
@@ -55,6 +66,7 @@ data class StarSettings(
 
         val STREAM_CODEC: StreamCodec<FriendlyByteBuf, StarSettings> = StreamCodec.of(
             { buf, s ->
+                buf.writeBoolean(s.fluids)
                 buf.writeEnum(s.limit)
                 buf.writeVarInt(s.priority)
                 buf.writeEnum(s.channel)
@@ -64,7 +76,7 @@ data class StarSettings(
             },
             { buf ->
                 StarSettings(
-                    buf.readEnum(StarLimit::class.java), buf.readVarInt(), buf.readEnum(DyeColor::class.java),
+                    buf.readBoolean(), buf.readEnum(StarLimit::class.java), buf.readVarInt(), buf.readEnum(DyeColor::class.java),
                     buf.readEnum(FilterMode::class.java), buf.readEnum(NbtFilter::class.java),
                     buf.readCollection({ ArrayList(it.coerceAtMost(MAX_RULES)) }) { it.readUtf(MAX_RULE_LENGTH) },
                 )

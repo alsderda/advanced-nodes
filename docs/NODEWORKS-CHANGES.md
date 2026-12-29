@@ -129,7 +129,7 @@ The number after each line is the patch that makes the change.
 - Rules of Storage Cards, Transfer Cards and Export Chests can leave items out, ask for enchanted, damaged or renamed
   items, and ignore parts of an item's data. ([0105](../nodeworks-patches/patches/0105-Leave-items-out-of-a-rule-list-and-match-by-wear-enchantments-or-name.patch))
 - Transfer Cards and Export Chests can always keep an amount of an item or fluid in the network. ([0105](../nodeworks-patches/patches/0105-Leave-items-out-of-a-rule-list-and-match-by-wear-enchantments-or-name.patch))
-- Storage that holds more than 2,147,483,647 of an item in one slot is counted in full. ([0108](../nodeworks-patches/patches/0108-Count-slots-that-hold-more-than-2-billion-items-in-full.patch))
+- Storage that holds more than 2,147,483,647 of an item, or mB of a fluid, in one slot is counted in full. ([0108](../nodeworks-patches/patches/0108-Count-slots-and-tanks-that-hold-more-than-2-billion-in-full.patch))
 
 ## Networks and chunk loading
 

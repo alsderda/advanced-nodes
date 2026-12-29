@@ -18,33 +18,36 @@ import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.item.ItemResource
 
-/** What the screen shows of a Micro Star Storage. [largest] is the item it has the most of, [count] how many. */
+/** What the screen shows of a Micro Star Storage. It has the most of [item] or [fluid], and [count] of it. */
 data class StarView(
-    val slots: Int, val used: Int, val largest: ItemResource, val count: Long,
+    val stars: Int, val slots: Int, val used: Int, val item: ItemResource, val fluid: FluidResource, val count: Long,
     val energy: Long, val capacity: Long, val cost: Long, val running: Boolean,
 ) {
     companion object {
         fun of(star: MicroStar): StarView {
-            val largest = star.items.largest
+            val contents = star.contents
+            val largest = contents.largest
             return StarView(
-                star.items.size(), star.items.used, largest?.item ?: ItemResource.EMPTY, largest?.count ?: 0L,
+                star.stars, contents.size(), contents.used, largest?.resource as? ItemResource ?: ItemResource.EMPTY,
+                largest?.resource as? FluidResource ?: FluidResource.EMPTY, largest?.count ?: 0L,
                 star.energy.stored, star.capacity, star.cost, star.running,
             )
         }
 
         val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, StarView> = StreamCodec.of(
             { buf, v ->
-                buf.writeVarInt(v.slots)
-                buf.writeVarInt(v.used)
-                ItemResource.STREAM_CODEC.encode(buf, v.largest)
+                for (number in intArrayOf(v.stars, v.slots, v.used)) buf.writeVarInt(number)
+                ItemResource.STREAM_CODEC.encode(buf, v.item)
+                FluidResource.STREAM_CODEC.encode(buf, v.fluid)
                 for (number in longArrayOf(v.count, v.energy, v.capacity, v.cost)) buf.writeVarLong(number)
                 buf.writeBoolean(v.running)
             },
             { buf ->
                 StarView(
-                    buf.readVarInt(), buf.readVarInt(), ItemResource.STREAM_CODEC.decode(buf),
+                    buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), ItemResource.STREAM_CODEC.decode(buf), FluidResource.STREAM_CODEC.decode(buf),
                     buf.readVarLong(), buf.readVarLong(), buf.readVarLong(), buf.readVarLong(), buf.readBoolean(),
                 )
             },
@@ -87,23 +90,22 @@ class MicroStarMenu(syncId: Int, private val inventory: Inventory, data: StarOpe
 
     init {
         addSlot(object : Slot(input, 0, STAR_X, STAR_Y) {
-            override fun mayPlace(stack: ItemStack) = stack.`is`(Items.NETHER_STAR) && view.slots < StarRules.MAX_SLOTS
+            override fun mayPlace(stack: ItemStack) = stack.`is`(Items.NETHER_STAR) && view.stars < StarRules.MAX_STARS
         })
         addStandardInventorySlots(inventory, INVENTORY_X, INVENTORY_Y)
     }
 
     private fun consume() {
-        val items = star?.items ?: return
-        val used = minOf(input.getItem(0).count, StarRules.MAX_SLOTS - items.size())
-        if (used <= 0) return
-        items.addSlots(used)
-        input.removeItem(0, used)
+        val used = star?.addStars(input.getItem(0).count) ?: return
+        if (used > 0) input.removeItem(0, used)
     }
 
     /** The client changed something, it sends all settings each time. */
     fun apply(player: ServerPlayer, settings: StarSettings) {
         if (star == null || player.isSpectator || !stillValid(player)) return
         star.settings = settings.sane()
+        // What is in the slot can make a slot of the other kind.
+        consume()
         MicroStars.changed(player.level(), star)
     }
 

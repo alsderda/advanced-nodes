@@ -21,6 +21,8 @@ import damien.nodeworks.network.ChannelFilter
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.resource.FluidResourceType
+import damien.nodeworks.resource.Resource
 import damien.nodeworks.script.BufferKey
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkStorageHelper
@@ -45,10 +47,12 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.material.Fluids
 import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent
+import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.item.ItemResource
 import net.neoforged.neoforge.transfer.transaction.Transaction
 import java.util.function.Consumer
@@ -81,7 +85,7 @@ internal object StarChecks {
     private fun put(star: MicroStar, item: ItemResource, amount: Int, commit: Boolean = true): Int =
         Transaction.openRoot().use { transaction -> star.items.insert(item, amount, transaction).also { if (commit) transaction.commit() } }
 
-    private fun counts(star: MicroStar) = star.items.slots.filter { !it.isFree }.map { it.count }
+    private fun counts(star: MicroStar) = star.contents.slots.filter { !it.isFree }.map { it.count }
 
     fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
         check("the recipe micro_star_storage loads", server.recipeManager.byKey(
@@ -112,6 +116,8 @@ internal object StarChecks {
         placeCube(level, corner)
         net.run(3)
         check("with the last block all of it is gone", star(level, corner).let { it != null && it !== star && it.items.size() == 0 && it.energy.stored == 0L })
+
+        fluids(net, corner)
 
         player.setShiftKeyDown(false)
         for (pos in cube + origin.north()) level.removeBlock(pos, false)
@@ -156,7 +162,7 @@ internal object StarChecks {
     private fun energy(net: LiveNetwork, corner: BlockPos) {
         val level = net.level
         val star = star(level, corner)!!
-        val minimum = StarRules.cost(0)
+        val minimum = StarRules.cost(0, fluids = false)
         check("an empty one asks for the least", star.cost == minimum && star.capacity == minimum * 1000 && !star.running) { "${star.cost}, ${star.capacity}" }
         fill(level, corner, StarRules.restartAt(minimum) - 1)
         net.run(3)
@@ -181,7 +187,9 @@ internal object StarChecks {
     private fun network(net: LiveNetwork, corner: BlockPos) {
         val level = net.level
         val star = star(level, corner)!!
-        star.settings = star.settings.copy(priority = 5)
+        check("a new one lets nothing in, its whitelist is empty", insert(net, ItemStack(GRASS, 64)) == 64 && star.items.used == 0 && net.storage.count(GRASS) == 64) { counts(star) }
+        net.storage.clearContent()
+        star.settings = star.settings.copy(priority = 5, mode = FilterMode.DENY)
         MicroStars.changed(level, star)
         check("the network puts items in through a Vacuum Pipe", insert(net, ItemStack(GRASS, 64)) == 64 && counts(star) == listOf(64L) && net.storage.isEmpty) { counts(star) }
         insert(net, named)
@@ -243,7 +251,7 @@ internal object StarChecks {
         // The FE that no longer fit stay, and are used up first.
         val stored = star.energy.stored
         Transaction.openRoot().use { transaction ->
-            val slot = star.items.slots.indexOfFirst { it.item == grass }
+            val slot = star.items.slots.indexOfFirst { it.resource == grass }
             var left = star.items.slots[slot].count - 70
             while (left > 0) left -= star.items.extract(slot, grass, left.coerceAtMost(MAX_32).toInt(), transaction)
             transaction.commit()
@@ -275,6 +283,12 @@ internal object StarChecks {
         check("a blacklist keeps its items out", !goesIn(grass) && goesIn(ItemStack(Items.DIRT)))
         set(before.copy(mode = FilterMode.ALLOW, rules = listOf("minecraft:grass_block")))
         check("a whitelist lets only its items in", goesIn(grass) && !goesIn(ItemStack(Items.DIRT)))
+        set(before.copy(mode = FilterMode.ALLOW, rules = listOf("\$not:minecraft:dirt")))
+        check("a whitelist that only leaves something out lets nothing in", !goesIn(grass) && star.settings.takesNothing)
+        set(before.copy(mode = FilterMode.ALLOW))
+        val had = star.items.largest!!.count
+        val taken = NetworkStorageHelper.extractVariantAcrossNetwork(level, NetworkDiscovery.discoverNetwork(level, net.origin), "minecraft:grass_block", grass.componentsPatch, 1)
+        check("with an empty whitelist nothing goes in, and what is inside comes out", !goesIn(grass) && taken.sumOf { it.count } == 1 && star.items.largest!!.count == had - 1) { counts(star) }
         set(before.copy(data = NbtFilter.NO_DATA))
         check("items with data can be kept out", goesIn(grass) && !goesIn(named))
         set(before.copy(channel = DyeColor.RED))
@@ -283,7 +297,7 @@ internal object StarChecks {
         }
         set(before)
 
-        val made = StarSettings(StarLimit.BITS_64, 7, DyeColor.LIME, FilterMode.DENY, NbtFilter.HAS_DATA, listOf("#c:ores", "minecraft:stone"))
+        val made = StarSettings(true, StarLimit.BITS_64, 7, DyeColor.LIME, FilterMode.DENY, NbtFilter.HAS_DATA, listOf("#c:ores", "minecraft:stone"))
         val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess())
         val open = StarOpenData(corner, StarView.of(star), made)
         StarOpenData.STREAM_CODEC.encode(buf, open)
@@ -376,19 +390,91 @@ internal object StarChecks {
         check("a block that loads finds its storage", (level.getBlockEntity(corner) as MicroStarBlockEntity).star === star)
     }
 
+    /** With the storage as it is when it was just built. */
+    private fun fluids(net: LiveNetwork, corner: BlockPos) {
+        val level = net.level
+        val star = star(level, corner)!!
+        val player = FakePlayerFactory.getMinecraft(level)
+        val water = FluidResource.of(Fluids.WATER)
+        fun set(change: StarSettings.() -> StarSettings) {
+            star.settings = star.settings.change()
+            MicroStars.changed(level, star)
+        }
+        fun network() = NetworkDiscovery.discoverNetwork(level, net.origin)
+        fun pour(id: String, amount: Long) = NetworkStorageHelper.insertFluidAcrossNetwork(level, network(), id, amount)
+        fun stored() = NetworkStorageHelper.countFluid(level, network(), "minecraft:water")
+        fun put(amount: Int) = Transaction.openRoot().use { t -> star.fluids.insert(water, amount, t).also { t.commit() } }
+
+        star.addStars(10)
+        set { copy(fluids = true) }
+        check("for fluids ten stars are two slots", star.items.size() == 0 && star.fluids.size() == 2 && star.contents === star.fluids) { star.fluids.size() }
+        val input = MicroStarMenu(9, player.inventory, StarOpenData(corner, StarView.of(star), star.settings), star).getSlot(0)
+        input.set(ItemStack(Items.NETHER_STAR))
+        check("one more star isn't enough for a slot and stays", star.stars == 10 && input.item.count == 1)
+        input.set(ItemStack(Items.NETHER_STAR, 4))
+        check("only the stars that make a slot are used up", star.stars == 12 && star.fluids.size() == 3 && input.item.count == 2) { "${star.stars} stars, ${input.item} left" }
+        check("it costs four times as much", star.cost == 4 * StarRules.cost(0, fluids = false) && star.capacity == 1000 * star.cost) { star.cost }
+        fill(level, corner, star.capacity)
+        net.run(2)
+
+        check("the empty whitelist keeps fluids out as well", star.running && pour("minecraft:water", 1000) == 0L && star.fluids.used == 0)
+        set { copy(rules = listOf("\$fluid:minecraft:water")) }
+        check("the network puts in what the whitelist has", pour("minecraft:water", 5000) == 5000L && pour("minecraft:lava", 1000) == 0L && counts(star) == listOf(5000L)) { counts(star) }
+        check("other mods see no tank", level.getCapability(Capabilities.Fluid.BLOCK, corner, Direction.UP) == null)
+        set { copy(mode = FilterMode.DENY, rules = emptyList(), priority = 5) }
+        check("items go elsewhere", insert(net, ItemStack(Items.DIRT, 5)) == 5 && net.storage.count(Items.DIRT) == 5 && star.items.used == 0)
+        net.storage.clearContent()
+        pour("minecraft:lava", 2000)
+        check("each fluid takes a slot", counts(star) == listOf(5000L, 2000L)) { counts(star) }
+        set { copy(fluids = false) }
+        check("it can't be switched with something in it", star.settings.fluids && counts(star) == listOf(5000L, 2000L)) { star.settings }
+        val printed = ScriptChecks.script(net, "print(network:get('micro_star'):count('\$fluid:minecraft:water'))")
+        check("scripts find its fluids", printed.any { "5000" in it }) { printed }
+
+        put(Int.MAX_VALUE)
+        check("what is above the limit is taken and gone", counts(star).first() == MAX_32 && star.cost == 200_000L) { "${counts(star)}, ${star.cost}" }
+        set { copy(limit = StarLimit.BITS_64) }
+        put(Int.MAX_VALUE)
+        put(Int.MAX_VALUE)
+        fill(level, corner, star.capacity)
+        net.run(2)
+        check("the network counts all of it", stored() == 3 * MAX_32) { stored() }
+        check("also in the terminal", net.runUntil(100) { NetworkInventoryCache.getOrCreate(level, net.origin).fluidAmount("minecraft:water") == 3 * MAX_32 }) {
+            NetworkInventoryCache.getOrCreate(level, net.origin).fluidAmount("minecraft:water")
+        }
+        val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
+        val loaded = MicroStar.CODEC.parse(ops, MicroStar.CODEC.encodeStart(ops, star).getOrThrow()).getOrThrow()
+        check("fluids are saved", counts(loaded) == counts(star) && loaded.stars == 12 && loaded.settings == star.settings && loaded.fluids.getResource(0) == water) { counts(loaded) }
+
+        star.energy.stored = 0L
+        net.run(3)
+        check("out of FE its fluids are locked", !star.running && stored() == 0L && pour("minecraft:water", 1000) == 0L && counts(star).first() == 3 * MAX_32) { stored() }
+        fill(level, corner, star.capacity)
+        net.run(2)
+        val out = NetworkStorageHelper.extractResource(level, network(), Resource(FluidResourceType, "minecraft:water"), 1500)
+        check("the network takes fluids out", out == 1500L && counts(star).first() == 3 * MAX_32 - 1500) { "$out, ${counts(star)}" }
+
+        Transaction.openRoot().use { t ->
+            for ((index, slot) in star.fluids.slots.withIndex()) while (slot.count > 0L) star.fluids.extract(index, slot.resource, Int.MAX_VALUE, t)
+            t.commit()
+        }
+        set { copy(fluids = false) }
+        check("once it is empty it is for items again, with all its stars", !star.settings.fluids && star.items.size() == 12 && star.fluids.size() == 0) { star.settings }
+    }
+
     private fun saving(level: ServerLevel, star: MicroStar) {
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         fun save(it: MicroStar) = MicroStar.CODEC.encodeStart(ops, it).getOrThrow() as CompoundTag
         star.settings = star.settings.copy(rules = listOf("*"))
         val saved = save(star)
         val loaded = MicroStar.CODEC.parse(ops, saved).getOrThrow()
-        check("it is saved with everything in it", counts(loaded) == counts(star) && loaded.items.slots.map { it.item } == star.items.slots.map { it.item }.sortedBy { it.isEmpty } &&
+        check("it is saved with everything in it", counts(loaded) == counts(star) && loaded.items.slots.map { it.resource } == star.items.slots.map { it.resource }.sortedBy { it.isEmpty } &&
             loaded.energy.stored == star.energy.stored && loaded.running == star.running && loaded.corner == star.corner && loaded.blocks == star.blocks && loaded.settings == star.settings) { saved }
         // The item of a mod that is missing.
         val first = saved.getListOrEmpty("items").getCompoundOrEmpty(0)
         first.getCompoundOrEmpty("item").putString("id", "missing_mod:thing")
         val without = MicroStar.CODEC.parse(ops, saved).getOrThrow()
-        check("what can't be read keeps its slot and isn't lost", without.items.used == loaded.items.used && without.items.slots[0].item.isEmpty &&
+        check("what can't be read keeps its slot and isn't lost", without.items.used == loaded.items.used && without.items.slots[0].resource.isEmpty &&
             put(without, ItemResource.of(STONE), 1) == loaded.items.slots.count { it.isFree }.coerceAtMost(1) &&
             save(without).getListOrEmpty("items").getCompoundOrEmpty(0) == first) { save(without) }
         star.settings = star.settings.copy(rules = emptyList())
@@ -396,7 +482,7 @@ internal object StarChecks {
 
     // ---- Reload ----
 
-    private val kept = StarSettings(StarLimit.BITS_64, 5, DyeColor.WHITE, FilterMode.DENY, NbtFilter.ANY, listOf("minecraft:dirt"))
+    private val kept = StarSettings(false, StarLimit.BITS_64, 5, DyeColor.WHITE, FilterMode.DENY, NbtFilter.ANY, listOf("minecraft:dirt"))
 
     fun leave(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
         val net = LiveNetwork(server, level, origin)
@@ -406,7 +492,7 @@ internal object StarChecks {
         placeCube(level, corner)
         net.run(3)
         val star = star(level, corner)!!
-        star.items.addSlots(3)
+        star.addStars(3)
         star.settings = kept
         MicroStars.changed(level, star)
         repeat(3) { put(star, ItemResource.of(GRASS), Int.MAX_VALUE) }

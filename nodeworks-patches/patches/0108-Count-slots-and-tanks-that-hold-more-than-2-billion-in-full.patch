@@ -1,10 +1,10 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: alsderda <52890033+alsderda@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 07:06:35 +0100
-Subject: [PATCH] Count slots that hold more than 2 billion items in full
+Subject: [PATCH] Count slots and tanks that hold more than 2 billion in full
 
-Some mods' blocks hold more of an item in one slot than a stack can count. The slot was read as a
-stack, so everything past 2,147,483,647 was missing from the network's counts.
+Some mods' blocks hold more of an item or fluid in one slot than a stack can count. The slot was
+read as a stack, so everything past 2,147,483,647 was missing from the network's counts.
 
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/SophisticatedControllers.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/SophisticatedControllers.kt
 index a9e38ca4fd892751747bee7758281f9239b2461c..951b9fc6db75ee33d24a337e0dcabc4849d60be1 100644
@@ -29,7 +29,7 @@ index a9e38ca4fd892751747bee7758281f9239b2461c..951b9fc6db75ee33d24a337e0dcabc48
              }
              seen += slots
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-index 64aa1a1ddd1b6bb7773159dcbb2bbf7000ebd9ca..fa385d46b4bfd9711e235bda1741e00ddd006bff 100644
+index 64aa1a1ddd1b6bb7773159dcbb2bbf7000ebd9ca..7c565abbf9f7576f39a9cc2db2ee2a578a9e14bb 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 @@ -228,7 +228,7 @@ class NeoForgeStorageService : StorageService {
@@ -110,6 +110,36 @@ index 64aa1a1ddd1b6bb7773159dcbb2bbf7000ebd9ca..fa385d46b4bfd9711e235bda1741e00d
                      maxStackSize = stack.item.getDefaultMaxStackSize(),
                      hasData = !cacheKey.isPlain,
                      componentsPatch = stack.componentsPatch,
+@@ -863,7 +864,7 @@ class NeoForgeStorageService : StorageService {
+             val s = handler.getFluidInTank(tank)
+             if (s.isEmpty) continue
+             val id = FluidStacks.idOf(s)
+-            if (filter(id)) total += s.amount.toLong()
++            if (filter(id)) total += storage.amountIn(tank, s)
+         }
+         return total
+     }
+@@ -883,7 +884,7 @@ class NeoForgeStorageService : StorageService {
+                 firstId = id
+                 firstName = s.hoverName.string
+             }
+-            if (id == firstId) total += s.amount.toLong()
++            if (id == firstId) total += storage.amountIn(tank, s)
+         }
+         return firstId?.let { FluidInfo(it, firstName ?: it, total) }
+     }
+@@ -898,9 +899,9 @@ class NeoForgeStorageService : StorageService {
+             if (!filter(id)) continue
+             val existing = aggregated[id]
+             if (existing != null) {
+-                aggregated[id] = existing.copy(amount = existing.amount + s.amount.toLong())
++                aggregated[id] = existing.copy(amount = existing.amount + storage.amountIn(tank, s))
+             } else {
+-                aggregated[id] = FluidInfo(id, s.hoverName.string, s.amount.toLong())
++                aggregated[id] = FluidInfo(id, s.hoverName.string, storage.amountIn(tank, s))
+             }
+         }
+         return aggregated.values.toList()
 @@ -1093,14 +1094,14 @@ class NeoForgeStorageService : StorageService {
  }
  
@@ -127,7 +157,7 @@ index 64aa1a1ddd1b6bb7773159dcbb2bbf7000ebd9ca..fa385d46b4bfd9711e235bda1741e00d
      }
  }
  
-@@ -1109,7 +1110,13 @@ fun forEachSlot(slots: ResourceHandler<ItemResource>, wanted: (net.minecraft.wor
+@@ -1109,13 +1110,24 @@ fun forEachSlot(slots: ResourceHandler<ItemResource>, wanted: (net.minecraft.wor
  class NeoForgeItemStorageHandle(
      val handler: IItemHandler,
      val routed: ResourceHandler<ItemResource>? = null,
@@ -142,3 +172,15 @@ index 64aa1a1ddd1b6bb7773159dcbb2bbf7000ebd9ca..fa385d46b4bfd9711e235bda1741e00d
  
  /** [routed] is the block's own handler. */
  class NeoForgeFluidStorageHandle(
+     val handler: IFluidHandler,
+     val routed: ResourceHandler<FluidResource>? = null,
+-) : FluidStorageHandle
++) : FluidStorageHandle {
++
++    /** How much is in [tank], which shows [stack], as [NeoForgeItemStorageHandle.amountIn]. */
++    fun amountIn(tank: Int, stack: FluidStack): Long =
++        if (stack.amount == Int.MAX_VALUE && routed != null) routed.getAmountAsLong(tank) else stack.amount.toLong()
++}
+ 
+ class NeoForgeSlottedStorageHandle(
+     private val handler: ResourceHandler<ItemResource>,

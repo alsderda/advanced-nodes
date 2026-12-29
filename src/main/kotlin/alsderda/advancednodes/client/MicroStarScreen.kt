@@ -1,5 +1,6 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.card.FluidRules
 import alsderda.advancednodes.network.SetStarPayload
 import alsderda.advancednodes.star.MicroStarMenu
 import alsderda.advancednodes.star.StarLimit
@@ -15,6 +16,7 @@ import damien.nodeworks.compat.hasShiftDownCompat
 import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
 import damien.nodeworks.compat.renderItem
+import damien.nodeworks.platform.FluidStacks
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.ShortCount
@@ -64,13 +66,14 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         private const val WIDTH = SETTINGS_X + SETTINGS_W
         private const val LEFT = SETTINGS_X + 8
         private const val RIGHT = WIDTH - 8
-        private const val LIMIT_Y = 25
-        private const val PRIORITY_Y = 45
-        private const val FILTER_Y = 65
-        private const val RULES_Y = 84
-        private const val ROWS = 5
+        private const val KIND_Y = 25
+        private const val LIMIT_Y = 44
+        private const val PRIORITY_Y = 63
+        private const val FILTER_Y = 82
+        private const val RULES_Y = 101
+        private const val ROWS = 4
         private const val BUTTON_H = 16
-        private const val LIMIT_W = 42
+        private const val PAIR_W = 42
         private const val STEP = 14
         private const val FIELD_W = 30
         private const val MODE_W = 56
@@ -92,9 +95,19 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
     private var settings = menu.settings
     private var wait = 0
 
-    private val rules = FilterRuleList(font, ROWS, StarSettings.MAX_RULES, StarSettings.MAX_RULE_LENGTH, settings.rules, emptyText = { tr("star.no_rules") }) {
+    private val rules = FilterRuleList(font, ROWS, StarSettings.MAX_RULES, StarSettings.MAX_RULE_LENGTH, settings.rules,
+        emptyText = { tr("star.no_rules.${settings.mode.name.lowercase()}") }) {
         change(settings.copy(rules = it))
     }
+
+    /** [key] of the texts, or what it is for fluids. */
+    private fun kind(key: String) = if (settings.fluids) "$key.fluids" else key
+
+    /** The buttons for items and for fluids. */
+    private val kinds = ArrayList<ChoiceButton>()
+
+    /** The server only changes it while nothing is stored. */
+    private fun lockKind() = kinds.forEach { it.active = it.selected || view.used == 0 }
 
     private fun change(next: StarSettings) {
         if (next == settings) return
@@ -105,6 +118,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     override fun containerTick() {
         super.containerTick()
+        lockKind()
         if (wait > 0) wait--
         else if (settings != menu.settings) {
             settings = menu.settings
@@ -116,12 +130,17 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
     // ---- Layout ----
 
     override fun build() {
+        kinds.clear()
+        listOf(true, false).forEachIndexed { i, fluids ->
+            val name = if (fluids) "fluids" else "items"
+            kinds += add(pairButton(i, KIND_Y, tr("star.kind.$name"), settings.fluids == fluids) { change(settings.copy(fluids = fluids)) }) {
+                trLines("star.kind.$name.tip", StarRules.FLUID_STARS) + if (view.used > 0) listOf(tr("star.kind.locked.tip")) else emptyList()
+            }
+        }
+        lockKind()
         StarLimit.entries.reversed().forEachIndexed { i, limit ->
-            add(ChoiceButton(leftPos + RIGHT - (i + 1) * LIMIT_W - i, topPos + LIMIT_Y, LIMIT_W, BUTTON_H, tr("star.limit.${limit.name.lowercase()}"), settings.limit == limit) {
-                click()
-                change(settings.copy(limit = limit))
-                rebuildWidgets()
-            }) { trLines("star.limit.${limit.name.lowercase()}.tip", exact(limit.max)) }
+            val name = limit.name.lowercase()
+            add(pairButton(i, LIMIT_Y, tr("star.limit.$name"), settings.limit == limit) { change(settings.copy(limit = limit)) }) { trLines(kind("star.limit.$name.tip"), exact(limit.max)) }
         }
 
         val fieldX = LEFT + font.width(tr("star.priority")) + 6 + STEP + 2
@@ -135,14 +154,18 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
             if (color != null) change(settings.copy(channel = color))
         })
 
-        val data = settings.data.name.lowercase()
-        add(ChoiceButton(leftPos + RIGHT - DATA_W, topPos + FILTER_Y, DATA_W, BUTTON_H, tr("star.data.$data")) {
-            click()
-            change(settings.copy(data = NbtFilter.entries[(settings.data.ordinal + 1) % NbtFilter.entries.size]))
-            rebuildWidgets()
-        }) { trLines("star.data.$data.tip") }
+        // Fluids are only told apart by the rules.
+        if (!settings.fluids) {
+            val data = settings.data.name.lowercase()
+            add(ChoiceButton(leftPos + RIGHT - DATA_W, topPos + FILTER_Y, DATA_W, BUTTON_H, tr("star.data.$data")) {
+                click()
+                change(settings.copy(data = NbtFilter.entries[(settings.data.ordinal + 1) % NbtFilter.entries.size]))
+                rebuildWidgets()
+            }) { trLines("star.data.$data.tip") }
+        }
         val mode = settings.mode.name.lowercase()
-        add(ChoiceButton(leftPos + RIGHT - DATA_W - 2 - MODE_W, topPos + FILTER_Y, MODE_W, BUTTON_H, tr("star.mode.$mode")) {
+        val modeEnd = if (settings.fluids) RIGHT else RIGHT - DATA_W - 2
+        add(ChoiceButton(leftPos + modeEnd - MODE_W, topPos + FILTER_Y, MODE_W, BUTTON_H, tr("star.mode.$mode")) {
             click()
             change(settings.copy(mode = if (settings.mode == FilterMode.ALLOW) FilterMode.DENY else FilterMode.ALLOW))
             rebuildWidgets()
@@ -151,6 +174,14 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         rules.place(leftPos + SETTINGS_X + PAD, topPos + RULES_Y, SETTINGS_W - 2 * PAD)
         rules.editor.place(leftPos + (WIDTH - EDITOR_W) / 2, topPos + (HEIGHT - FilterRuleEditor.HEIGHT) / 2, EDITOR_W, leftPos, topPos, WIDTH, HEIGHT)
     }
+
+    /** One of two buttons in a row, the [index]th from the right. */
+    private fun pairButton(index: Int, y: Int, text: String, selected: Boolean, choose: () -> Unit) =
+        ChoiceButton(leftPos + RIGHT - (index + 1) * PAIR_W - index, topPos + y, PAIR_W, BUTTON_H, text, selected, GOOD) {
+            click()
+            choose()
+            rebuildWidgets()
+        }
 
     // ---- Drawing ----
 
@@ -171,14 +202,11 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
         val full = view.used >= view.slots
         line(graphics, "star.slots", "${view.used} / ${view.slots}", SLOTS_Y, SHORT_END, mouseX, mouseY, if (full) WARNING else WHITE) {
-            trLines("star.slots.tip", view.used, view.slots, StarRules.MAX_SLOTS)
+            val most = StarRules.slots(StarRules.MAX_STARS, settings.fluids)
+            if (settings.fluids) trLines("star.slots.tip.fluids", view.used, view.slots, StarRules.FLUID_STARS, most) else trLines("star.slots.tip", view.used, view.slots, most)
         }
-        val largest = view.largest
-        line(graphics, "star.largest", if (largest.isEmpty) tr("star.nothing") else ShortCount.of(view.count), LARGEST_Y, SHORT_END, mouseX, mouseY) {
-            if (largest.isEmpty) trLines("star.largest.none.tip") else trLines("star.largest.tip", largest.toStack(1).hoverName, exact(view.count))
-        }
-        if (!largest.isEmpty) graphics.renderItem(largest.toStack(1), leftPos + SHORT_END - font.width(ShortCount.of(view.count)) - 19, topPos + LARGEST_Y - 4)
-        line(graphics, "star.cost", tr("star.cost.value", exact(view.cost)), COST_Y, VALUE_END, mouseX, mouseY) { trLines("star.cost.tip") }
+        drawLargest(graphics, mouseX, mouseY)
+        line(graphics, "star.cost", tr("star.cost.value", exact(view.cost)), COST_Y, VALUE_END, mouseX, mouseY) { trLines(kind("star.cost.tip")) }
         line(graphics, "star.energy", "${ShortCount.of(view.energy)} / ${ShortCount.of(view.capacity)}", ENERGY_Y, VALUE_END, mouseX, mouseY, height = BAR_Y + BAR_H - ENERGY_Y) {
             trLines("star.energy.tip", exact(view.energy), exact(view.capacity))
         }
@@ -191,11 +219,15 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         val (status, color) = when {
             !view.running -> "star.status.off" to PROBLEM
             view.slots == 0 -> "star.status.no_slots" to WARNING
+            settings.takesNothing -> "star.status.takes_nothing" to WARNING
             full -> "star.status.full" to WARNING
             else -> "star.status.running" to GOOD
         }
-        line(graphics, status, "", STATUS_Y, VALUE_END, mouseX, mouseY, labelColor = color) { trLines("$status.tip", exact(StarRules.restartAt(view.cost))) }
+        line(graphics, status, "", STATUS_Y, VALUE_END, mouseX, mouseY, labelColor = color) {
+            if (view.running) trLines(if (view.slots == 0) kind("$status.tip") else "$status.tip", StarRules.FLUID_STARS) else trLines("$status.tip", exact(StarRules.restartAt(view.cost)))
+        }
 
+        label(graphics, tr("star.kind"), LEFT, KIND_Y + 4)
         label(graphics, tr("star.limit"), LEFT, LIMIT_Y + 4)
         label(graphics, tr("star.priority"), LEFT, PRIORITY_Y + 4)
         label(graphics, tr("star.filter"), LEFT, FILTER_Y + 4)
@@ -215,6 +247,20 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         if (!covered(mouseX, mouseY) && mouseX - leftPos in LABEL_X until end && mouseY - topPos in y - 1..y + height) tooltip(tip())
     }
 
+    private fun drawLargest(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        val fluid = view.fluid.takeIf { !it.isEmpty }?.let { FluidStacks.idOf(it.toStack(1)) }
+        val nothing = fluid == null && view.item.isEmpty
+        val value = if (nothing) tr("star.nothing") else tr(kind("star.largest.value"), ShortCount.of(view.count))
+        line(graphics, kind("star.largest"), value, LARGEST_Y, VALUE_END, mouseX, mouseY) {
+            if (nothing) trLines("star.largest.none.tip")
+            else trLines(kind("star.largest.tip"), fluid?.let(FluidRules::nameOf) ?: view.item.toStack(1).hoverName, exact(view.count))
+        }
+        if (nothing) return
+        val x = leftPos + VALUE_END - font.width(value) - 19
+        val y = topPos + LARGEST_Y - 4
+        if (fluid != null) PlatformServices.fluidRenderer.render(graphics, fluid, x, y, 16) else graphics.renderItem(view.item.toStack(1), x, y)
+    }
+
     private fun drawStarSlot(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         val x = leftPos + MicroStarMenu.STAR_X
         val y = topPos + MicroStarMenu.STAR_Y
@@ -225,8 +271,12 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
             graphics.fill(x, y, x + 16, y + 16, STAR_SHADE)
         }
         if (!covered(mouseX, mouseY) && menu.carried.isEmpty && mouseX in x until x + 16 && mouseY in y until y + 16) {
-            val left = StarRules.MAX_SLOTS - view.slots
-            tooltip(if (left > 0) trLines("star.input.tip", left) else trLines("star.input.full.tip", StarRules.MAX_SLOTS))
+            val left = StarRules.MAX_STARS - view.stars
+            tooltip(when {
+                left <= 0 -> trLines("star.input.full.tip", view.slots)
+                settings.fluids -> trLines("star.input.tip.fluids", StarRules.FLUID_STARS, left)
+                else -> trLines("star.input.tip", left)
+            })
         }
     }
 
@@ -234,10 +284,28 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     // ---- The rules, which open in a menu over the whole window ----
 
-    /** Where JEI may drop an item, null when the list is full. */
+    /** Where JEI may drop an item or fluid, null when the list is full. */
     fun dropArea(): Rect2i? = rules.dropArea()?.let { (x, y, w, h) -> Rect2i(x, y, w, h) }
 
-    fun drop(stack: ItemStack) = rules.drop(stack)
+    /** Adds a rule for [stack], or for the fluid in it when this is for fluids. */
+    fun drop(stack: ItemStack) {
+        if (!settings.fluids) rules.drop(stack) else PlatformServices.storage.fluidHeldBy(stack)?.let { dropFluid(it.fluidId) }
+    }
+
+    fun dropFluid(fluid: String) {
+        if (rules.editor.isOpen) return rules.editor.setFluid(fluid)
+        val rule = FluidRules.rule(fluid)
+        if (rule in settings.rules || rule.length > StarSettings.MAX_RULE_LENGTH || settings.rules.size >= StarSettings.MAX_RULES) return
+        change(settings.copy(rules = settings.rules + rule))
+        rules.sync(settings.rules)
+    }
+
+    /** A click with an item on the list or the open menu, which would take it as an item. */
+    private fun dropsFluid(event: MouseButtonEvent): Boolean {
+        if (!settings.fluids || menu.carried.isEmpty || dropArea()?.contains(event.x().toInt(), event.y().toInt()) != true) return false
+        drop(menu.carried)
+        return true
+    }
 
     override fun covered(mouseX: Int, mouseY: Int) = rules.editor.covers(mouseX, mouseY)
 
@@ -258,9 +326,10 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
     }
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean =
-        (rules.editor.isOpen && rules.mouseClicked(event, doubleClick, menu.carried)) || super.mouseClicked(event, doubleClick)
+        (rules.editor.isOpen && (dropsFluid(event) || rules.mouseClicked(event, doubleClick, menu.carried))) || super.mouseClicked(event, doubleClick)
 
-    override fun panelClicked(event: MouseButtonEvent): Boolean = rules.mouseClicked(event, false, menu.carried).also { if (it) setFocused(null) }
+    override fun panelClicked(event: MouseButtonEvent): Boolean =
+        (dropsFluid(event) || rules.mouseClicked(event, false, menu.carried)).also { if (it) setFocused(null) }
 
     override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean =
         rules.mouseDragged(event, dragX, dragY) || super.mouseDragged(event, dragX, dragY)

@@ -4,7 +4,7 @@ import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
-/** How much of one item a Micro Star Storage keeps. What goes in beyond that is gone. */
+/** How much of one item, or mB of one fluid, a Micro Star Storage keeps. What goes in beyond that is gone. */
 enum class StarLimit(val max: Long) {
     BITS_32(Int.MAX_VALUE.toLong()),
     BITS_64(Long.MAX_VALUE),
@@ -12,7 +12,11 @@ enum class StarLimit(val max: Long) {
 
 /** The numbers behind a Micro Star Storage. */
 object StarRules {
-    const val MAX_SLOTS = 256
+    const val MAX_STARS = 256
+
+    /** How many Nether Stars a slot for a fluid takes. One for an item takes one. */
+    const val FLUID_STARS = 4
+    private const val FLUID_COST = 4L
 
     /** What it costs with one item in it, in FE per tick. */
     private const val COST_1 = 5.0
@@ -28,13 +32,21 @@ object StarRules {
     /** How long the FE have to last before a storage that ran out starts again. */
     private const val RESTART_TICKS = 100L
 
-    /** FE per tick for the [largest] count of one item. Each doubling adds the same share, a bigger one below the
-     *  32-bit limit than above it. */
-    fun cost(largest: Long): Long {
+    fun slots(stars: Int, fluids: Boolean): Int = if (fluids) stars / FLUID_STARS else stars
+
+    /** How many of the [offered] Nether Stars go in on top of the [stars] that are there. Only as many as make whole slots. */
+    fun starsUsed(stars: Int, offered: Int, fluids: Boolean): Int {
+        val all = minOf(stars + offered, MAX_STARS)
+        return ((if (fluids) all - all % FLUID_STARS else all) - stars).coerceAtLeast(0)
+    }
+
+    /** FE per tick for the [largest] count of one item, or mB of one fluid. Each doubling adds the same share, a
+     *  bigger one below the 32-bit limit than above it. */
+    fun cost(largest: Long, fluids: Boolean): Long {
         val bits = log2(largest.coerceAtLeast(1L).toDouble())
         val cost = if (bits < BITS_32) COST_1 * (COST_32 / COST_1).pow(bits / BITS_32)
             else COST_32 * (COST_64 / COST_32).pow((bits - BITS_32) / (BITS_64 - BITS_32))
-        return cost.roundToLong()
+        return cost.roundToLong() * if (fluids) FLUID_COST else 1L
     }
 
     /** Never below what is [stored], so after the cost went down it only shrinks as the FE are used. */
