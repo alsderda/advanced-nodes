@@ -16,7 +16,6 @@ object StarRules {
 
     /** How many Nether Stars a slot for a fluid takes. One for an item takes one. */
     const val FLUID_STARS = 4
-    private const val FLUID_COST = 4L
 
     /** What it costs with one item in it, in FE per tick. */
     private const val COST_1 = 5.0
@@ -42,11 +41,11 @@ object StarRules {
 
     /** FE per tick for the [largest] count of one item, or mB of one fluid. Each doubling adds the same share, a
      *  bigger one below the 32-bit limit than above it. */
-    fun cost(largest: Long, fluids: Boolean): Long {
+    fun cost(largest: Long): Long {
         val bits = log2(largest.coerceAtLeast(1L).toDouble())
         val cost = if (bits < BITS_32) COST_1 * (COST_32 / COST_1).pow(bits / BITS_32)
             else COST_32 * (COST_64 / COST_32).pow((bits - BITS_32) / (BITS_64 - BITS_32))
-        return cost.roundToLong() * if (fluids) FLUID_COST else 1L
+        return cost.roundToLong()
     }
 
     /** Never below what is [stored], so after the cost went down it only shrinks as the FE are used. */

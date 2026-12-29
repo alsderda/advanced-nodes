@@ -162,7 +162,7 @@ internal object StarChecks {
     private fun energy(net: LiveNetwork, corner: BlockPos) {
         val level = net.level
         val star = star(level, corner)!!
-        val minimum = StarRules.cost(0, fluids = false)
+        val minimum = StarRules.cost(0)
         check("an empty one asks for the least", star.cost == minimum && star.capacity == minimum * 1000 && !star.running) { "${star.cost}, ${star.capacity}" }
         fill(level, corner, StarRules.restartAt(minimum) - 1)
         net.run(3)
@@ -413,7 +413,7 @@ internal object StarChecks {
         check("one more star isn't enough for a slot and stays", star.stars == 10 && input.item.count == 1)
         input.set(ItemStack(Items.NETHER_STAR, 4))
         check("only the stars that make a slot are used up", star.stars == 12 && star.fluids.size() == 3 && input.item.count == 2) { "${star.stars} stars, ${input.item} left" }
-        check("it costs four times as much", star.cost == 4 * StarRules.cost(0, fluids = false) && star.capacity == 1000 * star.cost) { star.cost }
+        check("empty it costs the same as for items", star.cost == StarRules.cost(0) && star.capacity == 1000 * star.cost) { star.cost }
         fill(level, corner, star.capacity)
         net.run(2)
 
@@ -432,7 +432,7 @@ internal object StarChecks {
         check("scripts find its fluids", printed.any { "5000" in it }) { printed }
 
         put(Int.MAX_VALUE)
-        check("what is above the limit is taken and gone", counts(star).first() == MAX_32 && star.cost == 200_000L) { "${counts(star)}, ${star.cost}" }
+        check("what is above the limit is taken and gone", counts(star).first() == MAX_32 && star.cost == 50_000L) { "${counts(star)}, ${star.cost}" }
         set { copy(limit = StarLimit.BITS_64) }
         put(Int.MAX_VALUE)
         put(Int.MAX_VALUE)

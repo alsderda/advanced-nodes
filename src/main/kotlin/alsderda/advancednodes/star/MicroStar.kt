@@ -86,7 +86,7 @@ class MicroStar(
         return used
     }
 
-    val cost: Long get() = StarRules.cost(contents.largest?.count ?: 0L, settings.fluids)
+    val cost: Long get() = StarRules.cost(contents.largest?.count ?: 0L)
     val capacity: Long get() = StarRules.capacity(cost, energy.stored)
 
     /** Pays for one tick. Each of its blocks calls this, so it goes on when some of them are unloaded. */
