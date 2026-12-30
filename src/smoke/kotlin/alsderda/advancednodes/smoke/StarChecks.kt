@@ -1136,15 +1136,15 @@ internal object StarChecks {
             set(tankPos, tank)
         }
         use(object : TestTanks.Tank() {
-            override fun getResource(index: Int) = if (index == 0) water else FluidResource.EMPTY
-            override fun getAmountAsLong(index: Int) = if (index == 0) Long.MAX_VALUE else 0L
+            override fun getResource(index: Int) = water
+            override fun getAmountAsLong(index: Int) = if (index == 0) Long.MAX_VALUE else 1000L
             override fun extract(index: Int, resource: FluidResource, amount: Int, transaction: TransactionContext) =
                 if (index == 0 && resource == water) minOf(amount, 1000) else 0
         })
         // The first round can still go by the count from before.
         pulls(60) { false }
         val before = star.fluids.countOf(water)
-        check("it goes on pulling from an endless tank", pulls(60) { star.fluids.countOf(water) > before }) { counts(star) }
+        check("it keeps pulling from an endless tank sharing a block with another water tank", pulls(60) { star.fluids.countOf(water) > before }) { counts(star) }
         val small = TestTanks.Tank().also { it.put(0, Fluids.WATER, 5000) }
         use(small)
         check("and from an ordinary one after that", pulls(100) { small.count(Fluids.WATER) == 0 }) { "${small.count(Fluids.WATER)} left, ${counts(star)}" }
@@ -1235,7 +1235,12 @@ internal object StarChecks {
         manyFluids(net, corner, star, tankPos)
         set { copy(pull = false, priority = 5) }
         Transaction.openRoot().use { t ->
-            while (star.fluids.countOf(water) > had) star.fluids.extract(0, water, minOf(star.fluids.countOf(water) - had, MAX_32).toInt(), t)
+            var extra = star.fluids.countOf(water) - had
+            while (extra > 0) {
+                val taken = star.fluids.extract(0, water, minOf(extra, MAX_32).toInt(), t)
+                require(taken > 0) { "Could not remove the remaining $extra mB of water" }
+                extra -= taken
+            }
             t.commit()
         }
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
