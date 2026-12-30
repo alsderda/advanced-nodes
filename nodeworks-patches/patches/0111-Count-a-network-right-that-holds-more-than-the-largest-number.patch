@@ -1,0 +1,417 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 03:48:23 +0100
+Subject: [PATCH] Count a network right that holds more than the largest number
+
+One endless tank next to any other of its fluid made the sum wrap around, so the network seemed to
+hold none, and the count stayed wrong after the tank was gone. Such a sum now shows as the largest
+number and is exact again once it fits.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ExactSums.kt b/common/src/main/kotlin/damien/nodeworks/script/ExactSums.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..61467221c24aac11e60ea5f6e2c1eb4958d982bd
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/ExactSums.kt
+@@ -0,0 +1,34 @@
++package damien.nodeworks.script
++
++import java.math.BigInteger
++
++/** Keeps sums right that go above [Long.MAX_VALUE], as one endless tank next to any other does. Such a sum shows as
++ *  [Long.MAX_VALUE], and is exact again once enough of it is taken away. */
++class ExactSums<K> {
++    /** Only the sums too big for a Long. */
++    private val beyond = HashMap<K, BigInteger>()
++
++    /** What [key] shows after [delta] more, where it showed [shown] so far. Never below 0. */
++    fun add(key: K, shown: Long, delta: Long): Long {
++        val exact = if (beyond.isEmpty()) null else beyond[key]
++        if (exact == null) {
++            if (!overflows(shown, delta)) return (shown + delta).coerceAtLeast(0L)
++            beyond[key] = BigInteger.valueOf(shown) + BigInteger.valueOf(delta)
++            return Long.MAX_VALUE
++        }
++        val next = exact + BigInteger.valueOf(delta)
++        if (next.bitLength() > 63) {
++            beyond[key] = next
++            return Long.MAX_VALUE
++        }
++        beyond.remove(key)
++        return next.toLong().coerceAtLeast(0L)
++    }
++
++    companion object {
++        /** For nonnegative slot counts summed from scratch on each scan. */
++        fun addCounts(a: Long, b: Long): Long = if (a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
++
++        fun overflows(a: Long, b: Long): Boolean = (a + b).let { sum -> (a xor sum) and (b xor sum) < 0L }
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+index 42cba92c04bebde4ef0ac8584980a29709f99f87..ee77d846c24ba0e8c5aa769393e14ca59caaa788 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+@@ -219,6 +219,8 @@ class NetworkInventoryCache(
+     private val entries = LinkedHashMap<BufferKey.Key, SerialEntry>()
+     private val fluidEntries = LinkedHashMap<String, FluidSerialEntry>()
+     private var nextSerial = 1L
++    private val itemSums = ExactSums<BufferKey.Key>()
++    private val fluidSums = ExactSums<String>()
+ 
+     /** Secondary index from itemId to the set of component-variant keys
+      *  registered under it. Keeps the exact-id [count] / [find] fast paths
+@@ -269,6 +271,8 @@ class NetworkInventoryCache(
+     // Per-channel counts so the Inventory Terminal can show one channel.
+     private val channelItems = HashMap<DyeColor, HashMap<BufferKey.Key, Long>>()
+     private val channelFluids = HashMap<DyeColor, HashMap<String, Long>>()
++    private val channelItemSums = HashMap<DyeColor, ExactSums<BufferKey.Key>>()
++    private val channelFluidSums = HashMap<DyeColor, ExactSums<String>>()
+ 
+     /** Bumped on every change to any count, so a filtered view can skip quiet ticks. */
+     var version: Long = 0L
+@@ -563,13 +567,13 @@ class NetworkInventoryCache(
+         if (!total && channels.isEmpty()) return
+         for ((key, info) in storage.items.entries) {
+             if (total) addToTotal(key, info.count * sign, info)
+-            for (channel in channels) addToChannel(channelItems, channel, key, info.count * sign)
++            for (channel in channels) addToChannel(channelItems, channelItemSums, channel, key, info.count * sign)
+         }
+     }
+ 
+     private fun count(sides: Sides, sign: Long) {
+         for ((key, info) in sides.total) addToTotal(key, info.count * sign, info)
+-        for ((channel, counts) in sides.inChannels) for ((key, count) in counts) addToChannel(channelItems, channel, key, count * sign)
++        for ((channel, counts) in sides.inChannels) for ((key, count) in counts) addToChannel(channelItems, channelItemSums, channel, key, count * sign)
+     }
+ 
+     /** Sets what [sides] counts for with one variant, as [countFluid] does for a fluid. */
+@@ -620,18 +624,33 @@ class NetworkInventoryCache(
+         val inChannels = HashMap<DyeColor, HashMap<String, Long>>()
+         fun add(group: FluidGroup, sign: Long) {
+             for ((id, info) in group.total) {
+-                total[id] = info.copy(amount = (total[id]?.amount ?: 0L) + info.amount * sign)
++                val delta = info.amount * sign
++                var before = total[id]?.amount ?: 0L
++                // Too much for one number, so the part so far is told already.
++                if (ExactSums.overflows(before, delta)) {
++                    addFluidToTotal(id, before, info)
++                    before = 0L
++                }
++                total[id] = info.copy(amount = before + delta)
+             }
+             for ((channel, amounts) in group.inChannels) {
+                 val sum = inChannels.getOrPut(channel) { HashMap() }
+-                for ((id, amount) in amounts) sum.merge(id, amount * sign, Long::plus)
++                for ((id, amount) in amounts) {
++                    val delta = amount * sign
++                    var before = sum[id] ?: 0L
++                    if (ExactSums.overflows(before, delta)) {
++                        addToChannel(channelFluids, channelFluidSums, channel, id, before)
++                        before = 0L
++                    }
++                    sum[id] = before + delta
++                }
+             }
+         }
+         for (group in before) add(group, -1L)
+         for (group in groups) add(group, 1L)
+         for ((id, info) in total) if (info.amount != 0L) addFluidToTotal(id, info.amount, info)
+         for ((channel, amounts) in inChannels) {
+-            for ((id, amount) in amounts) if (amount != 0L) addToChannel(channelFluids, channel, id, amount)
++            for ((id, amount) in amounts) if (amount != 0L) addToChannel(channelFluids, channelFluidSums, channel, id, amount)
+         }
+     }
+ 
+@@ -863,7 +882,7 @@ class NetworkInventoryCache(
+         storage.sides?.let { return sidesChanged(it, key, after ?: before ?: return) }
+         val delta = (after?.count ?: 0L) - (before?.count ?: 0L)
+         if (storage.inTotal) addToTotal(key, delta, after ?: before ?: return)
+-        for (channel in storage.inChannels) addToChannel(channelItems, channel, key, delta)
++        for (channel in storage.inChannels) addToChannel(channelItems, channelItemSums, channel, key, delta)
+     }
+ 
+     private fun sidesChanged(sides: Sides, key: BufferKey.Key, sample: ItemInfo) {
+@@ -874,7 +893,7 @@ class NetworkInventoryCache(
+         if (delta != 0L) addToTotal(key, delta, sample)
+         for ((channel, counts) in sides.inChannels) {
+             val change = (counts[key] ?: 0L) - (inChannels[channel] ?: 0L)
+-            if (change != 0L) addToChannel(channelItems, channel, key, change)
++            if (change != 0L) addToChannel(channelItems, channelItemSums, channel, key, change)
+         }
+     }
+ 
+@@ -887,7 +906,7 @@ class NetworkInventoryCache(
+         if (delta != 0L) addFluidToTotal(id, delta, after ?: before ?: return)
+         for ((channel, amounts) in group.inChannels) {
+             val change = (amounts[id] ?: 0L) - (inChannels[channel] ?: 0L)
+-            if (change != 0L) addToChannel(channelFluids, channel, id, change)
++            if (change != 0L) addToChannel(channelFluids, channelFluidSums, channel, id, change)
+         }
+     }
+ 
+@@ -900,7 +919,7 @@ class NetworkInventoryCache(
+ 
+     private fun addToTotal(key: BufferKey.Key, delta: Long, sample: ItemInfo) {
+         val existing = entries[key]
+-        val count = ((existing?.info?.count ?: 0L) + delta).coerceAtLeast(0L)
++        val count = itemSums.add(key, existing?.info?.count ?: 0L, delta)
+         if (count == 0L && key !in craftables) {
+             if (existing == null) return
+             removeEntry(key)
+@@ -914,7 +933,7 @@ class NetworkInventoryCache(
+ 
+     private fun addFluidToTotal(id: String, delta: Long, sample: FluidInfo) {
+         val existing = fluidEntries[id]
+-        val amount = ((existing?.info?.amount ?: 0L) + delta).coerceAtLeast(0L)
++        val amount = fluidSums.add(id, existing?.info?.amount ?: 0L, delta)
+         val entry = existing ?: FluidSerialEntry(nextSerial++, sample)
+         if (amount > 0L || entry.info.isCraftable) fluidEntries[id] = entry.copy(info = entry.info.copy(name = sample.name, amount = amount))
+         else if (existing != null) fluidEntries.remove(id)
+@@ -922,9 +941,9 @@ class NetworkInventoryCache(
+         noteChange(Change(entry.serial, null, id))
+     }
+ 
+-    private fun <K> addToChannel(counts: HashMap<DyeColor, HashMap<K, Long>>, channel: DyeColor, key: K, delta: Long) {
++    private fun <K> addToChannel(counts: HashMap<DyeColor, HashMap<K, Long>>, sums: HashMap<DyeColor, ExactSums<K>>, channel: DyeColor, key: K, delta: Long) {
+         val held = counts.getOrPut(channel) { HashMap() }
+-        val next = (held[key] ?: 0L) + delta
++        val next = sums.getOrPut(channel) { ExactSums() }.add(key, held[key] ?: 0L, delta)
+         if (next > 0L) held[key] = next else held.remove(key)
+         version++
+     }
+@@ -1079,7 +1098,7 @@ class NetworkInventoryCache(
+     /** Every variant of [itemId] held by [channel]. */
+     fun channelCount(channel: DyeColor, itemId: String): Long {
+         val counts = channelItems[channel] ?: return 0L
+-        return keysByItemId[itemId]?.sumOf { counts[it] ?: 0L } ?: 0L
++        return keysByItemId[itemId]?.fold(0L) { total, part -> ExactSums.addCounts(total, counts[part] ?: 0L) } ?: 0L
+     }
+ 
+     /** Items in [channel] that pass [stackMatches], which sees a stack of each variant. [items]
+@@ -1097,7 +1116,7 @@ class NetworkInventoryCache(
+             val count = if (counts == null) info.count else counts[key] ?: 0L
+             if (count <= 0L) return
+             val type = item ?: BuiltInRegistries.ITEM.getOptional(Identifier.parse(key.itemId)).orElse(null) ?: return
+-            if (stackMatches(ItemStack(BuiltInRegistries.ITEM.wrapAsHolder(type), 1, info.componentsPatch))) total += count
++            if (stackMatches(ItemStack(BuiltInRegistries.ITEM.wrapAsHolder(type), 1, info.componentsPatch))) total = ExactSums.addCounts(total, count)
+         }
+         if (items != null) {
+             for (item in items) {
+@@ -1156,14 +1175,14 @@ class NetworkInventoryCache(
+             val variantKeys = keysByItemId[filter] ?: return 0L
+             var total = 0L
+             for (key in variantKeys) {
+-                total += entries[key]?.info?.count ?: 0L
++                total = ExactSums.addCounts(total, entries[key]?.info?.count ?: 0L)
+             }
+             return total
+         }
+         var total = 0L
+         for ((_, entry) in entries) {
+             if (CardHandle.matchesFilter(entry.info.itemId, filter)) {
+-                total += entry.info.count
++                total = ExactSums.addCounts(total, entry.info.count)
+             }
+         }
+         return total
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/StorageContents.kt b/common/src/main/kotlin/damien/nodeworks/script/StorageContents.kt
+index 38614485662b96fde8982e04fb32cba35917be62..09bb772b2caa3e72db171d5e46a8dd61758c2bef 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/StorageContents.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/StorageContents.kt
+@@ -42,7 +42,7 @@ class StorageContents<K, V : Any>(
+         val into = reading ?: return
+         if (countOf(value) <= 0L) return
+         val before = into[key]
+-        into[key] = if (before == null) value else withCount(before, countOf(before) + countOf(value))
++        into[key] = if (before == null) value else withCount(before, ExactSums.addCounts(countOf(before), countOf(value)))
+     }
+ 
+     /** Gives up a read under way. What was held before stays. */
+@@ -88,7 +88,8 @@ class StorageContents<K, V : Any>(
+         move.seq = moveSeq
+         move.tick = tick
+         val old = held[key]
+-        val count = (old?.let(countOf) ?: 0L) + delta
++        val previous = old?.let(countOf) ?: 0L
++        val count = if (delta > 0) ExactSums.addCounts(previous, delta) else previous + delta
+         val now = if (count > 0L) withCount(old ?: sample(), count) else null
+         if (now != null) held[key] = now else held.remove(key)
+         if (old != null || now != null) onChange(key, old, now)
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/ExactSumsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/ExactSumsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..880b8281cab1fd492da545aeabd7262354520130
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/ExactSumsTest.kt
+@@ -0,0 +1,39 @@
++package damien.nodeworks.script
++
++import org.junit.jupiter.api.Test
++import org.junit.jupiter.api.Assertions.assertEquals
++
++class ExactSumsTest {
++    private val sums = ExactSums<String>()
++    private var shown = 0L
++
++    private fun add(delta: Long): Long = sums.add("water", shown, delta).also { shown = it }
++
++    @Test
++    fun `small sums are plain sums that never go below zero`() {
++        assertEquals(5L, add(5L))
++        assertEquals(2L, add(-3L))
++        assertEquals(0L, add(-9L))
++        assertEquals(4L, add(4L))
++    }
++
++    @Test
++    fun `a sum above the largest number shows as that and comes back exact`() {
++        add(5000L)
++        assertEquals(Long.MAX_VALUE, add(Long.MAX_VALUE))
++        assertEquals(Long.MAX_VALUE, add(1000L))
++        assertEquals(Long.MAX_VALUE, add(Long.MAX_VALUE))
++        assertEquals(Long.MAX_VALUE, add(-Long.MAX_VALUE))
++        assertEquals(6000L, add(-Long.MAX_VALUE))
++        assertEquals(6001L, add(1L))
++    }
++
++    @Test
++    fun `other keys are not touched`() {
++        add(Long.MAX_VALUE)
++        add(1L)
++        assertEquals(3L, sums.add("lava", 1L, 2L))
++        assertEquals(Long.MAX_VALUE, add(-1L))
++        assertEquals(Long.MAX_VALUE - 1L, add(-1L))
++    }
++}
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/StorageContentsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/StorageContentsTest.kt
+index cb183993d8ea9d95330fde6ced11c51d938ffb43..f6fe5388332a09fccaf0b5ec7a9ade2068a4ba99 100644
+--- a/common/src/test/kotlin/damien/nodeworks/script/StorageContentsTest.kt
++++ b/common/src/test/kotlin/damien/nodeworks/script/StorageContentsTest.kt
+@@ -35,6 +35,16 @@ class StorageContentsTest {
+         assertEquals(mapOf("iron" to 2L), total)
+     }
+ 
++    @Test
++    fun fullSlotsStayVisibleAcrossScansAndMoves() {
++        read(1, "water" to Long.MAX_VALUE, "water" to 1000L)
++        assertEquals(Long.MAX_VALUE, total["water"])
++        move(2, "water", 1000L)
++        assertEquals(Long.MAX_VALUE, total["water"])
++        read(3, "water" to 1000L)
++        assertEquals(1000L, total["water"])
++    }
++
+     @Test
+     fun movesCountAtOnce() {
+         read(1, "iron" to 5L)
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index 03c43dd649485049ca16a6ad4ed66f4935657c3a..a995ae334fdd54fc94f370b3599296047b344b73 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.platform
+ 
++import damien.nodeworks.script.ExactSums
+ import damien.nodeworks.compat.ae2.Ae2Compat
+ import damien.nodeworks.compat.ae2.Ae2FluidStorageHandle
+ import damien.nodeworks.compat.ae2.Ae2ItemStorageHandle
+@@ -107,7 +108,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     // ---- items, single handle ----
+ 
+     override fun countItems(storage: ItemStorageHandle, filter: (String) -> Boolean): Long {
+-        if (storage is JoinedItems) return storage.parts.sumOf { countItems(it, filter) }
++        if (storage is JoinedItems) return storage.parts.fold(0L) { total, part -> ExactSums.addCounts(total, countItems(part, filter)) }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.countItems(a, filter) else base.countItems(storage, filter)
+     }
+@@ -227,7 +228,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+         }
+ 
+     override fun countStacksByPredicate(storage: ItemStorageHandle, filter: (ItemStack) -> Boolean): Long {
+-        if (storage is JoinedItems) return storage.parts.sumOf { countStacksByPredicate(it, filter) }
++        if (storage is JoinedItems) return storage.parts.fold(0L) { total, part -> ExactSums.addCounts(total, countStacksByPredicate(part, filter)) }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.countStacksByPredicate(a, filter) else base.countStacksByPredicate(storage, filter)
+     }
+@@ -624,7 +625,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     // ---- fluids ----
+ 
+     override fun countFluid(storage: FluidStorageHandle, filter: (String) -> Boolean): Long {
+-        if (storage is JoinedFluids) return storage.parts.sumOf { countFluid(it, filter) }
++        if (storage is JoinedFluids) return storage.parts.fold(0L) { total, part -> ExactSums.addCounts(total, countFluid(part, filter)) }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.countFluid(a, filter) else base.countFluid(storage, filter)
+     }
+@@ -641,7 +642,7 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+     override fun findAllFluidInfo(storage: FluidStorageHandle, filter: (String) -> Boolean): List<FluidInfo> {
+         if (storage is JoinedFluids) {
+             return storage.parts.flatMap { findAllFluidInfo(it, filter) }.groupBy { it.fluidId }.values
+-                .map { same -> same.first().copy(amount = same.sumOf { it.amount }) }
++                .map { same -> same.first().copy(amount = same.fold(0L) { total, part -> ExactSums.addCounts(total, part.amount) }) }
+         }
+         val a = ae2(storage)
+         return if (a != null) Ae2Storage.findAllFluidInfo(a, filter) else base.findAllFluidInfo(storage, filter)
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index 7c565abbf9f7576f39a9cc2db2ee2a578a9e14bb..7d684843b60073ff07cb29515e44ed5d43d795be 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.platform
+ 
++import damien.nodeworks.script.ExactSums
+ import damien.nodeworks.resource.FluidIds
+ import net.minecraft.core.BlockPos
+ import net.minecraft.core.Direction
+@@ -228,7 +229,7 @@ class NeoForgeStorageService : StorageService {
+             if (stack.isEmpty) continue
+             val itemId = BuiltInRegistries.ITEM.getKey(stack.item)?.toString() ?: continue
+             if (filter(itemId)) {
+-                total += storage.amountIn(slot, stack)
++                total = ExactSums.addCounts(total, storage.amountIn(slot, stack))
+             }
+         }
+         return total
+@@ -423,7 +424,7 @@ class NeoForgeStorageService : StorageService {
+         for (slot in 0 until handler.slots) {
+             val stack = handler.getStackInSlot(slot)
+             if (stack.isEmpty) continue
+-            if (filter(stack)) total += storage.amountIn(slot, stack)
++            if (filter(stack)) total = ExactSums.addCounts(total, storage.amountIn(slot, stack))
+         }
+         return total
+     }
+@@ -757,7 +758,7 @@ class NeoForgeStorageService : StorageService {
+                 // names, enchantment glints). Distinct components already routed
+                 // to distinct cacheKey buckets, so this only merges truly
+                 // identical stacks split across slots.
+-                aggregated[cacheKey] = existing.copy(count = existing.count + count)
++                aggregated[cacheKey] = existing.copy(count = ExactSums.addCounts(existing.count, count))
+             } else {
+                 aggregated[cacheKey] = ItemInfo(
+                     itemId = itemId,
+@@ -864,7 +865,7 @@ class NeoForgeStorageService : StorageService {
+             val s = handler.getFluidInTank(tank)
+             if (s.isEmpty) continue
+             val id = FluidStacks.idOf(s)
+-            if (filter(id)) total += storage.amountIn(tank, s)
++            if (filter(id)) total = ExactSums.addCounts(total, storage.amountIn(tank, s))
+         }
+         return total
+     }
+@@ -884,7 +885,7 @@ class NeoForgeStorageService : StorageService {
+                 firstId = id
+                 firstName = s.hoverName.string
+             }
+-            if (id == firstId) total += storage.amountIn(tank, s)
++            if (id == firstId) total = ExactSums.addCounts(total, storage.amountIn(tank, s))
+         }
+         return firstId?.let { FluidInfo(it, firstName ?: it, total) }
+     }
+@@ -899,7 +900,7 @@ class NeoForgeStorageService : StorageService {
+             if (!filter(id)) continue
+             val existing = aggregated[id]
+             if (existing != null) {
+-                aggregated[id] = existing.copy(amount = existing.amount + storage.amountIn(tank, s))
++                aggregated[id] = existing.copy(amount = ExactSums.addCounts(existing.amount, storage.amountIn(tank, s)))
+             } else {
+                 aggregated[id] = FluidInfo(id, s.hoverName.string, storage.amountIn(tank, s))
+             }

@@ -91,6 +91,7 @@ import net.neoforged.neoforge.transfer.energy.SimpleEnergyHandler
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.item.ItemResource
 import net.neoforged.neoforge.transfer.transaction.Transaction
+import net.neoforged.neoforge.transfer.transaction.TransactionContext
 import java.nio.file.Files
 import java.util.function.Consumer
 
@@ -1121,6 +1122,39 @@ internal object StarChecks {
         net.run(1)
     }
 
+    /** Pulls out of tanks at [tankPos] with more than fits in a number, and after them. */
+    private fun manyFluids(net: LiveNetwork, corner: BlockPos, star: MicroStar, tankPos: BlockPos) = with(TestTanks) {
+        val level = net.level
+        val water = FluidResource.of(Fluids.WATER)
+        fun pulls(ticks: Int, done: () -> Boolean) = net.runUntil(ticks) {
+            fill(level, corner, star.capacity)
+            done()
+        }
+        fun use(tank: TestTanks.Tank) {
+            level.removeBlock(tankPos, false)
+            place(level, tankPos)
+            set(tankPos, tank)
+        }
+        use(object : TestTanks.Tank() {
+            override fun getResource(index: Int) = water
+            override fun getAmountAsLong(index: Int) = if (index == 0) Long.MAX_VALUE else 1000L
+            override fun extract(index: Int, resource: FluidResource, amount: Int, transaction: TransactionContext) =
+                if (index == 0 && resource == water) minOf(amount, 1000) else 0
+        })
+        // The first round can still go by the count from before.
+        pulls(60) { false }
+        val before = star.fluids.countOf(water)
+        check("it keeps pulling from an endless tank sharing a block with another water tank", pulls(60) { star.fluids.countOf(water) > before }) { counts(star) }
+        val small = TestTanks.Tank().also { it.put(0, Fluids.WATER, 5000) }
+        use(small)
+        check("and from an ordinary one after that", pulls(100) { small.count(Fluids.WATER) == 0 }) { "${small.count(Fluids.WATER)} left, ${counts(star)}" }
+        val cache = NetworkInventoryCache.getOrCreate(level, net.origin)
+        check("the network's count is right again", pulls(60) { cache.fluidAmount("minecraft:water") == star.fluids.countOf(water) }) { "${cache.fluidAmount("minecraft:water")}, ${counts(star)}" }
+        val big = TestTanks.Tank(Int.MAX_VALUE).also { it.put(0, Fluids.WATER, 2_000_000_000) }
+        use(big)
+        check("billions of a fluid take no time", pulls(100) { big.count(Fluids.WATER) == 0 }) { "${big.count(Fluids.WATER)} left" }
+    }
+
     /** With the storage as it is when it was just built. */
     private fun fluids(net: LiveNetwork, corner: BlockPos) {
         val level = net.level
@@ -1198,9 +1232,15 @@ internal object StarChecks {
         check("a tank with a higher priority is left alone", level.getBlockState(tankPos).`is`(Blocks.WATER_CAULDRON) && counts(star).first() == had) { "${level.getBlockState(tankPos)}, ${counts(star)}" }
         card(0)
         check("it pulls more of a fluid it has", net.runUntil(100) { level.getBlockState(tankPos).`is`(Blocks.CAULDRON) } && counts(star).first() == had + 1000) { "${level.getBlockState(tankPos)}, ${counts(star)}" }
+        manyFluids(net, corner, star, tankPos)
         set { copy(pull = false, priority = 5) }
         Transaction.openRoot().use { t ->
-            star.fluids.extract(0, water, 1000, t)
+            var extra = star.fluids.countOf(water) - had
+            while (extra > 0) {
+                val taken = star.fluids.extract(0, water, minOf(extra, MAX_32).toInt(), t)
+                require(taken > 0) { "Could not remove the remaining $extra mB of water" }
+                extra -= taken
+            }
             t.commit()
         }
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
