@@ -260,7 +260,7 @@ index 0000000000000000000000000000000000000000..b76e6b1f48e07f0b0d05ffd82ef106fa
 +    }
 +}
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index f7cf6fa6dde1339773e3692aef96361b638e7dd4..109ee51ff726ef1f39ae48fd162ecea428d6d3c6 100644
+index ca57a1295917b7910e10f8bfcae828373a6d9e67..356a0a2aa041f2c2e9b36ec0844d06b33fc019ce 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -895,6 +895,27 @@ object CraftTreeBuilder {

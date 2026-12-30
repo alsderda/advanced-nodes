@@ -200,7 +200,7 @@ index 6f7ce99a8c8e0257df16c32064c44e717043873a..94a2dbaab0a20788ede1b7dc938060f7
  
      /** Find a Processing Set that outputs a specific item ID (checks all outputs). */
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index d849b2101c36a15b92ef01bc12ea2fe0aa3e1b3d..10b7e9b7c932ec796c91c250742c28a912ab5916 100644
+index 9a8121dd105a4335fa9580ea0d565fc9064ad766..6be70fd14f227ca39276c18ee98d0e98ee7a49b7 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -55,6 +55,9 @@ object CraftTreeBuilder {

@@ -191,10 +191,11 @@ internal fun Font.fit(text: String, width: Int): String =
 /** The step of an amount of fluid, one more or less is nothing for it. */
 internal fun fluidStep(): Int = if (hasControlDownCompat()) 10_000 else if (hasShiftDownCompat()) 1000 else 100
 
+internal fun ScrollableCountField.step(by: Int) = setCurrentValue((currentValue.toLong() + by).coerceIn(minValue.toLong(), maxValue.toLong()).toInt())
+
 internal fun ScrollableCountField.stepFluid(up: Boolean) {
     // From 1 to the round number, not one past it.
-    val from = if (currentValue == 1) 0 else currentValue
-    setCurrentValue(from + if (up) fluidStep() else -fluidStep())
+    step((if (up) fluidStep() else -fluidStep()) - if (currentValue == 1) 1 else 0)
 }
 
 /** Its own scrolling is made for items. */

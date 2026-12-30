@@ -42,11 +42,11 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
         private const val TOGGLE = 14
         private const val TOGGLE_X = SLOT_X + SLOT + 2
         private const val STEP = 14
-        private const val MINUS_X = TOGGLE_X + TOGGLE + 6
+        private const val MINUS_X = TOGGLE_X + TOGGLE + 4
         private const val FIELD_X = MINUS_X + STEP + 2
-        private const val FIELD_W = 64
+        private const val FIELD_W = 68
         private const val PLUS_X = FIELD_X + FIELD_W + 2
-        private const val PICKER_X = PLUS_X + STEP + 6
+        private const val PICKER_X = PLUS_X + STEP + 4
         private const val STATUS_Y = 59
         private const val AUTOCRAFT_Y = 71
         private const val AUTOCRAFT_W = 48
@@ -104,8 +104,6 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
             unchanged = 0
             settings = settings.copy(threshold = it)
         }
-        val max = MeterSettings.maxThreshold(settings.isFluid)
-        amount.setValueBounds(0, max)
         add(amount) { trLines(if (settings.isFluid) "meter.amount.fluid.tip" else "meter.amount.tip") }
         add(ChoiceButton(leftPos + MINUS_X, topPos + ROW_Y + 1, STEP, STEP, "-") { step(false) })
         add(ChoiceButton(leftPos + PLUS_X, topPos + ROW_Y + 1, STEP, STEP, "+") { step(true) })
@@ -125,7 +123,7 @@ class AdvancedMeterScreen(menu: AdvancedMeterMenu, inventory: Inventory, title: 
     private fun step(up: Boolean) {
         if (settings.isFluid) return amount.stepFluid(up)
         val step = if (hasControlDownCompat()) 64 else if (hasShiftDownCompat()) 10 else 1
-        amount.setCurrentValue(amount.currentValue + if (up) step else -step)
+        amount.step(if (up) step else -step)
     }
 
     private fun autocraftX() = (WIDTH - font.width(tr("meter.autocraft")) - GAP - AUTOCRAFT_W) / 2

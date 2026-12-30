@@ -1,5 +1,6 @@
 package alsderda.advancednodes.star
 
+import alsderda.advancednodes.config.AnServerConfig
 import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.roundToLong
@@ -10,38 +11,23 @@ enum class StarLimit(val max: Long) {
     BITS_64(Long.MAX_VALUE),
 }
 
-/** The numbers behind a Micro Star Storage. */
+/** The numbers behind a Micro Star Storage, most of them from the config. */
 object StarRules {
-    const val MAX_SLOTS = 256
-
-    /** The slots it has without any Nether Stars. Each star adds one. */
-    const val BASE_SLOTS = 4
-    const val MAX_STARS = MAX_SLOTS - BASE_SLOTS
-
-    /** How many slots a fluid takes with the 32-bit limit. An item takes one. */
-    private const val FLUID_SLOTS = 4
-
-    /** With the 64-bit limit, everything takes this many times the slots. */
-    private const val SLOTS_64 = 16
-
-    /** What it costs with one item in it, in FE per tick. */
-    private const val COST_1 = 5.0
-    /** As [COST_1], with the 32-bit limit of an item. */
-    private const val COST_32 = 50_000.0
-    /** As [COST_1], with the 64-bit limit of an item. */
-    private const val COST_64 = 50_000_000.0
     private const val BITS_32 = 31.0
     private const val BITS_64 = 63.0
 
-    private const val CAPACITY_TICKS = 1000L
+    private val config get() = AnServerConfig.microStar
 
-    /** How long the FE have to last before a storage that ran out starts again. */
-    private const val RESTART_TICKS = 100L
+    /** The slots with [stars] of the item that adds them, a Nether Star unless the config says otherwise. It can have
+     *  been given more than count now. */
+    fun slots(stars: Int): Int = (config.startingSlots + stars.toLong() * config.slotsPerItem).coerceAtMost(config.maxSlots.toLong()).toInt()
 
-    fun slots(stars: Int): Int = BASE_SLOTS + stars
+    /** How many more it takes until it has all slots. */
+    fun starsLeft(stars: Int): Int = ((config.maxSlots - config.startingSlots + config.slotsPerItem - 1) / config.slotsPerItem - stars).coerceAtLeast(0)
 
     /** How many slots each item or fluid takes. */
-    fun slotsEach(fluids: Boolean, limit: StarLimit): Int = (if (fluids) FLUID_SLOTS else 1) * (if (limit == StarLimit.BITS_64) SLOTS_64 else 1)
+    fun slotsEach(fluids: Boolean, limit: StarLimit): Int =
+        (if (fluids) config.slotsPerFluid else 1) * (if (limit == StarLimit.BITS_64) config.slotFactor64Bit else 1)
 
     /** How many kinds of items or fluids fit in. */
     fun room(stars: Int, fluids: Boolean, limit: StarLimit): Int = slots(stars) / slotsEach(fluids, limit)
@@ -49,20 +35,26 @@ object StarRules {
     /** FE per tick for the [largest] count of one item, or mB of one fluid. Each doubling adds the same share, a
      *  bigger one below the 32-bit limit than above it. */
     fun cost(largest: Long): Long {
+        if (!config.needsEnergy) return 0L
         val bits = log2(largest.coerceAtLeast(1L).toDouble())
-        val cost = if (bits < BITS_32) COST_1 * (COST_32 / COST_1).pow(bits / BITS_32)
-            else COST_32 * (COST_64 / COST_32).pow((bits - BITS_32) / (BITS_64 - BITS_32))
+        val at32 = config.energyAt32Bit.toDouble()
+        val cost = if (bits < BITS_32) config.energyAtOne * (at32 / config.energyAtOne).pow(bits / BITS_32)
+            else at32 * (config.energyAt64Bit / at32).pow((bits - BITS_32) / (BITS_64 - BITS_32))
         return cost.roundToLong()
     }
 
     /** Never below what is [stored], so after the cost went down it only shrinks as the FE are used. */
-    fun capacity(cost: Long, stored: Long): Long = maxOf(cost * CAPACITY_TICKS, stored)
+    fun capacity(cost: Long, stored: Long): Long = maxOf(cost * config.bufferTicks, stored)
 
-    fun restartAt(cost: Long): Long = cost * RESTART_TICKS
+    /** What a storage that ran out needs to start again. */
+    fun restartAt(cost: Long): Long = cost * minOf(config.restartTicks, config.bufferTicks)
+
+    /** Whether players may choose [limit]. */
+    fun isAllowed(limit: StarLimit): Boolean = limit != StarLimit.BITS_64 || config.allow64Bit
 
     /** Whether [limit] can be chosen with slots for [used] kinds and [largest] of one of them. */
     fun canLimit(limit: StarLimit, largest: Long, used: Int, stars: Int, fluids: Boolean): Boolean =
-        largest <= limit.max && used <= room(stars, fluids, limit)
+        isAllowed(limit) && largest <= limit.max && used <= room(stars, fluids, limit)
 
     /** What a slot with [count] holds after [amount] more. Only what is above [limit] is lost, never what was there. */
     fun add(count: Long, amount: Int, limit: StarLimit): Long = when {

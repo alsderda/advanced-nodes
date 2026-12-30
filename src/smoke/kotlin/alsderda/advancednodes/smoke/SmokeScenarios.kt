@@ -96,6 +96,7 @@ object SmokeScenarios {
             scenario("micro star reload") { StarChecks.reloaded(server, level, base.offset(0, 0, 312)) }
             scenario("running order reload") { StockChecks.reloaded(server, level, base.offset(0, 0, 72)) }
         } else {
+            scenario("config") { ConfigChecks.run(level) }
             scenario("CPU order setting") { CpuOrderChecks.run(server, level, base.offset(0, 0, 160)) }
             scenario("set edit keeps foreign keys") { setEditKeepsTag(level) }
             scenario("set tooltips") { setTooltips(level) }

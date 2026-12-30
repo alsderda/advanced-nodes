@@ -1,6 +1,7 @@
 package alsderda.advancednodes.tool
 
 import alsderda.advancednodes.antenna.AdvancedAntenna
+import alsderda.advancednodes.config.AnServerConfig
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.Registries
 import net.minecraft.server.level.ServerLevel
@@ -17,12 +18,22 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent
 
 /** Mining with a [BuildTool] that has the Pickup enchantment: the blocks it places break fast and drop themselves. */
 object ToolMining {
-    /** How much of a block breaks each tick. Two ticks, and enough for the server, which wants 0.7 when it hears of
-     *  the start and the end in one tick. */
-    private const val PROGRESS = 0.75f
+    /** Minecraft takes a tick to start on a block and at least two to break it, or breaks it as it starts. */
+    private const val FASTEST = 3
 
-    /** Ticks until the next block, 5 in Minecraft. With one to start on it and two to break it, that is five per block. */
-    const val PAUSE = 2
+    /** Ticks for each block after the first [FASTEST]. */
+    private val rest get() = (AnServerConfig.buildingTools.pickupTicks - FASTEST).coerceAtLeast(0)
+
+    /** Ticks until the next block, 5 in Minecraft. */
+    @JvmStatic
+    fun pause(): Int = rest.coerceAtMost(2)
+
+    /** How much of a block breaks each tick. The last tick must not be needed for only a little: the server wants 0.7
+     *  when it hears of the start and the end in one tick. */
+    private fun progress(): Float =
+        if (AnServerConfig.buildingTools.pickupTicks < FASTEST - 1) INSTANT else 1f / (2 + rest - pause() - 2f / 3)
+
+    private const val INSTANT = 2f
 
     /** Whether [tool] mines [state] this way. */
     @JvmStatic
@@ -47,7 +58,7 @@ object ToolMining {
         if (hardness <= 0) return
         // What Minecraft divides the speed by.
         val divisor = hardness * if (player.hasCorrectToolForDrops(event.state, level, pos)) 30 else 100
-        event.newSpeed = maxOf(event.newSpeed, PROGRESS * divisor)
+        event.newSpeed = maxOf(event.newSpeed, progress() * divisor)
     }
 
     private val TOOLS = listOf(Items.NETHERITE_PICKAXE, Items.NETHERITE_AXE, Items.NETHERITE_SHOVEL, Items.NETHERITE_HOE, Items.SHEARS, Items.NETHERITE_SWORD)

@@ -13,10 +13,10 @@ object TransferRules {
     /**
      * How many to craft after [moved] of a wanted [amount] came out of storage. What storage
      * still holds isn't crafted again, it only waits for its turn. Nothing is crafted until
-     * the block has [room] for all that is still wanted, and no more than [limit] at a time.
+     * the block has [room] for all that is still wanted.
      */
-    fun toCraft(amount: Long, moved: Long, inStorage: Long, room: Long, limit: Int = TransferSettings.MAX_AMOUNT): Int =
-        if (room < amount - moved) 0 else (amount - moved - inStorage).coerceIn(0L, limit.toLong()).toInt()
+    fun toCraft(amount: Long, moved: Long, inStorage: Long, room: Long): Int =
+        if (room < amount - moved) 0 else (amount - moved - inStorage).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
 
     /** What a run says about the wait until the next one. The later ones win over the earlier. */
     enum class Pace {

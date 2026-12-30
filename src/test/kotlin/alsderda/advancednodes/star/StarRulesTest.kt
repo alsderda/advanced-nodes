@@ -25,7 +25,15 @@ class StarRulesTest {
     @Test
     fun itStartsWithFourSlots() {
         assertEquals(4, StarRules.slots(0))
-        assertEquals(256, StarRules.slots(StarRules.MAX_STARS))
+        assertEquals(252, StarRules.starsLeft(0))
+        assertEquals(256, StarRules.slots(252))
+        assertEquals(0, StarRules.starsLeft(252))
+    }
+
+    @Test
+    fun moreStarsThanCountDoNothing() {
+        assertEquals(256, StarRules.slots(Int.MAX_VALUE))
+        assertEquals(0, StarRules.starsLeft(1000))
     }
 
     @Test
@@ -36,7 +44,7 @@ class StarRulesTest {
         assertEquals(listOf(15, 0, 3, 0), room(11))
         assertEquals(listOf(16, 1, 4, 0), room(12))
         assertEquals(listOf(64, 4, 16, 1), room(60))
-        assertEquals(listOf(256, 16, 64, 4), room(StarRules.MAX_STARS))
+        assertEquals(listOf(256, 16, 64, 4), room(252))
     }
 
     @Test

@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 14:31:31 +0100
+Subject: [PATCH] Let a server set how far a craft is planned
+
+A craft stopped at 20 recipes in a row and 20,000 steps. Packs with longer chains can now allow
+more of both, and a slow server less. By default nothing changes.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index 6be70fd14f227ca39276c18ee98d0e98ee7a49b7..59eae61e4842c7054b6164c56e846934a56581d9 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -17,10 +17,6 @@ import net.minecraft.world.item.crafting.CraftingInput
+ object CraftTreeBuilder {
+     private val logger = org.slf4j.LoggerFactory.getLogger("nodeworks-craft")
+ 
+-    /** Every input slot is planned on its own, each with all that it needs in turn, so a few
+-     *  recipes with many slots make millions of steps. Past this the rest counts as missing. */
+-    const val MAX_TREE_STEPS = 20_000
+-
+     /** After this many steps no more recipes are compared, each item is made with its first one.
+      *  Leaves enough steps to say what is missing when no recipe works. */
+     private const val MAX_COMPARING_STEPS = 2_000
+@@ -158,12 +154,13 @@ object CraftTreeBuilder {
+         /** The recipe to use, null to choose one. */
+         only: Recipe? = null,
+     ): CraftTreeNode {
+-        if ((count == TOO_MANY && depth > 0) || depth > 20) {
++        if ((count == TOO_MANY && depth > 0) || depth > ServerPolicy.current.maxCraftDepth) {
+             return CraftTreeNode(itemId, getItemName(itemId, componentsPatch), count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = componentsPatch)
+         }
+         // A chosen recipe goes on with the step its item took.
+-        if (only == null && ++stock.steps > MAX_TREE_STEPS) {
+-            if (stock.steps == MAX_TREE_STEPS + 1) logger.warn("A craft that needs {} takes more than {} steps to plan and is refused", itemId, MAX_TREE_STEPS)
++        val maxSteps = ServerPolicy.current.maxCraftPlanSteps
++        if (only == null && ++stock.steps > maxSteps) {
++            if (stock.steps == maxSteps + 1) logger.warn("A craft that needs {} takes more than {} steps to plan and is refused", itemId, maxSteps)
+             return CraftTreeNode(itemId, getItemName(itemId, componentsPatch), count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = componentsPatch)
+         }
+ 
+@@ -805,7 +802,7 @@ object CraftTreeBuilder {
+      *  Storage with an index by item (AE2) is asked per item instead.
+      *  Reservations are layered on by the callers, the counts here are raw. */
+     private class StockView(private val level: ServerLevel, private val snapshot: NetworkSnapshot, private val source: StockSource) {
+-        /** Steps this plan has taken, see [MAX_TREE_STEPS]. */
++        /** Steps this plan has taken, see [ServerSafetySettings.maxCraftPlanSteps]. */
+         var steps = 0
+ 
+         private class Stock(val byHash: Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>>) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
+index fd0d1f1645cebd2d00f51506bb5318fd34e507bc..9a9561d9156b5e920ae3cfe6cd1b5119448558c6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
+@@ -169,6 +169,15 @@ data class ServerSafetySettings(
+      *  budget AND building up unbounded memory. */
+     val maxCallbacksPerKind: Int = 256,
+ 
++    /** How many recipes deep a craft is planned. What would have to be made even further down
++     *  counts as missing. */
++    val maxCraftDepth: Int = 20,
++
++    /** Every input slot is planned on its own, each with all that it needs in turn, so a few
++     *  recipes with many slots make millions of steps. A craft that takes more than this many
++     *  is refused. */
++    val maxCraftPlanSteps: Int = 20_000,
++
+     /** Processing Sets one Multi-Processing Handler may own. Each bound set is one
+      *  registry entry and one row in its GUI, so the cap is about keeping a single
+      *  block's picker and its open packet reasonable, not about server load. */

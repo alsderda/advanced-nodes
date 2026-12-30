@@ -1,6 +1,7 @@
 package alsderda.advancednodes.star
 
 import alsderda.advancednodes.card.FluidRules
+import alsderda.advancednodes.config.AnServerConfig
 import com.mojang.datafixers.util.Either
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
@@ -75,8 +76,8 @@ class MicroStar(
         if (::savedIn.isInitialized) savedIn.setDirty()
     }
 
-    /** The Nether Stars it was given, each is a slot. */
-    var stars: Int = stars.coerceIn(0, StarRules.MAX_STARS)
+    /** The Nether Stars it was given, also those that a lower limit in the config leaves without a slot. */
+    var stars: Int = stars.coerceAtLeast(0)
         private set
 
     /** Between items and fluids it only changes while no slot is for anything, and to another limit only while everything fits in it. */
@@ -110,6 +111,7 @@ class MicroStar(
     /** Whether nobody put anything in it or set it up, so nothing is lost with it. */
     val isUntouched get() = stars == 0 && items.used == 0 && fluids.used == 0 && energy.stored == 0L && settings == StarSettings()
 
+    private var configRevision = AnServerConfig.revision
     private var tickedAt = Long.MIN_VALUE
 
     init {
@@ -138,7 +140,7 @@ class MicroStar(
 
     /** Turns [offered] Nether Stars into slots. Gives back how many it used, which is all until it has the most. */
     fun addStars(offered: Int): Int {
-        val used = minOf(offered, StarRules.MAX_STARS - stars)
+        val used = minOf(offered, StarRules.starsLeft(stars))
         if (used == 0) return 0
         stars += used
         fitSlots()
@@ -156,6 +158,10 @@ class MicroStar(
     fun tick(now: Long) {
         if (tickedAt == now) return
         tickedAt = now
+        if (configRevision != AnServerConfig.revision) {
+            configRevision = AnServerConfig.revision
+            fitSlots()
+        }
         val cost = cost
         if (!running && energy.stored >= StarRules.restartAt(cost)) running = true
         if (running) {
@@ -166,7 +172,7 @@ class MicroStar(
 
     /** Only its lowest block calls this. A wrench can split the cube between two networks, which would take turns. */
     fun pull(level: ServerLevel, from: MicroStarBlockEntity) {
-        if (!settings.pull) puller = null
+        if (!settings.pull || !AnServerConfig.microStar.allowPull) puller = null
         else from.networkId?.let { (puller ?: StarPuller(this).also { new -> puller = new }).tick(level, from.blockPos, it) }
     }
 

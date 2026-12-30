@@ -1,6 +1,7 @@
 package alsderda.advancednodes.client
 
 import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.config.AnClientConfig
 import alsderda.advancednodes.network.OpenToolPayload
 import alsderda.advancednodes.network.SelectBlockPayload
 import alsderda.advancednodes.network.ToolStatusPayload
@@ -143,14 +144,13 @@ object ToolClient {
 
     private const val CELL = 20
     private const val SIDE = 3
-    /** Above the lines Minecraft writes over the hotbar. */
-    private const val BOTTOM = 82
+    private const val NAME_H = 12
     private const val PANEL = 0x101018
     private const val EDGE = 0x5B6CFF
 
     private fun draw(graphics: GuiGraphicsExtractor, partial: Float) {
         val minecraft = Minecraft.getInstance()
-        if (showFor <= 0 || minecraft.options.hideGui) return
+        if (showFor <= 0 || minecraft.options.hideGui || !AnClientConfig.showsToolBlocks) return
         val (tool, stack) = held() ?: return
         val settings = ToolSettings.of(stack)
         val options = tool.options(settings)
@@ -160,8 +160,10 @@ object ToolClient {
 
         val at = options.indexOf(block)
         val side = minOf(SIDE, (options.size - 1) / 2)
-        val center = graphics.guiWidth() / 2
-        val top = graphics.guiHeight() - BOTTOM - CELL
+        // Never off the screen, which can be smaller than the one it was set for.
+        val half = CELL / 2 + SIDE * (CELL + 1)
+        val center = (graphics.guiWidth() / 2 + AnClientConfig.toolBlocksRight).coerceAtMost(graphics.guiWidth() - half).coerceAtLeast(half)
+        val top = (graphics.guiHeight() - AnClientConfig.toolBlocksBottom - CELL).coerceAtLeast(NAME_H)
         for (offset in -side..side) {
             val x = center - CELL / 2 + offset * (CELL + 1)
             val current = offset == 0
@@ -170,7 +172,7 @@ object ToolClient {
             // Items can't be faded, so they leave with the last of the frame.
             if (alpha > 0.3f) graphics.renderItem(options[Math.floorMod(at + offset, options.size)].create(), x + 2, top + 2)
         }
-        if (alpha > 0.1f) graphics.drawCenteredString(minecraft.font, label(block), center, top - 12, faded(0xFFFFFF, 255))
+        if (alpha > 0.1f) graphics.drawCenteredString(minecraft.font, label(block), center, top - NAME_H, faded(0xFFFFFF, 255))
     }
 
     private fun label(block: ItemStackTemplate): Component {

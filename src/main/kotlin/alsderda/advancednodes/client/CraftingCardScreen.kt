@@ -149,7 +149,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
             problem != null -> problem.title.string to PROBLEM
             nothing -> tr("crafting_card.handles_nothing") to LABEL_GRAY
             settings.tagMode -> tr("crafting_card.tag", settings.tag) to LABEL_GRAY
-            else -> tr("crafting_card.recipes", settings.recipes.size, CraftingCardSettings.MAX_RECIPES) to LABEL_GRAY
+            else -> tr("crafting_card.recipes", settings.recipes.size, CraftingCardSettings.maxRecipes(advanced)) to LABEL_GRAY
         }
         val y = listY + LIST_H + 5
         label(graphics, fit(text, INNER - 2), PAD + 1, y, color)
@@ -217,7 +217,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         } else {
             val row = shown[i]
             if (row.name in settings.recipes) change(settings.copy(recipes = settings.recipes - row.name))
-            else if (settings.recipes.size < CraftingCardSettings.MAX_RECIPES) change(settings.copy(recipes = settings.recipes + row.name))
+            else if (settings.recipes.size < CraftingCardSettings.maxRecipes(advanced)) change(settings.copy(recipes = settings.recipes + row.name))
             else return true
         }
         filter()

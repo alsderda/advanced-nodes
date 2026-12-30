@@ -1,5 +1,6 @@
 package alsderda.advancednodes.card
 
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
@@ -19,6 +20,7 @@ import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.MoveSpill
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.script.NetworkBudget
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkRateLimits
 import damien.nodeworks.script.NetworkStorageHelper
@@ -77,7 +79,7 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
             tooltip.accept(types.withStyle(ChatFormatting.GRAY))
         }
         fun line(text: Component) = tooltip.accept(text.copy().withStyle(ChatFormatting.GRAY))
-        if (s.interval != TransferSettings.DEFAULT_INTERVAL) line(text("transfer_card.item.interval", s.interval))
+        if (s.runInterval != TransferSettings.DEFAULT_INTERVAL) line(text("transfer_card.item.interval", s.runInterval))
         (TransferCard.getChannelFilter(stack) as? ChannelFilter.Color)?.let { line(text("transfer_card.item.channel", Component.translatable("color.minecraft.${it.color.serializedName}"))) }
         s.face?.let { line(text("transfer_card.item.side", it.displayName)) }
         for (e in s.entries.take(4)) {
@@ -93,6 +95,7 @@ class AdvancedTransferCard(properties: Properties) : AddonCard(properties) {
 
 /** One Advanced Transfer Card at work. */
 private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private val side: Direction) : CardRuntime {
+    private val limits get() = AnServerConfig.advancedTransferCard
     private val crafting = TransferCrafting(node)
     private val transfers = TransferItems(crafting)
     private var settings = TransferSettings()
@@ -163,7 +166,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         // One that waits for ingredients tries again soon, however little there is to move.
         val retries = crafting.retrying(level.gameTime)
         idle = if (retries) 0 else wholePace.next(idle)
-        val wait = (settings.interval shl idle).coerceAtMost(TransferSettings.MAX_INTERVAL)
+        val wait = (settings.runInterval shl idle).coerceAtMost(TransferSettings.MAX_INTERVAL)
         countdown = if (connected) transfers.waitTicks(PlatformServices.modState.tickCount, wait, othersAt) - 1 else wait - 1
     }
 
@@ -243,12 +246,13 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (target == null && tank == null) return TransferRules.Pace.SLOWER
         val snapshot = NetworkDiscovery.discoverNetwork(level, node.blockPos)
         val tick = PlatformServices.modState.tickCount
-        val others = othersAt?.let { tick - it >= settings.interval } ?: true
+        val others = othersAt?.let { tick - it >= settings.runInterval } ?: true
         if (others) {
             othersAt = tick
-            allowance = TransferCard.maxItemsPerRun()
+            allowance = limits.itemsPerRun.takeIf { it > 0 }?.toLong() ?: NetworkBudget.presetRunCap()
         }
         val cap = allowance
+        val fluidCap = limits.fluidPerRun.toLong()
 
         // A Storage Card on the same block is no source or target, the card would only
         // move the block's items in circles.
@@ -263,7 +267,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             // On another block it is only the same inventory as long as a tank isn't split or an ME network cut.
             itemCounterpart?.takeIf { it.at(excluded) || (items != null && NetworkStorageHelper.getStorage(level, it)?.let(PlatformServices.storage::sharedInventory) == items) },
             fluidCounterpart?.takeIf { it.at(excluded) || (fluids != null && NetworkStorageHelper.getFluidStorage(level, it)?.let(PlatformServices.storage::sharedInventory) == fluids) },
-            cap,
+            cap, fluidCap,
         )
         val matchers = matchers ?: run {
             val registries = level.registryAccess()
@@ -286,7 +290,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             }
         } }
         allowance = run.left
-        val extracted = settings.mode == TransferMode.EXTRACT && (run.left < cap || run.fluidLeft < TransferCard.MAX_FLUID_PER_RUN)
+        val extracted = settings.mode == TransferMode.EXTRACT && (run.left < cap || run.fluidLeft < fluidCap)
         return if (extracted) TransferRules.Pace.FULL else run.pace
     }
 

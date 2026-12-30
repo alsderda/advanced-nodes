@@ -7,6 +7,7 @@ import alsderda.advancednodes.card.FluidRules
 import alsderda.advancednodes.card.TransferMode
 import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.card.TransferType
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.network.DetectRulesPayload
 import alsderda.advancednodes.network.SetTransferCardPayload
@@ -139,7 +140,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     /** The line that is being edited, null for a new rule. */
     private var editing: Int? = null
     private val editor = FilterRuleEditor(font, MAX_TEXT, keeps = { settings.mode != TransferMode.EXTRACT }, amounts = object : FilterRuleEditor.Amounts {
-        override fun max(rule: String): Int? = RuleOptions.split(rule).let { (options, plain) -> if (showsAmount(plain, options)) maxAmount(FluidRules.isFluid(plain)) else null }
+        override fun max(rule: String): Int? = RuleOptions.split(rule).let { (options, plain) -> if (showsAmount(plain, options)) Int.MAX_VALUE else null }
         override val fluidStart = FluidRules.convert(1, true).toInt()
         override fun convert(amount: Int, toFluid: Boolean) = this@AdvancedTransferCardScreen.convert(amount, toFluid)
         override fun tip(rule: String): List<String> = RuleOptions.split(rule).second.let { plain ->
@@ -208,11 +209,9 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
         return stack.takeIf { !it.isEmpty }
     }
 
-    private fun maxAmount(fluid: Boolean) = if (fluid) TransferSettings.MAX_FLUID_AMOUNT else TransferSettings.MAX_AMOUNT
-
     /** An [amount] of buckets as one of the fluid in them, or back. */
     private fun convert(amount: Int, toFluid: Boolean): Int =
-        FluidRules.convert(amount, toFluid).coerceIn(1L, maxAmount(toFluid).toLong()).toInt()
+        FluidRules.convert(amount, toFluid).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
 
     /** What the button of a line turns it into: the bucket's fluid or the fluid's bucket. Null when there is no other. */
     private fun counterpart(text: String): String? {
@@ -265,7 +264,7 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
     fun drop(stack: ItemStack) = if (editor.isOpen) editor.setItem(stack) else drop(FilterRule.format(stack, registries), stack.count)
 
     fun dropFluid(fluid: String, amount: Int) =
-        if (editor.isOpen) editor.setFluid(fluid) else drop(FluidRules.rule(fluid), amount.coerceIn(1, TransferSettings.MAX_FLUID_AMOUNT))
+        if (editor.isOpen) editor.setFluid(fluid) else drop(FluidRules.rule(fluid), amount.coerceAtLeast(1))
 
     private fun drop(text: String, amount: Int) {
         val there = rows.indexOfFirst { it.text == text }
@@ -344,8 +343,8 @@ class AdvancedTransferCardScreen(menu: AdvancedTransferCardMenu, inventory: Inve
 
         val plusX = WIDTH - PAD - STEP_W
         val ticksX = plusX - 2 - TICKS_W
-        val ticks = add(ScrollableCountField(font, leftPos + ticksX, topPos + STRIP_Y + 1, TICKS_W, 14, settings.interval) { change(settings.copy(interval = it)) }.also {
-            it.setValueBounds(1, TransferSettings.MAX_INTERVAL)
+        val ticks = add(ScrollableCountField(font, leftPos + ticksX, topPos + STRIP_Y + 1, TICKS_W, 14, settings.runInterval) { change(settings.copy(interval = it)) }.also {
+            it.setValueBounds(AnServerConfig.advancedTransferCard.minInterval, TransferSettings.MAX_INTERVAL)
         }) { trLines("transfer_card.ticks.tip") }
         fun step(by: Int) = ticks.setCurrentValue(ticks.currentValue + if (hasShiftDownCompat()) 5 * by else by)
         add(ChoiceButton(leftPos + ticksX - 2 - STEP_W, topPos + STRIP_Y + 1, STEP_W, STEP_W, "-") { step(-1) })

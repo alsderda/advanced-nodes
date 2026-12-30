@@ -8,6 +8,7 @@ import alsderda.advancednodes.client.StockPanel.Companion.RED
 import alsderda.advancednodes.client.StockPanel.Companion.W
 import alsderda.advancednodes.client.StockPanel.Companion.WHITE
 import alsderda.advancednodes.client.StockPanel.Companion.short
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.stock.StockAction
 import alsderda.advancednodes.stock.StockRules
 import alsderda.advancednodes.stock.StockState
@@ -39,7 +40,7 @@ internal class StockGroupList(panel: StockPanel) : StockPage(panel) {
         cpuField = panel.add(ScrollableCountField(panel.font, panel.x + CPUS_X, panel.y + 1, 26, 14, maxCpus.value ?: 1) {
             if (maxCpus.edit(it)) panel.send(StockAction.CPUS, number = it)
         }.also {
-            it.setValueBounds(1, StockRules.MAX_CPUS)
+            it.setValueBounds(1, AnServerConfig.stockManager.maxCpus)
             it.visible = maxCpus.value != null
         }) { trLines("stock.cpus.tip", panel.view.running, panel.view.cpus) }
         panel.add(ChoiceButton(panel.x + W - 60, panel.y, 60, 16, tr("stock.add_group")) { addGroup() }) {
@@ -48,7 +49,7 @@ internal class StockGroupList(panel: StockPanel) : StockPage(panel) {
         place(pane, panel.gridY, panel.bottom)
     }
 
-    private fun hasRoom() = panel.view.groups.size < StockRules.MAX_GROUPS
+    private fun hasRoom() = panel.view.groups.size < AnServerConfig.stockManager.maxGroups
 
     private fun addGroup() {
         if (!hasRoom()) return

@@ -90,7 +90,7 @@ index 5196c065a38621f1d8c87c43f2efaf7fccbb65d9..6b41637da9d1b135f01d6a77d15fff74
              }
              if (rules.size > MAX_TOOLTIP_RULES) {
 diff --git a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
-index 4a957abde76ddc69ba54ffd5862dd941ec5a30ec..0d73d1e6d0235d7dca10e7d208c0982f560c3264 100644
+index 29babbdd1b45c8dd530e5b2fa5f87cf5ff4c23e8..7c6c9e799512d681164eedee3a1775ba20ed3ab1 100644
 --- a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
 @@ -78,7 +78,7 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
@@ -2689,10 +2689,10 @@ index 8c4a76a4e72f1f49a060854596546d9839f52d3e..10735585ff539f3b224415cd35e41a4b
          return null
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleEditor.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleEditor.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..4c8ad58bc3d5144fa38616ab30997b31d77553dc
+index 0000000000000000000000000000000000000000..f840f1c989b061c5eb1ffee7a6f5b0baba182b79
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/FilterRuleEditor.kt
-@@ -0,0 +1,551 @@
+@@ -0,0 +1,552 @@
 +package damien.nodeworks.screen.widget
 +
 +import com.mojang.blaze3d.platform.InputConstants
@@ -2765,7 +2765,8 @@ index 0000000000000000000000000000000000000000..4c8ad58bc3d5144fa38616ab30997b31
 +        private const val PAD = 6
 +        private const val SLOT = 18
 +        private const val ROW = 13
-+        private const val NUMBER_W = 46
++        /** Room for ten digits. */
++        private const val NUMBER_W = 68
 +        private const val FLUID = "\$fluid:"
 +        private const val WHITE = 0xFFFFFFFF.toInt()
 +        private const val GRAY = 0xFFAAAAAA.toInt()

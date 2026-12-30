@@ -1,7 +1,6 @@
 package alsderda.advancednodes.star
 
 import damien.nodeworks.card.StorageSideCapability
-import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSnapshot
@@ -12,6 +11,7 @@ import damien.nodeworks.platform.NeoForgeItemStorageHandle
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.platform.ScanCursor
 import damien.nodeworks.script.BufferKey
+import damien.nodeworks.script.NetworkBudget
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkRateLimits
 import damien.nodeworks.script.NetworkStorageHelper
@@ -151,7 +151,7 @@ internal class StarPuller(private val star: MicroStar) {
             cache.onMoved(own, stack, now - held)
             held = now
         }
-        pull(level, TransferCard.maxItemsPerRun()) { card, most ->
+        pull(level, NetworkBudget.presetRunCap()) { card, most ->
             val from = NetworkStorageHelper.getStorage(level, card) ?: return@pull 0L
             val cursor = cursors.getOrPut(placeOf(card), ::ScanCursor)
             val slots = (from as? NeoForgeItemStorageHandle)?.routed

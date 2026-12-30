@@ -1,6 +1,7 @@
 package alsderda.advancednodes.stock
 
 import alsderda.advancednodes.card.TransferRules
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
@@ -138,7 +139,13 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEn
         viewers += StockViewer(this, player, menu)
     }
 
+    private var configRevision = AnServerConfig.revision
+
     fun serverTick(level: ServerLevel) {
+        if (configRevision != AnServerConfig.revision) {
+            configRevision = AnServerConfig.revision
+            change(settings.copy(groups = settings.groups.map { it.sane() }, maxCpus = minOf(settings.maxCpus, AnServerConfig.stockManager.maxCpus)))
+        }
         if (viewers.isNotEmpty()) viewers.removeIf { !it.tick(level) }
         if (settings.groups.isEmpty() || networkId == null) {
             running = 0
@@ -220,7 +227,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEn
             return false
         }
         status.wait.end()
-        val batch = item.amountOf(group.batch).toInt()
+        val batch = toOrder(status, entry)
         val result = if (item.resource != null) BlockCraftSubmitter.submit(level, worldPosition, item.resource, batch, channel) {
             status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.resource, channel)
             toOrder(status, entry)
@@ -254,7 +261,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEn
 
     /** In mB for a fluid. */
     private fun toOrder(status: Status, entry: Entry): Int =
-        StockRules.order(status.stored, entry.item.amountOf(entry.group.stock), entry.item.amountOf(entry.group.batch).toInt())
+        StockRules.order(status.stored, entry.item.amountOf(entry.group.stock), entry.item.amountOf(entry.group.batch))
 
     private fun isStocked(status: Status, entry: Entry): Boolean {
         if (toOrder(status, entry) > 0) return false

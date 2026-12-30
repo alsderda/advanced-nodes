@@ -79,6 +79,10 @@ class CraftingCardMenu(type: MenuType<*>, id: Int, inventory: Inventory, hand: I
      *  has is left out when the card goes to work, see [CraftingCardHandler.refreshDerived]. */
     fun apply(player: Player, settings: CraftingCardSettings) {
         val stack = card(player)
-        if (isCard(stack)) CraftingCardSettings.set(stack, settings.sane(data.advanced))
+        if (!isCard(stack)) return
+        val next = settings.sane(data.advanced)
+        // One from before the limit was lowered keeps what it has.
+        val most = maxOf(CraftingCardSettings.maxRecipes(data.advanced), CraftingCardSettings.of(stack).recipes.size)
+        CraftingCardSettings.set(stack, next.copy(recipes = next.recipes.take(most)))
     }
 }

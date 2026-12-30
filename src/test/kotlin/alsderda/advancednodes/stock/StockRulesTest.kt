@@ -12,6 +12,8 @@ class StockRulesTest {
         assertEquals(16, StockRules.order(stored = 0, stock = 1, batch = 16))
         assertEquals(0, StockRules.order(stored = 64, stock = 64, batch = 16))
         assertEquals(0, StockRules.order(stored = 5_000_000_000, stock = 64, batch = 16))
+        // A billion buckets.
+        assertEquals(Int.MAX_VALUE, StockRules.order(stored = 0, stock = 1_000_000_000_000, batch = 1_000_000_000_000))
     }
 
     @Test

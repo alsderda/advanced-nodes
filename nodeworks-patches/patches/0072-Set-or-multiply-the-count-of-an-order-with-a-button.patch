@@ -7,7 +7,7 @@ The craft dialogue has buttons for 1, 16, 64 and 1000, and for 2, 5, 10 and 100 
 much. For a fluid the first four are buckets.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-index d5f6e405ae1006307bf873f7872b3bee41a93e6e..751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6 100644
+index 2ef23dc7a021edba479a1cc749926296ec548d94..7b48f5ed852f852926109d4b8b25a678010d1785 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 @@ -89,6 +89,13 @@ class InventoryTerminalScreen(
@@ -24,16 +24,19 @@ index d5f6e405ae1006307bf873f7872b3bee41a93e6e..751bb5e9ef25e9fd2b908b2a759f43a2
      private val SIDE_BTN_W = 20
      private val SIDE_BTN_GAP = 2
      private val INV_BOTTOM_PAD = 6
-@@ -143,6 +150,7 @@ class InventoryTerminalScreen(
+@@ -141,6 +148,10 @@ class InventoryTerminalScreen(
+ 
+     // Craft dialogue state
      private var craftDialogueItemId: String? = null
-         set(value) {
-             field = value
++        set(value) {
++            field = value
 +            craftCloseAfterMs = 0
-             craftDialogueField?.maxValue = InventoryTerminalMenu.maxCraftCount(craftResource)
-         }
++        }
      private var craftDialogueItemName: String = ""
-@@ -209,8 +217,54 @@ class InventoryTerminalScreen(
-             .coerceIn(1, InventoryTerminalMenu.maxCraftCount(craftResource)).toString()
+     private var craftDialogueComponentsPatch: DataComponentPatch = DataComponentPatch.EMPTY
+     private var craftDialogueCount: String = "1"
+@@ -205,8 +216,54 @@ class InventoryTerminalScreen(
+             .coerceIn(1L, Int.MAX_VALUE.toLong()).toString()
      }
  
 -    /** Orders what the dialogue shows. False when its count can't be worked out. */
@@ -88,7 +91,7 @@ index d5f6e405ae1006307bf873f7872b3bee41a93e6e..751bb5e9ef25e9fd2b908b2a759f43a2
          val itemId = craftDialogueItemId ?: return false
          val count = craftDialogueField?.number ?: return false
          craftDialogueField?.settle()
-@@ -427,9 +481,9 @@ class InventoryTerminalScreen(
+@@ -423,9 +480,9 @@ class InventoryTerminalScreen(
          addRenderableWidget(searchBox)
  
          // Craft dialogue count field (hidden until dialogue opens)
@@ -100,7 +103,7 @@ index d5f6e405ae1006307bf873f7872b3bee41a93e6e..751bb5e9ef25e9fd2b908b2a759f43a2
          // Keep the count across a re-init: JEI returns to this screen after a transfer, which
          // runs init again after the JEI handler has already opened and prefilled the dialogue.
          val previousCount = craftDialogueField?.value?.takeIf { craftDialogueItemId != null } ?: "1"
-@@ -1208,13 +1262,10 @@ class InventoryTerminalScreen(
+@@ -1204,13 +1261,10 @@ class InventoryTerminalScreen(
  
          // Craft dialogue overlay
          if (craftDialogueItemId != null) {
@@ -117,7 +120,7 @@ index d5f6e405ae1006307bf873f7872b3bee41a93e6e..751bb5e9ef25e9fd2b908b2a759f43a2
              val dx = leftPos + (imageWidth - dw) / 2
              val dy = topPos + (imageHeight - dh) / 2
  
-@@ -1234,7 +1285,7 @@ class InventoryTerminalScreen(
+@@ -1230,7 +1284,7 @@ class InventoryTerminalScreen(
                  graphics.renderItem(stack, dx + 6, dy + 6)
              }
              val dialogueName = if (resource != null) "$craftDialogueItemName (${resource.type.unit})" else craftDialogueItemName
@@ -126,7 +129,7 @@ index d5f6e405ae1006307bf873f7872b3bee41a93e6e..751bb5e9ef25e9fd2b908b2a759f43a2
  
              // Keep the count field aligned with the (dynamic) dialog, when an error expands
              // the dialog height, `dy` shifts up to stay centered, so the field must follow.
-@@ -1257,9 +1308,11 @@ class InventoryTerminalScreen(
+@@ -1253,9 +1307,11 @@ class InventoryTerminalScreen(
              graphics.drawString(font, "-", minusBtnX + (stepBtnW - font.width("-")) / 2, stepperY + 3, if (minusHover) 0xFFFFFFFF.toInt() else 0xFFAAAAAA.toInt())
              graphics.drawString(font, "+", plusBtnX + (stepBtnW - font.width("+")) / 2, stepperY + 3, if (plusHover) 0xFFFFFFFF.toInt() else 0xFFAAAAAA.toInt())
  
@@ -140,7 +143,7 @@ index d5f6e405ae1006307bf873f7872b3bee41a93e6e..751bb5e9ef25e9fd2b908b2a759f43a2
                  for ((i, line) in errorWrapLines.withIndex()) {
                      graphics.drawString(font, line, dx + 6, errorTop + i * (font.lineHeight + 1), 0xFFFF6666.toInt(), false)
                  }
-@@ -1276,7 +1329,7 @@ class InventoryTerminalScreen(
+@@ -1272,7 +1328,7 @@ class InventoryTerminalScreen(
              val cancelSlice = if (cancelHover) NineSlice.BUTTON_HOVER else NineSlice.BUTTON
              craftSlice.draw(graphics, craftBtnX, btnY, btnW, 14)
              cancelSlice.draw(graphics, cancelBtnX, btnY, btnW, 14)
@@ -149,7 +152,7 @@ index d5f6e405ae1006307bf873f7872b3bee41a93e6e..751bb5e9ef25e9fd2b908b2a759f43a2
              val cancelColor = if (cancelHover) 0xFFFFFFFF.toInt() else 0xFFAAAAAA.toInt()
              graphics.drawString(font, "Craft", craftBtnX + (btnW - font.width("Craft")) / 2, btnY + 3, craftColor)
              graphics.drawString(font, "Cancel", cancelBtnX + (btnW - font.width("Cancel")) / 2, btnY + 3, cancelColor)
-@@ -1316,8 +1369,8 @@ class InventoryTerminalScreen(
+@@ -1312,8 +1368,8 @@ class InventoryTerminalScreen(
  
          // Craft dialogue buttons
          if (craftDialogueItemId != null) {
@@ -160,7 +163,7 @@ index d5f6e405ae1006307bf873f7872b3bee41a93e6e..751bb5e9ef25e9fd2b908b2a759f43a2
              val dx = leftPos + (imageWidth - dw) / 2
              val dy = topPos + (imageHeight - dh) / 2
              val craftBtnX = dx + 6
-@@ -1340,6 +1393,11 @@ class InventoryTerminalScreen(
+@@ -1336,6 +1392,11 @@ class InventoryTerminalScreen(
                  return true
              }
  

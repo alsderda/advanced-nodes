@@ -31,14 +31,16 @@ object TagResolution {
 
     /**
      * The recipe ids [tag] picks, sorted: every recipe tagged [tag], less those another
-     * Handler binds by name ([boundElsewhere]), which outrank a tag.
+     * Handler binds by name ([boundElsewhere]), which outrank a tag. Only the first [most],
+     * or all with 0.
      */
-    fun resolve(tagByName: Map<String, String>, tag: String, boundElsewhere: (String) -> Boolean): List<String> {
+    fun resolve(tagByName: Map<String, String>, tag: String, most: Int = 0, boundElsewhere: (String) -> Boolean): List<String> {
         if (tag.isEmpty()) return emptyList()
         return tagByName.asSequence()
             .filter { it.value == tag && !boundElsewhere(it.key) }
             .map { it.key }
             .sorted()
+            .take(if (most > 0) most else Int.MAX_VALUE)
             .toList()
     }
 

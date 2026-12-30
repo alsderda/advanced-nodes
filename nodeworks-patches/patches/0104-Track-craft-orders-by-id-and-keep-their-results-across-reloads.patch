@@ -277,10 +277,10 @@ index e2a8c7e4046f00b8a854f457d4857bbdfd11dc3d..617887868148ab4c42242be840e68426
          /** Items in storage with the player's name on them: the whole request once
           *  complete, what trickled in before that. */
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-index 0aeed8165627daaf9bbd6c7713f1c1a22aff022a..741d59de510827bb6c647a07f9900b74cecb8cf1 100644
+index 519ae30b737dd9b1a96bc8cebd96821386c6b4b4..f556d00333b98064a66cb23a56f92e468a7b64a3 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-@@ -2007,7 +2007,7 @@ class InventoryTerminalMenu(
+@@ -2003,7 +2003,7 @@ class InventoryTerminalMenu(
      /**
       * Handle an automated craft request (Alt+click).
       * Mirrors the scripting terminal's network:craft(id, n):store() flow exactly:
@@ -289,7 +289,7 @@ index 0aeed8165627daaf9bbd6c7713f1c1a22aff022a..741d59de510827bb6c647a07f9900b74
       *   2. Items stay in CPU buffer throughout
       *   3. releaseCraftResult flushes buffer → network and releases CPU
       */
-@@ -2050,69 +2050,40 @@ class InventoryTerminalMenu(
+@@ -2046,69 +2046,40 @@ class InventoryTerminalMenu(
          val entry = CraftQueueManager.addEntry(player.uuid, snap.networkId, itemId, itemName, count, queuedPatch)
  
          try {

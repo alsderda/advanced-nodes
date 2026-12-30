@@ -143,7 +143,7 @@ internal object TransferChecks {
         player.containerMenu = player.inventoryMenu
         val saved = net.node.getStack(Direction.UP, 0)
         check("its settings are saved in range", TransferSettings.of(saved) ==
-            TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, TransferSettings.MAX_INTERVAL, null, redstone = 2, entries = listOf(entry(PLANKS, TransferSettings.MAX_AMOUNT)) + List(TransferSettings.MAX_RULES - 1) { entry(LOG, 1) }) &&
+            TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, TransferSettings.MAX_INTERVAL, null, redstone = 2, entries = listOf(entry(PLANKS, 50_000)) + List(TransferSettings.MAX_RULES - 1) { entry(LOG, 1) }) &&
             CardChannel.get(saved) == DyeColor.RED) { TransferSettings.of(saved) }
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val reread = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, saved).getOrThrow()).getOrThrow()
@@ -324,6 +324,11 @@ internal object TransferChecks {
         check("stock stops at the set amount", net.target.count(Items.COBBLESTONE) == 10 && net.storage.count(Items.COBBLESTONE) == 54) { net.target.count(Items.COBBLESTONE) }
 
         net.node.setStack(Direction.UP, 0, card(TransferSettings(TransferMode.INSERT, interval = 1, entries = listOf(entry(Items.COBBLESTONE, 1)))))
+        ConfigChecks.with("advancedTransferCard.minIntervalTicks" to 20, "advancedTransferCard.itemsPerRun" to 1) {
+            check("the installed card runs once", net.runUntil(40) { net.target.count(Items.COBBLESTONE) == 11 })
+            net.run(10)
+            check("it observes the new minimum interval", net.target.count(Items.COBBLESTONE) == 11)
+        }
         check("insert brings all of the listed item", net.runUntil(40) { net.target.count(Items.COBBLESTONE) == 64 })
         check("insert leaves other items", net.storage.count(Items.DIRT) == 64 && net.target.count(Items.DIRT) == 0)
 

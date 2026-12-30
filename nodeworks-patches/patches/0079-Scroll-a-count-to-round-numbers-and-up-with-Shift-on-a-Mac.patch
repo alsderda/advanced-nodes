@@ -40,7 +40,7 @@ index d6f569c90a33c0462063b738f9a213f01e3c0071..8055977c0b14eab0178b207614a96fcb
              my in (topPos + BAR_Y) until (topPos + BAR_Y + BAR_H)
          if (overRecipe) {
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
-index af805a202c5d0b81a5a50c6edd5356daa994c76d..f59b85529d1c4f9215139af9533f7a5b9e662be8 100644
+index af805a202c5d0b81a5a50c6edd5356daa994c76d..857ba043c68729e52bbd2f16a1bcafd5ae64b9b7 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/ScrollableCountField.kt
 @@ -12,7 +12,8 @@ import net.minecraft.network.chat.Component
@@ -68,9 +68,9 @@ index af805a202c5d0b81a5a50c6edd5356daa994c76d..f59b85529d1c4f9215139af9533f7a5b
              else -> 1
          }
 -        setCurrentValue(currentValue + direction * step)
-+        val next = currentValue + direction * step
++        val next = currentValue + direction.toLong() * step
 +        // From 1 a big step lands on the round number, 64 or 10 instead of 65 or 11.
-+        setCurrentValue(if (currentValue == 1 && next > 2) next - 1 else next)
++        setCurrentValue((if (currentValue == 1 && next > 2) next - 1 else next).coerceAtMost(maxValue.toLong()).toInt())
          return true
      }
  }

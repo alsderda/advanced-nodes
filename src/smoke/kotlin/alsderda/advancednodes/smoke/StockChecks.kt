@@ -112,9 +112,9 @@ internal object StockChecks {
         act(StockAction.NEW, name = "Group 2")
         check("groups are added", groups().map { it.id to it.name } == listOf(1 to "Group 1", 2 to "Group 2")) { groups() }
         act(StockAction.NAME, 1, "  Wood  ")
-        act(StockAction.STOCK, 1, number = 5_000_000)
+        act(StockAction.STOCK, 1, number = 2_000_000_000)
         act(StockAction.BATCH, 1, number = -3)
-        check("a group's numbers stay in range", groups()[0] == StockGroup(1, "Wood", true, StockRules.MAX_STOCK, 1)) { groups()[0] }
+        check("a group's numbers stay in range", groups()[0] == StockGroup(1, "Wood", true, 1_000_000_000, 1)) { groups()[0] }
         act(StockAction.ADD, 1, item = PLANKS)
         act(StockAction.ADD, 2, item = PLANKS)
         act(StockAction.ADD, 2, item = Items.DIAMOND)
@@ -123,7 +123,12 @@ internal object StockChecks {
         act(StockAction.TOGGLE, 1)
         check("a group turns off", !groups()[0].enabled)
         act(StockAction.CPUS, number = 9999)
-        check("the CPU number stays in range", entity.settings.maxCpus == StockRules.MAX_CPUS)
+        check("the CPU number stays in range", entity.settings.maxCpus == 64)
+
+        ConfigChecks.with("stockManager.maxKeep" to 90, "stockManager.maxBatch" to 7, "stockManager.maxCpus" to 3) {
+            entity.serverTick(level)
+            check("loaded groups follow lower limits", groups()[0].stock == 90 && groups()[1].batch == 7 && entity.settings.maxCpus == 3)
+        }
 
         act(StockAction.CHANNEL, number = ChannelFilter.Color(DyeColor.WHITE).toNbtInt())
         check("one channel is chosen", entity.settings.channel == ChannelFilter.Color(DyeColor.WHITE))

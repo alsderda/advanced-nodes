@@ -16,7 +16,15 @@ object AnClientConfig {
         .defineInList("stockFilter", ALL, listOf(ALL) + StockState.entries.map { it.name })
     private val searchGroups = builder.comment("Search the stock groups along with the terminal.").define("stockSearchGroups", false)
 
-    val SPEC: ModConfigSpec = builder.build()
+    private val display = builder.push("buildingToolDisplay").comment("Show the blocks of a building tool above the hotbar while scrolling through them.").define("enabled", true)
+    private val displayBottom = builder.comment("How far above the bottom of the screen they are.").defineInRange("distanceFromBottom", 82, 0, 4096)
+    private val displayRight = builder.comment("How far right of the middle they are, or left with a number below 0.").defineInRange("offsetFromCenter", 0, -4096, 4096)
+
+    val SPEC: ModConfigSpec = builder.pop().build()
+
+    val showsToolBlocks: Boolean get() = display.get()
+    val toolBlocksBottom: Int get() = displayBottom.get()
+    val toolBlocksRight: Int get() = displayRight.get()
 
     var stockByStatus: Boolean
         get() = sortByStatus.get()

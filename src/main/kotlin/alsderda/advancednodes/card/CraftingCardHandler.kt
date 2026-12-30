@@ -1,5 +1,6 @@
 package alsderda.advancednodes.card
 
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
@@ -127,14 +128,16 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     /** Its own position only stands for the machine. */
     override fun isPaused(level: ServerLevel): Boolean = NetworkDiscovery.isCutOff(level, node.blockPos)
 
+    private val activeRecipes get() = settings.recipes.take(CraftingCardSettings.maxRecipes(advanced))
+
     override fun refreshDerived() {
         val level = level as? ServerLevel ?: return
         val network = networkId ?: return
         val elsewhere = { name: String -> AnTagRegistry.heldElsewhere(network, name, blockPos) }
         val now = when {
-            !settings.tagMode -> settings.recipes.filterNotTo(LinkedHashSet(), elsewhere)
+            !settings.tagMode -> activeRecipes.filterNotTo(LinkedHashSet(), elsewhere)
             settings.tag.isEmpty() -> emptySet()
-            else -> TagResolution.resolve(NetworkTags.tagByName(level, network() ?: return), settings.tag, elsewhere).toSet()
+            else -> TagResolution.resolve(NetworkTags.tagByName(level, network() ?: return), settings.tag, AnServerConfig.advancedCraftingCard.maxByLabel, elsewhere).toSet()
         }
         if (now == names) return
         names = now
@@ -173,7 +176,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
             return if (names.isEmpty()) text("crafting_card.no_tagged_recipe") else null
         }
         val known = snapshot.processingApis.filter(NetworkTags::isLocal).flatMapTo(HashSet()) { s -> s.apis.map { it.name } }
-        return if (known.containsAll(settings.recipes)) null else text("crafting_card.recipe_missing")
+        return if (known.containsAll(activeRecipes)) null else text("crafting_card.recipe_missing")
     }
 
     /** The recipes it is set to that something else on the network handles. */
@@ -182,7 +185,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
         if (settings.tagMode) return null
         val snapshot = network() ?: return null
         val owners = LinkedHashMap<String, String>()
-        for (name in settings.recipes) ProcessingHandlerServerLogic.claimedBy(level, this, name, snapshot)?.let { owners[name] = it }
+        for (name in activeRecipes) ProcessingHandlerServerLogic.claimedBy(level, this, name, snapshot)?.let { owners[name] = it }
         if (owners.isEmpty()) return null
         val apis = snapshot.processingApis.flatMap { it.apis }.filter { it.name in owners }.distinctBy { it.name }
         val made = apis.take(MAX_NAMED).map { api -> api.outputs.firstOrNull()?.let { CraftOrder.nameOf(it.itemId) } ?: Component.literal(api.name) }

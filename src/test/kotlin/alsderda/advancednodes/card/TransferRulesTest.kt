@@ -17,6 +17,7 @@ class TransferRulesTest {
     @Test
     fun craftsOnlyWhatStorageLacksAndOnlyFullBatches() {
         assertEquals(64, TransferRules.toCraft(64, 0, 0, 1000))
+        assertEquals(Int.MAX_VALUE, TransferRules.toCraft(Int.MAX_VALUE.toLong(), 0, 0, Long.MAX_VALUE))
         assertEquals(14, TransferRules.toCraft(64, 20, 30, 1000))
         // Storage has it, it just wasn't moved yet.
         assertEquals(0, TransferRules.toCraft(64, 0, 64, 1000))

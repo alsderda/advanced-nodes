@@ -1,5 +1,6 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.network.SetToolPayload
 import alsderda.advancednodes.text
 import alsderda.advancednodes.tool.BuildTool
@@ -46,10 +47,14 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         private const val BATCH_Y = 38
         private const val ORDER_Y = 54
         private const val INSTANT_Y = 70
-        private const val PICKUP_Y = 86
-        private const val NODE_Y = 102
+        private const val ROW_H = 16
+        private val hasInstant get() = AnServerConfig.buildingTools.allowInstant
+        private val pickupY get() = if (hasInstant) INSTANT_Y + ROW_H else INSTANT_Y
+        private val nodeY get() = pickupY + ROW_H
         /** The Advanced Building Tool turns no pipes into anything. */
-        private fun gridY(menu: ToolMenu) = if (menu.data.tool is NetworkTool) 126 else 102
+        private fun gridY(menu: ToolMenu) = if (menu.data.tool is NetworkTool) nodeY + 24 else nodeY
+        /** What the explanation of the configuration mode needs. */
+        private const val CONFIGURATION_H = 152
         private const val STEP = 14
         private const val FIELD_W = 44
         private const val TOGGLE_W = 28
@@ -62,7 +67,10 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
 
         private const val LIST_Y = 25
 
-        private fun heightOf(menu: ToolMenu) = gridY(menu) + Mth.positiveCeilDiv(menu.data.slots, COLUMNS) * SLOT + PAD + 1
+        private fun heightOf(menu: ToolMenu): Int {
+            val height = gridY(menu) + Mth.positiveCeilDiv(menu.data.slots, COLUMNS) * SLOT + PAD + 1
+            return if (menu.data.tool is NetworkTool) maxOf(height, CONFIGURATION_H) else height
+        }
     }
 
     private var settings = menu.data.settings
@@ -133,11 +141,11 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         if (settings.configuring) return
         amount(BATCH_Y, settings.batch, 1, "tool.batch.tip") { settings = settings.copy(batch = it) }
         amount(ORDER_Y, settings.orderAt, 0, "tool.order_at.tip") { settings = settings.copy(orderAt = it) }
-        toggle(INSTANT_Y, settings.instant, "tool.instant.tip") { settings.copy(instant = it) }
-        toggle(PICKUP_Y, settings.pickup, "tool.pickup.tip") { settings.copy(pickup = it) }
+        if (hasInstant) toggle(INSTANT_Y, settings.instant, "tool.instant.tip") { settings.copy(instant = it) }
+        toggle(pickupY, settings.pickup, "tool.pickup.tip") { settings.copy(pickup = it) }
         if (tool is NetworkTool) for ((i, advanced) in listOf(false, true).withIndex()) {
             val node = NetworkTool.nodeOf(advanced).create()
-            add(ItemIconButton(leftPos + WIDTH - PAD - 18 * (2 - i), topPos + NODE_Y, 18, node, node.hoverName, settings.advancedNodes == advanced) {
+            add(ItemIconButton(leftPos + WIDTH - PAD - 18 * (2 - i), topPos + nodeY, 18, node, node.hoverName, settings.advancedNodes == advanced) {
                 change(settings.copy(advancedNodes = advanced))
                 rebuildWidgets()
             }) { listOf(node.hoverName.string) + trLines("tool.node.tip") }
@@ -190,9 +198,9 @@ class ToolScreen(menu: ToolMenu, inventory: Inventory, title: Component) :
         }
         label(graphics, tr("tool.batch"), PAD, BATCH_Y + 3)
         label(graphics, tr("tool.order_at"), PAD, ORDER_Y + 3)
-        label(graphics, tr("tool.instant"), PAD, INSTANT_Y + 3)
-        label(graphics, tr("tool.pickup"), PAD, PICKUP_Y + 3)
-        if (tool is NetworkTool) label(graphics, tr("tool.node"), PAD, NODE_Y + 5)
+        if (hasInstant) label(graphics, tr("tool.instant"), PAD, INSTANT_Y + 3)
+        label(graphics, tr("tool.pickup"), PAD, pickupY + 3)
+        if (tool is NetworkTool) label(graphics, tr("tool.node"), PAD, nodeY + 5)
 
         val hovered = cellAt(mouseX, mouseY)
         val from = pressed

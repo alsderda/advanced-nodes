@@ -1,6 +1,7 @@
 package alsderda.advancednodes.tool
 
 import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.text
 import damien.nodeworks.block.PipeBlock
@@ -115,7 +116,7 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
         fun slotsOf(hidden: Set<Identifier>, order: List<Identifier>): Map<Int, ItemStackTemplate> {
             val places = order.withIndex().associate { (i, id) -> id to i }
             fun idOf(part: ItemStackTemplate) = BuiltInRegistries.ITEM.getKey(part.item().value())
-            return PARTS.filter { idOf(it) !in hidden }.sortedBy { places[idOf(it)] ?: Int.MAX_VALUE }.take(ToolEnchantments.BASE_SLOTS).withIndex().associate { (i, part) -> i to part }
+            return PARTS.filter { idOf(it) !in hidden }.sortedBy { places[idOf(it)] ?: Int.MAX_VALUE }.take(AnServerConfig.buildingTools.slots).withIndex().associate { (i, part) -> i to part }
         }
 
         fun nodeOf(advanced: Boolean): ItemStackTemplate = ItemStackTemplate((if (advanced) AnBlocks.ADVANCED_NODE else ModBlocks.NODE).asItem())
@@ -132,14 +133,14 @@ class FreeTool(properties: Properties) : BuildTool(properties) {
 
     companion object {
         /** Lily pads and the like only go on water, which a click on a block never hits. */
-        private fun fits(item: Item): Boolean = item is BlockItem && item !is PlaceOnWaterBlockItem
+        private fun fits(item: Item): Boolean = item is BlockItem && item !is PlaceOnWaterBlockItem && !DeniedBlocks.has(item)
 
-        /** Clients can't read an item with more than 2 MB of data, and the tool holds up to 37 blocks. A full
-         *  Shulker Box is far below this. */
-        private const val MAX_BYTES = 54 * 1024
+        /** Clients can't read an item with more than 2 MB of data, and the tool has the selected block on top of those in
+         *  its slots. A full Shulker Box is far below this. */
+        private val maxBytes get() = (2 * 1024 - 50) * 1024 / (ToolEnchantments.mostSlots + 1)
 
         private fun fits(block: ItemStackTemplate, registries: HolderLookup.Provider): Boolean = fits(block.item().value()) &&
             (block.components() == DataComponentPatch.EMPTY || ItemStackTemplate.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), block)
-                .result().map { it.sizeInBytes() <= MAX_BYTES }.orElse(false))
+                .result().map { it.sizeInBytes() <= maxBytes }.orElse(false))
     }
 }

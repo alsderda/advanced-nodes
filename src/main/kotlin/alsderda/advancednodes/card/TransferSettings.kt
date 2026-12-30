@@ -2,6 +2,7 @@ package alsderda.advancednodes.card
 
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.text
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.CraftTarget
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
@@ -112,7 +113,7 @@ data class TransferSettings(
         fun name(): Component = item?.create()?.hoverName ?: FluidRules.fluidOf(rule)?.let(FluidRules::nameOf) ?: Component.literal(rule)
 
         internal fun sane(): Entry? {
-            val amount = amount.coerceIn(1, if (isFluid) MAX_FLUID_AMOUNT else MAX_AMOUNT)
+            val amount = amount.coerceAtLeast(1)
             if (item != null) return Entry(item.withCount(1), amount, options = options)
             val rule = rule.trim()
             return if (rule.isEmpty() || rule.length > MAX_RULE_LENGTH) null else Entry(rule, amount, options)
@@ -135,6 +136,9 @@ data class TransferSettings(
         }
     }
 
+    /** Not below the server's minimum. */
+    val runInterval: Int get() = interval.coerceAtLeast(AnServerConfig.advancedTransferCard.minInterval)
+
     /** The rules that say what to move, without those that only leave something out. */
     val wanted: List<Entry> get() = entries.filterNot { it.options.except }
 
@@ -150,8 +154,6 @@ data class TransferSettings(
         const val MAX_RULES = 512
         /** Behind an id for the item without any data. */
         const val NO_DATA = "[]"
-        const val MAX_AMOUNT = 9999
-        const val MAX_FLUID_AMOUNT = 9_999_999
         const val MAX_RULE_LENGTH = 2048
         /** More than all options together take. */
         private const val MAX_OPTIONS_LENGTH = 256
