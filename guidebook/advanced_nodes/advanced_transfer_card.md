@@ -14,26 +14,26 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_transfer_card" scale="4" />
 
-Install in an [Advanced Node](./advanced_node.md) facing the inventory or tank. Enable fluids on the left for tanks.
+Put the card in an [Advanced Node](./advanced_node.md) facing the inventory or tank. For tanks, enable fluid transfer with the button on the left.
 
-- **Insert** fills the block with matches.
-- **Extract** sends matches to storage. Without rules it takes everything. **Round-robin** spreads deliveries across Storage Cards.
-- **Stock** tops up each rule to its **Amount**. Matching variants count together. Use mB for fluids.
+- **Insert** moves matching items or fluids from storage into the block.
+- **Extract** moves them back to storage. Without rules it takes everything. Enable **Round-robin** to spread them across Storage Cards.
+- **Stock** adds only what’s missing. For example, 64 of `#minecraft:logs` can be any mix of logs. Use mB for fluids.
 
 ## Rules
 
-Use [Storage Card rules](../items-blocks/storage_card.md#rules) or click **Auto-detect** to scan the block once.
-New stock targets start at 1. Use the bucket button to select the fluid inside.
+Add [rules](../items-blocks/storage_card.md#rules) by hand or click **Auto-detect** to add rules for the block’s contents.
+In **Stock** mode, each new rule starts at 1. Click the button beside a bucket to move the fluid inside.
 
-**Keep** reserves network stock. The first matching reserve applies.
+Set **Keep** to 16 to leave 16 in network storage. If several rules reserve the same item, the first one counts.
 With only **Except** rules, Extract takes everything else. Insert and Stock stop.
 
 ## Crafting
 
 Insert and Stock can craft specific items or fluids. Tags and patterns use storage only.
 
-- **Craft missing** uses stock above **Keep** first.
-- **Always craft** leaves existing stock alone.
+- **Craft missing** uses stock above **Keep**, then crafts the rest.
+- **Always craft** orders the full amount.
 
 Leave room for the whole result. Open the installed card to check stalled orders.
 

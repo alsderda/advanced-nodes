@@ -5,7 +5,7 @@ navigation:
   title: Advanced Multi-Processing Handler
 categories:
   - advanced_nodes_autocrafting
-description: shares recipes across machines
+description: distributes batches across machines
 item_ids:
 - advanced_nodes:advanced_multi_processing_handler
 ---
@@ -14,11 +14,9 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_multi_processing_handler" scale="4" p:facing="south" />
 
-Adds three options to the <ItemLink id="multi_processing_handler" />.
-
-- **Labels** beside search selects recipes by [label](./advanced_processing_set.md#recipe-labels).
-- **Distributed** spreads whole batches across equal-priority machines. Enable [Work in Batches](../items-blocks/processing_handler.md#work-in-batches) first.
-- **Parallel** → **Per Input Card** lets different recipes run together without mixing them on one input card.
+- Switch to **Labels** beside the search box. Pick a [label](./advanced_processing_set.md#recipe-labels) to run all its recipes.
+- Enable [Work in Batches](../items-blocks/processing_handler.md#work-in-batches) and **Distributed** to share whole batches evenly among machines of equal priority.
+- Set **Parallel** to **Per Input Card** to run several recipes at once, one per input card.
 
 ## Recipe
 

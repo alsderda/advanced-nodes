@@ -14,8 +14,7 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_processing_storage" scale="4" p:facing="south" />
 
-Only [labeled sets](./advanced_processing_set.md) inside the blue frame share their labels with the local network.
-Labels don't cross antennas.
+Put [labeled sets](./advanced_processing_set.md) in the blue frame. Antennas share the recipes but keep their labels on this network.
 
 ## Recipe
 

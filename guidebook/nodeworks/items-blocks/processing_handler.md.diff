@@ -1,5 +1,5 @@
 diff --git a/guidebook/items-blocks/processing_handler.md b/guidebook/items-blocks/processing_handler.md
-index f7522bf086cb0ad955888079bc4b2d7c03fe6281..993510ac7b51132f5d75ab15f420703445157043 100644
+index f7522bf086cb0ad955888079bc4b2d7c03fe6281..577fae8a77ae85665e28e9b071271d9871b02053 100644
 --- a/guidebook/items-blocks/processing_handler.md
 +++ b/guidebook/items-blocks/processing_handler.md
 @@ -76,6 +76,13 @@ Different ingredients can use different colours when a single machine
@@ -11,7 +11,7 @@ index f7522bf086cb0ad955888079bc4b2d7c03fe6281..993510ac7b51132f5d75ab15f4207034
 +> **[Advanced Nodes](../advanced_nodes/index.md):** **Work in Batches** keeps ingredients together when one machine can accept them all.
 +> It waits for room. For separate inputs, use a buffer chest or filter each input card.
 +> Turn it off to send ingredients independently. This can leave machines with partial batches.
-+> New Handlers start with it on. Older ones may have it off.
++> New Handlers keep batches together by default.
 +
  ## Compared to a scripted handler
  

@@ -14,8 +14,8 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_storage_meter" scale="4" />
 
-Adds fluid tracking to the <ItemLink id="storage_meter" />. Drag a fluid from JEI or put a filled bucket in the slot
-and click the button beside it to watch the contents. Set the amount in mB.
+Drag a fluid from JEI into the meter and set the threshold in mB.
+With a filled bucket in the slot, click the button beside it to switch between the bucket and its contents.
 
 ## Recipe
 

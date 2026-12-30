@@ -1,5 +1,5 @@
 diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..563b96062c637537a85eac5b92ab09813c72880f 100644
+index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..14e901ca97321086872e867d6b5110dd6f0773bf 100644
 --- a/guidebook/items-blocks/crafting_cpu.md
 +++ b/guidebook/items-blocks/crafting_cpu.md
 @@ -111,6 +111,25 @@ other), and arrange heat sources so each Coolant has only one or two
@@ -22,7 +22,7 @@ index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..563b96062c637537a85eac5b92ab0981
 +
 +## Fluids
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** Each started bucket of [fluid](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids) takes one buffer space.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Each bucket of [fluid](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids) takes one buffer slot, even a partial bucket.
 +> Breaking the CPU returns fluids to tanks. Overflow is lost.
 +
  ## Recipes

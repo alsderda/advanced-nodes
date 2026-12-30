@@ -18,10 +18,10 @@ item_ids:
 1. Put the card in an [Advanced Node](./advanced_node.md) facing the machine.
 2. Right-click the card and tick its [processing recipes](../items-blocks/recipe_sets.md#processing-set).
 
-The card takes turns running recipes. Items and fluids enter and leave through the same face.
+The machine runs one recipe at a time. Items and fluids enter and leave through the same face.
 No Handler or Storage Card required.
 
-Missing a recipe? Release it from another card, Handler or script. Hover over a red **!** for errors.
+Missing a recipe? Check whether another card, Handler or script already runs it. Hover over a red **!** for errors.
 
 <Recipe id="advanced_nodes:crafting_card" />
 
@@ -31,7 +31,7 @@ Missing a recipe? Release it from another card, Handler or script. Hover over a 
 
 Set **Insert** and **Extract** separately. For a furnace above the node, set **Insert** to **Up** and leave **Extract** unchanged.
 
-Choose **By label** to use a [recipe label](./advanced_processing_set.md#recipe-labels). Recipes assigned individually elsewhere take precedence.
+Choose **By label** to run all recipes with a [label](./advanced_processing_set.md#recipe-labels). The card skips recipes assigned by name elsewhere.
 
 Copying to a regular card keeps only individually selected recipes.
 

@@ -14,7 +14,7 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_instruction_storage" scale="4" p:facing="south" />
 
-The [Advanced Terminal](./advanced_terminal.md) fills the first free slot here and skips regular <ItemLink id="instruction_storage" />.
+The [Advanced Terminal](./advanced_terminal.md) saves crafting recipes in the first free slot here. It skips regular <ItemLink id="instruction_storage" />.
 
 ## Recipe
 

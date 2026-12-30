@@ -14,7 +14,7 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_broadcast_antenna" scale="4" />
 
-Place beside a network with a <ItemLink id="network_controller" />. Put a tool in the
+Place the antenna next to any block on a network with a <ItemLink id="network_controller" />. Put a tool in the
 <ItemLink id="link_crystal" /> slot, then take it out.
 
 Both Advanced tools work without AE2. With AE2 installed, compatible tools like Building Gadgets
@@ -22,7 +22,7 @@ can also use network storage and request crafts. No AE2 power needed.
 
 AE2 wireless terminals won't link. Use a <ItemLink id="portable_inventory_terminal" /> instead.
 
-Uses the [Broadcast Antenna’s range and upgrades](../items-blocks/broadcast_antenna.md#range).
+See [Broadcast Antenna range and upgrades](../items-blocks/broadcast_antenna.md#range).
 
 ## Recipe
 

@@ -1,5 +1,5 @@
 diff --git a/guidebook/items-blocks/storage_card.md b/guidebook/items-blocks/storage_card.md
-index a1270a59a3f8219ba75e1297c3df91c940a32ce9..cbd9feae677e54415907c551d347ca66aacc8e67 100644
+index a1270a59a3f8219ba75e1297c3df91c940a32ce9..43b032f4243c8042d12934df312da522dfacccaf 100644
 --- a/guidebook/items-blocks/storage_card.md
 +++ b/guidebook/items-blocks/storage_card.md
 @@ -76,14 +76,26 @@ enter the card:
@@ -15,17 +15,17 @@ index a1270a59a3f8219ba75e1297c3df91c940a32ce9..cbd9feae677e54415907c551d347ca66
 -1. Click **[+ Add Rule]** at the bottom of the list and type into the new row.
 -Autocomplete suggests item ids and tags as you type
 -2. Drag any item from JEI onto the rule list. The item's id becomes a new rule
-+1. Click **[+ Add Rule]** at the bottom of the list. A menu opens where you type the
-+rule or drop an item in. Autocomplete suggests item ids and tags as you type
++1. Click **+ Add Rule** and type an item ID or tag, or drop an item into the menu.
 +2. Drag any item from JEI onto the rule list, or click the list with an item in your hand
  3. From a Scripting Terminal, use [`network:route()`](../lua-api/network.md#route)
  to set rules across many cards at once
  
 +Click a rule in the list to change it.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** Click a rule to edit it. These options also apply to Transfer Cards and Export Chests.
-+> - **#** selects a tag.
-+> - **Except** reverses the filter for matches. With exceptions alone, **Allow** accepts everything else.
++> **[Advanced Nodes](../advanced_nodes/index.md):** These options also apply to Transfer Cards and Export Chests.
++> - Click **#** to match items by tag.
++> - Use **Except** to exclude one item from a rule, like oak logs from `#minecraft:logs`.
++>   With only exceptions, **Allow** accepts everything else.
 +> - **Exact data** matches one variant. Leave data empty for plain items or **Ignore** selected properties.
 +> - **Enchanted**, **Damaged** and **Renamed** filter items or tags by condition.
 +

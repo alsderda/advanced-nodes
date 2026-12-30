@@ -5,7 +5,7 @@ navigation:
   title: Micro Star Storage
 categories:
   - advanced_nodes_devices
-description: stores billions of items or mB
+description: stores items or fluids in bulk
 item_ids:
 - advanced_nodes:micro_star_storage
 ---
@@ -23,8 +23,8 @@ No node or card required.
 
 ## Slots
 
-Start with 4 slots. Each <ItemLink id="minecraft:nether_star" /> adds one, up to 256.
-The limit determines the slot cost per type.
+The cube starts with 4 slots. Each <ItemLink id="minecraft:nether_star" /> adds one, up to 256.
+The slot cost depends on the storage limit.
 
 | | 32-bit | 64-bit |
 |---|---|---|
@@ -33,7 +33,7 @@ The limit determines the slot cost per type.
 
 
 Choose 32-bit for 2,147,483,647 units per type or 64-bit for about 9.2 quintillion.
-Switching requires enough slots and a limit that fits the contents.
+To switch to 64-bit, free up enough slots first. To switch back, reduce any amounts above the 32-bit limit.
 
 ## The list
 
@@ -41,17 +41,16 @@ Switching requires enough slots and a limit that fits the contents.
 2. Click **+**, drag from JEI or click an empty slot with an item or filled bucket. Fluid amounts use mB.
 3. Leave **Whitelist only** on for listed types. **Auto accept** assigns free slots to new types.
 
-Variants count separately. Empty entries keep their slots until you click **x**.
-Sorting leaves script slot numbers unchanged, including `network:get('micro_star'):slots(3)`.
+Variants use separate slots. Click **x** on an empty entry to free its slot.
 
 ## Pulling from other storage
 
-**Pull** collects listed types only, even with **Auto accept**. It skips higher-priority storage and other
-pulling units at equal priority. Set priority and channel as on a [Storage Card](../items-blocks/storage_card.md).
+**Pull** collects only what’s on the list, even with **Auto accept**. It skips higher-priority storage
+and other cubes pulling at the same priority. Set priority and channel as on a [Storage Card](../items-blocks/storage_card.md).
 
 ## FE
 
-Only the largest stored amount sets the cost.
+Power use depends on the largest amount of any one item or fluid.
 
 | Most of one item, or mB of one fluid | FE per tick |
 |---|---|
@@ -63,11 +62,11 @@ Only the largest stored amount sets the cost.
 | 9.2 quintillion (64-bit limit) | 50 million |
 
 
-Without power, stock stays safe but unavailable. Supply five seconds of FE to restart.
+Without power, the cube keeps its contents but the network can’t access them. It restarts once it has enough FE for five seconds.
 
 ## Breaking and moving it
 
-Sneak to mine. **Mining the last block destroys all contents and invested stars.**
+Sneak to mine. **Mining the last block destroys all contents and Nether Stars.**
 
 Move one layer at a time to the opposite face. Rebuild the cube to resume use.
 With a Cut and Paste Gadget or AE2 spatial storage, move all 64 blocks together. Copies start empty.

@@ -18,11 +18,10 @@ A [Processing Set](../items-blocks/recipe_sets.md#processing-set) with a label.
 
 ## Recipe labels
 
-Enter a **Label** like `smelting` and press **+**. Right-click the field to remove it.
-Craft with paper to keep the recipe on a regular set.
+Enter a **Label** like `smelting` and press **+**. Right-click the field to remove the label.
+Craft the set with paper to turn it back into a regular set and keep the recipe.
 
-In [Advanced Processing Storage](./advanced_processing_storage.md), one label groups all matching recipes,
-including ones you add later.
+In [Advanced Processing Storage](./advanced_processing_storage.md), the label also covers recipes you add later.
 
 ## Recipe
 

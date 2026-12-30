@@ -18,19 +18,20 @@ item_ids:
   <ItemImage id="advanced_nodes:advanced_building_tool" scale="2" />
 </Row>
 
-- **Advanced Network Tool** places network blocks and copies node settings.
-- **Advanced Building Tool** places blocks from any mod except those that float on water.
+- **Advanced Network Tool** turns pipes into regular or Advanced Nodes.
+- **Advanced Building Tool** places blocks from any mod. Floating blocks like lily pads won’t fit.
 
 ## Building
 
 1. Sneak and right-click an <ItemLink id="advanced_nodes:advanced_broadcast_antenna" /> to link.
-2. Press `G` to choose blocks or drag them in from JEI. Drag to reorder, click to remove.
-3. Shift-scroll to select a block. Right-click to place from inventory first, then storage.
+2. Press `G` to choose blocks. Click an empty slot or drag a block from JEI.
+3. Shift-scroll to switch blocks. Right-click to place one. The tool uses your inventory first, then network storage.
 
-Hold right-click with **Instant placing** to build toward you. Fly up for pillars or sneak backwards for bridges.
+Enable **Instant placing** and hold right-click to build a straight line toward you.
 
-- **Request more at** sets the stock level that triggers an order. **Batch size** sets how many to craft.
-- **Pick up to storage** sends selected blocks to storage while the tool is in your hotbar or offhand.
+- With **Request more at** set to 8 and **Batch size** to 64, the tool orders 64 blocks when 8 remain.
+- Enable **Pick up to storage** to send blocks on your list straight to storage as you pick them up.
+  Keep the tool in your hotbar or offhand.
 
 ## Enchantments
 
@@ -38,17 +39,16 @@ Hold right-click with **Instant placing** to build toward you. Fly up for pillar
 - **Tool Reach** adds one block per level. Beyond 8 blocks, network blocks won't open their screens.
 - **Pickup** mines selected blocks with Silk Touch at about four blocks per second.
 
-A table offers Slot Capacity and Tool Reach up to level V. Combine two level V enchantments in an anvil for VI.
+An enchanting table gives up to level V for Slot Capacity and Tool Reach. Combine two level V enchantments in an anvil for VI.
 Apothic Enchanting allows IX. In the Mystical Agriculture Enchanter, use unenchanted tools or books.
 
 ## Advanced Network Tool
 
-Sneak and right-click a pipe to replace it with the node selected under **Turn pipes into**.
-**Pickup** and **Pick up to storage** also apply to that node type.
+Sneak and right-click a pipe to convert it. Press `G` to choose the node type.
 
 ### Configuration mode
 
-Press `G` and click the bricks. Right-click a node to copy its cards, settings and disconnected sides.
+Press `G` and click the bricks to switch modes. Right-click a node to copy its cards, settings and disconnected sides.
 Shift-right-click another node to **replace its setup**. Click the gear to resume building.
 
 The tool reuses cards, takes blanks from inventory or storage and orders the rest.
@@ -56,8 +56,8 @@ Spare cards return to storage or inventory.
 
 ### Cards in node screens
 
-Carry the tool to see stored and craftable cards in nodes. Click to install on the current side.
-Choose a preset if prompted. Cards marked **+** arrive after crafting.
+Carry the tool to see available cards when you open a node. Click a card to install it on the current side.
+The network crafts cards marked **+** before installing them.
 
 Drop cards on the panel to store them. Right-click to store one.
 

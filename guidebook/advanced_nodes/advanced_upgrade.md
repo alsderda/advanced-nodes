@@ -14,8 +14,8 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_upgrade" scale="2" />
 
-Right-click with one kit per block to keep contents, connections and settings.
-For unplaced blocks, craft with the kit.
+Right-click a block with the kit to upgrade it in place. It keeps its contents, connections and settings.
+You can also craft the block with the kit.
 
 - <ItemLink id="node" />
 - <ItemLink id="processing_storage" />

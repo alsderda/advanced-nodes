@@ -1,5 +1,5 @@
 diff --git a/guidebook/items-blocks/network_controller.md b/guidebook/items-blocks/network_controller.md
-index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..78e4afb77b8ea93b9a7ab031b80177175a10cc8e 100644
+index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..fb773fa920577c887a912fe9562b93ba5666379b 100644
 --- a/guidebook/items-blocks/network_controller.md
 +++ b/guidebook/items-blocks/network_controller.md
 @@ -38,6 +38,14 @@ Toggling chunk loading in the GUI keeps every chunk that the network
@@ -11,8 +11,8 @@ index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..78e4afb77b8ea93b9a7ab031b8017717
 +
 +## CPU order
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** **CPU Order** chooses an idle CPU.
-+> **Smallest First** saves larger CPUs for bigger jobs. **Largest First** tries the largest idle CPU.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Set **CPU Order** to **Smallest First** to use the smallest idle CPU that fits the craft.
++> **Largest First** tries the largest idle CPU.
 +
  ## One per network
  
