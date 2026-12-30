@@ -1,5 +1,5 @@
 diff --git a/guidebook/nodeworks-mechanics/autocrafting.md b/guidebook/nodeworks-mechanics/autocrafting.md
-index a3fe6c10169c166eefa9d67b8e06cc1a42a9bf50..a111d5e482f8c4e25be5032f78c017e9ebbf25da 100644
+index a3fe6c10169c166eefa9d67b8e06cc1a42a9bf50..069485ad2d822c2a93e1cc84c638cf0a1a00d4d3 100644
 --- a/guidebook/nodeworks-mechanics/autocrafting.md
 +++ b/guidebook/nodeworks-mechanics/autocrafting.md
 @@ -50,6 +50,9 @@ The **Craft Queue** at the top of the terminal shows all queued items. When the
@@ -12,29 +12,21 @@ index a3fe6c10169c166eefa9d67b8e06cc1a42a9bf50..a111d5e482f8c4e25be5032f78c017e9
  Holding `Alt` highlights every auto-craftable item in the network knows how to make,
  even ones with zero in stock.
  
-@@ -79,6 +82,21 @@ end)
+@@ -79,6 +82,13 @@ end)
  
  See [network:craft](../lua-api/network.md#craft) and [CraftBuilder](../lua-api/craft-builder.md) for the full API.
  
 +## Crafting with fluids
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** Both regular and Advanced
-+> [Processing Sets](../items-blocks/recipe_sets.md#processing-set) can use fluids as ingredients
-+> and produce fluids as outputs.
-+>
-+> Put a Storage Card on each tank you want the network to use. The
-+> [Crafting CPU](../items-blocks/crafting_cpu.md#fluids) draws ingredients from these tanks and
-+> returns fluid outputs to them. If there's no room, the CPU holds the fluid until space opens up.
-+>
-+> You can request fluids from a terminal or automate requests with a
-+> [Stock Manager](../advanced_nodes/stock_manager.md), an
-+> [Advanced Transfer Card](../advanced_nodes/advanced_transfer_card.md) or an
-+> [Advanced Storage Meter](../advanced_nodes/advanced_storage_meter.md).
++> **[Advanced Nodes](../advanced_nodes/index.md):** Both [Processing Sets](../items-blocks/recipe_sets.md#processing-set) accept fluid inputs and outputs.
++> Put a Storage Card on each tank. The [CPU](../items-blocks/crafting_cpu.md#fluids) holds excess fluid until there's room.
++> Order at a terminal or automate with a [Stock Manager](../advanced_nodes/stock_manager.md),
++> [Transfer Card](../advanced_nodes/advanced_transfer_card.md) or [Meter](../advanced_nodes/advanced_storage_meter.md).
 +
  ## Cancelling a craft
  
  Right-click the <ItemLink id="crafting_core" /> to open its GUI. The **"Cancel"**
-@@ -95,7 +113,10 @@ recipe ("8 raw iron becomes 8 raw iron ingots") but doesn't know **how** that
+@@ -95,7 +105,10 @@ recipe ("8 raw iron becomes 8 raw iron ingots") but doesn't know **how** that
  transformation actually happens. Somebody has to put the raw iron into a furnace
  and pull the ingots back out, and that somebody is called a **handler**.
  
@@ -46,7 +38,7 @@ index a3fe6c10169c166eefa9d67b8e06cc1a42a9bf50..a111d5e482f8c4e25be5032f78c017e9
  
  ### With a Processing Handler block
  
-@@ -159,4 +180,4 @@ The concrete messages the CPU reports:
+@@ -159,4 +172,4 @@ The concrete messages the CPU reports:
  | Missing ingredients: N× item, ... No recipe available and not enough in storage.                               | The network has no way to source those items, and no recipe produces them either. Stock them in a networked chest or write a recipe.                        |
  | No handler registered for: X. Add a `network:handle("recipe", ...)` call in a connected Terminal's script.     | X is a Processing Set recipe with no Lua handler to drive it. See [Processing Sets need a handler](./autocrafting.md#processing-sets-need-a-handler) above. |
  | Craft needs N unique item types, CPU only holds M. Add more Buffer blocks or upgrade tiers.                    | Your CPU's <ItemLink id="crafting_storage" /> count can't hold enough distinct item types for this craft's intermediates. Add buffers.                      |

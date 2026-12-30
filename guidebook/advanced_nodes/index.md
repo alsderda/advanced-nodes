@@ -7,11 +7,6 @@ navigation:
 
 # Advanced Nodes
 
-Advanced Nodes is an add-on for Nodeworks. This section covers all of its items and blocks.
-
-The add-on also changes a few things about Nodeworks itself. On those pages, look for a note that
-starts with **Advanced Nodes**.
-
 ## Nodes & Cards <ItemImage scale="0.5" id="advanced_nodes:advanced_node" />
 
 <CategoryIndexDescriptions category="advanced_nodes_cards" />
@@ -36,26 +31,11 @@ starts with **Advanced Nodes**.
 
 <CategoryIndexDescriptions category="advanced_nodes_upgrade" />
 
-## Example: one set of furnaces for all smelting
-
-1. Give each smelting recipe the label `smelting`, using
-   [Advanced Processing Sets](./advanced_processing_set.md).
-2. Put the Sets in [Advanced Processing Storage](./advanced_processing_storage.md).
-3. Open your [Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md), switch to
-   **Labels** and pick `smelting`.
-
-When you add another recipe with that label, the furnaces can use it right away. With an
-[Advanced Terminal](./advanced_terminal.md) you can do steps 1 and 2 on one screen.
-
 ## Calculations
 
-Every field for an amount or another whole number can do math. Type `13*7` and press `Enter`, or click
-somewhere else, to get 91. The result shows while you type.
-
-- `+`, `-`, `*` and `/`, and brackets. `x` works for `*` too.
-- `k`, `m`, `b` and `t` for thousand, million, billion and trillion: `1.5k` is 1500.
-
-Results are rounded down. A result over the field's limit becomes the limit.
+Type `13*7` in a number field and press Enter for 91. Use `+`, `-`, `*`, `x`, `/` and parentheses.
+Suffixes `k`, `m`, `b` and `t` scale amounts from thousands to trillions. `1.5k` gives 1500.
+Results round down and stop at the field limit.
 
 ## More help
 

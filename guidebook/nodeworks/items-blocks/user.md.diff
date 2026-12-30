@@ -1,13 +1,12 @@
 diff --git a/guidebook/items-blocks/user.md b/guidebook/items-blocks/user.md
-index 3ef0ed619dd9df86592b7985f9979313409bfce0..984e030103249d7162b0f774bde64b9a9a35c36b 100644
+index 3ef0ed619dd9df86592b7985f9979313409bfce0..de8c855aadd47f29f695369e7f8f5e29249ddb39 100644
 --- a/guidebook/items-blocks/user.md
 +++ b/guidebook/items-blocks/user.md
-@@ -28,6 +28,9 @@ placed it down (same shape as a piston or dispenser). It targets the
+@@ -28,6 +28,8 @@ placed it down (same shape as a piston or dispenser). It targets the
  first non-air block up to two positions in front of itself, so a User
  above an empty space above a crop still reaches the crop.
  
-+> **[Advanced Nodes](../advanced_nodes/index.md):** Buckets and bottles are filled from a liquid in front
-+> of the User, and come back full.
++> **[Advanced Nodes](../advanced_nodes/index.md):** The User fills buckets and bottles from the liquid in front of it.
 +
  ## Item filter
  

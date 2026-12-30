@@ -1,8 +1,8 @@
 diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..3d00860f7861d45ada3b30af7f1ba8db55495a9f 100644
+index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..14e901ca97321086872e867d6b5110dd6f0773bf 100644
 --- a/guidebook/items-blocks/crafting_cpu.md
 +++ b/guidebook/items-blocks/crafting_cpu.md
-@@ -111,6 +111,31 @@ other), and arrange heat sources so each Coolant has only one or two
+@@ -111,6 +111,25 @@ other), and arrange heat sources so each Coolant has only one or two
  heat faces to deal with. Then add Substrate on the remaining Buffer/
  Co-Processor faces to crank the speed.
  
@@ -16,20 +16,14 @@ index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..3d00860f7861d45ada3b30af7f1ba8db
 +If you have more than one CPU, Nodeworks always tries the largest one that isn't busy. If the
 +craft doesn't fit in that one, it fails.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** If a craft stalls after you disconnect a CPU,
-+> reconnect it to the Controller or cancel the order at the CPU.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Reconnect a disconnected CPU to resume its order, or cancel at the CPU.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** The **CPU Order** setting in the
-+> [Network Controller](./network_controller.md#cpu-order) decides whether crafts go to the smallest
-+> Crafting CPU they fit in, or to the largest first.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Set [CPU Order](./network_controller.md#cpu-order) to try the smallest suitable CPU first.
 +
 +## Fluids
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** Recipes can also use [fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids).
-+> In the CPU's buffer, a bucket of fluid takes up as much space as one item. Part of a bucket counts as a
-+> full one.
-+>
-+> If you break the CPU, its fluids go back into your network's tanks. Anything that doesn't fit is lost.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Each bucket of [fluid](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids) takes one buffer slot, even a partial bucket.
++> Breaking the CPU returns fluids to tanks. Overflow is lost.
 +
  ## Recipes
  

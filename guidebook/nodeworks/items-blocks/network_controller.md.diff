@@ -1,22 +1,18 @@
 diff --git a/guidebook/items-blocks/network_controller.md b/guidebook/items-blocks/network_controller.md
-index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..14d1f1967ffcd68d3ba510d6ba65798f6840cdca 100644
+index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..fb773fa920577c887a912fe9562b93ba5666379b 100644
 --- a/guidebook/items-blocks/network_controller.md
 +++ b/guidebook/items-blocks/network_controller.md
-@@ -38,6 +38,18 @@ Toggling chunk loading in the GUI keeps every chunk that the network
+@@ -38,6 +38,14 @@ Toggling chunk loading in the GUI keeps every chunk that the network
  touches forced-loaded. Useful for autocrafting setups that need to keep
  running while you're far away.
  
-+> **[Advanced Nodes](../advanced_nodes/index.md):** While the Controller's chunk is unloaded, the parts of the network that
-+> are still loaded pause. An <ItemLink id="inventory_terminal" /> there can still store and take out
-+> items, but autocrafting and automation stop until the Controller is loaded again.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Keep the Controller loaded for automation and autocrafting.
++> Loaded terminals can still move items while it’s unloaded.
 +
 +## CPU order
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** **CPU Order** sets which <ItemLink id="crafting_core" /> gets a
-+> craft when the network has more than one:
-+>
-+> - **Smallest First:** the smallest idle CPU the craft fits in, so larger CPUs stay free for larger crafts.
-+> - **Largest First:** the largest idle CPU, as in Nodeworks without Advanced Nodes.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Set **CPU Order** to **Smallest First** to use the smallest idle CPU that fits the craft.
++> **Largest First** tries the largest idle CPU.
 +
  ## One per network
  

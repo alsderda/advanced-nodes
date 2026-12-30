@@ -1,8 +1,8 @@
 diff --git a/guidebook/lua-api/importer.md b/guidebook/lua-api/importer.md
-index 806c61eb50ba887a168c55998a8d31ef92a3b6ef..a9dd1778e1e983e3e52d7a0ff95789b867736dbd 100644
+index 806c61eb50ba887a168c55998a8d31ef92a3b6ef..fd2e764f7aa74b92ec8efc86c3ae87d2f558bd0c 100644
 --- a/guidebook/lua-api/importer.md
 +++ b/guidebook/lua-api/importer.md
-@@ -163,8 +163,36 @@ importer
+@@ -163,8 +163,27 @@ importer
  ```
  </LuaCode>
  
@@ -10,18 +10,9 @@ index 806c61eb50ba887a168c55998a8d31ef92a3b6ef..a9dd1778e1e983e3e52d7a0ff95789b8
 -when the source is running thin and only some targets get items that tick.
 +Full targets are skipped. If items arrive one at a time, one target can get most of them.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** A second value sets what happens when a target has no room for its
-+> share. It comes after the number, so write `:roundrobin(1, "lazy")` for one item per turn.
-+>
-+> * `"lazy"` gives the target what fits and moves on to the next one.
-+> * `"forced"` waits until the target has its full share, so all targets get the same. One target that is full
-+>   or doesn't accept the items holds up all the others.
-+>
-+> Both remember whose turn it is when the source runs empty, so items that arrive one at a time are shared
-+> out evenly too.
-+>
-+> Items and fluids take separate turns. With `"forced"`, a target without a tank holds up only the fluids. A
-+> target that is no longer on the network isn't waited for.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Use `:roundrobin(1, "lazy")` to give each target up to one item per turn.
++> With `"forced"`, a full or incompatible target holds up the line until it gets its share.
++> Both modes remember turns across gaps, skip disconnected targets and track fluids separately.
 +
 +<LuaCode>
 +```lua

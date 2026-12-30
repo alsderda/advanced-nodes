@@ -5,7 +5,7 @@ navigation:
   title: Advanced Upgrade Kit
 categories:
   - advanced_nodes_upgrade
-description: upgrades placed blocks to their Advanced version
+description: upgrades blocks in place
 item_ids:
 - advanced_nodes:advanced_upgrade
 ---
@@ -14,10 +14,8 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_upgrade" scale="2" />
 
-Upgrades a block you've already placed to its Advanced version. The block keeps its contents,
-connections and settings.
-
-Right-click one of these blocks with the kit. Each block uses up one kit:
+Right-click a block with the kit to upgrade it in place. It keeps its contents, connections and settings.
+You can also craft the block with the kit.
 
 - <ItemLink id="node" />
 - <ItemLink id="processing_storage" />
@@ -27,7 +25,7 @@ Right-click one of these blocks with the kit. Each block uses up one kit:
 - <ItemLink id="broadcast_antenna" />
 - <ItemLink id="storage_meter" />
 
-If you haven't placed the block yet, you can craft it together with the kit instead.
+Craft a <ItemLink id="portable_inventory_terminal" /> with the kit to keep its crystal.
 
 ## Recipe
 

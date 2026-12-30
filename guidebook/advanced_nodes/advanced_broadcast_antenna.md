@@ -5,7 +5,7 @@ navigation:
   title: Advanced Broadcast Antenna
 categories:
   - advanced_nodes_devices
-description: links the building tools, and items with AE2 compatibility, to your network
+description: links tools to your network
 item_ids:
 - advanced_nodes:advanced_broadcast_antenna
 ---
@@ -14,34 +14,15 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_broadcast_antenna" scale="4" />
 
-A <ItemLink id="broadcast_antenna" /> that can also act as an Applied Energistics 2 Wireless Access
-Point. Items from other mods with AE2 compatibility, such as the gadgets from Building Gadgets or the
-Logistics Networks wrench, can be linked to it and then use your Nodeworks network.
+Place the antenna next to any block on a network with a <ItemLink id="network_controller" />. Put a tool in the
+<ItemLink id="link_crystal" /> slot, then take it out.
 
-This requires AE2 to be installed, but no AE2 blocks or power.
+Both Advanced tools work without AE2. With AE2 installed, compatible tools like Building Gadgets
+can also use network storage and request crafts. No AE2 power needed.
 
-The <ItemLink id="advanced_nodes:advanced_network_tool" /> and
-<ItemLink id="advanced_nodes:advanced_building_tool" /> link to it too, with or without AE2.
+AE2 wireless terminals won't link. Use a <ItemLink id="portable_inventory_terminal" /> instead.
 
-## Linking an item
-
-1. Place the antenna next to any block of a network that has a
-   <ItemLink id="network_controller" />.
-2. Put the item in the antenna's <ItemLink id="link_crystal" /> slot. It links instantly, so you
-   can take it right back out.
-
-The item can now take items and fluids from your
-[Network Storage](../nodeworks-mechanics/network-storage.md) and put them back. If it can request
-crafts, your [Crafting CPUs](../items-blocks/crafting_cpu.md) make them.
-
-> **Note:** AE2's own wireless terminals can't be linked. Use a
-> <ItemLink id="portable_inventory_terminal" /> instead.
-
-## Range
-
-Linked items work up to 128 blocks from the antenna, as long as the antenna's chunk is loaded. You
-can extend the range with a <ItemLink id="dimension_range_upgrade" /> or a
-<ItemLink id="multi_dimension_range_upgrade" />, just like on a normal antenna.
+See [Broadcast Antenna range and upgrades](../items-blocks/broadcast_antenna.md#range).
 
 ## Recipe
 

@@ -1,15 +1,13 @@
 diff --git a/guidebook/items-blocks/export_chest.md b/guidebook/items-blocks/export_chest.md
-index d73e3c34f80b7b58c76258b8366f640a7fa83358..ef2f9b7629ce6f04076d5f4aebf11c441d331b9d 100644
+index d73e3c34f80b7b58c76258b8366f640a7fa83358..50837ada1567ed77469fe41095bfe98e460b2b75 100644
 --- a/guidebook/items-blocks/export_chest.md
 +++ b/guidebook/items-blocks/export_chest.md
-@@ -27,6 +27,11 @@ as the <ItemLink id="storage_card" />. Any item matching a rule is fair
+@@ -27,6 +27,9 @@ as the <ItemLink id="storage_card" />. Any item matching a rule is fair
  game for export. An empty filter idles the chest so a fresh placement
  doesn't immediately drain the network.
  
-+> **[Advanced Nodes](../advanced_nodes/index.md):** Click a rule to change it, see
-+> [Storage Card](./storage_card.md#rules). **Keep** sets how many always stay in the network. If the rule matches several
-+> items, they count together. If several rules keep the same item, the highest number counts. A list with only **Except**
-+> rules takes nothing.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Click a [rule](./storage_card.md#rules) to edit it. **Keep** reserves a total across all matching items.
++> If several rules reserve the same item, the highest amount applies. With only exceptions, nothing leaves storage.
 +
  ## Push face
  
