@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:54:01 +0100
+Subject: [PATCH] Go by a stack's own size in the terminal
+
+An item can carry a smaller or larger stack size than others of its kind. A double-click gathered
+them by the usual size, into a stack that was too large. Taking and dropping them now goes by
+their own size as well.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index f556d00333b98064a66cb23a56f92e468a7b64a3..7ce60bf217e86818db8a8ba73bb2362f8d36621e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -544,6 +544,10 @@ class InventoryTerminalMenu(
+         }?.componentsPatch ?: patch
+     }
+ 
++    /** How much of [item] with the data in [patch] goes on one stack, which the data can say. */
++    private fun stackSize(item: net.minecraft.world.item.Item, patch: net.minecraft.core.component.DataComponentPatch): Int =
++        ItemStack(item).also { it.applyComponents(patch) }.maxStackSize
++
+     private fun disconnect() {
+         if (source == null && snapshot == null && cache == null) return
+         source = null
+@@ -1075,7 +1079,7 @@ class InventoryTerminalMenu(
+                 val identifier = net.minecraft.resources.Identifier.tryParse(itemId) ?: return
+                 val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(identifier) ?: return
+ 
+-                val maxStack = item.getDefaultMaxStackSize().toLong()
++                val maxStack = stackSize(item, variantPatch).toLong()
+                 // Storage may hold more by now than the counts say.
+                 val toExtract = when (action) {
+                     2 -> maxOf(1L, minOf(variantCount(c, lvl, snap, itemId, variantPatch), maxStack) / 2)
+@@ -1147,7 +1151,7 @@ class InventoryTerminalMenu(
+                 // Drop one (5) or a stack (6) of [itemId] from the network into
+                 // the world. Mirrors vanilla's Q / Ctrl+Q behavior on a hovered
+                 // slot, but pulls from network storage instead of an inventory
+-                // slot. Stack count is clamped to the item's default max stack
++                // slot. Stack count is clamped to the variant's max stack
+                 // size so dropping doesn't dump 64-stack-thousands at once.
+                 //
+                 // Threads [variantPatch] through count + extract so dropping
+@@ -1156,7 +1160,7 @@ class InventoryTerminalMenu(
+                 // the itemId.
+                 val identifier = net.minecraft.resources.Identifier.tryParse(itemId) ?: return
+                 val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(identifier) ?: return
+-                val toDrop = if (action == 5) 1L else item.getDefaultMaxStackSize().toLong()
++                val toDrop = if (action == 5) 1L else stackSize(item, variantPatch).toLong()
+ 
+                 for (stack in extractRealStacks(lvl, snap, c, itemId, toDrop, variantPatch)) {
+                     player.drop(stack, true)
+@@ -1951,7 +1955,6 @@ class InventoryTerminalMenu(
+         val carried = carried
+         val id = net.minecraft.resources.Identifier.tryParse(itemId) ?: return
+         val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id) ?: return
+-        val maxStack = item.getDefaultMaxStackSize()
+ 
+         // Start with what's on cursor (may already have items from first click)
+         val result: ItemStack
+@@ -1963,6 +1966,7 @@ class InventoryTerminalMenu(
+         } else {
+             return // different item on cursor
+         }
++        val maxStack = result.maxStackSize
+ 
+         // Collect from crafting grid
+         for (i in 0 until craftingContainer.containerSize) {
+@@ -2200,7 +2204,7 @@ class InventoryTerminalMenu(
+ 
+         val identifier = net.minecraft.resources.Identifier.tryParse(entry.itemId) ?: return
+         val item = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(identifier) ?: return
+-        val maxStack = item.getDefaultMaxStackSize().toLong()
++        val maxStack = stackSize(item, entry.componentsPatch).toLong()
+ 
+         val toExtract = when (action) {
+             2 -> maxOf(1L, minOf(entry.availableCount.toLong(), maxStack) / 2)

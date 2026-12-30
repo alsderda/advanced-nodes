@@ -13,6 +13,7 @@ import damien.nodeworks.block.entity.StorageMeterBlockEntity
 import damien.nodeworks.block.entity.VariableBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.network.BlockedPairsData
+import damien.nodeworks.network.Connectable
 import damien.nodeworks.network.CraftPreviewResponsePayload
 import damien.nodeworks.network.DiagnosticTopologyChunkPayload
 import damien.nodeworks.network.NetworkConflict
@@ -63,6 +64,7 @@ internal object NetworkStateChecks {
             conflicts(net)
             linked(net)
             sideBySide(net)
+            spliced(net)
             antenna(net)
             lowestAntenna(net)
             savedLinks()
@@ -260,6 +262,25 @@ internal object NetworkStateChecks {
         level.removeBlock(near[0].above(3), false)
         check("and nothing once it is gone", open() == listOf(true, true), ::open)
         for (pos in names + far + near) level.removeBlock(pos, false)
+        net.run(5)
+    }
+
+    /** A Focus Node put into the first of several links of another. */
+    private fun spliced(net: LiveNetwork) {
+        val level = net.level
+        val from = net.freePos
+        val middle = from.above(3)
+        val ends = listOf(from.above(6), from.above(6).east(4))
+        for (pos in ends + from) SmokeScenarios.place(level, pos, ModBlocks.FOCUS_NODE.defaultBlockState())
+        for (end in ends) NodeConnectionHelper.connect(level, from, end)
+        net.run(5)
+        val placed = runCatching { SmokeScenarios.place(level, middle, ModBlocks.FOCUS_NODE.defaultBlockState()) }
+        fun links(pos: BlockPos) = (level.getBlockEntity(pos) as Connectable).getConnections().toSet()
+        check("a Focus Node in the middle of a link joins it, also when its end has more links",
+            placed.isSuccess && links(from) == setOf(middle, ends[1]) && links(middle) == setOf(from, ends[0]) && links(ends[0]) == setOf(middle)) {
+            "$placed, ${links(from)}, ${links(middle)}, ${links(ends[0])}"
+        }
+        for (pos in ends + middle + from) level.removeBlock(pos, false)
         net.run(5)
     }
 

@@ -64,11 +64,12 @@ internal object RandomChecks {
         BreakingCrafts(server, level, origin).let { rounds("crafts lose nothing while things break", 1000, it::round); it.end() }
         FluidCounts(server, level, origin.offset(0, 0, 16)).let { rounds("fluids are counted right", 1000, it::round); it.end() }
         RandomMoves(server, level, origin.offset(0, 0, 32)).let { rounds("cards move all they can", 500, it::round); it.end() }
+        RandomTerminal(server, level, origin.offset(0, 0, 48)).let { rounds("players lose nothing at a terminal", 300, it::round); it.end() }
     }
 
     private fun rounds(what: String, usual: Int, round: (Random) -> String?) {
         val from = seed ?: if (seconds != null) (System.nanoTime() ushr 10).toInt() and 0xFFFFFF else 1
-        val until = System.nanoTime() + (seconds ?: 0) * 333_000_000L
+        val until = System.nanoTime() + (seconds ?: 0) * 250_000_000L
         val failures = ArrayList<String>()
         var done = 0
         while (if (seed == null && seconds != null) System.nanoTime() < until else done < (if (seed != null) 1 else usual)) {

@@ -40,8 +40,12 @@ The number after each line is the patch that makes the change.
 - Moving items out of the crafting grid, or filling it from a recipe, works with a nearly full inventory. ([0034](../nodeworks-patches/patches/0034-Never-duplicate-or-lose-items-in-an-Inventory-Terminal.patch))
 - When you take a finished craft from the terminal, you get the plain item first, and a renamed or enchanted
   one only if there is no other. ([0054](../nodeworks-patches/patches/0054-Hand-out-the-item-that-was-crafted.patch))
+- When you can't hold all of a finished craft, the rest stays in the terminal's top row for you. ([0118](../nodeworks-patches/patches/0118-Keep-what-a-player-couldn-t-take-of-a-finished-craft-in-their-name.patch))
+- Items with a stack size of their own are taken, dropped and gathered with a double-click by that size. ([0117](../nodeworks-patches/patches/0117-Go-by-a-stack-s-own-size-in-the-terminal.patch))
 - Typing in terminal search leaves JEI bookmarks alone, even when the pointer is over an item. ([0107](../nodeworks-patches/patches/0107-Keep-typing-in-terminal-search-out-of-JEI-shortcuts.patch))
 - Terminals search and sort by item names in your own language. ([0066](../nodeworks-patches/patches/0066-Search-and-sort-a-terminal-by-the-names-the-player-sees.patch))
+- The search text stays in the Inventory Terminal when you change its layout, sorting or filter, resize the window or
+  look into JEI. ([0120](../nodeworks-patches/patches/0120-Keep-the-search-text-of-the-Inventory-Terminal.patch))
 - You can order as many items at once from a terminal as you like, up to 2,147,483,647. ([0071](../nodeworks-patches/patches/0071-Work-out-calculations-typed-into-a-number-field.patch))
 - The window for ordering a craft has buttons that set the amount to 1, 16, 64 or 1000, or multiply it by 2, 5,
   10 or 100. ([0072](../nodeworks-patches/patches/0072-Set-or-multiply-the-count-of-an-order-with-a-button.patch))
@@ -130,8 +134,8 @@ The number after each line is the patch that makes the change.
   items, and ignore parts of an item's data. ([0105](../nodeworks-patches/patches/0105-Leave-items-out-of-a-rule-list-and-match-by-wear-enchantments-or-name.patch))
 - Transfer Cards and Export Chests can always keep an amount of an item or fluid in the network. ([0105](../nodeworks-patches/patches/0105-Leave-items-out-of-a-rule-list-and-match-by-wear-enchantments-or-name.patch))
 - Storage that holds more than 2,147,483,647 of an item, or mB of a fluid, in one slot is counted in full. ([0108](../nodeworks-patches/patches/0108-Count-slots-and-tanks-that-hold-more-than-2-billion-in-full.patch))
-- A network with more of an item or fluid than can be counted, such as with an endless tank, shows the largest number
-  and counts right again once it holds less. ([0111](../nodeworks-patches/patches/0111-Count-a-network-right-that-holds-more-than-the-largest-number.patch))
+- A network with more of an item or fluid than can be counted, such as with several endless tanks, shows the largest
+  number, crafts from it, and counts right again once it holds less. ([0111](../nodeworks-patches/patches/0111-Count-a-network-right-that-holds-more-than-the-largest-number.patch))
 
 ## Networks and chunk loading
 
@@ -143,6 +147,7 @@ The number after each line is the patch that makes the change.
   Controller's screen says so and shows where. ([0110](../nodeworks-patches/patches/0110-Say-on-a-Controller-why-its-network-is-off.patch))
 - Linked Focus Nodes keep their link when one of them is unloaded. ([0065](../nodeworks-patches/patches/0065-Keep-a-Focus-Node-s-links-when-a-chunk-unloads.patch))
 - Laser links side by side are blocked separately. ([0039](../nodeworks-patches/patches/0039-Tell-laser-links-with-the-same-shape-apart.patch))
+- A Focus Node can go into the middle of any link between two others, however many links they have. ([0116](../nodeworks-patches/patches/0116-Splice-a-Focus-Node-into-any-link-of-a-Focus-Node-with-several.patch))
 - Nodes don't load the chunk next to them to look at it. ([0033](../nodeworks-patches/patches/0033-Don-t-load-a-chunk-to-look-at-what-is-next-to-a-Node.patch))
 
 ## Devices
@@ -162,12 +167,16 @@ The number after each line is the patch that makes the change.
 - Each filter rule of a Storage Card, Transfer Card or Export Chest opens in a menu of its own, where an item, one of its
   tags and all options can be chosen. The list shows items by name. ([0106](../nodeworks-patches/patches/0106-Edit-each-filter-rule-in-a-menu-of-its-own.patch))
 - Text you typed in a Scripting Terminal is saved when you die or get pushed away from it. ([0063](../nodeworks-patches/patches/0063-Save-a-script-when-the-server-closes-the-Terminal.patch))
+- A name, filter, amount or script you typed stays when you resize the window, look into JEI or pick a network's
+  colour. ([0121](../nodeworks-patches/patches/0121-Keep-what-is-typed-on-a-screen-when-the-window-changes-size.patch))
+- Undo in a Scripting Terminal never brings text of a closed tab into another script. ([0122](../nodeworks-patches/patches/0122-Forget-the-undo-steps-of-a-script-tab-that-is-closed.patch))
 - A recipe is always saved into the set you opened, also if you swap the item in your hand with a hotbar
   key. ([0064](../nodeworks-patches/patches/0064-Save-a-recipe-into-the-set-it-was-opened-from.patch))
 - The same goes for the card in a Card Programmer and the Link Crystal in a Portable Inventory Terminal. ([0058](../nodeworks-patches/patches/0058-Don-t-copy-a-card-or-crystal-into-another-programmer-or-terminal.patch))
 - A filter you typed in a Breaker, Placer or User is kept when you click another button right after. ([0060](../nodeworks-patches/patches/0060-Keep-every-setting-a-click-in-a-device-s-screen-sends.patch))
 - Scrolling an amount up from 1 with Shift or Ctrl goes to 10 or 64. ([0079](../nodeworks-patches/patches/0079-Scroll-a-count-to-round-numbers-and-up-with-Shift-on-a-Mac.patch))
 - Shift + scroll changes an amount in both directions on a Mac too. ([0079](../nodeworks-patches/patches/0079-Scroll-a-count-to-round-numbers-and-up-with-Shift-on-a-Mac.patch))
+- Lists scroll with a trackpad and with a scroll sensitivity below 100%. ([0119](../nodeworks-patches/patches/0119-Scroll-lists-with-a-slow-wheel-or-a-trackpad.patch))
 - Fields for a whole number take calculations such as `13*7`, and `k`, `m`, `b` and `t` for thousand, million,
   billion and trillion. The result shows while you type. ([0071](../nodeworks-patches/patches/0071-Work-out-calculations-typed-into-a-number-field.patch))
 - Terminals, Crafting CPUs and Monitors shorten large counts the same way, up to quintillions: `6.4B`, `1.2T`. ([0109](../nodeworks-patches/patches/0109-Shorten-counts-past-the-billions.patch))
@@ -197,6 +206,8 @@ The number after each line is the patch that makes the change.
 - `card:findEach` and `card:count` can look for one variant of an item, such as one
   potion. ([0092](../nodeworks-patches/patches/0092-Move-find-and-count-only-the-variant-of-an-item-a-script-asks-for.patch))
 - `card:find` with a filter for several fluids gives the first one with its own amount. ([0094](../nodeworks-patches/patches/0094-Count-one-fluid-when-a-script-finds-one-behind-a-card.patch))
+- Observer Cards on different sides of a block each read the energy of their own side. ([0114](../nodeworks-patches/patches/0114-Read-the-energy-of-each-side-of-a-block.patch))
+- The message that items can't go back into the storage they are in names the call that tried it. ([0115](../nodeworks-patches/patches/0115-Name-the-call-that-can-t-move-items-back-into-the-network.patch))
 - `network:count` counts the items on every side of a block with several Storage Cards. ([0099](../nodeworks-patches/patches/0099-Count-a-block-with-several-Storage-Cards-once-with-the-items-of-every-side.patch))
 - Scripts that look for one variant of an item, such as one potion, only move that variant. ([0092](../nodeworks-patches/patches/0092-Move-find-and-count-only-the-variant-of-an-item-a-script-asks-for.patch))
 - What a script finds in network storage is moved from every storage that has

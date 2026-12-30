@@ -176,6 +176,25 @@ internal object NodeworksChecks {
         menu.carried = ItemStack.EMPTY
         net.storage.clearContent()
 
+        net.storage.setItem(0, ItemStack(LOG, 64))
+        net.recount()
+        val logs = CraftQueueManager.addEntry(player.uuid, networkId, "minecraft:oak_log", "Oak Log", 64)
+        CraftQueueManager.finishEntry(player.uuid, logs, true)
+        menu.carried = ItemStack(LOG, 40)
+        menu.handleQueueExtract(player, logs.id, 0)
+        check("what a hand has no room for of a finished craft stays theirs", menu.carried.count == 64 && logs.availableCount == 40 && net.storage.count(LOG) == 40) {
+            "${menu.carried}, ${logs.availableCount} left, ${net.storage.count(LOG)} in storage"
+        }
+        CraftQueueManager.getQueue(player.uuid).clear()
+        net.storage.clearContent()
+
+        fun single() = ItemStack(Items.DIRT).also { it.set(DataComponents.MAX_STACK_SIZE, 1) }
+        for (i in 0..2) player.inventory.setItem(i, single())
+        menu.carried = single()
+        menu.handleCollect(player, "minecraft:dirt")
+        check("a double-click gathers no more than stack", menu.carried.count == 1 && player.inventory.countItem(Items.DIRT) == 3) { menu.carried }
+        menu.carried = ItemStack.EMPTY
+
         menu.removed(player)
         player.inventory.clearContent()
         level.removeBlock(net.freePos, false)

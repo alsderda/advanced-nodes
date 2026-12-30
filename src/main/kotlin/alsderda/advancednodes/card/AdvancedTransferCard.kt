@@ -20,6 +20,7 @@ import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.MoveDeadline
 import damien.nodeworks.platform.MoveSpill
 import damien.nodeworks.platform.PlatformServices
+import damien.nodeworks.script.ExactSums
 import damien.nodeworks.script.NetworkBudget
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkRateLimits
@@ -27,6 +28,7 @@ import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.NetworkTransfer
 import damien.nodeworks.script.RuleText
 import damien.nodeworks.script.cpu.CraftPlan
+import damien.nodeworks.script.sumOfCounts
 import java.util.function.Consumer
 import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
@@ -355,7 +357,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
             val held = run.storedFluid { matches(it) && pool.matches(it) }
             return if (held == 0L) 0L else minOf(held, run.toSpare(pool.entry, pool.matches))
         }
-        fun available() = run.toSpare(entry, rule.direct) + rule.reserves.sumOf(::shared)
+        fun available() = ExactSums.addCounts(run.toSpare(entry, rule.direct), rule.reserves.sumOfCounts(::shared))
         val direct = if (!always && wanted > 0L && entry.options.keep > 0) minOf(wanted, run.toSpare(entry, rule.direct)) else wanted
         val takes: (String) -> Boolean = if (always) { id -> id == target!!.resource!!.id && matches(id) } else rule.direct
         var moved = moveFluids(run, tank, takes, direct)
