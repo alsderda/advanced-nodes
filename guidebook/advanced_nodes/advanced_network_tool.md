@@ -5,7 +5,7 @@ navigation:
   title: Advanced Network and Building Tools
 categories:
   - advanced_nodes_tools
-description: place blocks from network storage
+description: build from storage and restock automatically
 item_ids:
 - advanced_nodes:advanced_network_tool
 - advanced_nodes:advanced_building_tool
@@ -18,14 +18,16 @@ item_ids:
   <ItemImage id="advanced_nodes:advanced_building_tool" scale="2" />
 </Row>
 
-- **Advanced Network Tool** turns pipes into regular or Advanced Nodes.
-- **Advanced Building Tool** places blocks from any mod. Floating blocks like lily pads won’t fit.
+Both tools build from network storage and order more blocks as you run low.
+
+- **Advanced Network Tool** places network blocks, installs cards and copies node setups.
+- **Advanced Building Tool** places blocks from any mod except blocks that float on water.
 
 ## Building
 
 1. Sneak and right-click an <ItemLink id="advanced_nodes:advanced_broadcast_antenna" /> to link.
 2. Press `G` to choose blocks. Click an empty slot or drag a block from JEI.
-3. Shift-scroll to switch blocks. Right-click to place one. The tool uses your inventory first, then network storage.
+3. Shift-scroll to switch blocks. Right-click to place one. Blocks in your inventory get used first.
 
 Enable **Instant placing** and hold right-click to build a straight line toward you.
 
@@ -44,8 +46,6 @@ Apothic Enchanting allows IX. In the Mystical Agriculture Enchanter, use unencha
 
 ## Advanced Network Tool
 
-Sneak and right-click a pipe to convert it. Press `G` to choose the node type.
-
 ### Configuration mode
 
 Press `G` and click the bricks to switch modes. Right-click a node to copy its cards, settings and disconnected sides.
@@ -60,6 +60,10 @@ Carry the tool to see available cards when you open a node. Click a card to inst
 The network crafts cards marked **+** before installing them.
 
 Drop cards on the panel to store them. Right-click to store one.
+
+### Converting pipes
+
+Sneak and right-click a pipe to turn it into a regular or Advanced Node. Press `G` to choose the type.
 
 ## Recipes
 
