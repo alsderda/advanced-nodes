@@ -1,5 +1,6 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.config.AnClientConfig
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
 import alsderda.advancednodes.network.EncodeCraftingPayload
 import alsderda.advancednodes.network.EncodeProcessingPayload
@@ -82,12 +83,10 @@ object AdvancedTerminalClient {
         private set
     var processing: Boolean = false
         private set
-    private var craftingSettings = RecipeSettings.CRAFTING
-    private var processingSettings = RecipeSettings.PROCESSING
     /** Of the open tab. */
     private var settings: RecipeSettings
-        get() = if (processing) processingSettings else craftingSettings
-        set(value) = if (processing) processingSettings = value else craftingSettings = value
+        get() = if (processing) AnClientConfig.processingSettings else AnClientConfig.craftingSettings
+        set(value) = if (processing) AnClientConfig.processingSettings = value else AnClientConfig.craftingSettings = value
 
     /** Not one of the screen's widgets: it lies over the last row of the grid, which Nodeworks
      *  draws and clicks before its widgets' turn, so it is drawn last and clicked first here. */
