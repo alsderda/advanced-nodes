@@ -7,8 +7,8 @@ A number field takes a calculation such as 13*7, and k, m, b and t for thousand,
 billion and trillion. The result shows while typing and stays when the field is left. An
 order for a count that can't be worked out isn't sent.
 
-An order for 1000 or more from a terminal was dropped without a word. The limit is now a
-million, as in a Craft Requester, and a higher number turns into the limit while it is typed.
+An order for 1000 or more from a terminal was dropped without a word. It can now be for any
+number up to 2,147,483,647, and a higher one turns into that while it is typed.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftRequesterScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftRequesterScreen.kt
 index 6ec6acca7427b61781e6fb60038dc4ca3643937e..53bae2bdaba91d267fe1e2f254e107a8c6370111 100644
@@ -268,23 +268,31 @@ index 54411d354c6642b389b6087134d8ba607d440019..b811fd203a237494fae54e9d219ae6d0
              damien.nodeworks.block.entity.ImportChestBlockEntity.MIN_TICK_INTERVAL,
              damien.nodeworks.block.entity.ImportChestBlockEntity.MAX_TICK_INTERVAL,
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-index c7c09f7533e0ebca0eb6ec43f0a80355f6acd43d..fec456e873ef85c10ebb59da16db7a02aec63617 100644
+index c7c09f7533e0ebca0eb6ec43f0a80355f6acd43d..94453a802d2ec15fef6cadf0d2def7f891e6b30b 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-@@ -657,9 +657,9 @@ class InventoryTerminalMenu(
+@@ -657,10 +657,6 @@ class InventoryTerminalMenu(
      }
  
      companion object {
 -        /** The most one request may ask for: 999 items, or as many points of anything else. */
-+        /** The most one request may ask for: a million items, or as many points of anything else. */
-         fun maxCraftCount(resource: damien.nodeworks.resource.Resource?): Int =
+-        fun maxCraftCount(resource: damien.nodeworks.resource.Resource?): Int =
 -            (999L * (resource?.type?.amountPerPoint ?: 1L)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-+            (1_000_000L * (resource?.type?.amountPerPoint ?: 1L)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
- 
+-
          private const val CHANNEL_SWITCH_TICKS = 5
  
+         const val PLAYER_SLOT_COUNT = 36
+@@ -2022,7 +2018,7 @@ class InventoryTerminalMenu(
+         refreshNetwork()
+         val snap = snapshot ?: return
+         val resource = damien.nodeworks.resource.ResourceTypes.of(itemId)
+-        if (count <= 0 || count > maxCraftCount(resource)) return
++        if (count <= 0) return
+ 
+         // The queue entry tracks the variant the craft produces. A plain request takes the
+         // Instruction Set's stored output, e.g. a barrel's wood type.
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-index aab50186cfb8d0da893c0bfb7259019840cff058..d5f6e405ae1006307bf873f7872b3bee41a93e6e 100644
+index aab50186cfb8d0da893c0bfb7259019840cff058..2ef23dc7a021edba479a1cc749926296ec548d94 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 @@ -1,5 +1,6 @@
@@ -294,14 +302,7 @@ index aab50186cfb8d0da893c0bfb7259019840cff058..d5f6e405ae1006307bf873f7872b3bee
  import com.mojang.blaze3d.platform.InputConstants
  import damien.nodeworks.config.ClientConfig
  import damien.nodeworks.network.InvTerminalClickPayload
-@@ -140,10 +141,14 @@ class InventoryTerminalScreen(
- 
-     // Craft dialogue state
-     private var craftDialogueItemId: String? = null
-+        set(value) {
-+            field = value
-+            craftDialogueField?.maxValue = InventoryTerminalMenu.maxCraftCount(craftResource)
-+        }
+@@ -143,7 +144,7 @@ class InventoryTerminalScreen(
      private var craftDialogueItemName: String = ""
      private var craftDialogueComponentsPatch: DataComponentPatch = DataComponentPatch.EMPTY
      private var craftDialogueCount: String = "1"
@@ -310,16 +311,29 @@ index aab50186cfb8d0da893c0bfb7259019840cff058..d5f6e405ae1006307bf873f7872b3bee
  
      // Craft error returned from the server (e.g. CPU buffer cannot fit the job)
      private var craftError: String? = null
-@@ -199,11 +204,26 @@ class InventoryTerminalScreen(
+@@ -185,7 +186,7 @@ class InventoryTerminalScreen(
+         craftDialogueItemId = next.itemId
+         craftDialogueItemName = next.name
+         craftDialogueComponentsPatch = next.componentsPatch
+-        craftDialogueField?.value = next.count.coerceIn(1, InventoryTerminalMenu.maxCraftCount(craftResource)).toString()
++        craftDialogueField?.value = next.count.coerceAtLeast(1).toString()
+         craftDialogueField?.visible = true
+         craftDialogueField?.isFocused = true
+         craftError = null
+@@ -197,11 +198,26 @@ class InventoryTerminalScreen(
+ 
+     /** A press on the dialogue's - or +. */
      private fun stepCraftCount(up: Boolean) {
-         val unit = craftResource?.type?.amountPerPoint?.toInt() ?: 1
+-        val unit = craftResource?.type?.amountPerPoint?.toInt() ?: 1
++        val unit = craftResource?.type?.amountPerPoint ?: 1L
          val step = if (hasShiftDownCompat()) 10 * unit else unit
 -        val current = craftDialogueField?.value?.toIntOrNull() ?: 1
-+        val current = craftDialogueField?.settle() ?: 1
++        val current = craftDialogueField?.settle()?.toLong() ?: 1L
          craftDialogueField?.value = (if (up) current + step else current - step)
-             .coerceIn(1, InventoryTerminalMenu.maxCraftCount(craftResource)).toString()
-     }
- 
+-            .coerceIn(1, InventoryTerminalMenu.maxCraftCount(craftResource)).toString()
++            .coerceIn(1L, Int.MAX_VALUE.toLong()).toString()
++    }
++
 +    /** Orders what the dialogue shows. False when its count can't be worked out. */
 +    private fun sendCraftRequest(): Boolean {
 +        val itemId = craftDialogueItemId ?: return false
@@ -333,12 +347,10 @@ index aab50186cfb8d0da893c0bfb7259019840cff058..d5f6e405ae1006307bf873f7872b3bee
 +            damien.nodeworks.network.InvTerminalCraftPayload(menu.containerId, itemId, count, craftDialogueComponentsPatch)
 +        )
 +        return true
-+    }
-+
+     }
+ 
      /** Closes the craft dialogue, then moves on to the next queued request if there is one. */
-     private fun closeCraftDialogue() {
-         craftDialogueItemId = null
-@@ -413,8 +433,10 @@ class InventoryTerminalScreen(
+@@ -413,8 +429,10 @@ class InventoryTerminalScreen(
          // Keep the count across a re-init: JEI returns to this screen after a transfer, which
          // runs init again after the JEI handler has already opened and prefilled the dialogue.
          val previousCount = craftDialogueField?.value?.takeIf { craftDialogueItemId != null } ?: "1"
@@ -346,12 +358,12 @@ index aab50186cfb8d0da893c0bfb7259019840cff058..d5f6e405ae1006307bf873f7872b3bee
 -        craftDialogueField!!.setMaxLength(9)
 +        craftDialogueField = NumberField(
 +            font, dialogDx + 24, dialogDy + 28, dialogDw - 48, 12, Component.literal("Count"),
-+            1, 1, InventoryTerminalMenu.maxCraftCount(craftResource),
++            1, 1, Int.MAX_VALUE,
 +        )
          craftDialogueField!!.value = previousCount
          craftDialogueField!!.visible = craftDialogueItemId != null
          craftDialogueField!!.isFocused = craftDialogueItemId != null
-@@ -1323,17 +1345,7 @@ class InventoryTerminalScreen(
+@@ -1323,17 +1341,7 @@ class InventoryTerminalScreen(
                  // if no error arrives within the window, the dialog closes optimistically.
                  // [setCraftError] re-opens the dialog if a late error comes in.
                  craftError = null
@@ -370,7 +382,7 @@ index aab50186cfb8d0da893c0bfb7259019840cff058..d5f6e405ae1006307bf873f7872b3bee
                  return true
              }
              if (mx >= cancelBtnX && mx < cancelBtnX + btnW && my >= btnY && my < btnY + 14) {
-@@ -1802,17 +1814,7 @@ class InventoryTerminalScreen(
+@@ -1802,17 +1810,7 @@ class InventoryTerminalScreen(
                  return true
              }
              if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
@@ -389,7 +401,7 @@ index aab50186cfb8d0da893c0bfb7259019840cff058..d5f6e405ae1006307bf873f7872b3bee
                  return true
              }
              // Let the field handle the input
-@@ -1888,14 +1890,9 @@ class InventoryTerminalScreen(
+@@ -1888,14 +1886,9 @@ class InventoryTerminalScreen(
      }
  
      override fun charTyped(event: CharacterEvent): Boolean {
@@ -1147,6 +1159,28 @@ index 3ea0228aa51cd1b0364ff8d07e813ff9219e08e9..af805a202c5d0b81a5a50c6edd5356da
  
      /** Push a server-confirmed value into the field. */
      fun setCurrentValue(v: Int) {
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index f7cf6fa6dde1339773e3692aef96361b638e7dd4..ca57a1295917b7910e10f8bfcae828373a6d9e67 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -131,7 +131,7 @@ object CraftTreeBuilder {
+         return node
+     }
+ 
+-    /** Counts stop here instead of wrapping around, and what needs this many is missing. */
++    /** Counts stop here instead of wrapping around, and an ingredient that needs this many is missing. */
+     private const val TOO_MANY = Int.MAX_VALUE
+ 
+     private fun times(a: Int, b: Int): Int = (a.toLong() * b).coerceAtMost(TOO_MANY.toLong()).toInt()
+@@ -149,7 +149,7 @@ object CraftTreeBuilder {
+         stock: StockView,
+         componentsPatch: net.minecraft.core.component.DataComponentPatch = net.minecraft.core.component.DataComponentPatch.EMPTY,
+     ): CraftTreeNode {
+-        if (count == TOO_MANY || depth > 20) {
++        if ((count == TOO_MANY && depth > 0) || depth > 20) {
+             return CraftTreeNode(itemId, getItemName(itemId, componentsPatch), count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = componentsPatch)
+         }
+         if (++stock.steps > MAX_TREE_STEPS) {
 diff --git a/common/src/test/kotlin/damien/nodeworks/screen/widget/CalculationTest.kt b/common/src/test/kotlin/damien/nodeworks/screen/widget/CalculationTest.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..53f9b579b129adbf40ba14f141ddc326321e7b0c

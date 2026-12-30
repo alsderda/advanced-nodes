@@ -130,8 +130,8 @@ internal object FluidChecks {
             matches("\$fluid:/.*:la.*/") == listOf(false, true) && matches("\$fluid:*") == listOf(true, true))
         check("an unfinished one or one for items matches no fluid", matches("\$fluid:") + matches("*") + matches("minecraft:water") == List(6) { false })
         check("a fluid rule matches no item", !rule("\$fluid:*").matcher(level.registryAccess())(ItemStack(Items.WATER_BUCKET)))
-        val settings = TransferSettings(TransferMode.STOCK, entries = listOf(rule("\$fluid:minecraft:water", 64_000), rule("\$fluid:*", Int.MAX_VALUE), rule("#minecraft:logs", 64_000)), types = setOf(TransferType.FLUID)).sane()
-        check("only fluids may have large amounts", settings.entries.map { it.amount } == listOf(64_000, TransferSettings.MAX_FLUID_AMOUNT, TransferSettings.MAX_AMOUNT)) { settings }
+        val settings = TransferSettings(TransferMode.STOCK, entries = listOf(rule("\$fluid:minecraft:water", 64_000), rule("\$fluid:*", Int.MAX_VALUE), rule("#minecraft:logs", -5)), types = setOf(TransferType.FLUID)).sane()
+        check("amounts can be large, but not below one", settings.entries.map { it.amount } == listOf(64_000, Int.MAX_VALUE, 1)) { settings }
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess())
         TransferSettings.STREAM_CODEC.encode(buf, settings)
@@ -272,7 +272,7 @@ internal object FluidChecks {
             TransferCard.setTickInterval(it, 1)
         }
         val full = 2L * Int.MAX_VALUE
-        for ((name, card, out) in listOf(
+        for (limit in listOf(Int.MAX_VALUE, 8_192_000)) ConfigChecks.with("transferCard.fluidPerRun" to limit, "advancedTransferCard.fluidPerRun" to limit) { for ((name, card, out) in listOf(
             Triple("insert", advanced(TransferMode.INSERT), true),
             Triple("extract", advanced(TransferMode.EXTRACT), false),
             Triple("round-robin", advanced(TransferMode.EXTRACT, roundRobin = true), false),
@@ -289,10 +289,10 @@ internal object FluidChecks {
             val before = stored.total() + other.total() + tank.total()
             net.node.setStack(Direction.UP, 0, card)
             net.runUntil(40) { from.total() < full }
-            check("$name takes 8,192 buckets a run from a huge tank and loses none", full - from.total() == 8_192_000L && stored.total() + other.total() + tank.total() == before) {
+            check("$name takes $limit mB a run from a huge tank and loses none", full - from.total() == limit.toLong() && stored.total() + other.total() + tank.total() == before) {
                 "${full - from.total()} taken, ${stored.total() + other.total() + tank.total() - before} off"
             }
-        }
+        } }
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
         firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         level.removeBlock(second, false)

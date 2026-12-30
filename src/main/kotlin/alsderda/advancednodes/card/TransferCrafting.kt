@@ -279,16 +279,15 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
             return
         }
         val always = settings.craft == CraftMode.ALWAYS
-        val limit = if (target.resource != null) TransferSettings.MAX_FLUID_AMOUNT else TransferSettings.MAX_AMOUNT
         val inStorage = if (always) 0L else supply.stored(false)
-        val count = TransferRules.toCraft(amount, moved, inStorage, room, limit)
+        val count = TransferRules.toCraft(amount, moved, inStorage, room)
         if (count <= 0) return
         order.wait.end()
         val data = output(run, target) ?: return fail(order, now, CraftProblems.NO_RECIPE)
         // Since it was last looked up. Another rule may still take it.
         if (!supply.fits(data)) return
         // Some may have come into a storage where none was seen yet.
-        val confirm = { TransferRules.toCraft(amount, moved, supply.stored(true), room, limit) }.takeIf { !always }
+        val confirm = { TransferRules.toCraft(amount, moved, supply.stored(true), room) }.takeIf { !always }
         val result = if (target.resource != null) BlockCraftSubmitter.submit(run.level, node.blockPos, target.resource, count, channel, confirm)
             else BlockCraftSubmitter.submit(run.level, node.blockPos, target.stack(), count, channel, confirm)
         when (result) {

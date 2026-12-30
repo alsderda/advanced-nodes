@@ -29,6 +29,6 @@ public abstract class MultiPlayerGameModeMixin {
     /** The first 5 is the pause in creative mode. */
     @ModifyExpressionValue(method = "continueDestroyBlock", at = @At(value = "CONSTANT", args = "intValue=5", ordinal = 1))
     private int advancedNodes$pause(int ticks, BlockPos pos, Direction direction, @Share("picks") LocalBooleanRef picks) {
-        return picks.get() ? ToolMining.PAUSE : ticks;
+        return picks.get() ? ToolMining.pause() : ticks;
     }
 }

@@ -13,7 +13,7 @@ the first one's items, a craft was planned without the others, and taking one ex
 never looked at them. Every side counts now, and what two of them show counts once.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index 109ee51ff726ef1f39ae48fd162ecea428d6d3c6..4d24902f5c3a57bc5ab1e8fd9f524b42884c2826 100644
+index 356a0a2aa041f2c2e9b36ec0844d06b33fc019ce..e6a716586ce410dabf61db1a5e60f6dfae570f03 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -764,28 +764,45 @@ object CraftTreeBuilder {

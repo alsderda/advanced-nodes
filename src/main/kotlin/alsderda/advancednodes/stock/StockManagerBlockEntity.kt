@@ -220,7 +220,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEn
             return false
         }
         status.wait.end()
-        val batch = item.amountOf(group.batch).toInt()
+        val batch = toOrder(status, entry)
         val result = if (item.resource != null) BlockCraftSubmitter.submit(level, worldPosition, item.resource, batch, channel) {
             status.stored = BlockCraftSubmitter.stored(level, worldPosition, item.resource, channel)
             toOrder(status, entry)
@@ -254,7 +254,7 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEn
 
     /** In mB for a fluid. */
     private fun toOrder(status: Status, entry: Entry): Int =
-        StockRules.order(status.stored, entry.item.amountOf(entry.group.stock), entry.item.amountOf(entry.group.batch).toInt())
+        StockRules.order(status.stored, entry.item.amountOf(entry.group.stock), entry.item.amountOf(entry.group.batch))
 
     private fun isStocked(status: Status, entry: Entry): Boolean {
         if (toOrder(status, entry) > 0) return false

@@ -95,8 +95,8 @@ object StarCommand {
         val name = when (val resource = most?.resource) {
             is ItemResource -> resource.toStack(1).hoverName
             is FluidResource -> resource.toStack(1).hoverName
-            else -> return text("star.command.holds", star.contents.used, star.stars)
+            else -> return text("star.command.holds", star.contents.used, StarRules.slots(star.stars))
         }
-        return text("star.command.holds.most", star.contents.used, star.stars, name, String.format(Locale.ROOT, "%,d", most.count))
+        return text("star.command.holds.most", star.contents.used, StarRules.slots(star.stars), name, String.format(Locale.ROOT, "%,d", most.count))
     }
 }

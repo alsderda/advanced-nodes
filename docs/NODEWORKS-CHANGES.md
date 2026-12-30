@@ -42,7 +42,7 @@ The number after each line is the patch that makes the change.
   one only if there is no other. ([0054](../nodeworks-patches/patches/0054-Hand-out-the-item-that-was-crafted.patch))
 - Typing in terminal search leaves JEI bookmarks alone, even when the pointer is over an item. ([0107](../nodeworks-patches/patches/0107-Keep-typing-in-terminal-search-out-of-JEI-shortcuts.patch))
 - Terminals search and sort by item names in your own language. ([0066](../nodeworks-patches/patches/0066-Search-and-sort-a-terminal-by-the-names-the-player-sees.patch))
-- You can order up to a million items at once from a terminal. ([0071](../nodeworks-patches/patches/0071-Work-out-calculations-typed-into-a-number-field.patch))
+- You can order as many items at once from a terminal as you like, up to 2,147,483,647. ([0071](../nodeworks-patches/patches/0071-Work-out-calculations-typed-into-a-number-field.patch))
 - The window for ordering a craft has buttons that set the amount to 1, 16, 64 or 1000, or multiply it by 2, 5,
   10 or 100. ([0072](../nodeworks-patches/patches/0072-Set-or-multiply-the-count-of-an-order-with-a-button.patch))
 - When a craft you ordered can't start, the window for ordering shows why under the item it was for, also when the
@@ -112,7 +112,7 @@ The number after each line is the patch that makes the change.
   drops with its scripts, a User gives back its item, and a Controller lets go of its chunks. ([0059](../nodeworks-patches/patches/0059-Clean-up-after-a-block-that-no-player-broke.patch))
 - Replacing a Pipe with a Node asks protection mods first. ([0037](../nodeworks-patches/patches/0037-Ask-protection-mods-before-a-Node-replaces-a-Pipe.patch))
 - Transfer Cards can use the white channel. ([0057](../nodeworks-patches/patches/0057-Let-a-Transfer-Card-use-the-white-channel.patch))
-- Transfer Cards move up to 8,192 items and 8,192 buckets of fluid per run. Round-robin splits fluids evenly. ([0070](../nodeworks-patches/patches/0070-Let-a-Transfer-Card-move-as-much-per-run-as-a-script.patch))
+- Transfer Cards move up to 8,192 items and 2,147,483 buckets of fluid per run. Round-robin splits fluids evenly. ([0070](../nodeworks-patches/patches/0070-Let-a-Transfer-Card-move-as-much-per-run-as-a-script.patch))
 - Stockers and importers don't count moves into the storage an item is already in. ([0050](../nodeworks-patches/patches/0050-Don-t-count-moving-items-into-the-storage-they-are-in.patch))
 - An Export Chest only takes items out of storage that it has room for. ([0088](../nodeworks-patches/patches/0088-Only-take-what-an-Export-Chest-has-room-for.patch))
 - Importers and Transfer Cards put exactly as many items into their targets as they take out of an ME
@@ -240,6 +240,8 @@ The number after each line is the patch that makes the change.
 
 ## Servers
 
+- A server can limit how much Transfer Cards move per run and how often they run. ([0112](../nodeworks-patches/patches/0112-Let-a-server-limit-what-Transfer-Cards-move-and-how-often-they-run.patch))
+- A server can set how many recipes in a row a craft can need, and how many steps it can take to plan. ([0113](../nodeworks-patches/patches/0113-Let-a-server-set-how-far-a-craft-is-planned.patch))
 - Card names can end in a number of any length. ([0032](../nodeworks-patches/patches/0032-Allow-any-number-at-the-end-of-a-card-s-name.patch))
 - Filters can have up to four `$item:` prefixes in a row. ([0017](../nodeworks-patches/patches/0017-Limit-how-deep-filter-prefixes-nest.patch))
 - A regex rule that takes far too long to check matches nothing. ([0096](../nodeworks-patches/patches/0096-Stop-a-filter-pattern-that-would-never-finish.patch))

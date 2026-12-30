@@ -26,19 +26,13 @@ data class MeterSettings(val item: ItemStack, val fluid: String?, val threshold:
         val fluid = fluid?.takeIf(FluidResourceType::exists)
         return copy(
             item = if (fluid != null || item.isEmpty) ItemStack.EMPTY else item.copyWithCount(1), fluid = fluid,
-            threshold = threshold.coerceIn(0, maxThreshold(fluid != null)),
+            threshold = threshold.coerceAtLeast(0),
         )
     }
 
     companion object {
-        /** Nodeworks' own limit. */
-        const val MAX_ITEMS = 1_000_000
-        const val MAX_MILLIBUCKETS = 999_999_999
-
-        fun maxThreshold(fluid: Boolean) = if (fluid) MAX_MILLIBUCKETS else MAX_ITEMS
-
         /** A [threshold] in buckets as one of the fluid in them, or back. */
-        fun convert(threshold: Int, toFluid: Boolean): Int = FluidRules.convert(threshold, toFluid).coerceIn(0L, maxThreshold(toFluid).toLong()).toInt()
+        fun convert(threshold: Int, toFluid: Boolean): Int = FluidRules.convert(threshold, toFluid).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
         val STREAM_CODEC: StreamCodec<RegistryFriendlyByteBuf, MeterSettings> = StreamCodec.of(
             { buf, s ->

@@ -43,10 +43,10 @@ index dcb44e7f013f9d92a960e76ced83dba0e8bb88a2..268748c9383f8659a25e0d66bfb595ce
      }
      override fun type() = TYPE
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-index fec456e873ef85c10ebb59da16db7a02aec63617..0aeed8165627daaf9bbd6c7713f1c1a22aff022a 100644
+index 94453a802d2ec15fef6cadf0d2def7f891e6b30b..519ae30b737dd9b1a96bc8cebd96821386c6b4b4 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
-@@ -2076,7 +2076,7 @@ class InventoryTerminalMenu(
+@@ -2072,7 +2072,7 @@ class InventoryTerminalMenu(
                  // Total failure, no feasible CPU, missing recipe, etc.
                  CraftQueueManager.getQueue(player.uuid).remove(entry)
                  val reason = damien.nodeworks.script.CraftingHelper.lastFailReason
@@ -55,7 +55,7 @@ index fec456e873ef85c10ebb59da16db7a02aec63617..0aeed8165627daaf9bbd6c7713f1c1a2
                  needsImmediateSync = true
                  return
              }
-@@ -2121,11 +2121,11 @@ class InventoryTerminalMenu(
+@@ -2117,11 +2117,11 @@ class InventoryTerminalMenu(
      }
  
      /** Send a craft rejection message to the client for display in the craft prompt. */
@@ -70,10 +70,10 @@ index fec456e873ef85c10ebb59da16db7a02aec63617..0aeed8165627daaf9bbd6c7713f1c1a2
          )
      }
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-index 751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6..f8f696b5c3e83649f2e0467eb161a5955c02903a 100644
+index 7b48f5ed852f852926109d4b8b25a678010d1785..5dd1ad3f3b6dc664870cab84fece3a719a8cdc66 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-@@ -161,13 +161,6 @@ class InventoryTerminalScreen(
+@@ -160,13 +160,6 @@ class InventoryTerminalScreen(
      // Craft error returned from the server (e.g. CPU buffer cannot fit the job)
      private var craftError: String? = null
  
@@ -87,7 +87,7 @@ index 751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6..f8f696b5c3e83649f2e0467eb161a595
      /** Absolute ms deadline after which the dialog auto-closes (treating no error
       *  arriving as success). 0 = no pending close scheduled. */
      private var craftCloseAfterMs: Long = 0
-@@ -178,6 +171,8 @@ class InventoryTerminalScreen(
+@@ -177,6 +170,8 @@ class InventoryTerminalScreen(
          val name: String,
          val componentsPatch: DataComponentPatch,
          val count: Int,
@@ -96,8 +96,8 @@ index 751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6..f8f696b5c3e83649f2e0467eb161a595
      )
  
      /** Requests still waiting for their turn in the craft dialogue. The dialogue handles one
-@@ -201,7 +196,7 @@ class InventoryTerminalScreen(
-         craftDialogueField?.value = next.count.coerceIn(1, InventoryTerminalMenu.maxCraftCount(craftResource)).toString()
+@@ -200,7 +195,7 @@ class InventoryTerminalScreen(
+         craftDialogueField?.value = next.count.coerceAtLeast(1).toString()
          craftDialogueField?.visible = true
          craftDialogueField?.isFocused = true
 -        craftError = null
@@ -105,7 +105,7 @@ index 751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6..f8f696b5c3e83649f2e0467eb161a595
          return true
      }
  
-@@ -268,10 +263,6 @@ class InventoryTerminalScreen(
+@@ -267,10 +262,6 @@ class InventoryTerminalScreen(
          val itemId = craftDialogueItemId ?: return false
          val count = craftDialogueField?.number ?: return false
          craftDialogueField?.settle()
@@ -116,7 +116,7 @@ index 751bb5e9ef25e9fd2b908b2a759f43a2fa1c93e6..f8f696b5c3e83649f2e0467eb161a595
          PlatformServices.clientNetworking.sendToServer(
              damien.nodeworks.network.InvTerminalCraftPayload(menu.containerId, itemId, count, craftDialogueComponentsPatch)
          )
-@@ -286,18 +277,30 @@ class InventoryTerminalScreen(
+@@ -285,18 +276,30 @@ class InventoryTerminalScreen(
          openNextCraftRequest()
      }
  

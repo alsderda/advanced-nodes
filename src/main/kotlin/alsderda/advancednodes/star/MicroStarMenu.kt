@@ -1,5 +1,6 @@
 package alsderda.advancednodes.star
 
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.network.StarListPayload
 import alsderda.advancednodes.network.StarSuggestionsPayload
 import alsderda.advancednodes.network.StarViewPayload
@@ -20,7 +21,6 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.item.Items
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.item.ItemResource
 import net.neoforged.neoforge.transfer.resource.Resource
@@ -145,7 +145,7 @@ class MicroStarMenu(syncId: Int, private val inventory: Inventory, data: StarOpe
 
     init {
         addSlot(object : Slot(input, 0, STAR_X, STAR_Y) {
-            override fun mayPlace(stack: ItemStack) = stack.`is`(Items.NETHER_STAR) && view.stars < StarRules.MAX_STARS
+            override fun mayPlace(stack: ItemStack) = stack.`is`(AnServerConfig.microStar.slotItem) && StarRules.starsLeft(view.stars) > 0
         })
         addStandardInventorySlots(inventory, INVENTORY_X, INVENTORY_Y)
     }

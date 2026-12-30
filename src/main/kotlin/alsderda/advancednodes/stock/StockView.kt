@@ -1,5 +1,6 @@
 package alsderda.advancednodes.stock
 
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.network.StockActionPayload
@@ -148,7 +149,7 @@ class StockViewer(private val entity: StockManagerBlockEntity, private val playe
                 StockAction.TOGGLE -> now.edit(action.group) { it.copy(enabled = !it.enabled) }
                 StockAction.ADD -> craftable(entity, items).fold(now) { to, item -> to.withItem(action.group, item) }
                 StockAction.REMOVE -> now.edit(action.group) { it.copy(items = it.items - items.toSet()) }
-                StockAction.CPUS -> now.copy(maxCpus = action.number.coerceIn(1, StockRules.MAX_CPUS))
+                StockAction.CPUS -> now.copy(maxCpus = action.number.coerceIn(1, AnServerConfig.stockManager.maxCpus))
                 StockAction.CHANNEL -> now.copy(channel = ChannelFilter.fromNbtInt(action.number))
             })
         }

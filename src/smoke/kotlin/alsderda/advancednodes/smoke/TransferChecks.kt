@@ -143,7 +143,7 @@ internal object TransferChecks {
         player.containerMenu = player.inventoryMenu
         val saved = net.node.getStack(Direction.UP, 0)
         check("its settings are saved in range", TransferSettings.of(saved) ==
-            TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, TransferSettings.MAX_INTERVAL, null, redstone = 2, entries = listOf(entry(PLANKS, TransferSettings.MAX_AMOUNT)) + List(TransferSettings.MAX_RULES - 1) { entry(LOG, 1) }) &&
+            TransferSettings(TransferMode.STOCK, CraftMode.ALWAYS, TransferSettings.MAX_INTERVAL, null, redstone = 2, entries = listOf(entry(PLANKS, 50_000)) + List(TransferSettings.MAX_RULES - 1) { entry(LOG, 1) }) &&
             CardChannel.get(saved) == DyeColor.RED) { TransferSettings.of(saved) }
         val ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val reread = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, saved).getOrThrow()).getOrThrow()

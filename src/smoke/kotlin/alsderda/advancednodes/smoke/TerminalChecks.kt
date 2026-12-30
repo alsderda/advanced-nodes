@@ -180,7 +180,7 @@ internal object TerminalChecks {
         var ended = false
         val open = ArrayDeque(listOf(tree))
         while (open.isNotEmpty()) open.removeLast().let { steps++; ended = ended || it.source == "missing"; open += it.children }
-        check("a recipe tree without end is cut short", ended && steps in CraftTreeBuilder.MAX_TREE_STEPS..CraftTreeBuilder.MAX_TREE_STEPS * 10) { "$steps steps, ${(System.nanoTime() - start) / 1_000_000} ms" }
+        check("a recipe tree without end is cut short", ended && steps in 20_000..200_000) { "$steps steps, ${(System.nanoTime() - start) / 1_000_000} ms" }
         for (i in 0 until 7) sets.setItem(1 + i, ItemStack.EMPTY)
 
         // The Advanced Wireless Terminal is recognised by the item that opened the menu.

@@ -1,7 +1,6 @@
 package alsderda.advancednodes.card
 
 import damien.nodeworks.card.StorageSideCapability
-import damien.nodeworks.card.TransferCard
 import damien.nodeworks.network.CardSnapshot
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.FluidStorageHandle
@@ -58,7 +57,7 @@ internal class TransferRun(
     private val counterpart: CardSnapshot?,
     private val fluidCounterpart: CardSnapshot?,
     var left: Long,
-    var fluidLeft: Long = TransferCard.MAX_FLUID_PER_RUN,
+    var fluidLeft: Long,
 ) {
     /** What stands for the block as long as it is the same one. */
     val block: Any by lazy(LazyThreadSafetyMode.NONE) { level.getBlockEntity(pos) ?: level.getBlockState(pos) }

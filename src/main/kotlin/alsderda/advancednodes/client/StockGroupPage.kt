@@ -10,6 +10,7 @@ import alsderda.advancednodes.client.StockPanel.Companion.W
 import alsderda.advancednodes.client.StockPanel.Companion.WHITE
 import alsderda.advancednodes.client.StockPanel.Companion.short
 import alsderda.advancednodes.config.AnClientConfig
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.stock.StockAction
 import alsderda.advancednodes.stock.StockGroup
@@ -73,7 +74,7 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
     }
 
     /** How many more items the group takes. */
-    private fun room() = StockRules.MAX_ITEMS - (group?.items?.size ?: 0)
+    private fun room() = (AnServerConfig.stockManager.maxItems - (group?.items?.size ?: 0)).coerceAtLeast(0)
 
     // ---- Layout ----
 
@@ -92,11 +93,11 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
         enabledButton = panel.add(ChoiceButton(x + W - 28, y, 28, 16, enabledText(), enabled) { panel.send(StockAction.TOGGLE, id) }) {
             trLines(if (enabled) "stock.on.tip" else "stock.off.tip")
         }
-        panel.add(ScrollableCountField(panel.font, x + 28, panel.gridY + 1, 50, 14, stock.value ?: group.stock) { if (stock.edit(it)) panel.send(StockAction.STOCK, id, number = it) }.also {
-            it.setValueBounds(1, StockRules.MAX_STOCK)
+        panel.add(ScrollableCountField(panel.font, x + W - NUMBER_W, keepY + 1, NUMBER_W, 14, stock.value ?: group.stock) { if (stock.edit(it)) panel.send(StockAction.STOCK, id, number = it) }.also {
+            it.setValueBounds(1, AnServerConfig.stockManager.maxKeep)
         }) { trLines("stock.keep.tip") }
-        panel.add(ScrollableCountField(panel.font, x + W - 50, panel.gridY + 1, 50, 14, batch.value ?: group.batch) { if (batch.edit(it)) panel.send(StockAction.BATCH, id, number = it) }.also {
-            it.setValueBounds(1, StockRules.MAX_BATCH)
+        panel.add(ScrollableCountField(panel.font, x + W - NUMBER_W, batchY + 1, NUMBER_W, 14, batch.value ?: group.batch) { if (batch.edit(it)) panel.send(StockAction.BATCH, id, number = it) }.also {
+            it.setValueBounds(1, AnServerConfig.stockManager.maxBatch)
         }) { trLines("stock.batch.tip") }
         listButton(0, if (byStatus) Icons.CHECKMARK else Icons.SORT_ALPHA, { byStatus = !byStatus }) {
             trLines(if (byStatus) "stock.sort.status" else "stock.sort.name")
@@ -111,9 +112,12 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
         addButton = panel.add(ChoiceButton(x, end, W - DELETE_W - 3, 16, "") { addFound() }) { addTip() }
         showAddButton()
         panel.add(ChoiceButton(x + W - DELETE_W, end, DELETE_W, 16, tr(if (deleteAsked) "stock.delete.sure" else "stock.delete"), deleteAsked) { delete() })
-        place(pane, panel.gridY + 19, end - 3)
+        place(pane, batchY + 19, end - 3)
         arrange()
     }
+
+    private val keepY get() = panel.gridY
+    private val batchY get() = keepY + 17
 
     private fun enabledText() = tr(if (enabled) "stock.on" else "stock.off")
 
@@ -185,8 +189,8 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
         val g = group ?: return
         val font = panel.font
         showAddButton()
-        graphics.drawString(font, font.fit(tr("stock.keep"), 26), panel.x + 1, panel.gridY + 4, GRAY)
-        graphics.drawString(font, font.fit(tr("stock.batch"), 29), panel.x + W - 80, panel.gridY + 4, GRAY)
+        graphics.drawString(font, font.fit(tr("stock.keep"), W - NUMBER_W - 5), panel.x + 1, keepY + 4, GRAY)
+        graphics.drawString(font, font.fit(tr("stock.batch"), W - NUMBER_W - 5), panel.x + 1, batchY + 4, GRAY)
         drawInset(graphics)
         mouseOnList = pane.contains(mouseX, mouseY)
         val hovered = if (panel.dragging) null else pane.rowAt(mouseX, mouseY)
@@ -243,6 +247,8 @@ internal class StockGroupPage(panel: StockPanel, val id: Int) : StockPage(panel)
 
     private companion object {
         const val ROW_H = 20
+        /** Room for ten digits. */
+        const val NUMBER_W = 68
         const val SIDE = 20
         const val SIDE_STEP = 22
         const val DELETE_W = 80

@@ -5,7 +5,7 @@ Subject: [PATCH] Keep typing in terminal search out of JEI shortcuts
 
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
-index f8f696b5c3e83649f2e0467eb161a5955c02903a..2e9f1c44497b7e27542801014be64dcde47c4102 100644
+index 5dd1ad3f3b6dc664870cab84fece3a719a8cdc66..15fb9ede831444ce3071fad54549516a216e1874 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
 @@ -24,6 +24,7 @@ import damien.nodeworks.compat.hasControlDownCompat
@@ -24,7 +24,7 @@ index f8f696b5c3e83649f2e0467eb161a5955c02903a..2e9f1c44497b7e27542801014be64dcd
  import net.minecraft.client.input.CharacterEvent
  import net.minecraft.client.input.KeyEvent
  import net.minecraft.client.input.MouseButtonEvent
-@@ -1864,8 +1864,6 @@ class InventoryTerminalScreen(
+@@ -1863,8 +1863,6 @@ class InventoryTerminalScreen(
              channelPicker?.closePopup()
              return true
          }
@@ -33,7 +33,7 @@ index f8f696b5c3e83649f2e0467eb161a5955c02903a..2e9f1c44497b7e27542801014be64dcd
          // Craft dialogue keys
          if (craftDialogueItemId != null) {
              if (keyCode == InputConstants.KEY_ESCAPE) {
-@@ -1887,7 +1885,15 @@ class InventoryTerminalScreen(
+@@ -1886,7 +1884,15 @@ class InventoryTerminalScreen(
                  unfocusSearchBox()
                  return true
              }

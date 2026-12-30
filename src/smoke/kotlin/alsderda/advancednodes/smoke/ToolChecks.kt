@@ -323,7 +323,7 @@ internal object ToolChecks {
     private fun settings(player: ServerPlayer) {
         val tool = AnItems.ADVANCED_NETWORK_TOOL as NetworkTool
         val before = ToolSettings.of(player.mainHandItem)
-        val menu = ToolMenu(78, player.inventory, ToolOpenData(tool, before, ToolEnchantments.BASE_SLOTS, ""))
+        val menu = ToolMenu(78, player.inventory, ToolOpenData(tool, before, 9, ""))
         val meter = ItemStackTemplate(AnBlocks.ADVANCED_STORAGE_METER.asItem())
         menu.apply(player, ToolSettings(batch = -5, slots = mapOf(3 to PIPE, 1 to meter, 2 to ItemStackTemplate(Items.STONE), 9 to ItemStackTemplate(ModBlocks.NODE.asItem()))))
         val after = ToolSettings.of(player.mainHandItem)
@@ -364,7 +364,7 @@ internal object ToolChecks {
         check("its list has the blocks the player carries, each once", tool.choices(player.inventory) == listOf(planks)) { tool.choices(player.inventory) }
         for (slot in 9..11) player.inventory.setItem(slot, ItemStack.EMPTY)
         val named = ItemStackTemplate.fromNonEmptyStack(ItemStack(Items.BARREL).also { it.set(DataComponents.CUSTOM_NAME, Component.literal("loot")) })
-        val menu = ToolMenu(79, player.inventory, ToolOpenData(tool, ToolSettings.of(stack), ToolEnchantments.BASE_SLOTS, ""))
+        val menu = ToolMenu(79, player.inventory, ToolOpenData(tool, ToolSettings.of(stack), 9, ""))
         menu.apply(player, ToolSettings(batch = 4, slots = mapOf(5 to planks, 2 to named, 7 to ItemStackTemplate(Items.STICK), 8 to ItemStackTemplate(Items.LILY_PAD), 40 to planks)))
         val settings = ToolSettings.of(stack)
         check("its slots take blocks only", settings.slots == mapOf(5 to planks, 2 to named) && settings.antenna != null) { settings }
@@ -497,7 +497,7 @@ internal object ToolChecks {
 
         val held = player.mainHandItem
         inventory.setSelectedItem(building)
-        ToolMenu(80, inventory, ToolOpenData(building.item, ToolSettings.of(building), ToolEnchantments.BASE_SLOTS, "")).apply(player, ToolSettings.of(building).copy(pickup = true))
+        ToolMenu(80, inventory, ToolOpenData(building.item, ToolSettings.of(building), 9, "")).apply(player, ToolSettings.of(building).copy(pickup = true))
         inventory.setSelectedItem(held)
         val ops = net.level.registryAccess().createSerializationContext(NbtOps.INSTANCE)
         val saved = ToolSettings.CODEC.encodeStart(ops, ToolSettings.of(building)).flatMap { ToolSettings.CODEC.parse(ops, it) }.result().orElse(null)

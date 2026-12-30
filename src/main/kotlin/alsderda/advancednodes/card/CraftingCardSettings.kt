@@ -1,6 +1,7 @@
 package alsderda.advancednodes.card
 
 import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.tag.RecipeTags
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
@@ -34,8 +35,12 @@ data class CraftingCardSettings(
     }
 
     companion object {
-        /** As many as Nodeworks' Multi-Processing Handler keeps. */
-        const val MAX_RECIPES = 64
+        /** The most the config can allow. */
+        const val MAX_RECIPES = 256
+
+        /** How many recipes a card works with. */
+        fun maxRecipes(advanced: Boolean) = if (advanced) AnServerConfig.advancedCraftingCard.maxRecipes else AnServerConfig.craftingCard.maxRecipes
+
         private val FACES = RelDir.entries
 
         val CODEC: Codec<CraftingCardSettings> = RecordCodecBuilder.create { i ->

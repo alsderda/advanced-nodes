@@ -23,6 +23,8 @@ No node or card required.
 
 ## Slots
 
+Modpacks can change the numbers on this page. The cube’s screen shows the ones that apply.
+
 The cube starts with 4 slots. Each <ItemLink id="minecraft:nether_star" /> adds one, up to 256.
 The slot cost depends on the storage limit.
 

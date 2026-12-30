@@ -2,11 +2,10 @@ package alsderda.advancednodes.stock
 
 /** The numbers behind the Stock Manager, free of Minecraft so they can be tested. */
 object StockRules {
-    const val MAX_STOCK = 1_000_000
-    const val MAX_BATCH = 100_000
-    const val MAX_CPUS = 64
-    const val MAX_GROUPS = 64
-    const val MAX_ITEMS = 128
+    /** The most the config can allow. */
+    const val MAX_GROUPS = 256
+    /** As [MAX_GROUPS], the items in one. */
+    const val MAX_ITEMS = 512
     const val MAX_NAME = 32
 
     /** Storage is counted once a round for all items, so looking at one costs next to nothing.
@@ -26,7 +25,7 @@ object StockRules {
     const val EDIT_TICKS = 100L
 
     /** How many to order: a whole batch once storage holds less than the stock. */
-    fun order(stored: Long, stock: Long, batch: Int): Int = if (stored < stock) batch else 0
+    fun order(stored: Long, stock: Long, batch: Long): Int = if (stored < stock) batch.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else 0
 
     fun mayOrder(running: Int, maxCpus: Int): Boolean = running < maxCpus
 

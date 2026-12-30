@@ -15,7 +15,7 @@ class FluidAmountsTest {
 
     @Test
     fun `a meter's amount stays within its limits`() {
-        assertEquals(MeterSettings.MAX_MILLIBUCKETS, MeterSettings.convert(MeterSettings.MAX_ITEMS, toFluid = true))
-        assertEquals(MeterSettings.MAX_ITEMS, MeterSettings.convert(MeterSettings.MAX_MILLIBUCKETS, toFluid = false))
+        assertEquals(Int.MAX_VALUE, MeterSettings.convert(Int.MAX_VALUE, toFluid = true))
+        assertEquals(2_147_484, MeterSettings.convert(Int.MAX_VALUE, toFluid = false))
     }
 }

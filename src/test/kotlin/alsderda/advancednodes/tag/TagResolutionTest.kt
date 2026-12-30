@@ -32,6 +32,8 @@ class TagResolutionTest {
     fun aNameBindingElsewhereOutranksTheTag() {
         val byName = mapOf("rA" to "smelting", "rB" to "smelting")
         assertEquals(listOf("rB"), TagResolution.resolve(byName, "smelting") { it == "rA" })
+        assertEquals(listOf("rA"), TagResolution.resolve(byName, "smelting", most = 1) { false })
+        assertEquals(listOf("rB"), TagResolution.resolve(byName, "smelting", most = 1) { it == "rA" })
     }
 
     @Test

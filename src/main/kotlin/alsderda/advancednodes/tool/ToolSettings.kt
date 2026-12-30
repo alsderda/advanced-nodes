@@ -1,6 +1,7 @@
 package alsderda.advancednodes.tool
 
 import alsderda.advancednodes.AdvancedNodes
+import alsderda.advancednodes.config.AnServerConfig
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import net.minecraft.core.GlobalPos
@@ -51,6 +52,7 @@ data class ToolSettings(
     fun sane(now: ToolSettings, tool: BuildTool, capacity: Int, registries: HolderLookup.Provider): ToolSettings = copy(
         configuring = tool is NetworkTool && configuring,
         antenna = now.antenna, selected = now.selected,
+        instant = instant && AnServerConfig.buildingTools.allowInstant,
         batch = batch.coerceIn(1, MAX_AMOUNT),
         orderAt = orderAt.coerceIn(0, MAX_AMOUNT),
         slots = slots.filter { (i, block) -> i in 0 until capacity && tool.takes(block, registries) }.mapValues { (_, block) -> block.withCount(1) },
@@ -101,11 +103,15 @@ data class ToolSettings(
             )
         }
 
-        /** Without the blocks that have no slot, which are gone for good once the settings change. */
+        /** Without what the tool can't do now: blocks that have no slot or are denied, and instant placing where it is
+         *  off. That is gone for good once the settings change. */
         fun of(stack: ItemStack): ToolSettings {
             val settings = stack.get(COMPONENT) ?: return DEFAULT
             val capacity = ToolEnchantments.slots(stack)
-            return if (settings.slots.keys.all { it < capacity }) settings else settings.copy(slots = settings.slots.filterKeys { it < capacity })
+            fun works(slot: Int, block: ItemStackTemplate) = slot < capacity && !(stack.item is FreeTool && DeniedBlocks.has(block.item().value()))
+            val instant = settings.instant && AnServerConfig.buildingTools.allowInstant
+            return if (instant == settings.instant && settings.slots.all { (slot, block) -> works(slot, block) }) settings
+                else settings.copy(instant = instant, slots = settings.slots.filter { (slot, block) -> works(slot, block) })
         }
 
         fun set(stack: ItemStack, settings: ToolSettings) {

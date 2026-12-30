@@ -1,5 +1,6 @@
 package alsderda.advancednodes.card
 
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
@@ -132,9 +133,9 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
         val network = networkId ?: return
         val elsewhere = { name: String -> AnTagRegistry.heldElsewhere(network, name, blockPos) }
         val now = when {
-            !settings.tagMode -> settings.recipes.filterNotTo(LinkedHashSet(), elsewhere)
+            !settings.tagMode -> settings.recipes.take(CraftingCardSettings.maxRecipes(advanced)).filterNotTo(LinkedHashSet(), elsewhere)
             settings.tag.isEmpty() -> emptySet()
-            else -> TagResolution.resolve(NetworkTags.tagByName(level, network() ?: return), settings.tag, elsewhere).toSet()
+            else -> TagResolution.resolve(NetworkTags.tagByName(level, network() ?: return), settings.tag, AnServerConfig.advancedCraftingCard.maxByLabel, elsewhere).toSet()
         }
         if (now == names) return
         names = now

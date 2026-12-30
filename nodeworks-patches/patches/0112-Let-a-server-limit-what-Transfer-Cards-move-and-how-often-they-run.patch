@@ -1,0 +1,177 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 14:31:31 +0100
+Subject: [PATCH] Let a server limit what Transfer Cards move and how often
+ they run
+
+Transfer Cards shared the items per run of importers and stockers, moved any amount of fluid and
+could run every tick. A server can now set all three for them alone. By default nothing changes.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+index 66c2205f06dda15cf3ed3ba9a0542bba811faf76..5aa46a8d97b5c1af71b14380d062ce50afdb8acd 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
+@@ -302,10 +302,13 @@ open class NodeBlockEntity(
+         val mode: damien.nodeworks.card.TransferCard.Companion.Mode,
+         val rules: List<String>,
+         val roundRobin: Boolean,
+-        val interval: Int,
++        private val setInterval: Int,
+         val channel: damien.nodeworks.network.ChannelFilter,
+         val face: damien.nodeworks.screen.widget.RelDir?,
+     ) {
++        /** Not below the server's minimum, which can change while the card sits here. */
++        val interval: Int get() = setInterval.coerceAtLeast(damien.nodeworks.card.TransferCard.minTickInterval())
++
+         /** Rules that only leave something out don't say what to move: an import moves all else, an export nothing. */
+         val movesAll = damien.nodeworks.script.RuleOptions.wanted(rules).isEmpty()
+         val broad = rules.any(damien.nodeworks.platform.Refusals::isBroad) ||
+@@ -824,7 +827,8 @@ open class NodeBlockEntity(
+         }
+         val destinations = runCards
+         if (destinations.isEmpty()) return 0L
+-        var remaining = damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN
++        val maxFluid = damien.nodeworks.card.TransferCard.maxFluidPerRun()
++        var remaining = maxFluid
+         // The move fills the destination in simulation before draining anything, so a
+         // tank nothing wants is never touched.
+         budget.timedMove(tick, atomic = false) {
+@@ -853,7 +857,7 @@ open class NodeBlockEntity(
+                 remaining -= moveFluids(source, storage, accepted, remaining) { id, n -> noteFluidMoved(cache, id, n, dest, counterpart) }
+             }
+         }
+-        return damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN - remaining
++        return maxFluid - remaining
+     }
+ 
+     private fun exportFluidToTarget(
+@@ -873,7 +877,8 @@ open class NodeBlockEntity(
+             config.passes { damien.nodeworks.script.CardHandle.matchesFilter(fluidId, damien.nodeworks.platform.ResourceKind.FLUID, it) }
+         }
+         val keep = damien.nodeworks.script.NetworkStorageHelper.fluidsToKeep(level, snapshot, config.rules) { runCards.filter { fluidsBehind(level, it) != null } }
+-        var remaining = damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN
++        val maxFluid = damien.nodeworks.card.TransferCard.maxFluidPerRun()
++        var remaining = maxFluid
+         budget.timedMove(tick, atomic = false) {
+             for (card in runCards) {
+                 if (remaining <= 0L || damien.nodeworks.platform.MoveDeadline.expired()) break
+@@ -884,7 +889,7 @@ open class NodeBlockEntity(
+                 }
+             }
+         }
+-        return damien.nodeworks.card.TransferCard.MAX_FLUID_PER_RUN - remaining
++        return maxFluid - remaining
+     }
+ 
+     /** One fluid at a time, so [onMoved] hears which one it was. */
+diff --git a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
+index 7c6c9e799512d681164eedee3a1775ba20ed3ab1..86d2557fcf31e80d3931fe4f071ca2d8c4144f24 100644
+--- a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
++++ b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
+@@ -93,18 +93,21 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
+         private const val TICK_INTERVAL_KEY = "tickInterval"
+ 
+         const val DEFAULT_TICK_INTERVAL = 20
+-        const val MIN_TICK_INTERVAL = 1
+         const val MAX_TICK_INTERVAL = 600
+ 
+-        /** Items one run may move, the same as an importer's. The scan behind it is not
++        /** The shortest interval the server allows. */
++        fun minTickInterval(): Int = damien.nodeworks.script.ServerPolicy.current.transferCardMinIntervalTicks.coerceIn(1, MAX_TICK_INTERVAL)
++
++        /** Items one run may move, unless configured the same as an importer's. The scan behind it is not
+          *  capped: it walks as many slots as the network's move-time budget allows and
+          *  resumes from where it stopped next run, so a large store is covered over
+          *  several runs. */
+-        fun maxItemsPerRun(): Long = damien.nodeworks.script.NetworkBudget.presetRunCap()
++        fun maxItemsPerRun(): Long =
++            damien.nodeworks.script.ServerPolicy.current.transferCardItemsPerRun.takeIf { it > 0 }?.toLong()
++                ?: damien.nodeworks.script.NetworkBudget.presetRunCap()
+ 
+-        /** Fluids move alongside items when the faced block has a tank. A move costs
+-         *  the same for any amount, so this is just the most a tank can be offered. */
+-        const val MAX_FLUID_PER_RUN = Int.MAX_VALUE.toLong()
++        /** Fluids move alongside items when the faced block has a tank. */
++        fun maxFluidPerRun(): Long = damien.nodeworks.script.ServerPolicy.current.transferCardFluidPerRun.coerceAtLeast(1).toLong()
+ 
+         /** Round robin spreads each stack over at most this many Storage Cards per run,
+          *  starting at the rotation index, and the window moves on next run. Small setups
+@@ -145,11 +148,11 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
+         fun getTickInterval(stack: ItemStack): Int {
+             val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return DEFAULT_TICK_INTERVAL
+             return customData.copyTag().getIntOr(TICK_INTERVAL_KEY, DEFAULT_TICK_INTERVAL)
+-                .coerceIn(MIN_TICK_INTERVAL, MAX_TICK_INTERVAL)
++                .coerceIn(minTickInterval(), MAX_TICK_INTERVAL)
+         }
+ 
+         fun setTickInterval(stack: ItemStack, interval: Int) {
+-            val clamped = interval.coerceIn(MIN_TICK_INTERVAL, MAX_TICK_INTERVAL)
++            val clamped = interval.coerceIn(minTickInterval(), MAX_TICK_INTERVAL)
+             if (getTickInterval(stack) == clamped) return
+             val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: CompoundTag()
+             if (clamped == DEFAULT_TICK_INTERVAL) tag.remove(TICK_INTERVAL_KEY) else tag.putInt(TICK_INTERVAL_KEY, clamped)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardMenu.kt
+index a389b5df55eec88ed69a3882324954e9806f4adc..f7353ee93a368127c990bb2a306a9d4dcfecbbe2 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardMenu.kt
+@@ -90,7 +90,7 @@ class TransferCardMenu(
+     fun getRoundRobin(): Boolean = roundRobinData.get(0) != 0
+ 
+     fun getTickInterval(): Int =
+-        tickIntervalData.get(0).coerceIn(TransferCard.MIN_TICK_INTERVAL, TransferCard.MAX_TICK_INTERVAL)
++        tickIntervalData.get(0).coerceIn(TransferCard.minTickInterval(), TransferCard.MAX_TICK_INTERVAL)
+ 
+     fun getCustomSide(): damien.nodeworks.screen.widget.RelDir? {
+         val ord = customSideData.get(0)
+@@ -145,7 +145,7 @@ class TransferCardMenu(
+                 roundRobinData.set(0, id - BUTTON_SET_ROUND_ROBIN_BASE); dirty = true
+             }
+             // Interval set directly, the id carries the value.
+-            id in (BUTTON_INTERVAL_BASE + TransferCard.MIN_TICK_INTERVAL)..(BUTTON_INTERVAL_BASE + TransferCard.MAX_TICK_INTERVAL) -> {
++            id in (BUTTON_INTERVAL_BASE + TransferCard.minTickInterval())..(BUTTON_INTERVAL_BASE + TransferCard.MAX_TICK_INTERVAL) -> {
+                 tickIntervalData.set(0, id - BUTTON_INTERVAL_BASE); dirty = true
+             }
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
+index 894cde5ce0a858fac3693f045722e0991a7d522e..f70ce82f2709ef63afa5f04aeec0e9117b8e11d4 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
+@@ -169,7 +169,7 @@ class TransferCardScreen(
+         val fieldY = topPos + TOP_INSET_Y + (TOP_INSET_H - 12) / 2 + 1
+         intervalField = NumberField(
+             font, leftPos + intervalFieldX, fieldY, INTERVAL_FIELD_W, 12, Component.literal("Interval"),
+-            menu.getTickInterval(), TransferCard.MIN_TICK_INTERVAL, TransferCard.MAX_TICK_INTERVAL,
++            menu.getTickInterval(), TransferCard.minTickInterval(), TransferCard.MAX_TICK_INTERVAL,
+         )
+         lastSyncedInterval = menu.getTickInterval()
+         addRenderableWidget(intervalField!!)
+@@ -286,7 +286,7 @@ class TransferCardScreen(
+         val step = if (hasShiftDownCompat()) 5 else 1
+         val current = intervalField?.takeIf { it.isFocused }?.number ?: shownInterval()
+         val next = (current + delta * step)
+-            .coerceIn(TransferCard.MIN_TICK_INTERVAL, TransferCard.MAX_TICK_INTERVAL)
++            .coerceIn(TransferCard.minTickInterval(), TransferCard.MAX_TICK_INTERVAL)
+         intervalField?.value = "$next"
+         if (next != shownInterval()) sendInterval(next)
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
+index 9afe60e21ea2b04f5216de0a364bed6b5555d2f9..fd0d1f1645cebd2d00f51506bb5318fd34e507bc 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ServerSafetySettings.kt
+@@ -120,6 +120,16 @@ data class ServerSafetySettings(
+      *  above 16384, means 16384, so one run's work stays bounded. */
+     val maxItemsPerPresetRun: Long = 8192,
+ 
++    /** Max items one Transfer Card run moves. 0 means [maxItemsPerPresetRun]. */
++    val transferCardItemsPerRun: Int = 0,
++
++    /** Max fluid one Transfer Card run moves, in millibuckets. A move costs the same for any
++     *  amount, so by default only the largest number a tank can be offered limits it. */
++    val transferCardFluidPerRun: Int = Int.MAX_VALUE,
++
++    /** The shortest interval a Transfer Card can have, in ticks. One set to less runs at this. */
++    val transferCardMinIntervalTicks: Int = 1,
++
+     /** Wall-clock time per tick per network that `tryInsert` moves may use, and the
+      *  time each importer or stocker run gets. A move that runs out stops and keeps what
+      *  already moved, so moving everything out of a huge storage is spread over ticks

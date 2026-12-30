@@ -37,9 +37,9 @@ Enable **Instant placing** and hold right-click to build a straight line toward 
 
 ## Enchantments
 
-- **Slot Capacity** adds 3 slots per level to the initial 9. Removing it clears the extra slots.
+- **Slot Capacity** adds 3 slots per level to the initial 9, or as many as your modpack sets. Removing it clears the extra slots.
 - **Tool Reach** adds one block per level. Beyond 8 blocks, network blocks won't open their screens.
-- **Pickup** mines selected blocks with Silk Touch at about four blocks per second.
+- **Pickup** quickly mines selected blocks with Silk Touch.
 
 An enchanting table gives up to level V for Slot Capacity and Tool Reach. Combine two level V enchantments in an anvil for VI.
 Apothic Enchanting allows IX. In the Mystical Agriculture Enchanter, use unenchanted tools or books.

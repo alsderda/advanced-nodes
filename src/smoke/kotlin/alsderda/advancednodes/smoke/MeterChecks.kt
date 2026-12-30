@@ -133,7 +133,7 @@ internal object MeterChecks {
         check("a fluid without a bucket has no counterpart", fluid.copy(fluid = null, item = ItemStack(Items.COD_BUCKET)).counterpart() == null &&
             fluid.copy(fluid = null).counterpart() == null)
         meter.settings = MeterSettings(ItemStack(Items.COAL, 64), "minecraft:empty", Int.MAX_VALUE, -1, true)
-        check("made-up settings are brought into range", meter.entity.target.count == 1 && meter.fluid == null && meter.entity.threshold == MeterSettings.MAX_ITEMS) { meter.settings }
+        check("made-up settings are brought into range", meter.entity.target.count == 1 && meter.fluid == null && meter.entity.threshold == Int.MAX_VALUE) { meter.settings }
         meter.settings = MeterSettings(ItemStack(Items.COAL), "minecraft:lava", -5, -1, true)
         check("a fluid wins over an item", meter.entity.target.isEmpty && meter.fluid == "minecraft:lava" && meter.entity.threshold == 0) { meter.settings }
         meter.settings = meter.settings.of(ItemStack.EMPTY)

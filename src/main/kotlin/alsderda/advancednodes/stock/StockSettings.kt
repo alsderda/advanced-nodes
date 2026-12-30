@@ -1,5 +1,6 @@
 package alsderda.advancednodes.stock
 
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.CraftTarget
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
@@ -18,8 +19,8 @@ data class StockGroup(
 ) {
     fun sane() = copy(
         name = name.filter { it >= ' ' }.trim().take(StockRules.MAX_NAME),
-        stock = stock.coerceIn(1, StockRules.MAX_STOCK),
-        batch = batch.coerceIn(1, StockRules.MAX_BATCH),
+        stock = stock.coerceIn(1, AnServerConfig.stockManager.maxKeep),
+        batch = batch.coerceIn(1, AnServerConfig.stockManager.maxBatch),
         items = items.distinct().take(StockRules.MAX_ITEMS),
     )
 
@@ -46,7 +47,7 @@ data class StockSettings(val groups: List<StockGroup> = emptyList(), val maxCpus
 
     /** With a new empty group called [name] at the end, or unchanged when there is no room for one. */
     fun withNewGroup(name: String): StockSettings {
-        if (groups.size >= StockRules.MAX_GROUPS) return this
+        if (groups.size >= AnServerConfig.stockManager.maxGroups) return this
         return copy(groups = groups + StockGroup((groups.maxOfOrNull { it.id } ?: 0) + 1, name).sane())
     }
 
@@ -55,7 +56,7 @@ data class StockSettings(val groups: List<StockGroup> = emptyList(), val maxCpus
     fun edit(id: Int, change: (StockGroup) -> StockGroup) = copy(groups = groups.map { if (it.id == id) change(it).copy(id = id).sane() else it })
 
     fun withItem(id: Int, item: CraftTarget): StockSettings =
-        if (groupOf(item) != null || (group(id)?.items?.size ?: return this) >= StockRules.MAX_ITEMS) this
+        if (groupOf(item) != null || (group(id)?.items?.size ?: return this) >= AnServerConfig.stockManager.maxItems) this
         else edit(id) { it.copy(items = it.items + item) }
 
     companion object {
@@ -65,7 +66,7 @@ data class StockSettings(val groups: List<StockGroup> = emptyList(), val maxCpus
                 Codec.INT.optionalFieldOf("max_cpus", 1).forGetter(StockSettings::maxCpus),
                 Codec.INT.optionalFieldOf("channel", ChannelFilter.All.toNbtInt()).forGetter { it.channel.toNbtInt() },
             ).apply(i) { groups, cpus, channel ->
-                StockSettings(groups.map { it.sane() }.distinctBy { it.id }.take(StockRules.MAX_GROUPS), cpus.coerceIn(1, StockRules.MAX_CPUS), ChannelFilter.fromNbtInt(channel))
+                StockSettings(groups.map { it.sane() }.distinctBy { it.id }.take(StockRules.MAX_GROUPS), cpus.coerceIn(1, AnServerConfig.stockManager.maxCpus), ChannelFilter.fromNbtInt(channel))
             }
         }
     }

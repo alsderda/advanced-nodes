@@ -1,5 +1,6 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.network.ListInStarPayload
 import alsderda.advancednodes.network.SetStarPayload
 import alsderda.advancednodes.star.MicroStarMenu
@@ -32,7 +33,6 @@ import net.minecraft.client.renderer.Rect2i
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.item.Items
 import net.neoforged.neoforge.fluids.FluidStack
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.item.ItemResource
@@ -87,8 +87,6 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         private const val FOUND_Y = PANEL_Y + 18
         private const val FOUND_ROWS = 10
 
-        private const val BUTTONS = 4
-
         /** Ticks to wait for the server to have the last change, until then it still sends older settings. */
         private const val ECHO_TICKS = 40
 
@@ -104,7 +102,8 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         private var byAmount = false
     }
 
-    private val star = ItemStack(Items.NETHER_STAR)
+    private val config get() = AnServerConfig.microStar
+    private val star = ItemStack(config.slotItem)
     private val view: StarView get() = menu.view
     private var settings = menu.settings
     private var wait = 0
@@ -127,6 +126,11 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     /** Whether a slot is left for something new. */
     private val hasRoom get() = view.used < StarRules.room(view.stars, settings.fluids, settings.limit)
+
+    /** How many buttons are beside the window. What the config turns off has none. */
+    private val sideButtons get() = 2 + (if (showsPull) 1 else 0) + (if (showsLimit) 1 else 0)
+    private val showsPull get() = config.allowPull
+    private val showsLimit get() = StarRules.isAllowed(StarLimit.BITS_64) || settings.limit == StarLimit.BITS_64
 
     private val otherLimit get() = if (settings.limit == StarLimit.BITS_32) StarLimit.BITS_64 else StarLimit.BITS_32
 
@@ -177,7 +181,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
     // ---- Layout ----
 
     /** Where the buttons beside the window are, for JEI to keep clear of. */
-    fun sideArea() = Rect2i(leftPos + WIDTH + SideToggle.TO_WINDOW, topPos + TITLE_H + 2, SideToggle.SIZE, BUTTONS * (SideToggle.SIZE + SideToggle.GAP))
+    fun sideArea() = Rect2i(leftPos + WIDTH + SideToggle.TO_WINDOW, topPos + TITLE_H + 2, SideToggle.SIZE, sideButtons * (SideToggle.SIZE + SideToggle.GAP))
 
     override fun build() {
         val fieldX = LABEL_X + font.width(tr("star.priority")) + 6 + STEP + 2
@@ -222,10 +226,11 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
     private fun buttons() {
         val area = sideArea()
-        fun y(index: Int) = area.y + index * (SideToggle.SIZE + SideToggle.GAP)
+        var next = area.y
+        fun y() = next.also { next += SideToggle.SIZE + SideToggle.GAP }
 
         val accept = if (settings.autoAccept) "auto" else "listed"
-        add(SideButton(area.x, y(0), text("star.accept.$accept"), { graphics, x, y ->
+        add(SideButton(area.x, y(), text("star.accept.$accept"), { graphics, x, y ->
             // Both are small drawings in a bigger cell of the atlas.
             if (settings.autoAccept) Icons.CRAFT_PLUS.draw(graphics, x - 3, y + 3) else Icons.LOCK.drawTopLeft(graphics, x + 4, y + 4, 9, 9)
         }) {
@@ -234,14 +239,14 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
             rebuildWidgets()
         }) { trLines(kind("star.accept.$accept.tip")) }
 
-        add(SideToggle(area.x, y(1), Icons.AUTO_PULL_ON, text("star.pull.on"), { settings.pull }) {
+        if (showsPull) add(SideToggle(area.x, y(), Icons.AUTO_PULL_ON, text("star.pull.on"), { settings.pull }) {
             click()
             change(settings.copy(pull = !settings.pull))
             rebuildWidgets()
         }) { if (settings.pull) trLines("star.pull.on.tip") + trLines("star.pull.from.tip") else trLines("star.pull.off.tip") }
 
         val (name, other) = if (settings.fluids) "fluids" to "items" else "items" to "fluids"
-        kindButton = add(SideButton(area.x, y(2), text("star.kind.$name"), { graphics, x, y ->
+        kindButton = add(SideButton(area.x, y(), text("star.kind.$name"), { graphics, x, y ->
             (if (settings.fluids) Icons.FLUIDS_ONLY else Icons.ITEMS_ONLY).draw(graphics, x, y)
         }) {
             click()
@@ -250,7 +255,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         }) { trLines("star.kind.$name.tip", slotsEach()) + if (view.used > 0) tr("star.kind.locked.tip") else tr("star.switch.tip", tr("star.kind.$other")) }
 
         val limit = settings.limit.name.lowercase()
-        limitButton = add(SideButton(area.x, y(3), text("star.limit.$limit"), { graphics, x, y ->
+        limitButton = if (!showsLimit) null else add(SideButton(area.x, y(), text("star.limit.$limit"), { graphics, x, y ->
             val bits = tr("star.limit.$limit.short")
             graphics.drawString(font, bits, x + (16 - font.width(bits)) / 2 + 1, y + 4, WHITE)
         }) {
@@ -287,18 +292,11 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         val inUse = view.used * slotsEach()
         val full = inUse + slotsEach() > slots
         line(graphics, "star.slots", "$inUse / $slots", SLOTS_Y, SHORT_END, mouseX, mouseY, if (full) WARNING else WHITE) {
-            trLines(kind("star.slots.tip"), inUse, slots, slotsEach(), StarRules.MAX_SLOTS)
+            trLines(kind("star.slots.tip"), inUse, slots, slotsEach(), star.hoverName, config.maxSlots)
         }
         drawLargest(graphics, mouseX, mouseY)
-        line(graphics, "star.cost", tr("star.cost.value", exact(view.cost)), COST_Y, VALUE_END, mouseX, mouseY) { trLines(kind("star.cost.tip")) }
-        line(graphics, "star.energy", "${ShortCount.of(view.energy)} / ${ShortCount.of(view.capacity)}", ENERGY_Y, VALUE_END, mouseX, mouseY, height = BAR_Y + BAR_H - ENERGY_Y) {
-            trLines("star.energy.tip", exact(view.energy), exact(view.capacity))
-        }
-        val barX = leftPos + LABEL_X
-        val barY = topPos + BAR_Y
-        val barW = VALUE_END - LABEL_X
-        graphics.fill(barX, barY, barX + barW, barY + BAR_H, BAR_BACK)
-        if (view.capacity > 0) graphics.fill(barX, barY, barX + (barW * (view.energy.toDouble() / view.capacity)).toInt(), barY + BAR_H, BAR_FULL)
+        if (config.needsEnergy) drawEnergy(graphics, mouseX, mouseY)
+        else line(graphics, "star.cost", tr("star.cost.none"), COST_Y, VALUE_END, mouseX, mouseY) { trLines("star.cost.none.tip") }
 
         val (status, color) = when {
             !view.running -> "star.status.off" to PROBLEM
@@ -308,7 +306,8 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
             else -> "star.status.running" to GOOD
         }
         line(graphics, status, "", STATUS_Y, VALUE_END, mouseX, mouseY, labelColor = color) {
-            trLines("$status.tip", if (view.running) slotsEach() else exact(StarRules.restartAt(view.cost)))
+            if (view.running) trLines("$status.tip", slotsEach(), star.hoverName, config.slotsPerItem)
+            else trLines("$status.tip", exact(StarRules.restartAt(view.cost)))
         }
         label(graphics, tr("star.priority"), LABEL_X, PRIORITY_Y + 3)
 
@@ -316,6 +315,18 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
 
         label(graphics, playerInventoryTitle.string, MicroStarMenu.INVENTORY_X - 1, INVENTORY_PANEL_Y + 4)
         NineSlice.drawPlayerInventory(graphics, leftPos + MicroStarMenu.INVENTORY_X - 1, topPos + MicroStarMenu.INVENTORY_Y - 1, 4)
+    }
+
+    private fun drawEnergy(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        line(graphics, "star.cost", tr("star.cost.value", exact(view.cost)), COST_Y, VALUE_END, mouseX, mouseY) { trLines(kind("star.cost.tip")) }
+        line(graphics, "star.energy", "${ShortCount.of(view.energy)} / ${ShortCount.of(view.capacity)}", ENERGY_Y, VALUE_END, mouseX, mouseY, height = BAR_Y + BAR_H - ENERGY_Y) {
+            trLines("star.energy.tip", exact(view.energy), exact(view.capacity), exact(config.bufferTicks.toLong()))
+        }
+        val barX = leftPos + LABEL_X
+        val barY = topPos + BAR_Y
+        val barW = VALUE_END - LABEL_X
+        graphics.fill(barX, barY, barX + barW, barY + BAR_H, BAR_BACK)
+        if (view.capacity > 0) graphics.fill(barX, barY, barX + (barW * (view.energy.toDouble() / view.capacity)).toInt(), barY + BAR_H, BAR_FULL)
     }
 
     /** One line of the info panel, with a tooltip. */
@@ -347,8 +358,8 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
             graphics.fill(x, y, x + 16, y + 16, SHADE)
         }
         if (menu.carried.isEmpty && mouseX in x until x + 16 && mouseY in y until y + 16) {
-            val left = StarRules.MAX_STARS - view.stars
-            tooltip(if (left > 0) trLines("star.input.tip", left) else trLines("star.input.full.tip", StarRules.MAX_SLOTS))
+            val left = StarRules.starsLeft(view.stars)
+            tooltip(if (left > 0) trLines("star.input.tip", star.hoverName, config.slotsPerItem, left) else trLines("star.input.full.tip", StarRules.slots(view.stars)))
         }
     }
 
@@ -400,6 +411,7 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
         drawRows(graphics, list, mouseX, mouseY)
         val hovered = list.rowAt(mouseX, mouseY)
         val empty = ArrayList<Pair<Int, Int>>()
+        val left = list.x + (font.width(menu.entries.size.toString()) + 2 - NUMBER_END).coerceAtLeast(0)
         list.forEachShown { row, y ->
             val entry = menu.entries.getOrNull(rows[row]) ?: return@forEachShown
             if (row == hovered) {
@@ -407,18 +419,18 @@ class MicroStarScreen(menu: MicroStarMenu, inventory: Inventory, title: Componen
                 if (menu.carried.isEmpty) tooltip(tipOf(rows[row], entry, overRemove(mouseX)))
             }
             val number = (rows[row] + 1).toString()
-            graphics.drawString(font, number, list.x + NUMBER_END - font.width(number), y + 4, DIM)
-            NineSlice.SLOT.draw(graphics, list.x + ICON_X - 1, y - 1, 18, 18)
+            graphics.drawString(font, number, left + NUMBER_END - font.width(number), y + 4, DIM)
+            NineSlice.SLOT.draw(graphics, left + ICON_X - 1, y - 1, 18, 18)
             if (entry.isFree) {
-                graphics.drawString(font, tr("star.free"), list.x + NAME_X, y + 4, DIM)
+                graphics.drawString(font, tr("star.free"), left + NAME_X, y + 4, DIM)
                 return@forEachShown
             }
-            entry.drawIcon(graphics, list.x + ICON_X, y)
-            if (entry.count == 0L) empty += list.x + ICON_X to y
+            entry.drawIcon(graphics, left + ICON_X, y)
+            if (entry.count == 0L) empty += left + ICON_X to y
             val count = ShortCount.of(entry.count)
             val countX = removeX() - 4 - font.width(count)
             val color = if (entry.count == 0L) DIM else WHITE
-            graphics.drawString(font, fit(entry.name, countX - 4 - list.x - NAME_X), list.x + NAME_X, y + 4, if (entry.missing.isEmpty()) color else PROBLEM)
+            graphics.drawString(font, fit(entry.name, countX - 4 - left - NAME_X), left + NAME_X, y + 4, if (entry.missing.isEmpty()) color else PROBLEM)
             graphics.drawString(font, count, countX, y + 4, color)
             val removable = entry.count == 0L
             (if (removable && row == hovered && overRemove(mouseX)) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, removeX(), y + 3, REMOVE, REMOVE)

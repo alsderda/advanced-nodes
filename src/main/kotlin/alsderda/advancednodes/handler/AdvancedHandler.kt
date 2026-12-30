@@ -1,6 +1,7 @@
 package alsderda.advancednodes.handler
 
 import alsderda.advancednodes.bridge.AdvancedStateHolder
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.mixin.MultiProcessingHandlerAccessor
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.tag.RecipeTags
@@ -149,7 +150,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         val names = if (!tagMode || boundTag.isEmpty()) emptyList() else {
             val snapshot = NetworkDiscovery.discoverNetwork(serverLevel, blockPos.relative(entity.backFace))
             val networkId = snapshot.networkId ?: networkId
-            TagResolution.resolve(NetworkTags.tagByName(serverLevel, snapshot), boundTag) { name -> AnTagRegistry.heldElsewhere(networkId, name, blockPos) }
+            TagResolution.resolve(NetworkTags.tagByName(serverLevel, snapshot), boundTag, AnServerConfig.advancedHandler.maxByLabel) { name -> AnTagRegistry.heldElsewhere(networkId, name, blockPos) }
         }
         if (names == derived) return
         derived = names

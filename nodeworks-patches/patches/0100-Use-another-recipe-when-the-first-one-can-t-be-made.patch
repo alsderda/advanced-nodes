@@ -10,7 +10,7 @@ tried in turn, together with the recipes of its ingredients, until nothing is mi
 works, the first one still tells what is missing.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index 4d24902f5c3a57bc5ab1e8fd9f524b42884c2826..d849b2101c36a15b92ef01bc12ea2fe0aa3e1b3d 100644
+index e6a716586ce410dabf61db1a5e60f6dfae570f03..9a8121dd105a4335fa9580ea0d565fc9064ad766 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -21,6 +21,10 @@ object CraftTreeBuilder {
@@ -31,7 +31,7 @@ index 4d24902f5c3a57bc5ab1e8fd9f524b42884c2826..d849b2101c36a15b92ef01bc12ea2fe0
 +        /** The recipe to use, null to choose one. */
 +        only: Recipe? = null,
      ): CraftTreeNode {
-         if (count == TOO_MANY || depth > 20) {
+         if ((count == TOO_MANY && depth > 0) || depth > 20) {
              return CraftTreeNode(itemId, getItemName(itemId, componentsPatch), count, "missing", "", "recursion limit", 0, emptyList(), componentsPatch = componentsPatch)
          }
 -        if (++stock.steps > MAX_TREE_STEPS) {
