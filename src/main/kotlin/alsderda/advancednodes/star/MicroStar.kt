@@ -4,7 +4,6 @@ import alsderda.advancednodes.card.FluidRules
 import com.mojang.datafixers.util.Either
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
-import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.platform.FluidStacks
 import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
@@ -120,9 +119,6 @@ class MicroStar(
         if (settings.fluids) rules.mapNotNull(FluidRules::fluidOf).mapNotNull { FluidStacks.of(it, 1) }.forEach { this.fluids.list(FluidResource.of(it)) }
         else rules.mapNotNull(Identifier::tryParse).mapNotNull { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }.forEach { this.items.list(ItemResource.of(it)) }
     }
-
-    /** The storage as the network sees it, with its [corner]. Its slots say what goes in, see [accepts]. */
-    fun card(corner: BlockPos) = StorageSideCapability(StarPos(corner, this), StarSettings.FACE, settings.priority)
 
     fun accepts(stack: ItemStack): Boolean = !settings.fluids && items.takes(ItemResource.of(stack))
 

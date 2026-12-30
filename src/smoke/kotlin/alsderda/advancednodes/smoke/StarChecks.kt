@@ -16,6 +16,7 @@ import alsderda.advancednodes.star.MicroStars
 import alsderda.advancednodes.star.StarEntry
 import alsderda.advancednodes.star.StarLimit
 import alsderda.advancednodes.star.StarOpenData
+import alsderda.advancednodes.star.StarPos
 import alsderda.advancednodes.star.StarRules
 import alsderda.advancednodes.star.StarSettings
 import alsderda.advancednodes.star.StarSide
@@ -182,6 +183,9 @@ internal object StarChecks {
         carrying(net, corner)
         saving(level, star(level, corner)!!)
 
+        val cached = NetworkDiscovery.discoverNetwork(level, origin).storageCards
+            .map { it.capability.adjacentPos }.filterIsInstance<StarPos>().first { it == corner }
+
         // Everything goes with the last block.
         val star = star(level, corner)!!
         player.setShiftKeyDown(true)
@@ -196,6 +200,7 @@ internal object StarChecks {
         placeCube(level, corner)
         net.run(3)
         check("with the last block all of it is gone", star(level, corner).let { it != null && it !== star && it.stars == 0 && it.items.used == 0 && it.energy.stored == 0L })
+        check("a cached card uses the replacement storage at the same corner", cached.star === star(level, corner))
 
         fluids(net, corner)
 
