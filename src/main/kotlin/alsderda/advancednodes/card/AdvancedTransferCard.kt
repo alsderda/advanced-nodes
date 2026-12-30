@@ -120,7 +120,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private var nextEntry = 0
 
     override fun configure(stack: ItemStack) {
-        settings = TransferSettings.of(stack).let { it.copy(interval = it.runInterval) }
+        settings = TransferSettings.of(stack)
         channel = TransferCard.getChannelFilter(stack)
         countdown = 0
         othersAt = null
@@ -166,7 +166,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         // One that waits for ingredients tries again soon, however little there is to move.
         val retries = crafting.retrying(level.gameTime)
         idle = if (retries) 0 else wholePace.next(idle)
-        val wait = (settings.interval shl idle).coerceAtMost(TransferSettings.MAX_INTERVAL)
+        val wait = (settings.runInterval shl idle).coerceAtMost(TransferSettings.MAX_INTERVAL)
         countdown = if (connected) transfers.waitTicks(PlatformServices.modState.tickCount, wait, othersAt) - 1 else wait - 1
     }
 
@@ -246,7 +246,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         if (target == null && tank == null) return TransferRules.Pace.SLOWER
         val snapshot = NetworkDiscovery.discoverNetwork(level, node.blockPos)
         val tick = PlatformServices.modState.tickCount
-        val others = othersAt?.let { tick - it >= settings.interval } ?: true
+        val others = othersAt?.let { tick - it >= settings.runInterval } ?: true
         if (others) {
             othersAt = tick
             allowance = limits.itemsPerRun.takeIf { it > 0 }?.toLong() ?: NetworkBudget.presetRunCap()

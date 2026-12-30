@@ -89,6 +89,12 @@ internal object CraftingCardChecks {
         check("the card's saved position is its machine", pos != null && BlockPos.of(pos.asLong()) == net.targetPos)
         check("the card has no problem", handler(net).problem() == null) { handler(net).problem() }
 
+        ConfigChecks.with("craftingCard.maxRecipes" to 1) {
+            put(net, AnItems.CRAFTING_CARD, CraftingCardSettings(listOf(ironName, "missing")))
+            check("inactive recipes cause no warning", handler(net).problem() == null && !handler(net).handles("missing"))
+        }
+        put(net, AnItems.CRAFTING_CARD, CraftingCardSettings(listOf(ironName)))
+
         val other = object : ProcessingHandlerBlockEntity(net.origin.above(9), ModBlocks.PROCESSING_HANDLER.defaultBlockState()) {}
         val claim = ProcessingHandlerServerLogic.claimedBy(net.level, other, ironName, handler(net).network()!!)
         check("another Handler is told the card has the recipe", claim == "a Crafting Card at ${net.nodePos.x}, ${net.nodePos.y}, ${net.nodePos.z}") { claim }

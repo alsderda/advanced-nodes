@@ -8,7 +8,7 @@ Transfer Cards shared the items per run of importers and stockers, moved any amo
 could run every tick. A server can now set all three for them alone. By default nothing changes.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
-index 66c2205f06dda15cf3ed3ba9a0542bba811faf76..5aa46a8d97b5c1af71b14380d062ce50afdb8acd 100644
+index 66c2205f06dda15cf3ed3ba9a0542bba811faf76..3b09258e12c074d54d61e649402e38fb0c583741 100644
 --- a/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/block/entity/NodeBlockEntity.kt
 @@ -302,10 +302,13 @@ open class NodeBlockEntity(
@@ -26,6 +26,15 @@ index 66c2205f06dda15cf3ed3ba9a0542bba811faf76..5aa46a8d97b5c1af71b14380d062ce50
          /** Rules that only leave something out don't say what to move: an import moves all else, an export nothing. */
          val movesAll = damien.nodeworks.script.RuleOptions.wanted(rules).isEmpty()
          val broad = rules.any(damien.nodeworks.platform.Refusals::isBroad) ||
+@@ -420,7 +423,7 @@ open class NodeBlockEntity(
+                     damien.nodeworks.card.TransferCard.getMode(stack),
+                     damien.nodeworks.card.TransferCard.getFilterRules(stack).filter { it.isNotBlank() },
+                     damien.nodeworks.card.TransferCard.getRoundRobin(stack),
+-                    damien.nodeworks.card.TransferCard.getTickInterval(stack),
++                    damien.nodeworks.card.TransferCard.storedTickInterval(stack),
+                     damien.nodeworks.card.TransferCard.getChannelFilter(stack),
+                     damien.nodeworks.card.TransferCard.getCustomSide(stack),
+                 )
 @@ -824,7 +827,8 @@ open class NodeBlockEntity(
          }
          val destinations = runCards
@@ -65,7 +74,7 @@ index 66c2205f06dda15cf3ed3ba9a0542bba811faf76..5aa46a8d97b5c1af71b14380d062ce50
  
      /** One fluid at a time, so [onMoved] hears which one it was. */
 diff --git a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
-index 7c6c9e799512d681164eedee3a1775ba20ed3ab1..86d2557fcf31e80d3931fe4f071ca2d8c4144f24 100644
+index 7c6c9e799512d681164eedee3a1775ba20ed3ab1..746ca655b7f96ecf7b5caefcea5d4b781344ff52 100644
 --- a/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/card/TransferCard.kt
 @@ -93,18 +93,21 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
@@ -96,20 +105,28 @@ index 7c6c9e799512d681164eedee3a1775ba20ed3ab1..86d2557fcf31e80d3931fe4f071ca2d8
  
          /** Round robin spreads each stack over at most this many Storage Cards per run,
           *  starting at the rotation index, and the window moves on next run. Small setups
-@@ -145,11 +148,11 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
-         fun getTickInterval(stack: ItemStack): Int {
+@@ -142,15 +145,17 @@ class TransferCard(properties: Properties) : NodeCard(properties) {
+             stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag))
+         }
+ 
+-        fun getTickInterval(stack: ItemStack): Int {
++        fun getTickInterval(stack: ItemStack): Int = storedTickInterval(stack).coerceAtLeast(minTickInterval())
++
++        internal fun storedTickInterval(stack: ItemStack): Int {
              val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return DEFAULT_TICK_INTERVAL
              return customData.copyTag().getIntOr(TICK_INTERVAL_KEY, DEFAULT_TICK_INTERVAL)
 -                .coerceIn(MIN_TICK_INTERVAL, MAX_TICK_INTERVAL)
-+                .coerceIn(minTickInterval(), MAX_TICK_INTERVAL)
++                .coerceIn(1, MAX_TICK_INTERVAL)
          }
  
          fun setTickInterval(stack: ItemStack, interval: Int) {
 -            val clamped = interval.coerceIn(MIN_TICK_INTERVAL, MAX_TICK_INTERVAL)
+-            if (getTickInterval(stack) == clamped) return
 +            val clamped = interval.coerceIn(minTickInterval(), MAX_TICK_INTERVAL)
-             if (getTickInterval(stack) == clamped) return
++            if (storedTickInterval(stack) == clamped) return
              val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: CompoundTag()
              if (clamped == DEFAULT_TICK_INTERVAL) tag.remove(TICK_INTERVAL_KEY) else tag.putInt(TICK_INTERVAL_KEY, clamped)
+             stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag))
 diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardMenu.kt
 index a389b5df55eec88ed69a3882324954e9806f4adc..f7353ee93a368127c990bb2a306a9d4dcfecbbe2 100644
 --- a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardMenu.kt

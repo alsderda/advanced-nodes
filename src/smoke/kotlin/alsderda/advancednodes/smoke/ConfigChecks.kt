@@ -39,6 +39,8 @@ import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
 import net.neoforged.neoforge.common.ModConfigSpec
+import net.neoforged.neoforge.transfer.item.ItemResource
+import net.neoforged.neoforge.transfer.transaction.Transaction
 import net.neoforged.neoforge.common.util.FakePlayerFactory
 
 /** What a modpack can change in our server config. */
@@ -92,6 +94,20 @@ internal object ConfigChecks {
         val lowered = with("microStarStorage.maxSlots" to 8) { reloaded(MicroStar(stars = 20)).also { check("fewer slots count at once", it.items.size() == 8) { it.items.size() } }.let(::reloaded) }
         check("and all are back when more are allowed again", reloaded(lowered).items.size() == 24) { reloaded(lowered).items.size() }
 
+        val live = MicroStar(stars = 20)
+        val stone = ItemResource.of(Items.STONE)
+        live.items.list(stone, 15)
+        Transaction.openRoot().use {
+            live.items.insert(stone, 37, it)
+            it.commit()
+        }
+        with("microStarStorage.maxSlots" to 8) {
+            live.tick(1)
+            check("a lower limit keeps occupied slots in place", live.items.room == 8 && live.items.getAmountAsLong(15) == 37L)
+        }
+        live.tick(2)
+        check("the slots return without reloading the world", live.items.size() == 24 && live.items.countOf(stone) == 37L)
+
         val wide = StarSettings(limit = StarLimit.BITS_64)
         with("microStarStorage.allow64Bit" to false) {
             val star = MicroStar(stars = 60)
@@ -118,6 +134,7 @@ internal object ConfigChecks {
         val player = FakePlayerFactory.getMinecraft(level)
         val card = ItemStack(ModItems.TRANSFER_CARD)
         with("transferCard.minIntervalTicks" to 40, "advancedTransferCard.minIntervalTicks" to 30) {
+            check("a blank card respects the minimum too", TransferCard.getTickInterval(card) == 40)
             TransferCard.setTickInterval(card, 5)
             check("a Transfer Card keeps to the shortest interval", TransferCard.getTickInterval(card) == 40) { TransferCard.getTickInterval(card) }
             check("so does an Advanced one, by its own", TransferSettings(interval = 5).runInterval == 30)

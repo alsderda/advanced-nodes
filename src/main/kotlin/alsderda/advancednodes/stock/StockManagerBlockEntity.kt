@@ -1,6 +1,7 @@
 package alsderda.advancednodes.stock
 
 import alsderda.advancednodes.card.TransferRules
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.CpuWait
 import alsderda.advancednodes.craft.CraftOrder
 import alsderda.advancednodes.craft.CraftProblems
@@ -138,7 +139,13 @@ class StockManagerBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEn
         viewers += StockViewer(this, player, menu)
     }
 
+    private var configRevision = AnServerConfig.revision
+
     fun serverTick(level: ServerLevel) {
+        if (configRevision != AnServerConfig.revision) {
+            configRevision = AnServerConfig.revision
+            change(settings.copy(groups = settings.groups.map { it.sane() }, maxCpus = minOf(settings.maxCpus, AnServerConfig.stockManager.maxCpus)))
+        }
         if (viewers.isNotEmpty()) viewers.removeIf { !it.tick(level) }
         if (settings.groups.isEmpty() || networkId == null) {
             running = 0

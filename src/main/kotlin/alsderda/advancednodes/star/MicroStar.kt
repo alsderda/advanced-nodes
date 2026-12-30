@@ -111,6 +111,7 @@ class MicroStar(
     /** Whether nobody put anything in it or set it up, so nothing is lost with it. */
     val isUntouched get() = stars == 0 && items.used == 0 && fluids.used == 0 && energy.stored == 0L && settings == StarSettings()
 
+    private var configRevision = AnServerConfig.revision
     private var tickedAt = Long.MIN_VALUE
 
     init {
@@ -157,6 +158,10 @@ class MicroStar(
     fun tick(now: Long) {
         if (tickedAt == now) return
         tickedAt = now
+        if (configRevision != AnServerConfig.revision) {
+            configRevision = AnServerConfig.revision
+            fitSlots()
+        }
         val cost = cost
         if (!running && energy.stored >= StarRules.restartAt(cost)) running = true
         if (running) {

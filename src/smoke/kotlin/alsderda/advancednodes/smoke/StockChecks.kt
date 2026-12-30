@@ -125,6 +125,11 @@ internal object StockChecks {
         act(StockAction.CPUS, number = 9999)
         check("the CPU number stays in range", entity.settings.maxCpus == 64)
 
+        ConfigChecks.with("stockManager.maxKeep" to 90, "stockManager.maxBatch" to 7, "stockManager.maxCpus" to 3) {
+            entity.serverTick(level)
+            check("loaded groups follow lower limits", groups()[0].stock == 90 && groups()[1].batch == 7 && entity.settings.maxCpus == 3)
+        }
+
         act(StockAction.CHANNEL, number = ChannelFilter.Color(DyeColor.WHITE).toNbtInt())
         check("one channel is chosen", entity.settings.channel == ChannelFilter.Color(DyeColor.WHITE))
         val view = StockView.of(entity, 3)

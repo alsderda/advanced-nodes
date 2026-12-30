@@ -125,14 +125,14 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         if (!settings.entries[index].isBroad) return direct
         if (search.resuming(index)) return true
         val focus = byRule[index] ?: return search.isOpen(index, tick)
-        return tick - focus.triedAt >= settings.interval
+        return tick - focus.triedAt >= settings.runInterval
     }
 
     /** A search for one rule may finish between two runs of another. */
     fun waitTicks(now: Long, wait: Int, othersAt: Long?): Int {
         fun remaining(at: Long): Int {
             val elapsed = now - at
-            return if (elapsed in 1 until settings.interval.toLong()) settings.interval - elapsed.toInt() else wait
+            return if (elapsed in 1 until settings.runInterval.toLong()) settings.runInterval - elapsed.toInt() else wait
         }
         var delay = othersAt?.let(::remaining) ?: wait
         extracting?.let { delay = minOf(delay, remaining(it.triedAt)) }
@@ -146,7 +146,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
 
     fun extract(run: TransferRun, matchers: List<(ItemStack) -> Boolean>, cards: List<CardSnapshot>) {
         val focus = extracting
-        if (focus != null && !run.isOver && (focusPass.unfinished || run.tick - focus.triedAt >= settings.interval)) {
+        if (focus != null && !run.isOver && (focusPass.unfinished || run.tick - focus.triedAt >= settings.runInterval)) {
             val before = run.left
             search.direct { extractFocus(run, focus) }
             if (run.left < before) focus.triedAt = run.tick
@@ -350,7 +350,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
 
         private fun bringMatching() {
             val focus = byRule[index]
-            if (focus != null && run.tick - focus.triedAt >= settings.interval) {
+            if (focus != null && run.tick - focus.triedAt >= settings.runInterval) {
                 focus.triedAt = run.tick
                 if (wanted > 0L) search.direct { bringItem(focus) }
                 if (wanted > 0L && moved == 0L && !MoveDeadline.expired()) byRule.remove(index)

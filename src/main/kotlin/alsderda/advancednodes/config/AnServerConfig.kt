@@ -75,7 +75,7 @@ object AnServerConfig {
             "maxSlots", 256, 1..MAX_STAR_SLOTS,
             " The most slots a storage can have.",
             " Careful when you lower this in an existing world: a storage that has more keeps",
-            " everything in it, but takes nothing new until fewer are in use. It remembers",
+            " everything in it, but takes no new types until a slot is free. It remembers",
             " what was put in for its slots, so they come back when you raise this again.",
         )
 
@@ -207,9 +207,14 @@ object AnServerConfig {
             maxCraftPlanSteps = autocrafting.maxSteps,
         )
 
+    @Volatile
+    var revision = 0L
+        private set
+
     fun onConfigEvent(event: ModConfigEvent) {
         if (event is ModConfigEvent.Unloading || event.config.spec !== SPEC) return
         ServerPolicy.update(applyTo(ServerPolicy.current))
+        revision++
     }
 
     private const val MAX_STAR_SLOTS = 4096
