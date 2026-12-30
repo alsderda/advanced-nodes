@@ -49,7 +49,7 @@ internal object TestTanks {
     private val tanks = HashMap<BlockPos, Tank>()
 
     /** One that can be closed, as the sides of a machine are. */
-    class Tank(capacity: Int = CAPACITY, compartments: Int = 2) : FluidStacksResourceHandler(compartments, capacity) {
+    open class Tank(capacity: Int = CAPACITY, compartments: Int = 2) : FluidStacksResourceHandler(compartments, capacity) {
         var takes = true
         var gives = true
         /** After the first time, it only takes this much more, whatever it said then. */

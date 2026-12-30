@@ -192,7 +192,7 @@ internal class StarPuller(private val star: MicroStar) {
 
     private fun pullFluids(level: ServerLevel, own: CardSnapshot, cache: NetworkInventoryCache) {
         val into = star.fluidStorage(level.gameTime) ?: return
-        pull(level, TransferCard.MAX_FLUID_PER_RUN) { card, most ->
+        pull(level, MAX_FLUID_PER_RUN) { card, most ->
             val from = NetworkStorageHelper.getFluidStorage(level, card) ?: return@pull 0L
             var moved = 0L
             for (fluid in PlatformServices.storage.findAllFluidInfo(from) { resourceOf(it) in star.fluids }) {
@@ -216,5 +216,7 @@ internal class StarPuller(private val star: MicroStar) {
     companion object {
         private const val ROUND_TICKS = 20L
         private const val SETTLE_TICKS = 60L
+        /** As much as one move can take. At a Transfer Card's pace, a tank with a trillion would take hours. */
+        private const val MAX_FLUID_PER_RUN = Int.MAX_VALUE.toLong()
     }
 }

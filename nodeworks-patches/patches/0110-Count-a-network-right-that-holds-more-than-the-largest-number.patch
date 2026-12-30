@@ -1,0 +1,223 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 03:48:23 +0100
+Subject: [PATCH] Count a network right that holds more than the largest number
+
+One endless tank next to any other of its fluid made the sum wrap around, so the network seemed to
+hold none, and the count stayed wrong after the tank was gone. Such a sum now shows as the largest
+number and is exact again once it fits.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ExactSums.kt b/common/src/main/kotlin/damien/nodeworks/script/ExactSums.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b70b424bebdbaaef3d495d3574d1fe1096349a57
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/script/ExactSums.kt
+@@ -0,0 +1,31 @@
++package damien.nodeworks.script
++
++import java.math.BigInteger
++
++/** Keeps sums right that go above [Long.MAX_VALUE], as one endless tank next to any other does. Such a sum shows as
++ *  [Long.MAX_VALUE], and is exact again once enough of it is taken away. */
++class ExactSums<K> {
++    /** Only the sums too big for a Long. */
++    private val beyond = HashMap<K, BigInteger>()
++
++    /** What [key] shows after [delta] more, where it showed [shown] so far. Never below 0. */
++    fun add(key: K, shown: Long, delta: Long): Long {
++        val exact = if (beyond.isEmpty()) null else beyond[key]
++        if (exact == null) {
++            if (!overflows(shown, delta)) return (shown + delta).coerceAtLeast(0L)
++            beyond[key] = BigInteger.valueOf(shown) + BigInteger.valueOf(delta)
++            return Long.MAX_VALUE
++        }
++        val next = exact + BigInteger.valueOf(delta)
++        if (next.bitLength() > 63) {
++            beyond[key] = next
++            return Long.MAX_VALUE
++        }
++        beyond.remove(key)
++        return next.toLong().coerceAtLeast(0L)
++    }
++
++    companion object {
++        fun overflows(a: Long, b: Long): Boolean = (a + b).let { sum -> (a xor sum) and (b xor sum) < 0L }
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+index 42cba92c04bebde4ef0ac8584980a29709f99f87..1bf80287a597f0c1c7eef838536d6d16ed78245b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
+@@ -219,6 +219,8 @@ class NetworkInventoryCache(
+     private val entries = LinkedHashMap<BufferKey.Key, SerialEntry>()
+     private val fluidEntries = LinkedHashMap<String, FluidSerialEntry>()
+     private var nextSerial = 1L
++    private val itemSums = ExactSums<BufferKey.Key>()
++    private val fluidSums = ExactSums<String>()
+ 
+     /** Secondary index from itemId to the set of component-variant keys
+      *  registered under it. Keeps the exact-id [count] / [find] fast paths
+@@ -269,6 +271,8 @@ class NetworkInventoryCache(
+     // Per-channel counts so the Inventory Terminal can show one channel.
+     private val channelItems = HashMap<DyeColor, HashMap<BufferKey.Key, Long>>()
+     private val channelFluids = HashMap<DyeColor, HashMap<String, Long>>()
++    private val channelItemSums = HashMap<DyeColor, ExactSums<BufferKey.Key>>()
++    private val channelFluidSums = HashMap<DyeColor, ExactSums<String>>()
+ 
+     /** Bumped on every change to any count, so a filtered view can skip quiet ticks. */
+     var version: Long = 0L
+@@ -563,13 +567,13 @@ class NetworkInventoryCache(
+         if (!total && channels.isEmpty()) return
+         for ((key, info) in storage.items.entries) {
+             if (total) addToTotal(key, info.count * sign, info)
+-            for (channel in channels) addToChannel(channelItems, channel, key, info.count * sign)
++            for (channel in channels) addToChannel(channelItems, channelItemSums, channel, key, info.count * sign)
+         }
+     }
+ 
+     private fun count(sides: Sides, sign: Long) {
+         for ((key, info) in sides.total) addToTotal(key, info.count * sign, info)
+-        for ((channel, counts) in sides.inChannels) for ((key, count) in counts) addToChannel(channelItems, channel, key, count * sign)
++        for ((channel, counts) in sides.inChannels) for ((key, count) in counts) addToChannel(channelItems, channelItemSums, channel, key, count * sign)
+     }
+ 
+     /** Sets what [sides] counts for with one variant, as [countFluid] does for a fluid. */
+@@ -620,18 +624,33 @@ class NetworkInventoryCache(
+         val inChannels = HashMap<DyeColor, HashMap<String, Long>>()
+         fun add(group: FluidGroup, sign: Long) {
+             for ((id, info) in group.total) {
+-                total[id] = info.copy(amount = (total[id]?.amount ?: 0L) + info.amount * sign)
++                val delta = info.amount * sign
++                var before = total[id]?.amount ?: 0L
++                // Too much for one number, so the part so far is told already.
++                if (ExactSums.overflows(before, delta)) {
++                    addFluidToTotal(id, before, info)
++                    before = 0L
++                }
++                total[id] = info.copy(amount = before + delta)
+             }
+             for ((channel, amounts) in group.inChannels) {
+                 val sum = inChannels.getOrPut(channel) { HashMap() }
+-                for ((id, amount) in amounts) sum.merge(id, amount * sign, Long::plus)
++                for ((id, amount) in amounts) {
++                    val delta = amount * sign
++                    var before = sum[id] ?: 0L
++                    if (ExactSums.overflows(before, delta)) {
++                        addToChannel(channelFluids, channelFluidSums, channel, id, before)
++                        before = 0L
++                    }
++                    sum[id] = before + delta
++                }
+             }
+         }
+         for (group in before) add(group, -1L)
+         for (group in groups) add(group, 1L)
+         for ((id, info) in total) if (info.amount != 0L) addFluidToTotal(id, info.amount, info)
+         for ((channel, amounts) in inChannels) {
+-            for ((id, amount) in amounts) if (amount != 0L) addToChannel(channelFluids, channel, id, amount)
++            for ((id, amount) in amounts) if (amount != 0L) addToChannel(channelFluids, channelFluidSums, channel, id, amount)
+         }
+     }
+ 
+@@ -863,7 +882,7 @@ class NetworkInventoryCache(
+         storage.sides?.let { return sidesChanged(it, key, after ?: before ?: return) }
+         val delta = (after?.count ?: 0L) - (before?.count ?: 0L)
+         if (storage.inTotal) addToTotal(key, delta, after ?: before ?: return)
+-        for (channel in storage.inChannels) addToChannel(channelItems, channel, key, delta)
++        for (channel in storage.inChannels) addToChannel(channelItems, channelItemSums, channel, key, delta)
+     }
+ 
+     private fun sidesChanged(sides: Sides, key: BufferKey.Key, sample: ItemInfo) {
+@@ -874,7 +893,7 @@ class NetworkInventoryCache(
+         if (delta != 0L) addToTotal(key, delta, sample)
+         for ((channel, counts) in sides.inChannels) {
+             val change = (counts[key] ?: 0L) - (inChannels[channel] ?: 0L)
+-            if (change != 0L) addToChannel(channelItems, channel, key, change)
++            if (change != 0L) addToChannel(channelItems, channelItemSums, channel, key, change)
+         }
+     }
+ 
+@@ -887,7 +906,7 @@ class NetworkInventoryCache(
+         if (delta != 0L) addFluidToTotal(id, delta, after ?: before ?: return)
+         for ((channel, amounts) in group.inChannels) {
+             val change = (amounts[id] ?: 0L) - (inChannels[channel] ?: 0L)
+-            if (change != 0L) addToChannel(channelFluids, channel, id, change)
++            if (change != 0L) addToChannel(channelFluids, channelFluidSums, channel, id, change)
+         }
+     }
+ 
+@@ -900,7 +919,7 @@ class NetworkInventoryCache(
+ 
+     private fun addToTotal(key: BufferKey.Key, delta: Long, sample: ItemInfo) {
+         val existing = entries[key]
+-        val count = ((existing?.info?.count ?: 0L) + delta).coerceAtLeast(0L)
++        val count = itemSums.add(key, existing?.info?.count ?: 0L, delta)
+         if (count == 0L && key !in craftables) {
+             if (existing == null) return
+             removeEntry(key)
+@@ -914,7 +933,7 @@ class NetworkInventoryCache(
+ 
+     private fun addFluidToTotal(id: String, delta: Long, sample: FluidInfo) {
+         val existing = fluidEntries[id]
+-        val amount = ((existing?.info?.amount ?: 0L) + delta).coerceAtLeast(0L)
++        val amount = fluidSums.add(id, existing?.info?.amount ?: 0L, delta)
+         val entry = existing ?: FluidSerialEntry(nextSerial++, sample)
+         if (amount > 0L || entry.info.isCraftable) fluidEntries[id] = entry.copy(info = entry.info.copy(name = sample.name, amount = amount))
+         else if (existing != null) fluidEntries.remove(id)
+@@ -922,9 +941,9 @@ class NetworkInventoryCache(
+         noteChange(Change(entry.serial, null, id))
+     }
+ 
+-    private fun <K> addToChannel(counts: HashMap<DyeColor, HashMap<K, Long>>, channel: DyeColor, key: K, delta: Long) {
++    private fun <K> addToChannel(counts: HashMap<DyeColor, HashMap<K, Long>>, sums: HashMap<DyeColor, ExactSums<K>>, channel: DyeColor, key: K, delta: Long) {
+         val held = counts.getOrPut(channel) { HashMap() }
+-        val next = (held[key] ?: 0L) + delta
++        val next = sums.getOrPut(channel) { ExactSums() }.add(key, held[key] ?: 0L, delta)
+         if (next > 0L) held[key] = next else held.remove(key)
+         version++
+     }
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/ExactSumsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/ExactSumsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..880b8281cab1fd492da545aeabd7262354520130
+--- /dev/null
++++ b/common/src/test/kotlin/damien/nodeworks/script/ExactSumsTest.kt
+@@ -0,0 +1,39 @@
++package damien.nodeworks.script
++
++import org.junit.jupiter.api.Test
++import org.junit.jupiter.api.Assertions.assertEquals
++
++class ExactSumsTest {
++    private val sums = ExactSums<String>()
++    private var shown = 0L
++
++    private fun add(delta: Long): Long = sums.add("water", shown, delta).also { shown = it }
++
++    @Test
++    fun `small sums are plain sums that never go below zero`() {
++        assertEquals(5L, add(5L))
++        assertEquals(2L, add(-3L))
++        assertEquals(0L, add(-9L))
++        assertEquals(4L, add(4L))
++    }
++
++    @Test
++    fun `a sum above the largest number shows as that and comes back exact`() {
++        add(5000L)
++        assertEquals(Long.MAX_VALUE, add(Long.MAX_VALUE))
++        assertEquals(Long.MAX_VALUE, add(1000L))
++        assertEquals(Long.MAX_VALUE, add(Long.MAX_VALUE))
++        assertEquals(Long.MAX_VALUE, add(-Long.MAX_VALUE))
++        assertEquals(6000L, add(-Long.MAX_VALUE))
++        assertEquals(6001L, add(1L))
++    }
++
++    @Test
++    fun `other keys are not touched`() {
++        add(Long.MAX_VALUE)
++        add(1L)
++        assertEquals(3L, sums.add("lava", 1L, 2L))
++        assertEquals(Long.MAX_VALUE, add(-1L))
++        assertEquals(Long.MAX_VALUE - 1L, add(-1L))
++    }
++}
