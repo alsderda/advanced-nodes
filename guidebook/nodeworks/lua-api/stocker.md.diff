@@ -1,18 +1,17 @@
 diff --git a/guidebook/lua-api/stocker.md b/guidebook/lua-api/stocker.md
-index b16ce70c6918dd6521fdebe89be95b00d0ce026a..5833f29d4b15bdda96fc364c703c8a2c6530b960 100644
+index b16ce70c6918dd6521fdebe89be95b00d0ce026a..be6e146ccd60cab8638d4c8833be0bbb72a5a685 100644
 --- a/guidebook/lua-api/stocker.md
 +++ b/guidebook/lua-api/stocker.md
-@@ -16,6 +16,9 @@ The `stocker` global builds level maintainers. You set a target container, a
+@@ -16,6 +16,8 @@ The `stocker` global builds level maintainers. You set a target container, a
  tops the target up whenever it dips below the watermark. It never extracts
  once the watermark is reached, if the player dumps extras in, they stay.
  
-+> **[Advanced Nodes](../advanced_nodes/index.md):** When the same script starts again after a reload,
-+> the stocker counts batches it already ordered that are still being crafted.
++> **[Advanced Nodes](../advanced_nodes/index.md):** After a reload, restarting the same script counts outstanding batches.
 +
  ## Three source modes
  
  A stocker chain starts with one of three factory methods, depending on where
-@@ -71,9 +74,9 @@ Stocker:craft(itemId: string): StockerBuilder
+@@ -71,9 +73,9 @@ Stocker:craft(itemId: string): StockerBuilder
  ```
  </LuaCode>
  
@@ -25,23 +24,17 @@ index b16ce70c6918dd6521fdebe89be95b00d0ce026a..5833f29d4b15bdda96fc364c703c8a2c
  
  <LuaCode>
  ```lua
-@@ -81,6 +84,27 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
+@@ -81,6 +83,21 @@ stocker:craft("minecraft:bread"):to("foodChest"):keep(16):start()
  ```
  </LuaCode>
  
-+> **[Advanced Nodes](../advanced_nodes/index.md):** `:ensure` and `:craft` can stock one specific version of an item, such as
-+> one kind of potion. Pick it from the autocomplete list. With a plain item ID, all versions count.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Pick a variant from autocomplete for `:ensure` or `:craft`. A plain ID counts all variants.
 +
 +## Fluids
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** A stocker can keep a fluid in stock too. Put `$fluid:` in front of the ID.
-+> `:keep` and `:batch` are then in millibuckets, a bucket is `1000`.
-+>
-+> With `:from`, every `:filter` rule has to start with `$fluid:`, otherwise the stocker counts items. It
-+> moves up to nine buckets each time it runs.
-+>
-+> Crafted fluid goes into network storage first. So even for a card, you need a tank with a
-+> [Storage Card](../items-blocks/storage_card.md) that has room for it.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Prefix fluid IDs with `$fluid:`. Use mB for `:keep` and `:batch` (1000 per bucket).
++> With `:from`, prefix every filter to move up to nine buckets per run.
++> Crafted fluid needs room in a network tank with a [Storage Card](../items-blocks/storage_card.md), even for card targets.
 +
 +<LuaCode>
 +```lua
@@ -53,7 +46,7 @@ index b16ce70c6918dd6521fdebe89be95b00d0ce026a..5833f29d4b15bdda96fc364c703c8a2c
  ## Required methods
  
  ### to
-@@ -168,6 +192,18 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
+@@ -168,6 +185,13 @@ stocker:craft("minecraft:iron_ingot"):to("chest"):keep(64):batch(32):start()
  The target can temporarily exceed `:keep(n)` by the batch leftover, subsequent
  ticks do nothing until the stock drops below the watermark again.
  
@@ -61,13 +54,8 @@ index b16ce70c6918dd6521fdebe89be95b00d0ce026a..5833f29d4b15bdda96fc364c703c8a2c
 +
 +Add `:verbose()` to see in the terminal what's holding it up, such as missing ingredients or busy CPUs.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** If all your CPUs are busy, the stocker waits for a free one and tells you in
-+> the terminal after a minute, even without `:verbose()`.
-+>
-+> If the target is full, look for the crafted items in network storage. If storage fills up too,
-+> excess items drop on the ground. Make room so the stocker can craft again.
-+>
-+> The stocker retries failed crafts on its own.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Busy CPUs trigger a message after a minute. Failed crafts retry automatically.
++> Clear full targets and network storage to resume. Overflow drops on the ground.
 +
  ## Example: arrow dispenser with fallback crafting
  

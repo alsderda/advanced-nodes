@@ -1,23 +1,18 @@
 diff --git a/guidebook/items-blocks/recipe_sets.md b/guidebook/items-blocks/recipe_sets.md
-index e6a342425499078c004d2294471aaa3e7816777e..24779e88e81beed74707e92560c0f930f9455b76 100644
+index e6a342425499078c004d2294471aaa3e7816777e..4b98198c634283ff62137c43117447dfcb05fd07 100644
 --- a/guidebook/items-blocks/recipe_sets.md
 +++ b/guidebook/items-blocks/recipe_sets.md
-@@ -46,6 +46,14 @@ the recipe accepts any item from the same tag as the pinned ingredient,
+@@ -46,6 +46,9 @@ the recipe accepts any item from the same tag as the pinned ingredient,
  so an oak plank slot will happily use birch, spruce, or anything else in
  `#minecraft:planks`. Turn it off to lock the recipe to exact item ids.
  
-+> **[Advanced Nodes](../advanced_nodes/index.md):** The **Metadata** button sets whether named, enchanted or otherwise
-+> special items can be used as ingredients.
-+>
-+> - **Exact** (the default) keeps your renamed and enchanted items safe. Worn tools can still be used.
-+> - **Any** also accepts named and enchanted items. Use it for items that are rarely identical, like
-+>   seeds with different stats. If the recipe itself needs something special, such as a banner
-+>   pattern, that is still checked.
++> **[Advanced Nodes](../advanced_nodes/index.md):** **Metadata** defaults to **Exact**, which skips renamed and enchanted items but allows worn tools.
++> **Any** accepts variants that still meet the recipe's requirements.
 +
  > **Tip:** JEI's **(+)** recipe-transfer button works on this GUI so you can pick any crafting
  > recipe in JEI and hit (+) to fill the grid in one step
  
-@@ -72,25 +80,37 @@ Right-click to open. The GUI has:
+@@ -72,25 +75,27 @@ Right-click to open. The GUI has:
  
  - **Input grid**: (3×3) ghost slots for any inputs, in any position.
  - **Output column**: (3 slots) ghost slots for outputs.
@@ -43,26 +38,16 @@ index e6a342425499078c004d2294471aaa3e7816777e..24779e88e81beed74707e92560c0f930
 -an extra copy of the main output, the extra made in the same tick counts as
 -the bonus. The CPU never plans a craft for an optional output, so every set
 -keeps at least one guaranteed output. The editor won't mark the last one.
-+> **[Advanced Nodes](../advanced_nodes/index.md):** The **Metadata** button sets whether named, enchanted or otherwise
-+> special items can be used as inputs. With **Exact**, only items that are the same as the one in the
-+> recipe are used. With **Any**, every version of the item is. Worn items are never used.
-+>
-+> Inputs and outputs can also be **fluids**. Right-click a slot with a filled bucket to add 1000 mB of
-+> its fluid. Scroll over the slot to change the amount by 100 mB, or by 10 with Shift, 1 with Ctrl and
-+> 10,000 with both.
-+>
-+> If JEI lists several fluids for an input, press **+** to copy them into the recipe. With
-+> **Substitutions** enabled, the recipe can use any one of them. **Metadata: Any** accepts any
-+> variant of a fluid, such as any potion. The CPU won't mix different fluids to fill one input.
-+>
-+> See [Crafting with fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids) for tank setup.
++> **[Advanced Nodes](../advanced_nodes/index.md):** **Exact** matches the recorded item. **Any** allows variants. Neither uses worn items.
++> Right-click with a bucket to add 1000 mB. Scroll by 100 mB, 10 with Shift, 1 with Ctrl or 10,000 with both.
++> Use JEI **+** and **Substitutions** for alternative fluids. **Any** allows variants such as potions.
++> Each input takes one fluid. See [tank setup](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids).
 +
 +Right-click an output with an empty cursor to mark it **optional** (shown by a `?`). Use this for
 +bonuses you only get sometimes, like the extra dust from a SAG mill. The CPU doesn't wait for optional
 +outputs and never plans a craft to get one, so at least one output can't be optional.
 +
-+> **[Advanced Nodes](../advanced_nodes/index.md):** If several crafts use the same output chest, the oldest craft gets its
-+> items first. Anything extra the machine makes goes into your network's storage.
++> **[Advanced Nodes](../advanced_nodes/index.md):** Shared output chests serve the oldest craft first. Extras go to storage.
  
  JEI's (+) marks chance outputs for you when the mod's recipe records a
  chance per output. Mods that don't record one need the mark set by hand.

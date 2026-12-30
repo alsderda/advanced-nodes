@@ -5,7 +5,7 @@ navigation:
   title: Advanced Terminals
 categories:
   - advanced_nodes_terminals
-description: Inventory Terminals that can save recipes to the network
+description: saves recipes to the network
 item_ids:
 - advanced_nodes:advanced_terminal
 - advanced_nodes:advanced_wireless_terminal
@@ -16,92 +16,52 @@ item_ids:
 <BlockImage id="advanced_nodes:advanced_terminal" scale="4" p:facing="south" />
 <ItemImage id="advanced_nodes:advanced_wireless_terminal" scale="2" />
 
-Terminals that can also save crafting and processing recipes to the network:
+Use either terminal to save recipes. Press **+** in JEI to fill the right tab, even if you're missing ingredients.
 
-- The **Advanced Terminal** is based on the <ItemLink id="inventory_terminal" />.
-- The **Advanced Wireless Terminal** is based on the
-  <ItemLink id="portable_inventory_terminal" />.
+## Crafting
 
-The extra buttons are to the right of the crafting grid.
+1. Put a blank <ItemLink id="instruction_set" /> in your inventory or network.
+2. Fill the grid by hand or from JEI.
+3. Click the checkmark to save to [Advanced Instruction Storage](./advanced_instruction_storage.md).
 
-Press **+** in JEI from either tab. Crafting recipes open **Crafting** and machine recipes open
-**Processing**. If several items fit a slot, the terminal prefers one your network can make. When JEI cycles through different outputs, Processing keeps the inputs shown with that output.
+Items stay in the grid. Ghosts turn red for missing ingredients. Ctrl-click **+** in JEI to order them.
+Click the result to craft from storage. Put renamed or enchanted items in the grid yourself.
 
-Hover over a ghost item or fluid to use JEI shortcuts. By default, **A** bookmarks it,
-**R** shows recipes and **U** shows uses. Click outside the search or label field first if you are typing.
+## Processing
 
-## Saving a crafting recipe
+1. Have a blank [Advanced Processing Set](./advanced_processing_set.md) ready.
+2. Fill **Processing** from JEI or by hand. Use the name tag to add a label.
+3. Click the checkmark to save to [Advanced Processing Storage](./advanced_processing_storage.md).
 
-You need a blank <ItemLink id="instruction_set" />, in your inventory or on the network, and an
-[Advanced Instruction Storage](./advanced_instruction_storage.md) with a free slot.
+Both storage blocks need a free slot for new recipes.
 
-1. Put the recipe in the crafting grid, or press **+** on it in JEI.
-2. Set [Substitutions and Metadata](#substitutions-and-metadata) if you need to.
-3. Click the checkmark.
+### Editing slots
 
-The recipe is now on your network. The items stay in the grid.
+Use up to 27 inputs and 9 outputs. Click with an item or drag from JEI. Click empty-handed to clear.
 
-### Missing items
+- Right-click to add one, or subtract one with an empty hand.
+- Right-click with a bucket to add fluid.
+- Scroll to adjust amounts. For fluids, each step is 100 mB, 10 with Shift, 1 with Ctrl or 10,000 with both.
+- Middle-click a chance output to mark it optional.
+- Scroll outside the slots for more rows.
 
-When you press **+** in JEI, see-through items show what is missing. You can already save the recipe, even
-if you have none of its items.
+## Recipe settings
 
-A red background means that your network doesn't have the item. Once it has all of them, for example because you
-ordered them with Ctrl and **+**, the result gets its full color. Click it to craft: the missing items are then taken
-straight from storage. The recipe stays, so you can craft it again. What is left over, such as empty
-buckets, goes to storage.
+Before saving on either tab, choose which [ingredients](../items-blocks/recipe_sets.md) to accept.
 
-Crafting never takes enchanted, renamed or otherwise changed items for a see-through one. Put one in the grid
-yourself if you want to use it.
+- **Substitutions** allows substitutes from the same tag. For processing, import alternatives from JEI.
+- **Metadata** defaults to **Exact**. Choose **Any** to allow named or enchanted items.
 
-Click a see-through item to remove it, or put an item of your own in its place.
+Saving again updates the settings. Processing recipes with different **Substitutions** stay separate.
 
-## Saving a processing recipe
+## Shortcuts
 
-You need a blank [Advanced Processing Set](./advanced_processing_set.md), and an
-[Advanced Processing Storage](./advanced_processing_storage.md) with a free slot.
-
-1. Press **+** on a machine recipe in JEI, or open **Processing** and fill the slots yourself.
-2. Set [Substitutions and Metadata](#substitutions-and-metadata) if you need to.
-3. If you want a [recipe label](./advanced_processing_set.md#recipe-labels), set it with the name tag
-   button.
-4. Click the checkmark.
-
-A recipe can have up to 27 inputs and nine outputs. If the network already has the same recipe,
-it isn't saved again. With and without Substitutions counts as two recipes.
-
-### Filling the slots yourself
-
-The slots only show what the recipe needs, so your items aren't used up.
-
-- **Set an item**: click a slot with it, or drag it in from JEI.
-- **Add one more**: right-click with the item.
-- **Take one away**: right-click with an empty hand.
-- **Clear a slot**: click it with an empty hand.
-- **Add a bucket of fluid**: right-click with a filled bucket.
-- **Change the amount**: scroll over the slot. Fluids change by 100 mB, or by 10 with Shift, 1 with
-  Ctrl and 10,000 with both.
-- **Mark an output as optional**: middle-click it. Use this for outputs you only get sometimes.
-- **See more rows**: scroll outside the slots, or drag the scroll bar.
-
-## Substitutions and Metadata
-
-These two buttons are on both tabs and apply to the recipe you save next. If the network already has the same recipe
-with other settings, saving changes them there. Only a processing recipe with other Substitutions is saved as a new one. They work as on a
-[recipe set](../items-blocks/recipe_sets.md) itself:
-
-- **Substitutions**: when on, the recipe takes any item of a tag, such as any planks. On the **Processing** tab
-  this only works for slots that **+** in JEI filled with a tag.
-- **Metadata**: **Exact** leaves enchanted, renamed or otherwise changed items alone. **Any** takes them too.
-
-## Emptying buckets
-
-Right-click the network's items with a filled bucket to empty it into your network's tanks.
+- Hover over a ghost and press **A** to bookmark, **R** for recipes or **U** for uses. Click outside text fields first.
+- Right-click network storage with a filled bucket to empty it into a tank.
 
 ## Recipes
 
 <Recipe id="advanced_nodes:advanced_terminal" />
 <Recipe id="advanced_nodes:advanced_wireless_terminal" />
 
-You can also turn a <ItemLink id="portable_inventory_terminal" /> into the advanced one by crafting it
-with an [Advanced Upgrade Kit](./advanced_upgrade.md). The crystal inside stays.
+Craft a <ItemLink id="portable_inventory_terminal" /> with an [Advanced Upgrade Kit](./advanced_upgrade.md) to keep its crystal.

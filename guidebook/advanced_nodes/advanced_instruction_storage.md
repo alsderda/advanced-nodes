@@ -5,7 +5,7 @@ navigation:
   title: Advanced Instruction Storage
 categories:
   - advanced_nodes_autocrafting
-description: where the Advanced Terminal saves crafting recipes
+description: stores crafting recipes from terminals
 item_ids:
 - advanced_nodes:advanced_instruction_storage
 ---
@@ -14,14 +14,10 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_instruction_storage" scale="4" p:facing="south" />
 
-An <ItemLink id="instruction_storage" /> that the [Advanced Terminal](./advanced_terminal.md) can
-save recipes to. When you save a crafting recipe, it goes into the first free slot on the network.
+The [Advanced Terminal](./advanced_terminal.md) saves crafting recipes in the first free slot.
+Use regular <ItemLink id="instruction_storage" /> for recipes you sort by hand.
 
-The terminal never touches normal Instruction Storage, so you can keep using that for the recipes
-you sort by hand.
-
-> **Tip:** Already have an Instruction Storage? Use an
-> [Advanced Upgrade Kit](./advanced_upgrade.md) on it and it keeps its recipes and connections.
+Upgrade existing storage with an [Advanced Upgrade Kit](./advanced_upgrade.md) to keep its recipes.
 
 ## Recipe
 

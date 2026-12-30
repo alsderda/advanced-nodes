@@ -5,7 +5,7 @@ navigation:
   title: Advanced Processing Storage
 categories:
   - advanced_nodes_autocrafting
-description: Processing Storage that supports recipe labels
+description: stores labeled processing recipes
 item_ids:
 - advanced_nodes:advanced_processing_storage
 ---
@@ -14,19 +14,12 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_processing_storage" scale="4" p:facing="south" />
 
-A <ItemLink id="processing_storage" /> that can read
-[recipe labels](./advanced_processing_set.md#recipe-labels). Put your labeled Sets in here so an
-[Advanced Multi-Processing Handler](./advanced_multi_processing_handler.md) can find them. Normal
-Processing Sets work in it too. You can tell it from a normal one by its blue frame.
+Put [labeled sets](./advanced_processing_set.md) in the blue frame so a
+[Handler](./advanced_multi_processing_handler.md) on the same network can find them.
 
-You can connect it to normal Processing Storage, but labels only work for the Sets inside the Advanced
-one.
+Regular sets work too. Labels don't carry over from adjacent regular storage or across antennas.
 
-> **Note:** If you share recipes with another network by antenna, labels only work for a Handler on
-> the network that has the Sets.
-
-> **Tip:** Already have a Processing Storage? Use an
-> [Advanced Upgrade Kit](./advanced_upgrade.md) on it and it keeps its Sets and connections.
+Use an [Advanced Upgrade Kit](./advanced_upgrade.md) to upgrade storage in place.
 
 ## Recipe
 

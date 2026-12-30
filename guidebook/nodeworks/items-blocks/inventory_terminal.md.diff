@@ -1,18 +1,13 @@
 diff --git a/guidebook/items-blocks/inventory_terminal.md b/guidebook/items-blocks/inventory_terminal.md
-index 4b5c67960c40c333dc36cc8d4da734eb700484fc..d3ffc0ce56df6cbb6b02f7bc31626b91f2a19bcb 100644
+index 4b5c67960c40c333dc36cc8d4da734eb700484fc..e7fac6b17a0d949a646abf76e7dfce1cbc98c65b 100644
 --- a/guidebook/items-blocks/inventory_terminal.md
 +++ b/guidebook/items-blocks/inventory_terminal.md
-@@ -27,6 +27,14 @@ The Inventory Terminal is a viewport into a [network's storage](../nodeworks-mec
+@@ -27,6 +27,9 @@ The Inventory Terminal is a viewport into a [network's storage](../nodeworks-mec
  - Right-clicking a carried stack into the grid inserts one item
  - Hold `Alt` to show auto-craftable items in the network
  
-+> **[Advanced Nodes](../advanced_nodes/index.md):** Right-click with a filled bucket to empty it into your network's tanks.
-+> Left-click to store the bucket as an item.
-+>
-+> Hold `Shift` to keep items in their place while you move things in and out.
-+>
-+> When you order a craft, buttons set the amount to 1, 16, 64 or 1000, or multiply it by 2, 5, 10 or 100.
-+> You can also [type a calculation](../advanced_nodes/index.md#calculations).
++> **[Advanced Nodes](../advanced_nodes/index.md):** Right-click to drain a bucket into storage. Left-click to store the bucket.
++> Hold Shift to freeze item positions. Use the amount buttons or [type a calculation](../advanced_nodes/index.md#calculations) when ordering.
 +
  The left side has buttons for:
  

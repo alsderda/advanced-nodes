@@ -5,7 +5,7 @@ navigation:
   title: Advanced Multi-Processing Handler
 categories:
   - advanced_nodes_autocrafting
-description: selects recipes by label and lets you choose how to distribute batches between machines
+description: shares recipes across machines
 item_ids:
 - advanced_nodes:advanced_multi_processing_handler
 ---
@@ -14,61 +14,29 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_multi_processing_handler" scale="4" p:facing="south" />
 
-A <ItemLink id="multi_processing_handler" /> that can also select recipes by label. It has extra
-settings for how batches are distributed and how many recipes run in parallel.
+Use the button beside search to pick **Recipes** individually or choose one **Label** in **Labels** mode.
+Only the active mode applies.
 
-## Choosing recipes
-
-The button beside the search box switches between two modes:
-
-- **Recipes**: tick each recipe yourself, like on the normal Handler.
-- **Labels**: pick a [recipe label](./advanced_processing_set.md#recipe-labels), and the Handler takes
-  every recipe that has it.
-
-The Handler remembers your choice in both modes, but only the mode you're in is used.
-
-## Labels mode
-
-The Handler takes every recipe with the selected label, including ones you add later. With the label
-`smelting` on all your smelting recipes, one Handler can run all of them.
-
-The recipes have to be in [Advanced Processing Storage](./advanced_processing_storage.md). Each
-Handler can use one label. To change it, click the selected label.
-
-> **Why is a label or recipe missing?** Something else on the network already handles it, such as
-> another Handler, a Crafting Card or a script. Untick it there first.
+A [label](./advanced_processing_set.md#recipe-labels) includes future recipes in
+[Advanced Processing Storage](./advanced_processing_storage.md). If a recipe is missing, release it
+from its current Handler, card or script.
 
 ## Distributed
 
-With **Distributed** on, crafting batches are distributed between machines. 40 batches of a smelting
-recipe across eight furnaces means five batches per furnace, if all of them have the same priority. A
-single batch is never split.
+Enable [Work in Batches](../items-blocks/processing_handler.md#work-in-batches) and **Distributed**
+to split work evenly between equal-priority machines. Eight furnaces get five batches each from an order of 40.
 
-With it off, the Handler fills one machine before it moves on to the next, starting with one that
-isn't busy. The other Handlers always fill one machine after the other.
-
-Leave [Work in Batches](../items-blocks/processing_handler.md#work-in-batches) on to use **Distributed**.
+Otherwise the Handler fills one machine at a time.
 
 ## Parallel
 
-**Parallel** sets how many recipes can run at the same time:
+- **Off** runs one recipe at a time.
+- **Per Input Card** keeps different recipes separate. One recipe can occupy several cards.
+- **On** sends recipes wherever they fit.
 
-- **Off**: one recipe at a time. The others wait.
-- **Per Input Card**: an input card never gets a second recipe until its first one is done, even if
-  there is room. Three cards can run three different recipes without mixing their ingredients.
-- **On**: no limit. Recipes go wherever there is room.
+Add Co-Processors to the [CPU](../items-blocks/crafting_cpu.md) for parallel steps in one craft.
 
-**Distributed** works the same in every mode. With **Per Input Card**, a recipe can take every free
-card, on several machines at once or one after the other, and other recipes wait if none is left.
-
-> **Tip:** To run several recipes of the same craft at once, the
-> [Crafting CPU](../items-blocks/crafting_cpu.md) needs Co-Processors.
-
-## Fluids
-
-Recipes can also use and make [fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids). Set up tanks the same
-way as other machines: put an input card on a tank the Handler should fill, and an output card on a
-tank it should empty.
+For [fluids](../nodeworks-mechanics/autocrafting.md#crafting-with-fluids), put input cards on tanks to fill and output cards on tanks to drain.
 
 ## Recipe
 

@@ -5,7 +5,7 @@ navigation:
   title: Micro Star Storage
 categories:
   - advanced_nodes_devices
-description: stores items or fluids in enormous amounts
+description: stores billions of items or mB
 item_ids:
 - advanced_nodes:micro_star_storage
 ---
@@ -16,67 +16,44 @@ item_ids:
   <ImportStructure src="assets/assemblies/micro_star_storage.snbt" />
 </GameScene>
 
-Holds up to 256 kinds of items or 64 fluids, and billions of each. It runs on FE. It only takes items that stack.
+Build a solid 4×4×4 cube. Connect a <ItemLink id="pipe" /> and FE power to separate edge or corner blocks.
+No node or card required.
 
-## Setting it up
-
-1. Place 64 of the blocks in a solid 4x4x4 cube. They join by themselves.
-2. Connect one of its edges to your network with a <ItemLink id="pipe" />. It needs no Node and no Storage Card.
-3. Connect another block on its edges to a source of FE.
-4. Right-click it, click the **+** above the list and choose what goes in. You can also drag items from JEI onto the
-   list. A new storage takes **nothing** that isn't on the list. To let everything in, click the lock at the right edge to switch to
-   **Auto accept**.
-
-> **Nothing connects?** Pipes and cables only join the outer ring of blocks on each side, corners included. The four
-> blocks in the middle of a side take no connection. Where something is connected, you see a socket.
+**Overflow is destroyed**, even when pulling from other storage.
 
 ## Slots
 
-It starts with 4 slots. Put <ItemLink id="minecraft:nether_star" />s in the slot on its screen to add more, up to 256.
-Each star is used up and adds one.
-
-How many slots something takes depends on the **limit** you set:
+Start with 4 slots. Each <ItemLink id="minecraft:nether_star" /> adds one, up to 256.
+The limit determines the slot cost per type.
 
 | | 32-bit | 64-bit |
 |---|---|---|
 | Each kind of item | 1 | 16 |
 | Each fluid | 4 | 64 |
 
-Items with different data, such as a different name, count as different kinds.
 
-When there are no slots left for them, new kinds of items go to your other storage.
+Choose 32-bit for 2,147,483,647 units per type or 64-bit for about 9.2 quintillion.
+Switching requires enough slots and a limit that fits the contents.
 
 ## The list
 
-Each line on the right is one slot, and a slot is for exactly one item. It stays that way when the last one is taken
-out: the item is still on the list, with a count of 0, and comes back to the same slot.
+1. While the list is empty, use the third button on the right to choose stackable items or fluids.
+2. Click **+**, drag from JEI or click an empty slot with an item or filled bucket. Fluid amounts use mB.
+3. Leave **Whitelist only** on for listed types. **Auto accept** assigns free slots to new types.
 
-- **Add:** click the **+** at the top. It shows what is in your network and has no slot in any Micro Star Storage yet,
-  and the search finds everything else. Click an item to give it the first free slot. To choose the slot yourself,
-  click it with an item in your hand. The item isn't used up.
-- **Remove:** click the **x**. This only works while the count is 0, and is the only way to free a slot.
-- **Sort:** the button at the top shows the largest amounts first. This only changes the view, nothing moves.
+Variants count separately. Empty entries keep their slots until you click **x**.
+Sorting leaves script slot numbers unchanged, including `network:get('micro_star'):slots(3)`.
 
-The first button at the right edge decides what your network can put in:
+## Pulling from other storage
 
-- **Whitelist only:** just the items on the list.
-- **Auto accept:** also new ones. Each gets a free slot and stays on the list, also after you switch back.
+**Pull** collects listed types only, even with **Auto accept**. It skips higher-priority storage and other
+pulling units at equal priority. Set priority and channel as on a [Storage Card](../items-blocks/storage_card.md).
 
-> **In scripts** it is `micro_star`, and an item keeps its slot number until you remove it from the list. So
-> `network:get('micro_star'):slots(3)` is always slot 3 on the list.
-
-## Fluids
-
-The third button at the right edge switches between items and fluids. This only works while the list is empty.
-
-A fluid takes four times the slots of an item, so there is room for one without any Nether Stars, and for up to 64
-with all of them. Amounts are in mB, a bucket is 1000.
-
-To add a fluid to the list, use the **+**, click a free slot with a full bucket, or drag the fluid there from JEI.
+**Pull continues at the limit and destroys excess stock.**
 
 ## FE
 
-The cost depends on the item or fluid it has the most of. The others don't add to it.
+Only the largest stored amount sets the cost.
 
 | Most of one item, or mB of one fluid | FE per tick |
 |---|---|
@@ -87,46 +64,20 @@ The cost depends on the item or fluid it has the most of. The others don't add t
 | 1 trillion | about 340,000 |
 | 9.2 quintillion (64-bit limit) | 50 million |
 
-It has room for 1000 ticks' worth of FE, and that grows with the cost.
 
-> **Out of FE?** Nothing is lost, but your network can't see or use what is inside. It starts again once it has
-> enough FE for 5 seconds.
-
-## Settings
-
-- **Limit:** how much it keeps of each item, or mB of each fluid: 32-bit (2,147,483,647) or 64-bit
-  (9,223,372,036,854,775,807). Anything above the limit is still taken in, and **destroyed**. 64-bit needs 16 times the
-  slots, so you can only switch to it when there are enough for everything on the list. You can't go back to 32-bit while it
-  holds more than that of anything.
-- **Priority** and **channel** work as on a [Storage Card](../items-blocks/storage_card.md).
-
-## Pulling from other storage
-
-Turn on **Pull** to have it collect everything on its list from the other storages on your network, also what it has
-none of yet. It never pulls anything new, not even with **Auto accept**.
-
-It keeps pulling at the limit and **destroys** what is above it. That way your other storage never fills up with
-things you have more than enough of.
-
-It leaves storages with a higher priority alone, so raise the priority of a chest that should keep its items.
-Two that pull at the same priority don't take from each other. After a change, pulling starts a few seconds later.
+Without power, stock stays safe but unavailable. Supply five seconds of FE to restart.
 
 ## Breaking and moving it
 
-Sneak while you mine to break it. Everything inside stays for as long as one of its 64 blocks is left, and
-is lost when you mine the last one. So are the Nether Stars you put in.
+Sneak to mine. **Mining the last block destroys all contents and invested stars.**
 
-To move it by hand, break the 16 blocks on one side and place them again on the opposite side. It can't be used until
-the cube is whole again.
+Move one layer at a time to the opposite face. Rebuild the cube to resume use.
+With a Cut and Paste Gadget or AE2 spatial storage, move all 64 blocks together. Copies start empty.
 
-With the Cut and Paste Gadget or AE2's spatial storage, move all 64 blocks together. Everything inside comes along,
-even to another dimension. A copy starts empty.
+Expand older 2×2×2 cubes to 4×4×4 to access their contents.
 
-> **Admins** can use `/advanced_nodes micro_star check` to find storages with no blocks at their last known location.
-> A player may be moving one. Note its ID and check again later before using
-> `/advanced_nodes micro_star delete <id>`. Deleting it also destroys its contents.
-
-A 2x2x2 cube from an older version still has everything inside. Build it up to 4x4x4 to use it again.
+Admins can run `/advanced_nodes micro_star check` to find missing structures.
+Rule out a move before using `/advanced_nodes micro_star delete <id>`. This destroys the contents.
 
 ## Recipe
 
