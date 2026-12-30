@@ -49,8 +49,6 @@ Sorting leaves script slot numbers unchanged, including `network:get('micro_star
 **Pull** collects listed types only, even with **Auto accept**. It skips higher-priority storage and other
 pulling units at equal priority. Set priority and channel as on a [Storage Card](../items-blocks/storage_card.md).
 
-**Pull continues at the limit and destroys excess stock.**
-
 ## FE
 
 Only the largest stored amount sets the cost.

@@ -14,11 +14,7 @@ item_ids:
 
 <BlockImage id="advanced_nodes:advanced_node" scale="4" />
 
-Right-click a card in the node to edit or rename it. Close to save. Left-click or Shift-click to remove it.
-
-[Crafting Cards](./crafting_card.md) and [Advanced Transfer Cards](./advanced_transfer_card.md) require this node.
-
-Use an [Advanced Upgrade Kit](./advanced_upgrade.md) on a regular node to keep its cards.
+Right-click an installed card to edit or rename it. Close to save.
 
 ## Recipe
 

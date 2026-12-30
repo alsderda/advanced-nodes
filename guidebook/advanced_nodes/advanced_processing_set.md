@@ -14,23 +14,15 @@ item_ids:
 
 <ItemImage id="advanced_nodes:advanced_processing_set" scale="2" />
 
-Edit it like a [Processing Set](../items-blocks/recipe_sets.md#processing-set).
+A [Processing Set](../items-blocks/recipe_sets.md#processing-set) with a label.
 
 ## Recipe labels
 
-1. Right-click the set. Enter a **Label** like `smelting` or pick a suggestion.
-2. Press **+** and put the set in [Advanced Processing Storage](./advanced_processing_storage.md).
-3. Pick that label on an [Advanced Handler](./advanced_multi_processing_handler.md) to run all matching recipes.
+Enter a **Label** like `smelting` and press **+**. Right-click the field to remove it.
+Craft with paper to keep the recipe on a regular set.
 
-Use letters, numbers, `_` or `-`. Labels save in lowercase. A **?** means network suggestions are unavailable.
-
-Scripts can use [`network:recipes():label("smelting")`](../lua-api/network.md#recipes).
-
-## Clearing a set
-
-- Right-click **Label** to remove just the label.
-- Craft with paper to keep the recipe on a regular set.
-- Craft the set alone to erase it. Sneak and right-click to erase the whole stack.
+In [Advanced Processing Storage](./advanced_processing_storage.md), one label groups all matching recipes,
+including ones you add later.
 
 ## Recipe
 

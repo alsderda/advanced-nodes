@@ -23,8 +23,6 @@ No Handler or Storage Card required.
 
 Missing a recipe? Release it from another card, Handler or script. Hover over a red **!** for errors.
 
-Copy settings with a <ItemLink id="card_programmer" />. Craft the card alone or sneak and right-click to reset.
-
 <Recipe id="advanced_nodes:crafting_card" />
 
 ## Advanced Crafting Card
@@ -33,8 +31,7 @@ Copy settings with a <ItemLink id="card_programmer" />. Craft the card alone or 
 
 Set **Insert** and **Extract** separately. For a furnace above the node, set **Insert** to **Up** and leave **Extract** unchanged.
 
-Choose **By label** to include all recipes with a [label](./advanced_processing_set.md#recipe-labels),
-including future ones. Recipes assigned individually elsewhere take precedence.
+Choose **By label** to use a [recipe label](./advanced_processing_set.md#recipe-labels). Recipes assigned individually elsewhere take precedence.
 
 Copying to a regular card keeps only individually selected recipes.
 

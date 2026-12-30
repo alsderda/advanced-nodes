@@ -22,10 +22,7 @@ can also use network storage and request crafts. No AE2 power needed.
 
 AE2 wireless terminals won't link. Use a <ItemLink id="portable_inventory_terminal" /> instead.
 
-## Range
-
-Keep the antenna loaded. Range starts at 128 blocks. Extend it with a
-<ItemLink id="dimension_range_upgrade" /> or <ItemLink id="multi_dimension_range_upgrade" />.
+Uses the [Broadcast Antenna’s range and upgrades](../items-blocks/broadcast_antenna.md#range).
 
 ## Recipe
 

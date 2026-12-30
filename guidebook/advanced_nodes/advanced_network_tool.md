@@ -15,7 +15,6 @@ item_ids:
 <ItemImage id="advanced_nodes:advanced_network_tool" scale="2" />
 
 Sneak and right-click an <ItemLink id="advanced_nodes:advanced_broadcast_antenna" /> to link.
-Stay in antenna range to use storage.
 
 ## Building
 
@@ -30,7 +29,6 @@ Keep holding within reach while missing blocks arrive.
 
 - **Turn pipes into** selects regular or Advanced Nodes.
 - **Request more at** sets the remaining stock that triggers an order. **Batch size** sets how many to craft.
-  Supply a recipe and a <ItemLink id="crafting_core" />.
 - **Pick up to storage** sends selected blocks and the chosen node type to storage.
   Keep the tool in your hotbar or offhand. Renamed blocks stay in inventory.
 
@@ -40,7 +38,7 @@ Press `G` and click the bricks. Right-click a node to copy its cards, settings a
 Shift-right-click another node to **replace its setup**. Click the gear to resume building.
 
 The tool reuses cards, takes blanks from inventory or storage and orders the rest.
-Spare cards return to storage or inventory. Advanced cards need an Advanced Node.
+Spare cards return to storage or inventory.
 
 ## Cards in node screens
 

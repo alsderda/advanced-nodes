@@ -25,6 +25,8 @@ For unplaced blocks, craft with the kit.
 - <ItemLink id="broadcast_antenna" />
 - <ItemLink id="storage_meter" />
 
+Craft a <ItemLink id="portable_inventory_terminal" /> with the kit to keep its crystal.
+
 ## Recipe
 
 <Recipe id="advanced_nodes:advanced_upgrade" />

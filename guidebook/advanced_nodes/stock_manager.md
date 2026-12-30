@@ -22,7 +22,7 @@ Requires a <ItemLink id="network_controller" />, a [Crafting CPU](../items-block
 2. Set **Keep** to the target per item and **Batch** to the amount per craft. Use buckets for fluids.
 3. Double-click or drag in items. **Add matches** adds all current search results.
 
-Below **Keep**, the manager orders full batches until it reaches or exceeds the target.
+Full batches can overshoot **Keep**.
 Changes to amounts or channel take effect after five seconds.
 
 ## Managing groups
@@ -36,7 +36,7 @@ Changes to amounts or channel take effect after five seconds.
 ## Stalled orders
 
 Open a red group and hover over the affected item. Check storage space.
-For a disconnected CPU, reconnect it or cancel the order there.
+
 
 ## Recipe
 
