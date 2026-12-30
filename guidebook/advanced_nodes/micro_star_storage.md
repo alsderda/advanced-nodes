@@ -72,11 +72,6 @@ Sneak to mine. **Mining the last block destroys all contents and invested stars.
 Move one layer at a time to the opposite face. Rebuild the cube to resume use.
 With a Cut and Paste Gadget or AE2 spatial storage, move all 64 blocks together. Copies start empty.
 
-Expand older 2×2×2 cubes to 4×4×4 to access their contents.
-
-Admins can run `/advanced_nodes micro_star check` to find missing structures.
-Rule out a move before using `/advanced_nodes micro_star delete <id>`. This destroys the contents.
-
 ## Recipe
 
 <Recipe id="advanced_nodes:micro_star_storage" />
