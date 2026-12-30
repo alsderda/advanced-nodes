@@ -137,6 +137,8 @@ The number after each line is the patch that makes the change.
   until it is back. You can still use terminals to store and take out items. ([0031](../nodeworks-patches/patches/0031-Pause-what-is-cut-off-from-its-controller-by-unloaded-chunks.patch))
 - When several blocks disappear at once, such as in an explosion, everything behind them is
   disconnected. ([0062](../nodeworks-patches/patches/0062-Cut-a-network-off-when-several-of-its-blocks-go-in-one-tick.patch))
+- When a network is shut down by a second Controller or by a Handler's subnet connected to the main network, the
+  Controller's screen says so and shows where. ([0110](../nodeworks-patches/patches/0110-Say-on-a-Controller-why-its-network-is-off.patch))
 - Linked Focus Nodes keep their link when one of them is unloaded. ([0065](../nodeworks-patches/patches/0065-Keep-a-Focus-Node-s-links-when-a-chunk-unloads.patch))
 - Laser links side by side are blocked separately. ([0039](../nodeworks-patches/patches/0039-Tell-laser-links-with-the-same-shape-apart.patch))
 - Nodes don't load the chunk next to them to look at it. ([0033](../nodeworks-patches/patches/0033-Don-t-load-a-chunk-to-look-at-what-is-next-to-a-Node.patch))

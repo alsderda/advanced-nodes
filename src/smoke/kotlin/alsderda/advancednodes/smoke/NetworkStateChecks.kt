@@ -2,6 +2,7 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
+import damien.nodeworks.block.ProcessingHandlerBlock
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
@@ -14,6 +15,7 @@ import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.network.BlockedPairsData
 import damien.nodeworks.network.CraftPreviewResponsePayload
 import damien.nodeworks.network.DiagnosticTopologyChunkPayload
+import damien.nodeworks.network.NetworkConflict
 import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.network.NodeConnectionHelper
@@ -21,6 +23,7 @@ import damien.nodeworks.network.ProcessingApiSnapshot
 import damien.nodeworks.registry.ModBlocks
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.DiagnosticOpenData
+import damien.nodeworks.screen.NetworkControllerOpenData
 import damien.nodeworks.script.CraftTreeBuilder
 import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.NetworkInventoryCache
@@ -57,6 +60,7 @@ internal object NetworkStateChecks {
         try {
             changes(net)
             others(net)
+            conflicts(net)
             linked(net)
             sideBySide(net)
             antenna(net)
@@ -169,6 +173,47 @@ internal object NetworkStateChecks {
         level.removeBlock(controller, false)
         net.run(5)
     }
+
+    /** A Controller says what shut its network down. */
+    private fun conflicts(net: LiveNetwork) {
+        val level = net.level
+        val id = net.controllerId()
+        fun reason() = NodeConnectionHelper.findConflict(level, net.origin)
+        check("nothing is wrong with a working network", id != null && reason() == null) { "$id, ${reason()}" }
+
+        val second = net.freePos
+        SmokeScenarios.place(level, second, ModBlocks.NETWORK_CONTROLLER.defaultBlockState())
+        net.run(5)
+        check("a second Controller is named", net.controllerId() == null && reason() == NetworkConflict(NetworkConflict.Cause.SECOND_CONTROLLER, second)) { "${net.controllerId()}, ${reason()}" }
+        level.removeBlock(second, false)
+        net.run(5)
+        check("and gone with it", net.controllerId() == id && reason() == null) { "${net.controllerId()}, ${reason()}" }
+
+        val handler = net.freePos
+        SmokeScenarios.place(level, handler, ModBlocks.PROCESSING_HANDLER.defaultBlockState().setValue(ProcessingHandlerBlock.FACING, Direction.WEST))
+        val subnet = listOf(handler.west(), handler.west().above(), handler.above())
+        for (pos in subnet) SmokeScenarios.place(level, pos, ModBlocks.PIPE.defaultBlockState())
+        net.run(5)
+        check("a Handler with a subnet of its own is fine", net.controllerId() == id && reason() == null) { "${net.controllerId()}, ${reason()}" }
+        val bridge = net.origin.above()
+        SmokeScenarios.place(level, bridge, ModBlocks.PIPE.defaultBlockState())
+        net.run(5)
+        val found = reason()
+        check("a Handler whose subnet touches the main network is named", net.controllerId() == null && found == NetworkConflict(NetworkConflict.Cause.HANDLER_SUBNET, handler)) { "${net.controllerId()}, $found" }
+
+        val data = NetworkControllerOpenData(net.origin, 0, "", 0, 0, 0, false, true, 0, found)
+        val buf = RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess(), ConnectionType.NEOFORGE)
+        NetworkControllerOpenData.STREAM_CODEC.encode(buf, data)
+        check("the reason reaches the screen", NetworkControllerOpenData.STREAM_CODEC.decode(buf) == data)
+
+        level.removeBlock(bridge, false)
+        net.run(5)
+        check("the network is back without the bridge", net.controllerId() == id && reason() == null) { "${net.controllerId()}, ${reason()}" }
+        for (pos in subnet + handler) level.removeBlock(pos, false)
+        net.run(5)
+    }
+
+    private fun LiveNetwork.controllerId() = (level.getBlockEntity(origin) as NetworkControllerBlockEntity).networkId
 
     /** A laser link joins two networks, and both notice. */
     private fun linked(net: LiveNetwork) {

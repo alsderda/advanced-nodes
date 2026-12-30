@@ -1,0 +1,317 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:07:01 +0100
+Subject: [PATCH] Say on a Controller why its network is off
+
+A second Controller, or a Processing Handler's front connected to the main network, takes the id of a whole
+network away without a word. The Controller's screen now names the cause and the position of the block to look at.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/block/NetworkControllerBlock.kt b/common/src/main/kotlin/damien/nodeworks/block/NetworkControllerBlock.kt
+index 634dcaa166e93d297cf7b5c7041b03035036334d..8edd6dfd2d01458f3903fcb8c499e32916850601 100644
+--- a/common/src/main/kotlin/damien/nodeworks/block/NetworkControllerBlock.kt
++++ b/common/src/main/kotlin/damien/nodeworks/block/NetworkControllerBlock.kt
+@@ -3,6 +3,7 @@ package damien.nodeworks.block
+ import com.mojang.serialization.MapCodec
+ import damien.nodeworks.block.entity.NetworkControllerBlockEntity
+ import damien.nodeworks.item.NetworkWrenchItem
++import damien.nodeworks.network.NodeConnectionHelper
+ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.screen.NetworkControllerMenu
+ import damien.nodeworks.screen.NetworkControllerOpenData
+@@ -157,10 +158,12 @@ class NetworkControllerBlock(properties: Properties) : BaseEntityBlock(propertie
+         val entity = level.getBlockEntity(pos) as? NetworkControllerBlockEntity ?: return InteractionResult.PASS
+         val serverPlayer = player as ServerPlayer
+ 
++        val conflict = if (entity.networkId == null) NodeConnectionHelper.findConflict(serverPlayer.level(), pos) else null
++
+         PlatformServices.menu.openExtendedMenu(
+             serverPlayer,
+             Component.translatable("container.nodeworks.network_controller"),
+-            NetworkControllerOpenData(pos, entity.networkColor, entity.networkName, entity.redstoneMode, entity.nodeGlowStyle, entity.handlerRetryLimit, entity.chunkLoadingEnabled, entity.laserEnabled, entity.laserMode),
++            NetworkControllerOpenData(pos, entity.networkColor, entity.networkName, entity.redstoneMode, entity.nodeGlowStyle, entity.handlerRetryLimit, entity.chunkLoadingEnabled, entity.laserEnabled, entity.laserMode, conflict),
+             NetworkControllerOpenData.STREAM_CODEC,
+             { syncId, inv, _ -> NetworkControllerMenu.createServer(syncId, inv, entity) }
+         )
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NetworkConflict.kt b/common/src/main/kotlin/damien/nodeworks/network/NetworkConflict.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..5cd68f206133ce1922b7b973b1afc9fb16ba5600
+--- /dev/null
++++ b/common/src/main/kotlin/damien/nodeworks/network/NetworkConflict.kt
+@@ -0,0 +1,24 @@
++package damien.nodeworks.network
++
++import net.minecraft.core.BlockPos
++import net.minecraft.network.FriendlyByteBuf
++import net.minecraft.network.chat.Component
++
++/** What shuts a network down, and the block to look at. See [NodeConnectionHelper.findConflict]. */
++data class NetworkConflict(val cause: Cause, val pos: BlockPos) {
++    enum class Cause(val key: String) {
++        SECOND_CONTROLLER("gui.nodeworks.network_controller.conflict.controller"),
++        HANDLER_SUBNET("gui.nodeworks.network_controller.conflict.handler"),
++    }
++
++    fun message(): Component = Component.translatable(cause.key, pos.x, pos.y, pos.z)
++
++    fun write(buf: FriendlyByteBuf) {
++        buf.writeEnum(cause)
++        buf.writeBlockPos(pos)
++    }
++
++    companion object {
++        fun read(buf: FriendlyByteBuf) = NetworkConflict(buf.readEnum(Cause::class.java), buf.readBlockPos())
++    }
++}
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+index ce9b8770d4b636ed4fd62f1b7bbf484c910861e5..7926f751b5d8a7d5ad2dea2071162462618cf28d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+@@ -444,50 +444,7 @@ object NodeConnectionHelper {
+             return
+         }
+ 
+-        // BFS threads `entryFace` through the queue so boundary Connectables
+-        // (Processing Handler) can hide their other-side neighbors. The
+-        // visited map records the SET of entry faces each position has been
+-        // visited through; for symmetric Connectables the set is always size
+-        // 1 (one face is enough). For boundary Connectables that opt in via
+-        // [Connectable.allowsRepeatVisitAcrossFaces], a second visit through
+-        // a different face is allowed so a parent-side BFS reaching the
+-        // PHandler from its back AND a micro-side BFS reaching it from its
+-        // front (both via a player-built bridge) each contribute their face
+-        // to the set, which is how we detect the parent / micro mix conflict.
+-        val visited = LinkedHashMap<BlockPos, MutableSet<Direction?>>()
+-        val queue = ArrayDeque<Pair<BlockPos, Direction?>>()
+-        visited[startPos] = mutableSetOf(null)
+-        queue.add(startPos to null)
+-        // True once the walk had to stop at an unloaded chunk, a laser into one or a
+-        // block beside one. The rest of the network, its controller included, may sit there.
+-        var touchedUnloaded = false
+-
+-        while (queue.isNotEmpty()) {
+-            val (pos, entryFace) = queue.removeFirst()
+-            val entity = getConnectable(level, pos) ?: continue
+-            for (conn in entity.connectionsFromFace(entryFace)) {
+-                if (!level.isLoaded(conn)) {
+-                    touchedUnloaded = true
+-                    continue
+-                }
+-                if (!checkLineOfSightCached(level, pos, conn)) continue
+-                val face = faceFromTo(conn, pos)
+-                if (registerVisit(level, conn, face, visited)) queue.add(conn to face)
+-            }
+-            for (adjacentPos in adjacentConnectableNeighbors(level, pos, entity, entryFace)) {
+-                val face = faceFromTo(adjacentPos, pos)
+-                if (registerVisit(level, adjacentPos, face, visited)) queue.add(adjacentPos to face)
+-            }
+-            // Only a block on a chunk edge can have an unloaded neighbour, and only across
+-            // that edge, so this costs a hundred thousand blocks a handful of chunk lookups.
+-            if (!touchedUnloaded && entity.usesAdjacency()) {
+-                val bx = pos.x and 15
+-                val bz = pos.z and 15
+-                if ((bx == 0 && !level.isLoaded(pos.west())) || (bx == 15 && !level.isLoaded(pos.east())) ||
+-                    (bz == 0 && !level.isLoaded(pos.north())) || (bz == 15 && !level.isLoaded(pos.south()))
+-                ) touchedUnloaded = true
+-            }
+-        }
++        val (visited, touchedUnloaded) = walk(level, startPos)
+ 
+         for (p in visited.keys) coveredThisTick.add(p.asLong())
+ 
+@@ -650,6 +607,72 @@ object NodeConnectionHelper {
+         }
+     }
+ 
++    /** What [walk] reached, with the faces each block was entered through, and whether it had to stop at an
++     *  unloaded chunk. In the order it was reached, nearest first. */
++    private data class Walked(val visited: Map<BlockPos, Set<Direction?>>, val touchedUnloaded: Boolean)
++
++    private fun walk(level: ServerLevel, startPos: BlockPos): Walked {
++        // BFS threads `entryFace` through the queue so boundary Connectables
++        // (Processing Handler) can hide their other-side neighbors. The
++        // visited map records the SET of entry faces each position has been
++        // visited through; for symmetric Connectables the set is always size
++        // 1 (one face is enough). For boundary Connectables that opt in via
++        // [Connectable.allowsRepeatVisitAcrossFaces], a second visit through
++        // a different face is allowed so a parent-side BFS reaching the
++        // PHandler from its back AND a micro-side BFS reaching it from its
++        // front (both via a player-built bridge) each contribute their face
++        // to the set, which is how we detect the parent / micro mix conflict.
++        val visited = LinkedHashMap<BlockPos, MutableSet<Direction?>>()
++        val queue = ArrayDeque<Pair<BlockPos, Direction?>>()
++        visited[startPos] = mutableSetOf(null)
++        queue.add(startPos to null)
++        // True once the walk had to stop at an unloaded chunk, a laser into one or a
++        // block beside one. The rest of the network, its controller included, may sit there.
++        var touchedUnloaded = false
++
++        while (queue.isNotEmpty()) {
++            val (pos, entryFace) = queue.removeFirst()
++            val entity = getConnectable(level, pos) ?: continue
++            for (conn in entity.connectionsFromFace(entryFace)) {
++                if (!level.isLoaded(conn)) {
++                    touchedUnloaded = true
++                    continue
++                }
++                if (!checkLineOfSightCached(level, pos, conn)) continue
++                val face = faceFromTo(conn, pos)
++                if (registerVisit(level, conn, face, visited)) queue.add(conn to face)
++            }
++            for (adjacentPos in adjacentConnectableNeighbors(level, pos, entity, entryFace)) {
++                val face = faceFromTo(adjacentPos, pos)
++                if (registerVisit(level, adjacentPos, face, visited)) queue.add(adjacentPos to face)
++            }
++            // Only a block on a chunk edge can have an unloaded neighbour, and only across
++            // that edge, so this costs a hundred thousand blocks a handful of chunk lookups.
++            if (!touchedUnloaded && entity.usesAdjacency()) {
++                val bx = pos.x and 15
++                val bz = pos.z and 15
++                if ((bx == 0 && !level.isLoaded(pos.west())) || (bx == 15 && !level.isLoaded(pos.east())) ||
++                    (bz == 0 && !level.isLoaded(pos.north())) || (bz == 15 && !level.isLoaded(pos.south()))
++                ) touchedUnloaded = true
++            }
++        }
++        return Walked(visited, touchedUnloaded)
++    }
++
++    /** Why the network of the controller at [controllerPos] has no id, the nearest cause first. Null when nothing
++     *  is wrong with it. Walks the whole network, so only for when a player asks. */
++    fun findConflict(level: ServerLevel, controllerPos: BlockPos): NetworkConflict? {
++        for ((pos, faces) in walk(level, controllerPos).visited) {
++            when (val entity = getConnectable(level, pos)) {
++                is damien.nodeworks.block.entity.NetworkControllerBlockEntity ->
++                    if (pos != controllerPos) return NetworkConflict(NetworkConflict.Cause.SECOND_CONTROLLER, pos)
++                is damien.nodeworks.block.entity.ProcessingHandlerBlockEntity ->
++                    if (entity.frontFace in faces) return NetworkConflict(NetworkConflict.Cause.HANDLER_SUBNET, pos)
++            }
++        }
++        return null
++    }
++
+     /** The one controller or micro anchor id every walked Connectable with an id agrees
+      *  on, when the walk was cut short by unloaded chunks and that anchor may be beyond
+      *  them. Blocks without an id, like one just placed, do not count against it. Null
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerMenu.kt
+index d47e3ae60d1a7896bbc48257c647d09e4d318358..88559cff300c0c46462eded8d6d8b3adf4bc64bd 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerMenu.kt
+@@ -1,6 +1,7 @@
+ package damien.nodeworks.screen
+ 
+ import damien.nodeworks.block.entity.NetworkControllerBlockEntity
++import damien.nodeworks.network.NetworkConflict
+ import damien.nodeworks.registry.ModScreenHandlers
+ import net.minecraft.core.BlockPos
+ import net.minecraft.world.entity.player.Inventory
+@@ -14,7 +15,9 @@ class NetworkControllerMenu(
+     syncId: Int,
+     val controllerPos: BlockPos,
+     private val data: ContainerData = SimpleContainerData(DATA_SLOTS),
+-    val initialName: String = ""
++    val initialName: String = "",
++    /** Why the network was off when the screen was opened. Client only. */
++    val conflict: NetworkConflict? = null,
+ ) : AbstractContainerMenu(ModScreenHandlers.NETWORK_CONTROLLER, syncId), BlockBackedMenu {
+ 
+     override val blockBackingPos: BlockPos get() = controllerPos
+@@ -32,7 +35,7 @@ class NetworkControllerMenu(
+             data.set(5, if (openData.chunkLoading) 1 else 0)
+             data.set(6, if (openData.laserEnabled) 1 else 0)
+             data.set(7, openData.laserMode)
+-            return NetworkControllerMenu(syncId, openData.pos, data, openData.networkName)
++            return NetworkControllerMenu(syncId, openData.pos, data, openData.networkName, openData.conflict)
+         }
+ 
+         fun createServer(
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerOpenData.kt b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerOpenData.kt
+index caac5071be1e268691bf3725f32f777e7c2665d3..c95daaf6176b43a3f60c42beabf5194a48a8b310 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerOpenData.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerOpenData.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.screen
+ 
++import damien.nodeworks.network.NetworkConflict
+ import net.minecraft.core.BlockPos
+ import net.minecraft.network.FriendlyByteBuf
+ import net.minecraft.network.codec.StreamCodec
+@@ -14,6 +15,7 @@ data class NetworkControllerOpenData(
+     val chunkLoading: Boolean,
+     val laserEnabled: Boolean,
+     val laserMode: Int,
++    val conflict: NetworkConflict? = null,
+ ) {
+     companion object {
+         val STREAM_CODEC: StreamCodec<FriendlyByteBuf, NetworkControllerOpenData> = object : StreamCodec<FriendlyByteBuf, NetworkControllerOpenData> {
+@@ -28,6 +30,7 @@ data class NetworkControllerOpenData(
+                     buf.readBoolean(),
+                     buf.readBoolean(),
+                     buf.readVarInt(),
++                    if (buf.readBoolean()) NetworkConflict.read(buf) else null,
+                 )
+             }
+             override fun encode(buf: FriendlyByteBuf, data: NetworkControllerOpenData) {
+@@ -40,6 +43,8 @@ data class NetworkControllerOpenData(
+                 buf.writeBoolean(data.chunkLoading)
+                 buf.writeBoolean(data.laserEnabled)
+                 buf.writeVarInt(data.laserMode)
++                buf.writeBoolean(data.conflict != null)
++                data.conflict?.write(buf)
+             }
+         }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
+index 631cc1db13652c711da4cc10701a9d06db951c94..0f100ce7eaf826853249cccfb5d4499ed58990fe 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
+@@ -36,7 +36,9 @@ class NetworkControllerScreen(
+     menu: NetworkControllerMenu,
+     playerInventory: Inventory,
+     title: Component
+-) : AbstractContainerScreen<NetworkControllerMenu>(menu, playerInventory, title, 260, 180) {
++) : AbstractContainerScreen<NetworkControllerMenu>(
++    menu, playerInventory, title, 260, if (menu.conflict == null) 180 else 180 + NOTICE_H,
++) {
+ 
+     companion object {
+         private const val DEFAULT_COLOR = 0x83E086
+@@ -47,6 +49,9 @@ class NetworkControllerScreen(
+         // Layout
+         private const val TOP_BAR_H = 20
+         private const val ROW_H = 24
++        /** Two lines on why the network is off, above the list. */
++        private const val NOTICE_H = 24
++        private const val NOTICE_COLOR = 0xFFFF5555.toInt()
+         private const val SCROLL_BAR_W = 6
+         private const val LABEL_W = 60
+ 
+@@ -122,7 +127,7 @@ class NetworkControllerScreen(
+ 
+         listLeft = leftPos + 4
+         listRight = leftPos + imageWidth - 4 - SCROLL_BAR_W
+-        listTop = topPos + TOP_BAR_H
++        listTop = topPos + TOP_BAR_H + if (menu.conflict == null) 0 else NOTICE_H
+         listBottom = topPos + imageHeight - 4
+ 
+         maxScroll = maxOf(0, properties.size * ROW_H - (listBottom - listTop))
+@@ -151,6 +156,8 @@ class NetworkControllerScreen(
+         // Top bar
+         NineSlice.drawTitleBar(graphics, font, title, leftPos, topPos, imageWidth, TOP_BAR_H, menu.networkColor)
+ 
++        menu.conflict?.let { graphics.drawWordWrap(font, it.message(), leftPos + 8, topPos + TOP_BAR_H + 3, imageWidth - 16, NOTICE_COLOR) }
++
+         // List area (inset panel)
+         NineSlice.PANEL_INSET.draw(graphics, listLeft, listTop, listRight - listLeft, listBottom - listTop)
+ 
+diff --git a/common/src/main/resources/assets/nodeworks/lang/en_us.json b/common/src/main/resources/assets/nodeworks/lang/en_us.json
+index 7b22d99cdec508c5c03021288005388b2c7a9bb7..67bb09e0681d73d79dba6394739a7fdd1d9821e9 100644
+--- a/common/src/main/resources/assets/nodeworks/lang/en_us.json
++++ b/common/src/main/resources/assets/nodeworks/lang/en_us.json
+@@ -64,6 +64,8 @@
+   "container.nodeworks.inventory_terminal": "Inventory Terminal",
+   "block.nodeworks.network_controller": "Network Controller",
+   "container.nodeworks.network_controller": "Network Controller",
++  "gui.nodeworks.network_controller.conflict.controller": "Another Network Controller on this network\nat %s %s %s",
++  "gui.nodeworks.network_controller.conflict.handler": "Handler subnet connected to the main network\nat %s %s %s",
+   "message.nodeworks.duplicate_controller": "Network already has a controller.",
+   "message.nodeworks.no_controller": "Network has no controller.",
+   "block.nodeworks.variable": "Variable",
