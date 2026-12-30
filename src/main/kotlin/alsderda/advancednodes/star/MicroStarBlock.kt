@@ -13,6 +13,7 @@ import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.tags.TagKey
+import net.minecraft.util.RandomSource
 import net.minecraft.util.StringRepresentable
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
@@ -27,6 +28,7 @@ import net.minecraft.world.level.block.entity.BlockEntityTicker
 import net.minecraft.world.level.block.entity.BlockEntityType
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.StateDefinition
+import net.minecraft.world.level.block.state.properties.BooleanProperty
 import net.minecraft.world.level.block.state.properties.EnumProperty
 import net.minecraft.world.level.material.FluidState
 import net.minecraft.world.phys.BlockHitResult
@@ -54,14 +56,29 @@ class MicroStarBlock(properties: Properties) : NeighborAwareBlock(properties) {
 
     override fun codec(): MapCodec<out BaseEntityBlock> = CODEC
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block, BlockState>) {
-        builder.add(*SIDES.values.toTypedArray())
+        builder.add(TICKING, *SIDES.values.toTypedArray())
     }
     override fun getRenderShape(state: BlockState): RenderShape = RenderShape.MODEL
     override fun newBlockEntity(pos: BlockPos, state: BlockState): BlockEntity = MicroStarBlockEntity(pos, state)
 
     override fun <T : BlockEntity> getTicker(level: Level, state: BlockState, type: BlockEntityType<T>): BlockEntityTicker<T>? =
-        if (level.isClientSide || type !== AnBlockEntities.MICRO_STAR_STORAGE) null
+        if (level.isClientSide || type !== AnBlockEntities.MICRO_STAR_STORAGE || !state.getValue(TICKING)) null
         else BlockEntityTicker { l, _, _, entity -> (entity as MicroStarBlockEntity).serverTick(l as ServerLevel) }
+
+    override fun tick(state: BlockState, level: ServerLevel, pos: BlockPos, random: RandomSource) {
+        val stars = MicroStars.of(level)
+        stars.check(pos)
+        stars.claim(pos)
+        stars.build(pos)
+        stars.show(pos)
+    }
+
+    // Some cables disconnect without notifying their neighbors.
+    override fun isRandomlyTicking(state: BlockState): Boolean = isEdge(state)
+
+    override fun randomTick(state: BlockState, level: ServerLevel, pos: BlockPos, random: RandomSource) {
+        MicroStars.of(level).show(pos)
+    }
 
     // Light and sight go through it like through glass.
     override fun getVisualShape(state: BlockState, level: BlockGetter, pos: BlockPos, context: CollisionContext): VoxelShape = Shapes.empty()
@@ -115,6 +132,7 @@ class MicroStarBlock(properties: Properties) : NeighborAwareBlock(properties) {
 
         val CODEC: MapCodec<MicroStarBlock> = simpleCodec(::MicroStarBlock)
 
+        private val TICKING = BooleanProperty.create("ticking")
         val SIDES: Map<Direction, EnumProperty<StarSide>> = Direction.entries.associateWith { EnumProperty.create(it.serializedName, StarSide::class.java) }
 
         /** Whether it is on an edge or a corner of a finished cube. Only there can something connect. */
@@ -122,7 +140,10 @@ class MicroStarBlock(properties: Properties) : NeighborAwareBlock(properties) {
 
         /** [state] for the block at [pos] of the cube at [corner], null for one that isn't in a finished cube. */
         fun stateAt(state: BlockState, pos: BlockPos, corner: BlockPos?, isConnected: (Direction) -> Boolean): BlockState {
-            val shown = SIDES.entries.fold(state) { shown, (side, property) ->
+            // One per chunk so a partly unloaded cube still pays for its energy.
+            val ticking = corner != null && pos.y == corner.y &&
+                (pos.x == corner.x || pos.x and 15 == 0) && (pos.z == corner.z || pos.z and 15 == 0)
+            val shown = SIDES.entries.fold(state.setValue(TICKING, ticking)) { shown, (side, property) ->
                 shown.setValue(property, if (corner != null && MicroStars.isIn(pos.relative(side), corner)) StarSide.JOINED else StarSide.OPEN)
             }
             return if (!isEdge(shown)) shown else SIDES.entries.fold(shown) { with, (side, property) ->

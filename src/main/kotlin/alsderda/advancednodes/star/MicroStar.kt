@@ -156,7 +156,7 @@ class MicroStar(
     /** Only there while it pulls, it remembers a lot about a big network. */
     private var puller: StarPuller? = null
 
-    /** Pays for one tick. Each of its blocks calls this, so it goes on when some of them are unloaded. */
+    /** Pays for one tick. Several chunks can tick the same cube. */
     fun tick(now: Long) {
         if (tickedAt == now) return
         tickedAt = now
