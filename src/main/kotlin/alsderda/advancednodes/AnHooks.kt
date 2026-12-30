@@ -275,10 +275,13 @@ object AnHooks {
     @JvmStatic
     fun foundStar(connectable: Connectable?, nodes: MutableList<NodeSnapshot>) {
         val entity = connectable as? MicroStarBlockEntity ?: return
-        val star = entity.star ?: return
+        val level = entity.level as? ServerLevel ?: return
+        val stars = MicroStars.of(level)
+        val star = stars.at(entity.blockPos) ?: return
         val corner = star.corner ?: return
-        if (entity.level?.isLoaded(corner) != true || nodes.any { it.pos == corner }) return
-        val card = CardSnapshot(star.card(corner), STAR_ALIAS, 0, star.settings.channel)
+        if (!level.isLoaded(corner) || nodes.any { it.pos == corner }) return
+        val storage = StorageSideCapability(StarPos(corner, stars), StarSettings.FACE, star.settings.priority)
+        val card = CardSnapshot(storage, STAR_ALIAS, 0, star.settings.channel)
         nodes += NodeSnapshot(corner, mapOf(StarSettings.FACE to listOf(card)))
     }
 

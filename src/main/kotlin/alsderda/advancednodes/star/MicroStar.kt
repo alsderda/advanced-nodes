@@ -4,7 +4,6 @@ import alsderda.advancednodes.card.FluidRules
 import com.mojang.datafixers.util.Either
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
-import damien.nodeworks.card.StorageSideCapability
 import damien.nodeworks.platform.FluidStacks
 import damien.nodeworks.platform.FluidStorageHandle
 import damien.nodeworks.platform.ItemStorageHandle
@@ -121,9 +120,6 @@ class MicroStar(
         else rules.mapNotNull(Identifier::tryParse).mapNotNull { BuiltInRegistries.ITEM.getOptional(it).orElse(null) }.forEach { this.items.list(ItemResource.of(it)) }
     }
 
-    /** The storage as the network sees it, with its [corner]. Its slots say what goes in, see [accepts]. */
-    fun card(corner: BlockPos) = StorageSideCapability(StarPos(corner, this), StarSettings.FACE, settings.priority)
-
     fun accepts(stack: ItemStack): Boolean = !settings.fluids && items.takes(ItemResource.of(stack))
 
     /** Nodeworks also uses this overload for a known empty component patch, which must match exactly. */
@@ -156,7 +152,7 @@ class MicroStar(
     /** Only there while it pulls, it remembers a lot about a big network. */
     private var puller: StarPuller? = null
 
-    /** Pays for one tick. Each of its blocks calls this, so it goes on when some of them are unloaded. */
+    /** Pays for one tick. Several chunks can tick the same cube. */
     fun tick(now: Long) {
         if (tickedAt == now) return
         tickedAt = now

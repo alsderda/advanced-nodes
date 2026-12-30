@@ -4,6 +4,7 @@ import alsderda.advancednodes.network.ListInStarPayload
 import alsderda.advancednodes.network.SetStarPayload
 import alsderda.advancednodes.network.StarListPayload
 import alsderda.advancednodes.network.StarSuggestionsPayload
+import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
@@ -15,6 +16,7 @@ import alsderda.advancednodes.star.MicroStars
 import alsderda.advancednodes.star.StarEntry
 import alsderda.advancednodes.star.StarLimit
 import alsderda.advancednodes.star.StarOpenData
+import alsderda.advancednodes.star.StarPos
 import alsderda.advancednodes.star.StarRules
 import alsderda.advancednodes.star.StarSettings
 import alsderda.advancednodes.star.StarSide
@@ -181,6 +183,9 @@ internal object StarChecks {
         carrying(net, corner)
         saving(level, star(level, corner)!!)
 
+        val cached = NetworkDiscovery.discoverNetwork(level, origin).storageCards
+            .map { it.capability.adjacentPos }.filterIsInstance<StarPos>().first { it == corner }
+
         // Everything goes with the last block.
         val star = star(level, corner)!!
         player.setShiftKeyDown(true)
@@ -195,6 +200,7 @@ internal object StarChecks {
         placeCube(level, corner)
         net.run(3)
         check("with the last block all of it is gone", star(level, corner).let { it != null && it !== star && it.stars == 0 && it.items.used == 0 && it.energy.stored == 0L })
+        check("a cached card uses the replacement storage at the same corner", cached.star === star(level, corner))
 
         fluids(net, corner)
 
@@ -230,12 +236,19 @@ internal object StarChecks {
         val pipe = net.origin.north()
         fun pipeJoins() = PipeBlock.computePipeFlag(level, pipe, Direction.NORTH) && level.getBlockState(pipe).getValue(PipeBlock.PIPE_NORTH)
         fun idOf(pos: BlockPos) = (level.getBlockEntity(pos) as Connectable).networkId
+        fun ticks(state: BlockState) = state.getTicker(level, AnBlockEntities.MICRO_STAR_STORAGE) != null
+        check("incomplete storage has no tickers", cube.dropLast(1).none { ticks(level.getBlockState(it)) })
         check("63 blocks are no storage", cube.none { star(level, it) != null || isBuilt(level, it) })
         check("and nothing connects to them", cube.dropLast(1).none { idOf(it) != null || energyAt(level, it, Direction.UP) != null } && !pipeJoins() && socketsOf(level, cube).isEmpty()) { socketsOf(level, cube) }
         SmokeScenarios.place(level, cube.last(), AnBlocks.MICRO_STAR_STORAGE.defaultBlockState())
         net.run(3)
         val star = star(level, corner)
         check("the last one builds it", star != null && star.corner == corner && cube.all { star(level, it) === star }) { star?.corner }
+        val ticking = cube.filter { ticks(level.getBlockState(it)) }
+        check("only the pulling corner ticks", ticking == listOf(corner)) { ticking }
+        val across = BlockPos(-2, corner.y, -2)
+        val split = MicroStars.cube(across).filter { ticks(MicroStarBlock.stateAt(AnBlocks.MICRO_STAR_STORAGE.defaultBlockState(), it, across) { false }) }
+        check("one ticker in each chunk across a boundary", split == listOf(across, across.east(2), across.south(2), across.offset(2, 0, 2))) { split }
         check("each block shows which sides are joined", cube.all { pos ->
             MicroStarBlock.SIDES.all { (side, property) -> (level.getBlockState(pos).getValue(property) == StarSide.JOINED) == (pos.relative(side) in cube) }
         }) { cube.map { level.getBlockState(it) } }
@@ -296,7 +309,10 @@ internal object StarChecks {
         check("joined again it does", sockets() == setOf(pipe)) { sockets() }
         // As a cable of another mod that lets go without a word.
         level.setBlock(pipe.first, level.getBlockState(pipe.first).setValue(MicroStarBlock.SIDES.getValue(Direction.WEST), StarSide.SOCKET), Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE)
-        check("a socket that is left over goes away", net.runUntil(45) { sockets() == setOf(pipe) }) { sockets() }
+        val stale = level.getBlockState(pipe.first)
+        check("a stale socket can get a random tick", stale.isRandomlyTicking && sockets() != setOf(pipe))
+        stale.randomTick(level, pipe.first, level.random)
+        check("a socket that is left over goes away", sockets() == setOf(pipe)) { sockets() }
     }
 
     private fun slots(net: LiveNetwork, corner: BlockPos) {
@@ -962,7 +978,7 @@ internal object StarChecks {
         level.getBlockEntity(pos)!!.loadCustomOnly(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), blocks[i].second))
     }
 
-    private fun look(level: ServerLevel, cube: List<BlockPos>) = cube.forEach { (level.getBlockEntity(it) as MicroStarBlockEntity).serverTick(level) }
+    private fun look(level: ServerLevel, cube: List<BlockPos>) = cube.forEach { level.getBlockState(it).tick(level, it, level.random) }
 
     /** Moved by other mods, all blocks at once. */
     private fun carrying(net: LiveNetwork, corner: BlockPos) {

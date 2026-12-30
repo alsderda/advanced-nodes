@@ -35,23 +35,12 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
             setChanged()
         }
 
-    /** Whether to look around on the next tick, for a cube and for what is connected, after the block or one next to it changed or was loaded. */
-    private var looking = true
-
     fun look() {
-        looking = true
+        (level as? ServerLevel)?.scheduleTick(worldPosition, blockState.block, 1)
     }
 
     fun serverTick(level: ServerLevel) {
-        val stars = MicroStars.of(level)
-        if (looking) {
-            looking = false
-            stars.check(worldPosition)
-            stars.claim(worldPosition)
-            stars.build(worldPosition)
-            stars.show(worldPosition)
-        } else if (usesAdjacency() && (level.gameTime + worldPosition.asLong()) % SOCKET_TICKS == 0L) stars.show(worldPosition)
-        val star = stars.at(worldPosition)?.takeIf { it.corner != null } ?: return
+        val star = star?.takeIf { it.corner != null } ?: return
         star.tick(level.gameTime)
         if (star.corner == worldPosition) star.pull(level, this)
     }
@@ -86,6 +75,7 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
 
     override fun onLoad() {
         super.onLoad()
+        look()
         star?.loaded(level!!.gameTime)
     }
 
@@ -145,10 +135,5 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
         override fun getCapacityAsLong(): Long = built?.capacityAsLong ?: 0L
         override fun insert(amount: Int, transaction: TransactionContext): Int = built?.insert(amount, transaction) ?: 0
         override fun extract(amount: Int, transaction: TransactionContext): Int = 0
-    }
-
-    private companion object {
-        /** Some cables and covered pipes connect or let go without a word, so the sockets are checked now and then. */
-        const val SOCKET_TICKS = 40L
     }
 }
