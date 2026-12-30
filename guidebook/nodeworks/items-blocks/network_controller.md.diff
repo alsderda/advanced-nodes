@@ -1,8 +1,8 @@
 diff --git a/guidebook/items-blocks/network_controller.md b/guidebook/items-blocks/network_controller.md
-index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..fb773fa920577c887a912fe9562b93ba5666379b 100644
+index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..6e7c8c7215a4e01bf93b958625adfc2abf6fc08b 100644
 --- a/guidebook/items-blocks/network_controller.md
 +++ b/guidebook/items-blocks/network_controller.md
-@@ -38,6 +38,14 @@ Toggling chunk loading in the GUI keeps every chunk that the network
+@@ -38,11 +38,22 @@ Toggling chunk loading in the GUI keeps every chunk that the network
  touches forced-loaded. Useful for autocrafting setups that need to keep
  running while you're far away.
  
@@ -17,3 +17,11 @@ index af506fc99f2ca51132e5b2aa4f1bd9ab3706daa1..fb773fa920577c887a912fe9562b93ba
  ## One per network
  
  Two Controllers connected to the same pipe run will conflict and both
+ networks shut down until one is removed.
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** A Handler’s front also shuts the network down if it’s
++> connected to the main network. Open the Controller to see the reason and where to look.
++
+ ## Recipe
+ 
+ <RecipeFor id="network_controller" />
