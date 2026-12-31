@@ -1,6 +1,6 @@
 # Advanced Nodes
 
-An add-on for [Nodeworks](https://modrinth.com/mod/nodeworks) that expands what is possible and makes your
+An add-on for [Nodeworks](https://github.com/damienfamed75/nodeworks) that expands what is possible and makes your
 life easier with quality of life improvements.
 
 > **Still experimental: back up your world first.**
@@ -74,7 +74,7 @@ AE2 blocks or power.
 You need:
 
 - Minecraft **26.1.2** with NeoForge **26.1.2.109** or newer
-- the official [Nodeworks](https://modrinth.com/mod/nodeworks) **0.11.3** and the mods it requires
+- the official [Nodeworks](https://github.com/damienfamed75/nodeworks) **0.11.3** and the mods it requires
 
 It has to be exactly that version of Nodeworks. When Nodeworks updates, wait for a new version of
 Advanced Nodes before you update it. On a server, both the server and every player need the add-on.
