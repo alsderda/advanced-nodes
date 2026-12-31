@@ -16,11 +16,13 @@ import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.script.BlockCraftSubmitter
 import damien.nodeworks.script.CraftTreeBuilder
 import damien.nodeworks.script.CraftingHelper
+import damien.nodeworks.script.ExactSums
 import damien.nodeworks.script.NetworkInventoryCache
 import damien.nodeworks.script.NetworkStorageHelper
 import damien.nodeworks.script.cpu.CraftPlan
 import damien.nodeworks.script.cpu.CraftTicket
 import damien.nodeworks.script.cpu.Operation
+import damien.nodeworks.script.sumOfCounts
 import java.util.IdentityHashMap
 import net.minecraft.core.component.DataComponentPatch
 import net.minecraft.world.item.Item
@@ -175,9 +177,9 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
             room = { max -> room(run, item.create(), max.toInt()) },
             stored = { all ->
                 val direct = stored(run, item, rule.direct, if (all) run.cards else run.sources(item.item().value()))
-                toUse(direct) + rule.reserves.sumOf { pool ->
+                ExactSums.addCounts(toUse(direct), rule.reserves.sumOfCounts { pool ->
                     shared(run, item, pool, { rule.matches(it) && pool.matches(it) }, all)
-                }
+                })
             },
             made = { all -> if (all) stored(run, item, takes, run.cards) else stored(run, item, takes) },
             fits = { data -> rule.matches(item.create().also { it.applyComponents(data) }) },
@@ -225,14 +227,14 @@ internal class TransferCrafting(private val node: AdvancedNodeBlockEntity) {
     private fun stored(run: TransferRun, template: ItemStackTemplate, matches: (ItemStack) -> Boolean, from: List<TransferSource> = run.sources(template.item().value())): Long =
         from.mapNotNull { source -> source.storage?.let { source.card to it } }
             .groupBy { (card, storage) -> NetworkStorageHelper.inventoryOf(run.level, card, storage) }.values
-            .sumOf { sides ->
+            .sumOfCounts { sides ->
                 val variants = HashSet<DataComponentPatch>()
                 fun count(storage: ItemStorageHandle, matches: (ItemStack) -> Boolean) =
                     PlatformServices.storage.countStacksOfItems(storage, setOf(template.item().value()), matches)
                 val most = sides.maxOf { (_, storage) -> count(storage) { stack -> matches(stack).also { if (it) variants.add(stack.componentsPatch) } } }
                 // Each side of a block may hold another variant, but what two sides both show can be the same item.
                 if (sides.size == 1 || variants.size < 2) most
-                else variants.sumOf { variant -> sides.maxOf { (_, storage) -> count(storage) { it.componentsPatch == variant && matches(it) } } }
+                else variants.sumOfCounts { variant -> sides.maxOf { (_, storage) -> count(storage) { it.componentsPatch == variant && matches(it) } } }
             }
 
     /** Takes note of an order that ended. */

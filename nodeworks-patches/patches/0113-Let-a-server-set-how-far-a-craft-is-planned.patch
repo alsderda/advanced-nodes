@@ -7,7 +7,7 @@ A craft stopped at 20 recipes in a row and 20,000 steps. Packs with longer chain
 more of both, and a slow server less. By default nothing changes.
 
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
-index 6be70fd14f227ca39276c18ee98d0e98ee7a49b7..59eae61e4842c7054b6164c56e846934a56581d9 100644
+index 1ea717ab670f99b0fa6a45c21e33cc2dc44a44de..5386524fc610b82bc7aba5b823cfa713200a3225 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 +++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
 @@ -17,10 +17,6 @@ import net.minecraft.world.item.crafting.CraftingInput

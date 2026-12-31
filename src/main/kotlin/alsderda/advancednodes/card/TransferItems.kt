@@ -12,6 +12,7 @@ import damien.nodeworks.platform.Refusals
 import damien.nodeworks.platform.RoundRobinSpread
 import damien.nodeworks.platform.RoundRobinTarget
 import damien.nodeworks.platform.ScanCursor
+import damien.nodeworks.script.ExactSums
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.item.Item
@@ -451,7 +452,7 @@ internal class TransferItems(private val crafting: TransferCrafting) {
         for (slot in 0 until minOf(handler.size(), MAX_SLOTS_COUNTED)) {
             if (held >= enough) break
             val resource = handler.getResource(slot)
-            if (!resource.isEmpty && matches(resource.toStack(1))) held += handler.getAmountAsLong(slot)
+            if (!resource.isEmpty && matches(resource.toStack(1))) held = ExactSums.addCounts(held, handler.getAmountAsLong(slot))
         }
         return held
     }

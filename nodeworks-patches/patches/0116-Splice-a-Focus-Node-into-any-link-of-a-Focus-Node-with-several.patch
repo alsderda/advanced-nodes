@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:48:38 +0100
+Subject: [PATCH] Splice a Focus Node into any link of a Focus Node with
+ several
+
+Putting a Focus Node into the middle of a link crashed the game when the Node at one end had
+further links made after that one: its links changed while they were being gone through.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+index 7926f751b5d8a7d5ad2dea2071162462618cf28d..4ac4c1a65551a74563dc279c0dc279fe8a7603c0 100644
+--- a/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/network/NodeConnectionHelper.kt
+@@ -806,7 +806,8 @@ object NodeConnectionHelper {
+ 
+     private fun checkNodeConnections(level: ServerLevel, nodePos: BlockPos, changedPos: BlockPos) {
+         val entity = getConnectable(level, nodePos) ?: return
+-        val connections = entity.getConnections()
++        // A copy, a splice changes them.
++        val connections = entity.getConnections().toList()
+         if (connections.isEmpty()) return
+ 
+         for (targetPos in connections) {

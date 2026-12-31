@@ -65,6 +65,9 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.material.Fluids
 import net.minecraft.world.phys.AABB
 import java.util.UUID
+import net.neoforged.neoforge.capabilities.Capabilities
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
+import net.neoforged.neoforge.transfer.energy.SimpleEnergyHandler
 import net.neoforged.neoforge.transfer.transaction.TransactionContext
 import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler
 import net.neoforged.neoforge.transfer.item.ItemResource
@@ -97,6 +100,7 @@ internal object ScriptChecks {
         labels(net)
         plainLua(net)
         twoSides(net)
+        energyBySide(net)
         oldCraft(net)
         pullInTime(net)
         net.clear()
@@ -147,6 +151,33 @@ internal object ScriptChecks {
             check("$call keeps it out of a card for items without data", net.storage.isEmpty && net.target.holds(Potions.STRENGTH) == 1) { state(out) }
         }
         store(net, ItemStack(ModItems.STORAGE_CARD))
+    }
+
+    /** Holds as much FE as the number of the side it is seen from. */
+    private val BATTERY = Blocks.SEA_LANTERN
+
+    fun register(event: RegisterCapabilitiesEvent) =
+        event.registerBlock(Capabilities.Energy.BLOCK, { _, _, _, _, side -> SimpleEnergyHandler(1000, 0, 0, side?.ordinal ?: 0) }, BATTERY)
+
+    private fun energyBySide(net: LiveNetwork) {
+        val level = net.level
+        val beside = net.storagePos.west()
+        level.removeBlock(net.storagePos, false)
+        SmokeScenarios.place(level, net.storagePos, BATTERY.defaultBlockState())
+        SmokeScenarios.place(level, beside, ModBlocks.NODE.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        fun card(name: String) = ItemStack(ModItems.OBSERVER_CARD).also { it.set(DataComponents.CUSTOM_NAME, Component.literal(name)) }
+        val below = level.getBlockEntity(net.origin.east()) as NodeBlockEntity
+        below.setStack(Direction.UP, 1, card("below"))
+        (level.getBlockEntity(beside) as NodeBlockEntity).setStack(Direction.EAST, 0, card("beside"))
+        net.run(2)
+        val out = script(net, "print(network:get('below'):energy().stored .. ' ' .. network:get('beside'):energy().stored)")
+        check("two Observer Cards on one block each read their own side", out.last() == "\"${Direction.DOWN.ordinal} ${Direction.WEST.ordinal}\"") { out }
+        below.setStack(Direction.UP, 1, ItemStack.EMPTY)
+        for (pos in listOf(beside, net.storagePos)) level.removeBlock(pos, false)
+        SmokeScenarios.place(level, net.storagePos, Blocks.BARREL.defaultBlockState())
+        NodeConnectionHelper.propagateNetworkId(level, net.origin)
+        net.run(2)
     }
 
     /** A furnace with a Storage Card on its top, which shows what it smelts, and one on its side, which shows its fuel. */

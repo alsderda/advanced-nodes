@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:02:32 +0100
+Subject: [PATCH] Forget the undo steps of a script tab that is closed
+
+Closing the open script tab goes back to the main script, but undo still
+held the steps of the closed one, and put its text into the main script.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+index 28f6d31ab02bb6bd0c074061c2f86854661addf0..e5a7477c6ddc2c933ce71e5b1fdf04e445430bb6 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+@@ -2310,6 +2310,8 @@ class TerminalScreen(
+                     PlatformServices.clientNetworking.sendToServer(DeleteScriptTabPayload(menu.getTerminalPos(), name))
+                     if (activeTab == name) {
+                         activeTab = "main"
++                        undoStack.clear()
++                        redoStack.clear()
+                         rebuildWithText = scripts["main"] ?: ""
+                         rebind()
+                     }

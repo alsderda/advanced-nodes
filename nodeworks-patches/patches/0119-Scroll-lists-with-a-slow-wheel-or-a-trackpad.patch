@@ -1,0 +1,179 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:56:15 +0100
+Subject: [PATCH] Scroll lists with a slow wheel or a trackpad
+
+With the scroll sensitivity below 100%, or on a trackpad, one step of the wheel is less than one,
+which rounded to nothing: the Inventory Terminal, the log, the Diagnostic Tool, the Crafting CPU and
+the Processing Handlers didn't scroll. Small steps now add up, as they do in the hotbar.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreScreen.kt
+index 01a0743b32a8f753e232953ed86ec3e8498502e2..ec70fd170f3b2656e8c970b8a03536172c40fee1 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/CraftingCoreScreen.kt
+@@ -435,11 +435,15 @@ class CraftingCoreScreen(
+ 
+     // ========== Input ==========
+ 
++    private val scrollWheel = net.minecraft.client.ScrollWheelHandler()
++
+     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
++        // Adds up a slow wheel or a trackpad, which send less than a whole step.
++        val steps = scrollWheel.onMouseScroll(0.0, scrollY).y
+         val dividerX = leftPos + PADDING + LEFT_PANEL_W
+ 
+         if (mouseX < dividerX) {
+-            bufferScrollOffset -= scrollY.toInt()
++            bufferScrollOffset -= steps
+             return true
+         } else {
+             val treeLeft = dividerX + DIVIDER_W + 1
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
+index 06669eae2c18e2ce55df8a9ef2b5491e909c7d64..404d78252db4ba300836e3e900603b052350fd9a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
+@@ -2266,11 +2266,15 @@ class DiagnosticScreen(
+         return super.mouseDragged(event, dragX, dragY)
+     }
+ 
++    private val scrollWheel = net.minecraft.client.ScrollWheelHandler()
++
+     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
++        // Adds up a slow wheel or a trackpad, which send less than a whole step.
++        val steps = scrollWheel.onMouseScroll(0.0, scrollY).y
+         // Scroll craft dropdown
+         if (craftAutocompleteSuggestions.size > craftDropdownMaxVisible && craftItemField?.isFocused == true) {
+             val maxScroll = craftAutocompleteSuggestions.size - craftDropdownMaxVisible
+-            craftAutocompleteScroll = (craftAutocompleteScroll - scrollY.toInt()).coerceIn(0, maxScroll)
++            craftAutocompleteScroll = (craftAutocompleteScroll - steps).coerceIn(0, maxScroll)
+             return true
+         }
+ 
+@@ -2280,7 +2284,7 @@ class DiagnosticScreen(
+             if (bounds != null) {
+                 val ipx = bounds[0]; val ipy = bounds[1]; val ipw = bounds[2]; val iph = bounds[3]
+                 if (mouseX >= ipx && mouseX < ipx + ipw && mouseY >= ipy && mouseY < ipy + iph) {
+-                    inspectorScrollY = (inspectorScrollY - scrollY.toInt() * 10).coerceAtLeast(0)
++                    inspectorScrollY = (inspectorScrollY - steps * 10).coerceAtLeast(0)
+                     return true
+                 }
+             }
+@@ -2326,7 +2330,7 @@ class DiagnosticScreen(
+             if (mouseX >= detailLeft && mouseX < detailRight &&
+                 mouseY >= treeAreaTop && mouseY < treeAreaBottom
+             ) {
+-                craftTreeScrollY = (craftTreeScrollY - scrollY.toInt() * 10).coerceAtLeast(0)
++                craftTreeScrollY = (craftTreeScrollY - steps * 10).coerceAtLeast(0)
+                 return true
+             }
+         }
+@@ -2334,7 +2338,7 @@ class DiagnosticScreen(
+         if (activeTab == TAB_JOBS && mouseX >= contentLeft && mouseX < contentLeft + contentW &&
+             mouseY >= contentTop && mouseY < contentTop + contentH
+         ) {
+-            jobsScrollY = (jobsScrollY - scrollY.toInt() * 10).coerceAtLeast(0)
++            jobsScrollY = (jobsScrollY - steps * 10).coerceAtLeast(0)
+             return true
+         }
+         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index 06dfbd0d8e616446a447486cdf94dc6c0aee57aa..248579ca2b2dc5e24e24e56643e4e480631063df 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -1852,8 +1852,12 @@ class InventoryTerminalScreen(
+         return super.mouseReleased(event)
+     }
+ 
++    private val scrollWheel = net.minecraft.client.ScrollWheelHandler()
++
+     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
+-        scrollOffset = (scrollOffset - scrollY.toInt()).coerceIn(0, maxOf(0, maxScroll))
++        // Adds up a slow wheel or a trackpad, which send less than a whole step.
++        val steps = scrollWheel.onMouseScroll(0.0, scrollY).y
++        scrollOffset = (scrollOffset - steps).coerceIn(0, maxOf(0, maxScroll))
+         return true
+     }
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerScreen.kt
+index 86f9585eddd071ab8771d71186b905caffc0acdd..9f001ffcc66827258020780b32e141555f1051b8 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/MultiProcessingHandlerScreen.kt
+@@ -496,11 +496,15 @@ class MultiProcessingHandlerScreen(
+         return super.mouseReleased(event)
+     }
+ 
++    private val scrollWheel = net.minecraft.client.ScrollWheelHandler()
++
+     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
++        // Adds up a slow wheel or a trackpad, which send less than a whole step.
++        val steps = scrollWheel.onMouseScroll(0.0, scrollY).y
+         val panelX = leftPos + OUTER_PAD
+         val panelY = topPos + LIST_Y
+         if (mouseX.toInt() in panelX..(panelX + LIST_W) && mouseY.toInt() in panelY..(panelY + LIST_H)) {
+-            scroll = (scroll - scrollY.toInt()).coerceIn(0, maxScroll())
++            scroll = (scroll - steps).coerceIn(0, maxScroll())
+             return true
+         }
+         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerScreen.kt
+index d1818345d70ba4f37a98476a2d004785c8bba9a1..ed3a897695369ccbc7ab929c710cd7703e411377 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/ProcessingHandlerScreen.kt
+@@ -841,10 +841,14 @@ class ProcessingHandlerScreen(
+         return true
+     }
+ 
++    private val scrollWheel = net.minecraft.client.ScrollWheelHandler()
++
+     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
++        // Adds up a slow wheel or a trackpad, which send less than a whole step.
++        val steps = scrollWheel.onMouseScroll(0.0, scrollY).y
+         if (pickerOpen) {
+             val maxScroll = (availableSets.size - PICKER_VISIBLE_ROWS).coerceAtLeast(0)
+-            pickerScroll = (pickerScroll - scrollY.toInt()).coerceIn(0, maxScroll)
++            pickerScroll = (pickerScroll - steps).coerceIn(0, maxScroll)
+             return true
+         }
+         val be = entity() ?: return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+@@ -853,14 +857,14 @@ class ProcessingHandlerScreen(
+         if (within(mxI, myI, leftPos + RIGHT_X, topPos + INPUTS_PANEL_Y, PANEL_W, PANEL_H)) {
+             val rowCount = be.snapshotInputChannels().size
+             val maxScroll = (rowCount - VISIBLE_ROWS).coerceAtLeast(0)
+-            inputsScroll = (inputsScroll - scrollY.toInt()).coerceIn(0, maxScroll)
++            inputsScroll = (inputsScroll - steps).coerceIn(0, maxScroll)
+             return true
+         }
+         if (within(mxI, myI, leftPos + RIGHT_X, topPos + OUTPUTS_PANEL_Y, PANEL_W, PANEL_H)) {
+             val recipe = findBoundSet()
+             val rowCount = recipe?.outputs?.size ?: 0
+             val maxScroll = (rowCount - VISIBLE_ROWS).coerceAtLeast(0)
+-            outputsScroll = (outputsScroll - scrollY.toInt()).coerceIn(0, maxScroll)
++            outputsScroll = (outputsScroll - steps).coerceIn(0, maxScroll)
+             return true
+         }
+         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+index 73de5566cb6df496cfe1675c5ec4d418d4d97de1..859d0699d5c43011917f2a40affd6919dd670870 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+@@ -2392,7 +2392,11 @@ class TerminalScreen(
+         rebind()
+     }
+ 
++    private val scrollWheel = net.minecraft.client.ScrollWheelHandler()
++
+     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollX: Double, scrollY: Double): Boolean {
++        // Adds up a slow wheel or a trackpad, which send less than a whole step.
++        val steps = scrollWheel.onMouseScroll(0.0, scrollY).y
+         // Check if mouse is over the card panel
+         if (mouseX >= leftPos && mouseX <= leftPos + cardPanelWidth &&
+             mouseY >= topPos + topBarHeight && mouseY <= topPos + imageHeight - 28
+@@ -2432,7 +2436,7 @@ class TerminalScreen(
+             val maxVisibleLines = (logPanelHeight - 14) / logLineHeight
+             val maxScroll = maxOf(0, totalWrapped - maxVisibleLines)
+ 
+-            logScrollOffset -= scrollY.toInt()
++            logScrollOffset -= steps
+             logScrollOffset = logScrollOffset.coerceIn(0, maxScroll)
+             logAutoScroll = logScrollOffset >= maxScroll
+             return true

@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory
 class SmokeMod(modBus: IEventBus) {
     init {
         modBus.addListener(TestTanks::register)
+        modBus.addListener(ScriptChecks::register)
         modBus.addListener(TestInventories::register)
         modBus.addListener(StarChecks::register)
         modBus.addListener(TestData::register)

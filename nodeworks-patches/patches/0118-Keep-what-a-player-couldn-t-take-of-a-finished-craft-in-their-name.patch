@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:54:05 +0100
+Subject: [PATCH] Keep what a player couldn't take of a finished craft in their
+ name
+
+Picking up a finished craft with a cursor or an inventory that had no room for all of it put the
+rest back into storage, but counted it as picked up, so it was gone from the top row.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+index 7ce60bf217e86818db8a8ba73bb2362f8d36621e..490059fe81725721dadf727715bc8734864840f1 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalMenu.kt
+@@ -2219,29 +2219,29 @@ class InventoryTerminalMenu(
+             else extractRealStacks(lvl, snap, cache, entry.itemId, toExtract, settle = false)
+         }
+         if (stacks.isNotEmpty()) {
+-            val totalExtracted = stacks.sumOf { it.count }
+-            entry.takenCount += totalExtracted
+-            entry.dirty = true
++            var received = 0
+             if (action == 1) {
+                 for (stack in stacks) {
+-                    if (!playerInventory.add(stack)) {
+-                        returnStack(lvl, snap, stack)
+-                    }
++                    val count = stack.count
++                    playerInventory.add(stack)
++                    received += count - stack.count
+                 }
+             } else {
+                 val first = stacks.first()
+                 val carried = carried
+                 if (carried.isEmpty) {
+-                    setCarried(first)
+-                } else if (ItemStack.isSameItemSameComponents(carried, first) && carried.count + first.count <= carried.maxStackSize) {
+-                    carried.grow(first.count)
+-                } else {
+-                    returnStack(lvl, snap, first)
+-                }
+-                for (i in 1 until stacks.size) {
+-                    returnStack(lvl, snap, stacks[i])
++                    received = first.count
++                    setCarried(first.copyAndClear())
++                } else if (ItemStack.isSameItemSameComponents(carried, first)) {
++                    received = minOf(carried.maxStackSize - carried.count, first.count).coerceAtLeast(0)
++                    carried.grow(received)
++                    first.shrink(received)
+                 }
+             }
++            // What went back is still theirs to pick up.
++            for (stack in stacks) if (!stack.isEmpty) returnStack(lvl, snap, stack)
++            entry.takenCount += received
++            entry.dirty = true
+         }
+ 
+         // Remove entry if fully consumed

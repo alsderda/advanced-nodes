@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:57:03 +0100
+Subject: [PATCH] Keep the search text of the Inventory Terminal
+
+A change of layout, sorting or filter, a resized window or a look into JEI emptied the search box,
+while the grid stayed filtered by what had been in it.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+index 248579ca2b2dc5e24e24e56643e4e480631063df..ec7934a31891c94f90a6bba2bcabb11a9ed8dff1 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/InventoryTerminalScreen.kt
+@@ -456,6 +456,8 @@ class InventoryTerminalScreen(
+         searchBox.setBordered(true)
+         searchBox.setTextColor(0xFFE0E0E0.toInt())
+         searchBox.setHint(Component.literal("Search items..."))
++        // This also runs again for a change of layout or sorting, and the grid stays filtered then.
++        searchBox.value = repo.searchText
+         searchBox.setResponder { text ->
+             repo.searchText = text
+             // Mirror to JEI when sync is on. Skip when the change originated
