@@ -67,7 +67,7 @@ AE2 blocks or power.
 - **Choose the CPU order:** a setting in the Network Controller decides whether crafts go to the smallest
   Crafting CPU they fit in, or to the largest first.
 - **Fixes and better performance:** Advanced Nodes also improves Nodeworks itself, and this works with the
-  normal Nodeworks blocks too. **[See the full list](docs/NODEWORKS-CHANGES.md)**
+  normal Nodeworks blocks too. **[See the full list](https://github.com/alsderda/advanced-nodes/blob/main/docs/NODEWORKS-CHANGES.md)**
 
 ## Installing
 
@@ -88,6 +88,6 @@ Every block and item is explained in the in-game Nodeworks guide, under **Advanc
 Found a bug? [Report it here](https://github.com/alsderda/advanced-nodes/issues), even if it looks like
 a Nodeworks bug. Advanced Nodes changes parts of Nodeworks, so it may come from this add-on.
 
-Found a security problem? Please [report it privately](.github/SECURITY.md).
+Found a security problem? Please [report it privately](https://github.com/alsderda/advanced-nodes/blob/main/.github/SECURITY.md).
 
-Licensed under [MIT](LICENSE).
+Licensed under [MIT](https://github.com/alsderda/advanced-nodes/blob/main/LICENSE).
