@@ -116,6 +116,7 @@ internal object FluidChecks {
             splitTank(net)
             moves(net)
             hugeTanks(net)
+            endlessTanks(net)
         }
         net.clear()
     }
@@ -250,6 +251,30 @@ internal object FluidChecks {
         for (pos in nodes.reversed()) level.removeBlock(pos, false)
         read()
         check("a block that is gone counts no more", count("lava") == 0L, ::state)
+    }
+
+    /** Two that each say they hold as much as a number can. */
+    private fun TestTanks.endlessTanks(net: LiveNetwork) {
+        val level = net.level
+        val second = net.origin.east().below()
+        for (pos in listOf(net.storagePos, second)) {
+            level.removeBlock(pos, false)
+            place(level, pos)
+            set(pos, object : TestTanks.Tank(compartments = 1) {
+                override fun getResource(index: Int) = FluidResource.of(WATER)
+                override fun getAmountAsLong(index: Int) = Long.MAX_VALUE
+            })
+        }
+        (level.getBlockEntity(net.origin.east()) as NodeBlockEntity).setStack(Direction.DOWN, 0, ItemStack(ModItems.STORAGE_CARD))
+        net.run(25)
+        val network = NetworkDiscovery.discoverNetwork(level, net.origin)
+        val counts = listOf(
+            NetworkStorageHelper.countFluid(level, network, "minecraft:water"),
+            NetworkStorageHelper.findAllFluidInfoAcrossNetwork(level, network, "minecraft:water").single().first.amount,
+        )
+        check("two endless tanks don't add up to none", counts.all { it == Long.MAX_VALUE }) { counts }
+        for (pos in listOf(net.storagePos, second)) level.removeBlock(pos, false)
+        net.run(2)
     }
 
     /** Tanks as large as they can be, which hold more than fits in 32 bits together. */

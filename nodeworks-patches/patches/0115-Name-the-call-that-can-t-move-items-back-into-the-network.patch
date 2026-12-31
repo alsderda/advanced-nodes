@@ -1,0 +1,20 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:47:47 +0100
+Subject: [PATCH] Name the call that can't move items back into the network
+
+The error began with a blank where the name of the call belongs. It now says insert or tryInsert.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index 2d9f69aa22cb3192f8b84cd0d224010523773202..e26ad7cd471227a05fff7688356b86ee90b80a7d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -1605,7 +1605,7 @@ class ScriptEngine(
+                 val origin = itemsHandle.origin
+                 if (origin is ItemsHandle.Origin.Pool && channel.overlaps(origin.channel)) {
+                     val op = if (atomic) "insert" else "tryInsert"
+-                    throw LuaError(" can't move network items back into the same network storage")
++                    throw LuaError("$op can't move network items back into the same network storage")
+                 }
+                 val requested = minOf(maxCount, itemsHandle.count.toLong())
+                 if (requested <= 0L) {

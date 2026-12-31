@@ -7,12 +7,128 @@ One endless tank next to any other of its fluid made the sum wrap around, so the
 hold none, and the count stayed wrong after the tank was gone. Such a sum now shows as the largest
 number and is exact again once it fits.
 
+diff --git a/common/src/main/kotlin/damien/nodeworks/integration/jei/NodeworksJeiPlugin.kt b/common/src/main/kotlin/damien/nodeworks/integration/jei/NodeworksJeiPlugin.kt
+index c514e74f25c2ac1053ab00a1f74c6d191da20463..e716350ea60262cee55ad2d934254ac916a94afd 100644
+--- a/common/src/main/kotlin/damien/nodeworks/integration/jei/NodeworksJeiPlugin.kt
++++ b/common/src/main/kotlin/damien/nodeworks/integration/jei/NodeworksJeiPlugin.kt
+@@ -7,6 +7,8 @@ import damien.nodeworks.network.SetProcessingApiSlotResourcePayload
+ import damien.nodeworks.resource.Resource
+ import damien.nodeworks.resource.ResourceTypes
+ import damien.nodeworks.script.RecipeIngredient
++import damien.nodeworks.script.addCount
++import damien.nodeworks.script.sumOfCounts
+ import damien.nodeworks.network.SetProcessingApiSlotTagPayload
+ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.registry.ModScreenHandlers
+@@ -294,7 +296,7 @@ class InventoryTerminalTransferHandler :
+ 
+         val available = HashMap<VariantKey, Long>()
+         fun add(itemId: String, patch: net.minecraft.core.component.DataComponentPatch, count: Long) {
+-            if (count > 0) available.merge(VariantKey(itemId, patch), count, Long::plus)
++            if (count > 0) available.addCount(VariantKey(itemId, patch), count)
+         }
+         fun add(stack: ItemStack) {
+             if (stack.isEmpty) return
+@@ -367,7 +369,7 @@ class InventoryTerminalTransferHandler :
+         }
+         val keys = available.keys.filter { it.itemId == itemId && (available[it] ?: 0L) > 0L }
+             .sortedBy { if (it.patch.isEmpty) 0 else 1 }
+-        if (keys.sumOf { available[it] ?: 0L } < need) return false
++        if (keys.sumOfCounts { available[it] ?: 0L } < need) return false
+         var left = need
+         for (key in keys) {
+             if (left <= 0L) break
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+index e6c70803085afde230b7bcf0db5c815cbf8146b9..485d563fbd6f8e87e68e27d6bdea3bd9b960a993 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CardHandle.kt
+@@ -671,7 +671,7 @@ class CardHandle private constructor(
+                         } else candidates
+                         val info = narrowed.firstOrNull()
+                         if (info != null) {
+-                            val totalCount = narrowed.sumOf { it.count }
++                            val totalCount = narrowed.sumOfCounts { it.count }
+                             val aggregatedInfo = info.copy(count = totalCount)
+                             val sourceStorage: (NetworkStorageHelper.Taking) -> damien.nodeworks.platform.ItemStorageHandle? = { self.getItemStorage() }
+                             return ItemsHandle.toLuaTable(ItemsHandle.fromItemInfo(aggregatedInfo, filter, sourceStorage, level, self.origin()))
+@@ -749,7 +749,7 @@ class CardHandle private constructor(
+                     val itemStorage = self.getItemStorage()
+                     if (itemStorage != null) {
+                         val wantHash = parsedVariantPatchForFind(filter)?.let { BufferKey.componentsHash(it) }
+-                        total += if (wantHash == null) PlatformServices.storage.countItems(itemStorage) { matchesFilter(it, ResourceKind.ITEM, filter) }
++                        total = if (wantHash == null) PlatformServices.storage.countItems(itemStorage) { matchesFilter(it, ResourceKind.ITEM, filter) }
+                         else PlatformServices.storage.countStacksByPredicate(itemStorage) {
+                             matchesFilter(BuiltInRegistries.ITEM.getKey(it.item).toString(), ResourceKind.ITEM, filter) && BufferKey.componentsHash(it.componentsPatch) == wantHash
+                         }
+@@ -758,7 +758,7 @@ class CardHandle private constructor(
+                 if (kindGate == null || kindGate == ResourceKind.FLUID) {
+                     val fluidStorage = self.getFluidStorage()
+                     if (fluidStorage != null) {
+-                        total += PlatformServices.storage.countFluid(fluidStorage) { matchesFilter(it, ResourceKind.FLUID, filter) }
++                        total = ExactSums.addCounts(total, PlatformServices.storage.countFluid(fluidStorage) { matchesFilter(it, ResourceKind.FLUID, filter) })
+                     }
+                 }
+                 return LuaValue.valueOf(total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+index 6be70fd14f227ca39276c18ee98d0e98ee7a49b7..1ea717ab670f99b0fa6a45c21e33cc2dc44a44de 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/CraftTreeBuilder.kt
+@@ -460,15 +460,15 @@ object CraftTreeBuilder {
+             var others = 0
+             val resource = ResourceTypes.of(ingId)
+             if (resource != null) for ((key, n) in stock.variantsOf(resource)) {
+-                if (key == ingId) plain += n / unit * unit else if (n >= unit) others++
++                if (key == ingId) plain = ExactSums.addCounts(plain, n / unit * unit) else if (n >= unit) others++
+             } else for ((patch, n) in stock.variants(ingId)) {
+                 val worn = damien.nodeworks.script.BufferKey.isWorn(patch)
+                 if (worn && anyPull && !metadataAnyWorn) continue
+                 if (!anyPull && !(worn && damien.nodeworks.script.BufferKey.isPlainOrWorn(patch))) {
+-                    if (patch.size() == 0) plain += n
++                    if (patch.size() == 0) plain = ExactSums.addCounts(plain, n)
+                     continue
+                 }
+-                if (patch.size() == 0) plain += n else others++
++                if (patch.size() == 0) plain = ExactSums.addCounts(plain, n) else others++
+             }
+             // Plain copies other (exact processing) pulls claimed are not there for this one.
+             val otherPlainClaims = ((reserved[ingId] ?: 0) - kindsClaimed).coerceAtLeast(0)
+@@ -810,7 +810,7 @@ object CraftTreeBuilder {
+ 
+         private class Stock(val byHash: Map<String, Pair<net.minecraft.core.component.DataComponentPatch, Long>>) {
+             /** The copies [plain] counts. */
+-            val total: Long = byHash.values.sumOf { (patch, count) -> if (damien.nodeworks.script.BufferKey.isPlainOrWorn(patch)) count else 0L }
++            val total: Long = byHash.values.sumOfCounts { (patch, count) -> if (damien.nodeworks.script.BufferKey.isPlainOrWorn(patch)) count else 0L }
+         }
+ 
+         /** One inventory, with its contents if it was read whole. One without them is asked per item. */
+@@ -872,7 +872,7 @@ object CraftTreeBuilder {
+             fun add(patch: net.minecraft.core.component.DataComponentPatch, count: Long) {
+                 val hash = damien.nodeworks.script.BufferKey.componentsHash(patch)
+                 val prev = byHash[hash]
+-                byHash[hash] = (prev?.first ?: patch) to ((prev?.second ?: 0L) + count)
++                byHash[hash] = (prev?.first ?: patch) to ExactSums.addCounts(prev?.second ?: 0L, count)
+             }
+             ResourceTypes.of(itemId)?.let { resource ->
+                 val amount = (source as? StockSource.Remembered)?.let { resource.type.remembered(it.cache, resource.id) }
+@@ -928,10 +928,10 @@ object CraftTreeBuilder {
+         fun anyData(itemId: String, worn: Boolean, unit: Int = 1): Int {
+             var total = 0L
+             ResourceTypes.of(itemId)?.let { resource ->
+-                return variantsOf(resource).values.sumOf { it / unit * unit }.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
++                return variantsOf(resource).values.sumOfCounts { it / unit * unit }.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+             }
+             for ((patch, count) in variantsOf(itemId).values) {
+-                if (worn || !damien.nodeworks.script.BufferKey.isWorn(patch)) total += count
++                if (worn || !damien.nodeworks.script.BufferKey.isWorn(patch)) total = ExactSums.addCounts(total, count)
+             }
+             return total.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+         }
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/ExactSums.kt b/common/src/main/kotlin/damien/nodeworks/script/ExactSums.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..61467221c24aac11e60ea5f6e2c1eb4958d982bd
+index 0000000000000000000000000000000000000000..dac6ffeb0715d6756aff09dd76e03f3fe4d66429
 --- /dev/null
 +++ b/common/src/main/kotlin/damien/nodeworks/script/ExactSums.kt
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,46 @@
 +package damien.nodeworks.script
 +
 +import java.math.BigInteger
@@ -46,6 +162,18 @@ index 0000000000000000000000000000000000000000..61467221c24aac11e60ea5f6e2c1eb49
 +
 +        fun overflows(a: Long, b: Long): Boolean = (a + b).let { sum -> (a xor sum) and (b xor sum) < 0L }
 +    }
++}
++
++/** [sumOf] for nonnegative counts, with [Long.MAX_VALUE] as the most. */
++inline fun <T> Iterable<T>.sumOfCounts(count: (T) -> Long): Long {
++    var total = 0L
++    for (one in this) total = ExactSums.addCounts(total, count(one))
++    return total
++}
++
++/** Adds a nonnegative [count] to the one of [key], with [Long.MAX_VALUE] as the most. */
++fun <K : Any> MutableMap<K, Long>.addCount(key: K, count: Long) {
++    merge(key, count, ExactSums.Companion::addCounts)
 +}
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkInventoryCache.kt
 index 42cba92c04bebde4ef0ac8584980a29709f99f87..ee77d846c24ba0e8c5aa769393e14ca59caaa788 100644
@@ -214,6 +342,123 @@ index 42cba92c04bebde4ef0ac8584980a29709f99f87..ee77d846c24ba0e8c5aa769393e14ca5
              }
          }
          return total
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 1a830396ca1947f767d00dad339f82e49b61c395..80f33f71ae00cf9fefc039403ba5fea5f608adf9 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -83,20 +83,20 @@ object NetworkStorageHelper {
+         var total = 0L
+         for (same in viewsOf(level, cards.filter { channel.matches(it.channel) })) {
+             if (same.size == 1) {
+-                total += count(same[0].second)
++                total = ExactSums.addCounts(total, count(same[0].second))
+                 continue
+             }
+             if (oneSide) {
+                 for ((_, storage) in same) {
+                     val held = count(storage)
+-                    total += held
++                    total = ExactSums.addCounts(total, held)
+                     if (held > 0L) break
+                 }
+                 continue
+             }
+             for ((kind, held) in variantsOn(same)) {
+                 val stack = net.minecraft.world.item.ItemStack(kind.first).also { it.applyComponents(kind.second) }
+-                if (wanted(stack)) total += held
++                if (wanted(stack)) total = ExactSums.addCounts(total, held)
+             }
+         }
+         return total
+@@ -133,11 +133,13 @@ object NetworkStorageHelper {
+     ) {
+         /** With [items], only those can pass [matches]. */
+         fun count(items: Set<net.minecraft.world.item.Item>? = null, matches: (net.minecraft.world.item.ItemStack) -> Boolean): Long =
+-            stacks.sumOf { (stack, held) -> if ((items == null || stack.item in items) && matches(stack)) held else 0L } +
+-                indexed.sumOf {
++            ExactSums.addCounts(
++                stacks.sumOfCounts { (stack, held) -> if ((items == null || stack.item in items) && matches(stack)) held else 0L },
++                indexed.sumOfCounts {
+                     if (items != null) PlatformServices.storage.countStacksOfItems(it, items, matches)
+                     else PlatformServices.storage.countStacksByPredicate(it, matches)
+-                }
++                },
++            )
+     }
+ 
+     fun contentsOf(level: ServerLevel, cards: List<CardSnapshot>): Contents {
+@@ -145,13 +147,13 @@ object NetworkStorageHelper {
+         val indexed = ArrayList<ItemStorageHandle>()
+         for (same in viewsOf(level, cards)) {
+             if (same.size > 1) {
+-                for ((kind, count) in variantsOn(same)) held.merge(kind, count, Long::plus)
++                for ((kind, count) in variantsOn(same)) held.addCount(kind, count)
+                 continue
+             }
+             val storage = same[0].second
+             val variants = PlatformServices.storage.variantsByItem(storage)
+             if (variants == null) indexed.add(storage)
+-            else for ((item, patches) in variants) for ((patch, count) in patches) held.merge(item to patch, count, Long::plus)
++            else for ((item, patches) in variants) for ((patch, count) in patches) held.addCount(item to patch, count)
+         }
+         return Contents(held.map { (kind, count) -> net.minecraft.world.item.ItemStack(kind.first).also { it.applyComponents(kind.second) } to count }, indexed)
+     }
+@@ -432,7 +434,7 @@ object NetworkStorageHelper {
+ 
+     /** How much of [resource] the network holds, each container once. */
+     fun amountOf(level: ServerLevel, snapshot: NetworkSnapshot, resource: Resource, channel: ChannelFilter = ChannelFilter.All): Long {
+-        return containers(level, snapshot, resource.type, channel).sumOf { sides ->
++        return containers(level, snapshot, resource.type, channel).sumOfCounts { sides ->
+             sides.firstNotNullOfOrNull { side -> side.amount(resource.id).takeIf { it > 0L } } ?: 0L
+         }
+     }
+@@ -443,7 +445,7 @@ object NetworkStorageHelper {
+         for (sides in containers(level, snapshot, bare.type, ChannelFilter.All)) {
+             val held = HashMap<String, Long>()
+             for (side in sides) for ((id, amount) in side.variantsOf(bare.id)) held.putIfAbsent(id, amount)
+-            for ((id, amount) in held) out.merge(bare.type.prefix + id, amount, Long::plus)
++            for ((id, amount) in held) out.addCount(bare.type.prefix + id, amount)
+         }
+         return out
+     }
+@@ -606,7 +608,7 @@ object NetworkStorageHelper {
+         channel: ChannelFilter = ChannelFilter.All,
+         /** Only what these hold, which have to be cards of the network. */
+         cards: List<CardSnapshot>? = null,
+-    ): Long = findAllFluidInfoAcrossNetwork(level, snapshot, predicate, channel, cards ?: getStorageCards(snapshot)).sumOf { (info, _) -> info.amount }
++    ): Long = findAllFluidInfoAcrossNetwork(level, snapshot, predicate, channel, cards ?: getStorageCards(snapshot)).sumOfCounts { (info, _) -> info.amount }
+ 
+     /**
+      * Count items + fluids matching [filter] across the network.
+@@ -620,8 +622,8 @@ object NetworkStorageHelper {
+     ): Long {
+         val (kindGate, _) = CardHandle.parseFilterKind(filter)
+         var total = 0L
+-        if (kindGate == null || kindGate == ResourceKind.ITEM) total += countItems(level, snapshot, filter, channel)
+-        if (kindGate == null || kindGate == ResourceKind.FLUID) total += countFluid(level, snapshot, filter, channel)
++        if (kindGate == null || kindGate == ResourceKind.ITEM) total = countItems(level, snapshot, filter, channel)
++        if (kindGate == null || kindGate == ResourceKind.FLUID) total = ExactSums.addCounts(total, countFluid(level, snapshot, filter, channel))
+         return total
+     }
+ 
+@@ -861,7 +863,7 @@ object NetworkStorageHelper {
+                 if (!visited.add(card.capability.adjacentPos to info.fluidId)) continue
+                 val existing = aggregated[info.fluidId]
+                 if (existing != null) {
+-                    val merged = existing.first.copy(amount = existing.first.amount + info.amount)
++                    val merged = existing.first.copy(amount = ExactSums.addCounts(existing.first.amount, info.amount))
+                     aggregated[info.fluidId] = merged to existing.second
+                 } else {
+                     aggregated[info.fluidId] = info to card
+@@ -952,7 +954,7 @@ object NetworkStorageHelper {
+                 // The sides of a machine may each show something else, what two of them show counts once.
+                 if ((countedIn.putIfAbsent(inventory to key, storage) ?: storage) !== storage) continue
+                 val found = results[key]
+-                results[key] = if (found == null) info to card else found.first.copy(count = found.first.count + info.count) to found.second
++                results[key] = if (found == null) info to card else found.first.copy(count = ExactSums.addCounts(found.first.count, info.count)) to found.second
+             }
+         }
+         return results.values.toList()
 diff --git a/common/src/main/kotlin/damien/nodeworks/script/StorageContents.kt b/common/src/main/kotlin/damien/nodeworks/script/StorageContents.kt
 index 38614485662b96fde8982e04fb32cba35917be62..09bb772b2caa3e72db171d5e46a8dd61758c2bef 100644
 --- a/common/src/main/kotlin/damien/nodeworks/script/StorageContents.kt
@@ -237,12 +482,94 @@ index 38614485662b96fde8982e04fb32cba35917be62..09bb772b2caa3e72db171d5e46a8dd61
          val now = if (count > 0L) withCount(old ?: sample(), count) else null
          if (now != null) held[key] = now else held.remove(key)
          if (old != null || now != null) onChange(key, old, now)
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+index 5ea12b88f521eef0945408c8d84951e88c130b84..13b69e6ba217d8efb0b56dfacb3d835956cf408a 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/preset/Stocker.kt
+@@ -14,9 +14,11 @@ import damien.nodeworks.script.BlockCraftSubmitter
+ import damien.nodeworks.script.CraftRoom
+ import damien.nodeworks.script.CraftTreeBuilder
+ import damien.nodeworks.script.CraftingHelper
++import damien.nodeworks.script.ExactSums
+ import damien.nodeworks.script.FilterRule
+ import damien.nodeworks.script.NetworkStorageHelper
+ import damien.nodeworks.script.ScriptEngine
++import damien.nodeworks.script.sumOfCounts
+ import org.luaj.vm2.LuaError
+ import org.luaj.vm2.LuaTable
+ import org.luaj.vm2.LuaValue
+@@ -125,13 +127,13 @@ class StockerBuilder(
+ 
+     /** Count of items currently being crafted on behalf of this stocker. Subtracted
+      *  from "need" so we don't spam the CPU with redundant plans while one is in flight. */
+-    private var pendingCraftCount: Int = 0
++    private var pendingCraftCount: Long = 0L
+ 
+     private val terminal get() = engine.level.getBlockEntity(engine.terminalPos) as? TerminalBlockEntity
+     private val localOrders = mutableListOf<StockOrder>()
+ 
+     private fun refreshOrders() {
+-        pendingCraftCount = 0
++        pendingCraftCount = 0L
+         val target = craftTarget ?: return
+         val owner = terminal
+         val orders = owner?.stockOrders ?: localOrders
+@@ -517,10 +519,10 @@ class StockerBuilder(
+         for (from in NetworkStorageHelper.getStorageCards(snapshot)) {
+             val storage = NetworkStorageHelper.getStorage(level, from) ?: continue
+             if (!seen.add(NetworkStorageHelper.inventoryOf(level, from, storage))) continue
+-            left += PlatformServices.storage.countStacksOfItems(storage, setOf(batch.made.item)) { stack ->
++            left = ExactSums.addCounts(left, PlatformServices.storage.countStacksOfItems(storage, setOf(batch.made.item)) { stack ->
+                 stackPred(stack) && if (batch.anyData) refused || rules.any { it == null || it(stack) }
+                     else net.minecraft.world.item.ItemStack.isSameItemSameComponents(stack, batch.made)
+-            }
++            })
+         }
+         return left.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+     }
+@@ -572,7 +574,7 @@ class StockerBuilder(
+         val storage = PlatformServices.storage
+         val waiting = NetworkStorageHelper.fluidParts(level, snapshot, damien.nodeworks.network.ChannelFilter.All, into, filterPred)
+             .filter { storage.simulateExtractFluid(it, crafted.id, 1L) > 0L || storage.simulateInsertFluid(it, crafted.id, 1L) > 0L }
+-            .sumOf { storage.countFluid(it, filterPred) }
++            .sumOfCounts { storage.countFluid(it, filterPred) }.coerceAtMost(Int.MAX_VALUE.toLong())
+         return minOf(stored, room, need - held - waiting).coerceAtLeast(0L).toInt()
+     }
+ 
+@@ -973,13 +975,13 @@ class StockerBuilder(
+  *  first. Kept apart from the stocker so that rule can be tested without a world. */
+ internal class StockNeed(
+     private val keep: Int,
+-    private val pending: Int,
++    private val pending: Long,
+     staleCount: Int,
+     countWasLive: Boolean,
+     private val liveCount: () -> Int,
+ ) {
+-    /** The shortage the first count shows. Nothing to do when it is 0 or less. */
+-    val staleNeed: Int = keep - staleCount - pending
++    /** The shortage the first count shows. Nothing to do when it is 0. */
++    val staleNeed: Int = need(staleCount)
+ 
+     private var live: Int? = if (countWasLive) staleNeed else null
+ 
+@@ -988,7 +990,9 @@ internal class StockNeed(
+ 
+     /** The shortage from a live count, counted at most once. Only valid before anything
+      *  moved this run. */
+-    fun liveNeed(): Int = live ?: (keep - liveCount() - pending).also { live = it }
++    fun liveNeed(): Int = live ?: need(liveCount()).also { live = it }
++
++    private fun need(count: Int): Int = (keep.toLong() - count - pending).coerceAtLeast(0L).toInt()
+ 
+     companion object {
+         /** How many to craft for a live-confirmed [need], or null for none. */
 diff --git a/common/src/test/kotlin/damien/nodeworks/script/ExactSumsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/ExactSumsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..880b8281cab1fd492da545aeabd7262354520130
+index 0000000000000000000000000000000000000000..eaedbe08c288db738a7b24d8f43c2ace12f714b7
 --- /dev/null
 +++ b/common/src/test/kotlin/damien/nodeworks/script/ExactSumsTest.kt
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,48 @@
 +package damien.nodeworks.script
 +
 +import org.junit.jupiter.api.Test
@@ -281,6 +608,15 @@ index 0000000000000000000000000000000000000000..880b8281cab1fd492da545aeabd72623
 +        assertEquals(Long.MAX_VALUE, add(-1L))
 +        assertEquals(Long.MAX_VALUE - 1L, add(-1L))
 +    }
++
++    @Test
++    fun `counts from several places stop at the largest number`() {
++        assertEquals(Long.MAX_VALUE, listOf(Long.MAX_VALUE, 1000L, Long.MAX_VALUE).sumOfCounts { it })
++        assertEquals(12L, listOf(5L, 7L).sumOfCounts { it })
++        val held = HashMap<String, Long>()
++        for (tank in listOf(1000L, Long.MAX_VALUE, 1000L)) held.addCount("water", tank)
++        assertEquals(mapOf("water" to Long.MAX_VALUE), held)
++    }
 +}
 diff --git a/common/src/test/kotlin/damien/nodeworks/script/StorageContentsTest.kt b/common/src/test/kotlin/damien/nodeworks/script/StorageContentsTest.kt
 index cb183993d8ea9d95330fde6ced11c51d938ffb43..f6fe5388332a09fccaf0b5ec7a9ade2068a4ba99 100644
@@ -303,6 +639,148 @@ index cb183993d8ea9d95330fde6ced11c51d938ffb43..f6fe5388332a09fccaf0b5ec7a9ade20
      @Test
      fun movesCountAtOnce() {
          read(1, "iron" to 5L)
+diff --git a/common/src/test/kotlin/damien/nodeworks/script/preset/StockNeedTest.kt b/common/src/test/kotlin/damien/nodeworks/script/preset/StockNeedTest.kt
+index cf0930e7c883cf362f5732f684d1fdb4d243e23e..42d2078f7de86684f5b84356ec34318661b30031 100644
+--- a/common/src/test/kotlin/damien/nodeworks/script/preset/StockNeedTest.kt
++++ b/common/src/test/kotlin/damien/nodeworks/script/preset/StockNeedTest.kt
+@@ -36,7 +36,7 @@ class StockNeedTest {
+     fun staleShortageWithFullStorageIsNotPulled() {
+         val storage = LiveStorage(64)
+         // The copy still shows 0 of the 64 kept, the storage was filled since.
+-        val stock = StockNeed(keep = 64, pending = 0, staleCount = 0, countWasLive = false, liveCount = storage::read)
++        val stock = StockNeed(keep = 64, pending = 0L, staleCount = 0, countWasLive = false, liveCount = storage::read)
+         assertTrue(stock.staleNeed > 0)
+         assertNull(pullAmount(stock))
+         assertEquals(1, storage.reads)
+@@ -46,7 +46,7 @@ class StockNeedTest {
+     fun staleShortageWithFullStorageIsNotCrafted() {
+         for (batchSize in listOf(0, 16)) {
+             val storage = LiveStorage(64)
+-            val stock = StockNeed(keep = 64, pending = 0, staleCount = 10, countWasLive = false, liveCount = storage::read)
++            val stock = StockNeed(keep = 64, pending = 0L, staleCount = 10, countWasLive = false, liveCount = storage::read)
+             assertNull(craftAmount(stock, batchSize), "batch $batchSize")
+             assertEquals(1, storage.reads)
+         }
+@@ -55,24 +55,24 @@ class StockNeedTest {
+     @Test
+     fun pendingCraftsCountInTheLiveCheck() {
+         val storage = LiveStorage(40)
+-        val stock = StockNeed(keep = 64, pending = 24, staleCount = 0, countWasLive = false, liveCount = storage::read)
++        val stock = StockNeed(keep = 64, pending = 24L, staleCount = 0, countWasLive = false, liveCount = storage::read)
+         assertNull(pullAmount(stock))
+-        assertNull(craftAmount(StockNeed(64, 24, 0, false, storage::read), 0))
++        assertNull(craftAmount(StockNeed(64, 24L, 0, false, storage::read), 0))
+     }
+ 
+     @Test
+     fun realShortageIsActedOnWithTheLiveAmount() {
+         val storage = LiveStorage(50)
+-        val stock = StockNeed(keep = 64, pending = 0, staleCount = 0, countWasLive = false, liveCount = storage::read)
++        val stock = StockNeed(keep = 64, pending = 0L, staleCount = 0, countWasLive = false, liveCount = storage::read)
+         assertEquals(14, pullAmount(stock))
+-        assertEquals(14, craftAmount(StockNeed(64, 0, 0, false, storage::read), 0))
+-        assertEquals(8, craftAmount(StockNeed(64, 0, 0, false, storage::read), 8))
++        assertEquals(14, craftAmount(StockNeed(64, 0L, 0, false, storage::read), 0))
++        assertEquals(8, craftAmount(StockNeed(64, 0L, 0, false, storage::read), 8))
+     }
+ 
+     @Test
+     fun liveCountIsReadOnceAndThenConfirmed() {
+         val storage = LiveStorage(50)
+-        val stock = StockNeed(keep = 64, pending = 0, staleCount = 0, countWasLive = false, liveCount = storage::read)
++        val stock = StockNeed(keep = 64, pending = 0L, staleCount = 0, countWasLive = false, liveCount = storage::read)
+         assertFalse(stock.confirmed)
+         stock.liveNeed()
+         stock.liveNeed()
+@@ -83,7 +83,7 @@ class StockNeedTest {
+     @Test
+     fun aLiveFirstCountIsNotCountedAgain() {
+         val storage = LiveStorage(0)
+-        val stock = StockNeed(keep = 64, pending = 0, staleCount = 30, countWasLive = true, liveCount = storage::read)
++        val stock = StockNeed(keep = 64, pending = 0L, staleCount = 30, countWasLive = true, liveCount = storage::read)
+         assertTrue(stock.confirmed)
+         assertEquals(34, pullAmount(stock))
+         assertEquals(34, craftAmount(stock, 0))
+@@ -93,9 +93,22 @@ class StockNeedTest {
+     @Test
+     fun noShortageInTheCopyReadsNothingLive() {
+         val storage = LiveStorage(0)
+-        val stock = StockNeed(keep = 64, pending = 0, staleCount = 64, countWasLive = false, liveCount = storage::read)
++        val stock = StockNeed(keep = 64, pending = 0L, staleCount = 64, countWasLive = false, liveCount = storage::read)
+         assertNull(pullAmount(stock))
+         assertNull(craftAmount(stock, 0))
+         assertEquals(0, storage.reads)
+     }
++
++    @Test
++    fun aHugeStockIsNoShortageWhileCraftsRun() {
++        val storage = LiveStorage(Int.MAX_VALUE)
++        assertNull(pullAmount(StockNeed(keep = 10, pending = 1000L, staleCount = Int.MAX_VALUE, countWasLive = true, liveCount = storage::read)))
++        assertNull(pullAmount(StockNeed(keep = 2000, pending = 1000L, staleCount = 0, countWasLive = false, liveCount = { Int.MAX_VALUE })))
++    }
++
++    @Test
++    fun moreOnTheWayThanIsKeptIsNoShortage() {
++        val storage = LiveStorage(0)
++        assertNull(pullAmount(StockNeed(keep = Int.MAX_VALUE, pending = 2L * Int.MAX_VALUE, staleCount = 0, countWasLive = true, liveCount = storage::read)))
++    }
+ }
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+index cc709452cf09c6e9febd1b1ae83c024e7e3deabc..f1741e806939ff0e2908aae1df86d69cc630fe79 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/compat/ae2/Ae2Storage.kt
+@@ -18,6 +18,7 @@ import damien.nodeworks.platform.ItemStorageHandle
+ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.script.BufferKey
+ import damien.nodeworks.script.EntryReuse
++import damien.nodeworks.script.ExactSums
+ import net.minecraft.core.BlockPos
+ import net.minecraft.core.Direction
+ import net.minecraft.core.registries.BuiltInRegistries
+@@ -149,7 +150,7 @@ object Ae2Storage {
+ 
+     fun countItems(h: Ae2ItemStorageHandle, filter: (String) -> Boolean): Long {
+         var total = 0L
+-        forEachItem(h, filter) { _, n -> total += n }
++        forEachItem(h, filter) { _, n -> total = ExactSums.addCounts(total, n) }
+         return total
+     }
+ 
+@@ -329,7 +330,7 @@ object Ae2Storage {
+ 
+     fun countStacksByPredicate(h: Ae2ItemStorageHandle, filter: (ItemStack) -> Boolean): Long {
+         var total = 0L
+-        forEachItemKey(h) { key, n -> if (filter(key.readOnlyStack)) total += n }
++        forEachItemKey(h) { key, n -> if (filter(key.readOnlyStack)) total = ExactSums.addCounts(total, n) }
+         return total
+     }
+ 
+@@ -379,14 +380,14 @@ object Ae2Storage {
+             for (entry in snap.findFuzzy(probe, FuzzyMode.IGNORE_ALL)) {
+                 val key = entry.key as? AEItemKey ?: continue
+                 if (key.item !== item || entry.longValue <= 0L) continue
+-                if (filter(key.readOnlyStack)) total += entry.longValue
++                if (filter(key.readOnlyStack)) total = ExactSums.addCounts(total, entry.longValue)
+             }
+         }
+         val rest = unindexed
+         if (rest != null) {
+             for (entry in snap) {
+                 val key = entry.key as? AEItemKey ?: continue
+-                if (entry.longValue > 0L && key.item in rest && filter(key.readOnlyStack)) total += entry.longValue
++                if (entry.longValue > 0L && key.item in rest && filter(key.readOnlyStack)) total = ExactSums.addCounts(total, entry.longValue)
+             }
+         }
+         return total
+@@ -650,7 +651,7 @@ object Ae2Storage {
+ 
+     fun countFluid(h: Ae2FluidStorageHandle, filter: (String) -> Boolean): Long {
+         var total = 0L
+-        forEachFluid(h, filter) { _, mb -> total += mb }
++        forEachFluid(h, filter) { _, mb -> total = ExactSums.addCounts(total, mb) }
+         return total
+     }
+ 
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
 index 03c43dd649485049ca16a6ad4ed66f4935657c3a..a995ae334fdd54fc94f370b3599296047b344b73 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
@@ -351,17 +829,18 @@ index 03c43dd649485049ca16a6ad4ed66f4935657c3a..a995ae334fdd54fc94f370b359929604
          val a = ae2(storage)
          return if (a != null) Ae2Storage.findAllFluidInfo(a, filter) else base.findAllFluidInfo(storage, filter)
 diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-index 7c565abbf9f7576f39a9cc2db2ee2a578a9e14bb..7d684843b60073ff07cb29515e44ed5d43d795be 100644
+index 7c565abbf9f7576f39a9cc2db2ee2a578a9e14bb..c66e6135181405ab41fdbf120905ff1a98f27844 100644
 --- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
 +++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  package damien.nodeworks.platform
  
 +import damien.nodeworks.script.ExactSums
++import damien.nodeworks.script.addCount
  import damien.nodeworks.resource.FluidIds
  import net.minecraft.core.BlockPos
  import net.minecraft.core.Direction
-@@ -228,7 +229,7 @@ class NeoForgeStorageService : StorageService {
+@@ -228,7 +230,7 @@ class NeoForgeStorageService : StorageService {
              if (stack.isEmpty) continue
              val itemId = BuiltInRegistries.ITEM.getKey(stack.item)?.toString() ?: continue
              if (filter(itemId)) {
@@ -370,7 +849,16 @@ index 7c565abbf9f7576f39a9cc2db2ee2a578a9e14bb..7d684843b60073ff07cb29515e44ed5d
              }
          }
          return total
-@@ -423,7 +424,7 @@ class NeoForgeStorageService : StorageService {
+@@ -399,7 +401,7 @@ class NeoForgeStorageService : StorageService {
+     override fun variantsByItem(storage: ItemStorageHandle): Map<net.minecraft.world.item.Item, Map<net.minecraft.core.component.DataComponentPatch, Long>> {
+         val found = HashMap<net.minecraft.world.item.Item, MutableMap<net.minecraft.core.component.DataComponentPatch, Long>>()
+         fun add(item: net.minecraft.world.item.Item, patch: net.minecraft.core.component.DataComponentPatch, count: Long) {
+-            if (count > 0L) found.getOrPut(item) { LinkedHashMap(2) }.merge(patch, count, Long::plus)
++            if (count > 0L) found.getOrPut(item) { LinkedHashMap(2) }.addCount(patch, count)
+         }
+         val handle = storage as NeoForgeItemStorageHandle
+         val slots = handle.routed
+@@ -423,7 +425,7 @@ class NeoForgeStorageService : StorageService {
          for (slot in 0 until handler.slots) {
              val stack = handler.getStackInSlot(slot)
              if (stack.isEmpty) continue
@@ -379,7 +867,7 @@ index 7c565abbf9f7576f39a9cc2db2ee2a578a9e14bb..7d684843b60073ff07cb29515e44ed5d
          }
          return total
      }
-@@ -757,7 +758,7 @@ class NeoForgeStorageService : StorageService {
+@@ -757,7 +759,7 @@ class NeoForgeStorageService : StorageService {
                  // names, enchantment glints). Distinct components already routed
                  // to distinct cacheKey buckets, so this only merges truly
                  // identical stacks split across slots.
@@ -388,7 +876,7 @@ index 7c565abbf9f7576f39a9cc2db2ee2a578a9e14bb..7d684843b60073ff07cb29515e44ed5d
              } else {
                  aggregated[cacheKey] = ItemInfo(
                      itemId = itemId,
-@@ -864,7 +865,7 @@ class NeoForgeStorageService : StorageService {
+@@ -864,7 +866,7 @@ class NeoForgeStorageService : StorageService {
              val s = handler.getFluidInTank(tank)
              if (s.isEmpty) continue
              val id = FluidStacks.idOf(s)
@@ -397,7 +885,7 @@ index 7c565abbf9f7576f39a9cc2db2ee2a578a9e14bb..7d684843b60073ff07cb29515e44ed5d
          }
          return total
      }
-@@ -884,7 +885,7 @@ class NeoForgeStorageService : StorageService {
+@@ -884,7 +886,7 @@ class NeoForgeStorageService : StorageService {
                  firstId = id
                  firstName = s.hoverName.string
              }
@@ -406,7 +894,7 @@ index 7c565abbf9f7576f39a9cc2db2ee2a578a9e14bb..7d684843b60073ff07cb29515e44ed5d
          }
          return firstId?.let { FluidInfo(it, firstName ?: it, total) }
      }
-@@ -899,7 +900,7 @@ class NeoForgeStorageService : StorageService {
+@@ -899,7 +901,7 @@ class NeoForgeStorageService : StorageService {
              if (!filter(id)) continue
              val existing = aggregated[id]
              if (existing != null) {

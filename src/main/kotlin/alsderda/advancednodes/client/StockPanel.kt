@@ -161,8 +161,6 @@ class StockPanel(private val screen: InventoryTerminalScreen, private val host: 
     /** Shown at the mouse, set by whatever row is under it. */
     internal var tooltip: List<String> = emptyList()
 
-    /** The search, for the box the terminal makes anew. */
-    val keptSearch: String get() = repo.searchText
     /** The search as far as it is for the groups too. */
     internal val groupSearch: String get() = if (searchGroups) repo.searchText.trim() else ""
 

@@ -128,7 +128,7 @@ class TagDropdown(
 
     fun scroll(mx: Int, my: Int, scrollY: Double): Boolean {
         if (!covers(mx, my)) return false
-        scroll = (scroll - scrollY.toInt().coerceIn(-1, 1)).coerceIn(0, (rows.size - VISIBLE).coerceAtLeast(0))
+        scroll = (scroll - Math.signum(scrollY).toInt()).coerceIn(0, (rows.size - VISIBLE).coerceAtLeast(0))
         // A highlight scrolled out of view is dropped, Enter never picks what can't be seen.
         if (selected !in scroll until scroll + VISIBLE) selected = -1
         return true

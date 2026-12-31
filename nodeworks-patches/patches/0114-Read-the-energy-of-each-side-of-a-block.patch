@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:47:47 +0100
+Subject: [PATCH] Read the energy of each side of a block
+
+Two Observer Cards on different sides of one block got the reading of whichever was asked first
+in a tick. A block can show other energy on another side, so each now gets its own.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+index 61267477f4f4ccb19464e109a1a65e65580c2c39..2d9f69aa22cb3192f8b84cd0d224010523773202 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/ScriptEngine.kt
+@@ -842,15 +842,16 @@ class ScriptEngine(
+     }
+ 
+     /** Energy is cheap to read and should be current, so it is only shared within a tick. */
+-    private val energyCache = HashMap<net.minecraft.core.BlockPos, Pair<Long, damien.nodeworks.platform.EnergyInfo?>>()
++    private val energyCache = HashMap<Pair<net.minecraft.core.BlockPos, net.minecraft.core.Direction>, Pair<Long, damien.nodeworks.platform.EnergyInfo?>>()
+ 
+     private fun blockEnergy(pos: net.minecraft.core.BlockPos, face: net.minecraft.core.Direction): damien.nodeworks.platform.EnergyInfo? {
+         val tick = PlatformServices.modState.tickCount
+-        val cached = energyCache[pos]
++        val side = pos to face
++        val cached = energyCache[side]
+         if (cached != null && cached.first == tick) return cached.second
+         val fresh = PlatformServices.storage.getEnergy(level, pos, face)
+         if (energyCache.size >= 64) energyCache.clear()
+-        energyCache[pos] = tick to fresh
++        energyCache[side] = tick to fresh
+         return fresh
+     }
+ 

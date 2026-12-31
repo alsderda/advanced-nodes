@@ -1,0 +1,355 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:02:32 +0100
+Subject: [PATCH] Keep what is typed on a screen when the window changes size
+
+A screen sets itself up again when the window changes size, and when a
+screen opened on top of it closes. The text fields then went back to what
+was saved when the screen was opened: a network renamed a moment ago got
+its old name back on closing, and a script lost everything typed since it
+was last saved. The fields now keep their text.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/BreakerScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/BreakerScreen.kt
+index e3ce62bfbc74449903dd000accd7e9d030426b8f..e7fd0ee9968f8340c9dce8c31a48573e50632e99 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/BreakerScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/BreakerScreen.kt
+@@ -107,8 +107,8 @@ class BreakerScreen(
+ 
+     private var lastSyncedChannel: Int = -1
+ 
+-    private var lastSentName: String = ""
+-    private var lastSentFilter: String = ""
++    private var lastSentName: String = menu.initialName
++    private var lastSentFilter: String = menu.initialFilter
+ 
+     private val autocomplete: FilterRuleAutocomplete = FilterRuleAutocomplete(font)
+     private var autocompleteBound: Boolean = false
+@@ -183,9 +183,6 @@ class BreakerScreen(
+         redstoneLabelW = font.width("Redstone:")
+         previewLabelW = font.width("Preview:")
+ 
+-        lastSentName = menu.initialName
+-        lastSentFilter = menu.initialFilter
+-
+         nameField = EditBox(
+             font, nameFieldX, topPos + NAME_ROW_Y + 2, nameFieldW, FIELD_H, Component.literal("Name")
+         ).also {
+@@ -193,7 +190,7 @@ class BreakerScreen(
+             it.setBordered(true)
+             it.setTextColor(0xFFFFFFFF.toInt())
+             it.setHint(Component.literal("Breaker name").withStyle(ChatFormatting.DARK_GRAY))
+-            it.value = menu.initialName
++            it.value = if (::nameField.isInitialized) nameField.value else menu.initialName
+         }
+         addRenderableWidget(nameField)
+ 
+@@ -216,7 +213,7 @@ class BreakerScreen(
+             it.setBordered(true)
+             it.setTextColor(0xFFFFFFFF.toInt())
+             it.setHint(Component.literal("item id / tag / pattern").withStyle(ChatFormatting.DARK_GRAY))
+-            it.value = menu.initialFilter
++            it.value = if (::filterField.isInitialized) filterField.value else menu.initialFilter
+         }
+         addRenderableWidget(filterField)
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CardSettingsScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/CardSettingsScreen.kt
+index fd123ecdf83cc4066ebaecd64eebb3ae1549e277..2e2b3ec8ef013a21fad2cff5731ab1f318ddb3b2 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/CardSettingsScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/CardSettingsScreen.kt
+@@ -88,6 +88,7 @@ class CardSettingsScreen(
+                 )
+             },
+             requestDefocus = { setFocused(null) },
++            previous = if (::renameRow.isInitialized) renameRow else null,
+         )
+         renameRow.addToScreen { addRenderableWidget(it) }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/CraftRequesterScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/CraftRequesterScreen.kt
+index 53bae2bdaba91d267fe1e2f254e107a8c6370111..7cb051d021e7d3424e4156d53a84e77f8cd72a14 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/CraftRequesterScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/CraftRequesterScreen.kt
+@@ -98,7 +98,7 @@ class CraftRequesterScreen(
+     private var channelPicker: ChannelPickerWidget? = null
+     private var jobIndicator: JobStatusIndicator? = null
+ 
+-    private var lastSentBatch: Int = 1
++    private var lastSentBatch: Int = menu.batchSize
+     private var lastSendTick: Long = Long.MIN_VALUE / 2L
+     private var lastSyncedChannel: Int = Int.MIN_VALUE
+ 
+@@ -109,14 +109,12 @@ class CraftRequesterScreen(
+ 
+     override fun init() {
+         super.init()
+-        lastSentBatch = menu.batchSize
+-
+         batchField = NumberField(
+             font,
+             leftPos + FIELD_X, topPos + STEPPER_Y,
+             FIELD_W, FIELD_H,
+             Component.literal("Batch"),
+-            menu.batchSize, 1, 1_000_000,
++            if (::batchField.isInitialized) batchField.settle() else menu.batchSize, 1, 1_000_000,
+         )
+         addRenderableWidget(batchField)
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
+index 404d78252db4ba300836e3e900603b052350fd9a..f6ef986b745f19885c6f28ed65732bad24d7cd68 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/DiagnosticScreen.kt
+@@ -349,6 +349,7 @@ class DiagnosticScreen(
+             it.setBordered(true)
+             it.setHint(net.minecraft.network.chat.Component.literal("insert item id"))
+             it.visible = activeTab == TAB_CRAFT
++            it.value = craftItemField?.value.orEmpty()
+             it.setResponder { value -> updateCraftAutocomplete(value) }
+             addRenderableWidget(it)
+         }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
+index 0f100ce7eaf826853249cccfb5d4499ed58990fe..8182c325bd51f22d72052698511d992ed036799d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/NetworkControllerScreen.kt
+@@ -133,9 +133,11 @@ class NetworkControllerScreen(
+         maxScroll = maxOf(0, properties.size * ROW_H - (listBottom - listTop))
+ 
+         // Name field, will be positioned dynamically in render
++        // This runs again when the window changes size or another screen closes.
++        val name = if (::nameField.isInitialized) nameField.value else menu.initialName
+         nameField = EditBox(font, listLeft + LABEL_W + 4, listTop, 100, 16, Component.literal("Name"))
+         nameField.setMaxLength(32)
+-        nameField.value = menu.initialName
++        nameField.value = name
+         nameField.setBordered(true)
+         nameField.setHint(Component.literal("Network name").withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
+         addRenderableWidget(nameField)
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/PlacerScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/PlacerScreen.kt
+index 3200f3196311f3e0b121b8e259c59aed71028ab1..a4bff0658a91093829cb0703f2482c436717f242 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/PlacerScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/PlacerScreen.kt
+@@ -91,8 +91,8 @@ class PlacerScreen(
+ 
+     private var lastSyncedChannel: Int = -1
+ 
+-    private var lastSentName: String = ""
+-    private var lastSentFilter: String = ""
++    private var lastSentName: String = menu.initialName
++    private var lastSentFilter: String = menu.initialFilter
+ 
+     private val autocomplete: FilterRuleAutocomplete = FilterRuleAutocomplete(font)
+     private var autocompleteBound: Boolean = false
+@@ -160,9 +160,6 @@ class PlacerScreen(
+         redstoneLabelW = font.width("Redstone:")
+         previewLabelW = font.width("Preview:")
+ 
+-        lastSentName = menu.initialName
+-        lastSentFilter = menu.initialFilter
+-
+         nameField = EditBox(
+             font, nameFieldX, topPos + NAME_ROW_Y + 2, nameFieldW, FIELD_H, Component.literal("Name")
+         ).also {
+@@ -170,7 +167,7 @@ class PlacerScreen(
+             it.setBordered(true)
+             it.setTextColor(0xFFFFFFFF.toInt())
+             it.setHint(Component.literal("Placer name").withStyle(ChatFormatting.DARK_GRAY))
+-            it.value = menu.initialName
++            it.value = if (::nameField.isInitialized) nameField.value else menu.initialName
+         }
+         addRenderableWidget(nameField)
+ 
+@@ -193,7 +190,7 @@ class PlacerScreen(
+             it.setBordered(true)
+             it.setTextColor(0xFFFFFFFF.toInt())
+             it.setHint(Component.literal("item id / tag / pattern").withStyle(ChatFormatting.DARK_GRAY))
+-            it.value = menu.initialFilter
++            it.value = if (::filterField.isInitialized) filterField.value else menu.initialFilter
+         }
+         addRenderableWidget(filterField)
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
+index b2345740ebd5be5b6d4a6ea3393b3158f8892d86..d710db9b81dcbe893ec082c4577415d884a58c9e 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/StorageCardScreen.kt
+@@ -166,6 +166,7 @@ class StorageCardScreen(
+                 )
+             },
+             requestDefocus = { setFocused(null) },
++            previous = if (::renameRow.isInitialized) renameRow else null,
+         )
+         renameRow.addToScreen { addRenderableWidget(it) }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt
+index 91df6c6f09f6539ad1fc37978abb62417a964737..918e9b5c66d17863c229a713fcbd81d6698b2f5b 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/StorageMeterScreen.kt
+@@ -101,7 +101,7 @@ class StorageMeterScreen(
+ 
+     // Threshold value at GUI-open. onClose compares against this to skip
+     // a no-op send.
+-    private var lastSentValue: Int = 0
++    private var lastSentValue: Int = menu.threshold
+ 
+     init {
+         inventoryLabelY = -9999
+@@ -110,13 +110,12 @@ class StorageMeterScreen(
+ 
+     override fun init() {
+         super.init()
+-        lastSentValue = menu.threshold
+         amountField = NumberField(
+             font,
+             leftPos + FIELD_X, topPos + STEPPER_Y,
+             FIELD_W, FIELD_H,
+             Component.literal("Amount"),
+-            menu.threshold, 0, 1_000_000,
++            if (::amountField.isInitialized) amountField.settle() else menu.threshold, 0, 1_000_000,
+         )
+         addRenderableWidget(amountField)
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+index 859d0699d5c43011917f2a40affd6919dd670870..28f6d31ab02bb6bd0c074061c2f86854661addf0 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TerminalScreen.kt
+@@ -852,6 +852,9 @@ class TerminalScreen(
+         val effectiveLogHeight = if (logCollapsed) logCollapsedHeight else logPanelHeight
+         val editorH = imageHeight - topBarHeight - tabBarHeight - effectiveLogHeight - editorPadding - 4
+ 
++        // A window that changes size gets here without [removed].
++        val text = rebuildWithText ?: if (::editor.isInitialized) editor.value else scripts[activeTab] ?: ""
++        rebuildWithText = null
+         editor = ScriptEditor(font, editorX, editorY, editorW, editorH)
+ 
+         // Feed the autocomplete's existing variable-type inference into the editor's
+@@ -893,8 +896,7 @@ class TerminalScreen(
+         dummyInput.isFocused = true
+         addRenderableWidget(dummyInput)
+ 
+-        editor.value = rebuildWithText ?: scripts[activeTab] ?: ""
+-        rebuildWithText = null
++        editor.value = text
+         editor.setCharacterLimit(32767)
+ 
+         // Wire diagnostics. We cache the analyzer's output keyed on the editor's full
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
+index f70ce82f2709ef63afa5f04aeec0e9117b8e11d4..10e08a091541af9d2ee09b914368cf2b79cee7bd 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/TransferCardScreen.kt
+@@ -148,6 +148,7 @@ class TransferCardScreen(
+                 )
+             },
+             requestDefocus = { setFocused(null) },
++            previous = if (::renameRow.isInitialized) renameRow else null,
+         )
+         renameRow.addToScreen { addRenderableWidget(it) }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/UserScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/UserScreen.kt
+index fee957961053eb648ef9b8ccb5c491497d87f53e..22d670a72f07013cde8eed517f57aaa8219ba939 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/UserScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/UserScreen.kt
+@@ -120,8 +120,8 @@ class UserScreen(
+      *  suppress redundant [DeviceSettingsPayload] sends when the field's
+      *  value hasn't changed since last commit (Enter, Set click, or
+      *  click-out blur). */
+-    private var lastSentName: String = ""
+-    private var lastSentFilter: String = ""
++    private var lastSentName: String = menu.initialName
++    private var lastSentFilter: String = menu.initialFilter
+ 
+     private val autocomplete: FilterRuleAutocomplete = FilterRuleAutocomplete(font)
+     private var autocompleteBound: Boolean = false
+@@ -192,9 +192,6 @@ class UserScreen(
+         channelLabelW = font.width("Channel:")
+         redstoneLabelW = font.width("Redstone:")
+ 
+-        lastSentName = menu.initialName
+-        lastSentFilter = menu.initialFilter
+-
+         nameField = EditBox(
+             font, nameFieldX, topPos + NAME_ROW_Y + 2, nameFieldW, FIELD_H, Component.literal("Name")
+         ).also {
+@@ -202,7 +199,7 @@ class UserScreen(
+             it.setBordered(true)
+             it.setTextColor(0xFFFFFFFF.toInt())
+             it.setHint(Component.literal("User Device name").withStyle(ChatFormatting.DARK_GRAY))
+-            it.value = menu.initialName
++            it.value = if (::nameField.isInitialized) nameField.value else menu.initialName
+         }
+         addRenderableWidget(nameField)
+ 
+@@ -225,7 +222,7 @@ class UserScreen(
+             it.setBordered(true)
+             it.setTextColor(0xFFFFFFFF.toInt())
+             it.setHint(Component.literal("item id / tag / pattern").withStyle(ChatFormatting.DARK_GRAY))
+-            it.value = menu.initialFilter
++            it.value = if (::filterField.isInitialized) filterField.value else menu.initialFilter
+         }
+         addRenderableWidget(filterField)
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/VariableScreen.kt b/common/src/main/kotlin/damien/nodeworks/screen/VariableScreen.kt
+index 086448e09dfa57c92196c751d6006749b29773aa..d0c4dfb7cba1e60e8d4aa01f8e3589c71e429221 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/VariableScreen.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/VariableScreen.kt
+@@ -100,8 +100,8 @@ class VariableScreen(
+     /** Last value committed to the server for each text field. Suppresses
+      *  redundant [VariableSettingsPayload] sends when the field's value
+      *  hasn't changed since last commit. */
+-    private var lastSentName: String = ""
+-    private var lastSentValue: String = ""
++    private var lastSentName: String = menu.initialName
++    private var lastSentValue: String = menu.initialValue
+ 
+     private var checkmarkId: String? = null
+     private var checkmarkTime: Long = 0
+@@ -151,15 +151,12 @@ class VariableScreen(
+ 
+         channelLabelW = font.width("Channel:")
+ 
+-        lastSentName = menu.initialName
+-        lastSentValue = menu.initialValue
+-
+         nameField = EditBox(font, nameFieldX, topPos + NAME_ROW_Y + 2, nameFieldW, FIELD_H, Component.literal("Name")).also {
+             it.setMaxLength(32)
+             it.setBordered(true)
+             it.setTextColor(0xFFFFFFFF.toInt())
+             it.setHint(Component.literal("Variable name").withStyle(ChatFormatting.DARK_GRAY))
+-            it.value = menu.initialName
++            it.value = if (::nameField.isInitialized) nameField.value else menu.initialName
+         }
+         addRenderableWidget(nameField)
+ 
+@@ -168,7 +165,7 @@ class VariableScreen(
+             it.setBordered(true)
+             it.setTextColor(0xFFFFFFFF.toInt())
+             it.setHint(Component.literal("Value").withStyle(ChatFormatting.DARK_GRAY))
+-            it.value = menu.initialValue
++            it.value = if (::valueField.isInitialized) valueField.value else menu.initialValue
+         }
+         addRenderableWidget(valueField)
+ 
+diff --git a/common/src/main/kotlin/damien/nodeworks/screen/widget/CardRenameRow.kt b/common/src/main/kotlin/damien/nodeworks/screen/widget/CardRenameRow.kt
+index 44d0ee765cc485849e291675969facb2b263d000..7c4a472dd176cc2f37d83ab4f2692df291c4d022 100644
+--- a/common/src/main/kotlin/damien/nodeworks/screen/widget/CardRenameRow.kt
++++ b/common/src/main/kotlin/damien/nodeworks/screen/widget/CardRenameRow.kt
+@@ -35,6 +35,8 @@ class CardRenameRow(
+     private val imageWidth: Int,
+     initialName: String,
+     private val sendRename: (String) -> Unit,
++    /** The row this one replaces when the host screen lays itself out again. */
++    previous: CardRenameRow? = null,
+     private val requestDefocus: () -> Unit = {},
+ ) {
+     companion object {
+@@ -60,12 +62,12 @@ class CardRenameRow(
+         it.setBordered(true)
+         it.setTextColor(0xFFFFFFFF.toInt())
+         it.setHint(Component.literal("Card name").withStyle(net.minecraft.ChatFormatting.DARK_GRAY))
+-        it.value = initialName
++        it.value = previous?.nameField?.value ?: initialName
+     }
+ 
+     /** Last value committed to the server. Skips redundant rename packets when
+      *  the field's value hasn't changed since the last commit. */
+-    private var lastSent: String = initialName
++    private var lastSent: String = previous?.lastSent ?: initialName
+ 
+     fun addToScreen(register: (AbstractWidget) -> Unit) {
+         register(nameField)

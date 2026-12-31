@@ -144,8 +144,6 @@ public abstract class StockManagerScreenMixin extends AbstractContainerScreen<In
         channelPicker = panel.channelPicker(channelBtnX + (20 - ChannelPickerWidget.SWATCH) / 2, channelBtnY + (20 - ChannelPickerWidget.SWATCH) / 2);
         addRenderableWidget(channelPicker);
         panel.arrangeButtons(leftPos - 24, topPos + 24, craftX - 18);
-        // The box comes back empty from a change of layout or sorting, the search doesn't end with it.
-        if (searchBox.getValue().isEmpty()) searchBox.setValue(panel.getKeptSearch());
         searchW -= 18;
         searchBox.setWidth(searchW);
         panel.place(gridX, gridY, advancedNodes$cols(layout), advancedNodes$rows(layout));
