@@ -135,7 +135,8 @@ internal class RandomTerminal(server: MinecraftServer, private val level: Server
         }
     }
 
-    private fun dropped() = level.getEntitiesOfClass(ItemEntity::class.java, area).toList()
+    /** Only what the test uses: the area reaches the ground, where a chicken may lay an egg. */
+    private fun dropped() = level.getEntitiesOfClass(ItemEntity::class.java, area) { it.item.item in THINGS }.toList()
 
     private fun card(random: Random, all: Boolean) = ItemStack(ModItems.STORAGE_CARD).also {
         CardChannel.set(it, COLORS.random(random))
