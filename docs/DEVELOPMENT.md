@@ -85,6 +85,9 @@ rm -rf nodeworks-patches/workspace
 Then update the list for players, [NODEWORKS-CHANGES.md](NODEWORKS-CHANGES.md). It links every patch by
 number and file name, and both change when patches are added or dropped in between.
 
+A patch can add a Mixin on another mod, in a Mixin config of its own. List that config in the add-on's
+`neoforge.mods.toml` too: the game reads Nodeworks' list from the official jar, which doesn't have it.
+
 ## Moving to a new Nodeworks release
 
 1. Set `nodeworks_version` and `nodeworks_commit` (the "bump version" commit of the release) in

@@ -111,6 +111,7 @@ The number after each line is the patch that makes the change.
 - Blocks removed by an explosion or another mod are cleaned up as if a player broke them: a Scripting Terminal
   drops with its scripts, a User gives back its item, and a Controller lets go of its chunks. ([0059](../nodeworks-patches/patches/0059-Clean-up-after-a-block-that-no-player-broke.patch))
 - Replacing a Pipe with a Node asks protection mods first. ([0037](../nodeworks-patches/patches/0037-Ask-protection-mods-before-a-Node-replaces-a-Pipe.patch))
+- With shaders, a Covered Vacuum Pipe looks like the block it is disguised as, also when that block glows. ([0114](../nodeworks-patches/patches/0114-Show-shaders-a-Covered-Pipe-as-the-block-it-is-disguised-as.patch))
 - Transfer Cards can use the white channel. ([0057](../nodeworks-patches/patches/0057-Let-a-Transfer-Card-use-the-white-channel.patch))
 - Transfer Cards move up to 8,192 items and 2,147,483 buckets of fluid per run. Round-robin splits fluids evenly. ([0070](../nodeworks-patches/patches/0070-Let-a-Transfer-Card-move-as-much-per-run-as-a-script.patch))
 - Stockers and importers don't count moves into the storage an item is already in. ([0050](../nodeworks-patches/patches/0050-Don-t-count-moving-items-into-the-storage-they-are-in.patch))
