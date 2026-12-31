@@ -23,6 +23,11 @@ config = "advanced_nodes.mixins.json"
 config = "advanced_nodes.ae2.mixins.json"
 requiredMods = ["ae2"]
 
+# Added by a Nodeworks patch. Listed here because the official Nodeworks jar doesn't know it.
+[[mixins]]
+config = "nodeworks.iris.mixins.json"
+requiredMods = ["iris"]
+
 [[dependencies.advanced_nodes]]
 modId = "nodeworks"
 type = "required"

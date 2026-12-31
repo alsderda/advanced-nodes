@@ -1,6 +1,7 @@
 package alsderda.advancednodes.smoke
 
 import org.spongepowered.asm.mixin.MixinEnvironment
+import org.spongepowered.asm.mixin.transformer.throwables.IllegalClassLoadError
 
 /** Loads every class this mod changes, so one that can't apply shows here and not when a player gets to it. */
 internal object ClassChecks {
@@ -16,7 +17,8 @@ internal object ClassChecks {
         val broken = names.mapNotNull { name ->
             // Reading the methods links the class, with the JVM's checks.
             val problem = runCatching { Class.forName(name, false, javaClass.classLoader).declaredMethods; verified++ }.exceptionOrNull()
-            if (problem == null || absent.any { it in problem.toString() }) null else "$name: $problem"
+            // Mixins the patches add are never loaded by name. The audit above covers those whose mod is installed.
+            if (problem == null || problem is IllegalClassLoadError || absent.any { it in problem.toString() }) null else "$name: $problem"
         }
         check("$verified of ${names.size} patched Nodeworks classes load here", broken.isEmpty() && verified > names.size / 2) { broken }
     }
