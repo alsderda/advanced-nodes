@@ -7,7 +7,7 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent
 
 /** `/starstyle`, to compare the looks of the stars in Micro Star Storages. Only for this client, and only until it is closed. */
 object StarStyleCommand {
-    var style = StarStyle.SUNS
+    var style = StarStyle.COMET_HOLE
         private set
 
     /** How many stars to show and how bright, whatever is really in the storages. */

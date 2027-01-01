@@ -100,66 +100,19 @@ enum class StarStyle(private val radii: DoubleArray, private val pace: Double) {
     /** A black hole that pulls the stars apart. */
     BLACK_HOLE(doubleArrayOf(1.15, 1.25, 1.1, 1.3, 1.2, 1.28), 1.1) {
         override fun solid(view: StarView, canvas: SolidCanvas) {
-            if (view.hasCenter) canvas.ball(Vector3f(), hole(view), Quaternionf(), 0, 0, 0f, if (view.isNear) 14 else 7)
+            if (view.hasCenter) holeBall(view, canvas, Vector3f())
             for (star in view.here) canvas.ball(star.at, view.by(0.06f, 0.1f) * star.size, spin(view, star.index), 0xFFFFFF, SUN_COLORS[star.index], 0f, 6)
         }
 
         override fun light(view: StarView, canvas: LightCanvas) {
             val hole = hole(view)
             val tilt = tilt(view)
-            if (view.hasCenter) {
-                disc(view, canvas, hole, tilt)
-                val center = Vector3f()
-                // Light from behind it, bent around it.
-                canvas.ring(center, hole * 0.99f, hole * 1.12f, 0xFFF4DC, 0xFFD08A, view.by(0.5f, 1f), view.by(0.3f, 0.7f))
-                canvas.ring(center, hole * 1.12f, hole * 1.7f, 0xFF9A3C, 0xB02808, view.by(0.25f, 0.55f), 0f)
-                canvas.glow(center, hole * 5f, 0xFF7A2A, view.by(0.08f, 0.3f))
-            }
+            if (view.hasCenter) holeLight(view, canvas, Vector3f())
             for (star in view.here) {
                 canvas.glow(star.at, view.by(0.2f, 0.36f) * star.size, EDGE_COLORS[star.index], view.by(0.4f, 0.8f))
                 shine(canvas, star.at, view.by(0.06f, 0.1f) * star.size)
                 if (view.isNear) stream(view, canvas, star, hole, tilt)
             }
-        }
-
-        private fun hole(view: StarView) = view.by(0.2f, 0.33f)
-
-        private fun tilt(view: StarView) = Quaternionf().rotationXYZ(
-            (0.35 + 0.3 * sin(view.time * 0.006 + view.seed)).toFloat(), 0f, (0.4 * sin(view.time * 0.0047 + 2)).toFloat(),
-        )
-
-        private fun disc(view: StarView, canvas: LightCanvas, hole: Float, tilt: Quaternionf) {
-            val sides = if (view.isNear) 72 else 28
-            val rings = if (view.isNear) 7 else 3
-            val points = Array(rings + 1) { ring ->
-                val radius = hole * Mth.lerp(ring.toFloat() / rings, 1.35f, 3.5f)
-                Array(sides) { side -> (Mth.TWO_PI * side / sides).let { Vector3f(cos(it) * radius, 0f, sin(it) * radius).rotate(tilt) } }
-            }
-            fun alpha(ring: Int, side: Int): Float {
-                if (ring == rings) return 0f
-                val share = ring.toFloat() / rings
-                val angle = Mth.TWO_PI * side / sides
-                // Spirals, faster on the inside.
-                val flow = angle - view.time * 0.085
-                val swirl = 0.55 + 0.25 * sin(flow * 3 - share * 7) + 0.2 * sin(flow * 8 + share * 11 - view.time * 0.03)
-                return (swirl * (1 - share * share) * (if (ring == 0) 0.6 else 1.0) * view.by(0.3f, 0.95f)).toFloat()
-            }
-            for (ring in 0 until rings) for (side in 0 until sides) {
-                val next = (side + 1) % sides
-                val a = light(ring, rings, alpha(ring, side)); val b = light(ring, rings, alpha(ring, next))
-                val c = light(ring + 1, rings, alpha(ring + 1, side)); val d = light(ring + 1, rings, alpha(ring + 1, next))
-                val (pa, pb) = points[ring][side] to points[ring][next]
-                val (pc, pd) = points[ring + 1][side] to points[ring + 1][next]
-                // It has to show from above and below.
-                canvas.triangle(pa, pc, pd, a, c, d); canvas.triangle(pa, pd, pb, a, d, b)
-                canvas.triangle(pa, pd, pc, a, d, c); canvas.triangle(pa, pb, pd, a, b, d)
-            }
-        }
-
-        private fun light(ring: Int, rings: Int, alpha: Float): Int {
-            val share = ring.toFloat() / rings
-            val rgb = if (share < 0.35f) mixColor(0xFFF2D0, 0xFFA040, share / 0.35f) else mixColor(0xFFA040, 0x8A1E0A, (share - 0.35f) / 0.65f)
-            return (alpha.coerceIn(0f, 1f) * 255).toInt() shl 24 or rgb
         }
 
         /** What the hole pulls out of a star, in a spiral down to the disc. */
@@ -183,27 +136,25 @@ enum class StarStyle(private val radii: DoubleArray, private val pace: Double) {
 
     /** Fast heads that weave long twisted ribbons. */
     COMETS(doubleArrayOf(1.0, 1.3, 0.7, 1.15, 0.85, 1.25), 1.7) {
-        override fun light(view: StarView, canvas: LightCanvas) = view.here.forEach { star ->
-            val color = TINTS[star.index]
-            val end = TINTS[(star.index + 2) % TINTS.size]
-            val length = view.by(45f, 105f)
-            val parts = if (view.isNear) 44 else 14
-            val path = List(parts + 1) { place(view, star.index, view.time - length * it / parts) }
-            canvas.ribbon(path, { view.by(0.07f, 0.13f) * (1 - it) * star.size }, { mixColor(color, end, it) }, { view.by(0.25f, 0.5f) * (1 - it) })
-            if (view.isNear) for (strand in 0..1) {
-                val twisted = List(parts + 1) { i ->
-                    val share = i.toFloat() / parts
-                    val along = Vector3f(path[minOf(i + 1, parts)]).sub(path[maxOf(i - 1, 0)]).normalize()
-                    val side = Vector3f(along).cross(0.3f, 0.9f, 0.2f).normalize()
-                    val turn = i * 0.55 - view.time * 0.12 + strand * PI
-                    val wide = view.by(0.05f, 0.11f) * minOf(1f, share * 6) * (1 - share * 0.5f)
-                    Vector3f(path[i]).add(Vector3f(side).mul((cos(turn) * wide).toFloat())).add(along.cross(side).mul((sin(turn) * wide).toFloat()))
-                }
-                canvas.ribbon(twisted, { 0.022f * star.size }, { mixColor(0xFFFFFF, if (strand == 0) color else end, 0.3f + it) }, { view.by(0.45f, 1f) * (1 - it) })
-            }
-            canvas.glow(star.at, view.by(0.2f, 0.42f) * star.size, color, view.by(0.5f, 0.8f))
-            canvas.glow(star.at, view.by(0.09f, 0.15f) * star.size, 0xFFFFFF, 1f)
+        override fun light(view: StarView, canvas: LightCanvas) = comets(view, canvas, view.by(45f, 105f))
+    },
+
+    /** The comets around a black hole that bobs up and down. */
+    COMET_HOLE(doubleArrayOf(1.0, 1.3, 0.9, 1.2, 1.1, 1.25), 1.5) {
+        override fun solid(view: StarView, canvas: SolidCanvas) {
+            if (view.hasCenter) holeBall(view, canvas, bob(view.time))
         }
+
+        override fun light(view: StarView, canvas: LightCanvas) {
+            if (view.hasCenter) holeLight(view, canvas, bob(view.time))
+            // Shorter than without the hole, which they would cover.
+            comets(view, canvas, view.by(35f, 65f))
+        }
+
+        private fun bob(time: Double) = Vector3f(0f, (0.13 * sin(time * 0.055)).toFloat(), 0f)
+
+        /** They go along with the hole. */
+        override fun place(seed: Double, index: Int, time: Double): Vector3f = super.place(seed, index, time).add(bob(time))
     },
 
     /** Lightning between the stars and a core. */
@@ -257,8 +208,30 @@ enum class StarStyle(private val radii: DoubleArray, private val pace: Double) {
     open fun solid(view: StarView, canvas: SolidCanvas) {}
     open fun light(view: StarView, canvas: LightCanvas) {}
 
+    /** Each star with a long twisted ribbon behind it, which shows where it was for [length] ticks. */
+    protected fun comets(view: StarView, canvas: LightCanvas, length: Float) = view.here.forEach { star ->
+        val color = TINTS[star.index]
+        val end = TINTS[(star.index + 2) % TINTS.size]
+        val parts = if (view.isNear) 44 else 14
+        val path = List(parts + 1) { place(view, star.index, view.time - length * it / parts) }
+        canvas.ribbon(path, { view.by(0.07f, 0.13f) * (1 - it) * star.size }, { mixColor(color, end, it) }, { view.by(0.25f, 0.5f) * (1 - it) })
+        if (view.isNear) for (strand in 0..1) {
+            val twisted = List(parts + 1) { i ->
+                val share = i.toFloat() / parts
+                val along = Vector3f(path[minOf(i + 1, parts)]).sub(path[maxOf(i - 1, 0)]).normalize()
+                val side = Vector3f(along).cross(0.3f, 0.9f, 0.2f).normalize()
+                val turn = i * 0.55 - view.time * 0.12 + strand * PI
+                val wide = view.by(0.05f, 0.11f) * minOf(1f, share * 6) * (1 - share * 0.5f)
+                Vector3f(path[i]).add(Vector3f(side).mul((cos(turn) * wide).toFloat())).add(along.cross(side).mul((sin(turn) * wide).toFloat()))
+            }
+            canvas.ribbon(twisted, { 0.022f * star.size }, { mixColor(0xFFFFFF, if (strand == 0) color else end, 0.3f + it) }, { view.by(0.45f, 1f) * (1 - it) })
+        }
+        canvas.glow(star.at, view.by(0.2f, 0.42f) * star.size, color, view.by(0.5f, 0.8f))
+        canvas.glow(star.at, view.by(0.09f, 0.15f) * star.size, 0xFFFFFF, 1f)
+    }
+
     /** Where star [index] is at [time]. */
-    fun place(seed: Double, index: Int, time: Double): Vector3f = StarOrbits.at(index, time * pace, seed, radii[index], Vector3f())
+    open fun place(seed: Double, index: Int, time: Double): Vector3f = StarOrbits.at(index, time * pace, seed, radii[index], Vector3f())
     protected fun place(view: StarView, index: Int, time: Double): Vector3f = place(view.seed, index, time)
 
     protected companion object {
@@ -268,6 +241,59 @@ enum class StarStyle(private val radii: DoubleArray, private val pace: Double) {
         val EDGE_COLORS = intArrayOf(0xFF7A10, 0x3A7CFF, 0xE03408, 0xFFB030, 0xC01818, 0x4A48FF)
         val TINTS = intArrayOf(0xFFC84A, 0x46B4FF, 0x9A5CFF, 0x3CFFB4, 0xFF7038, 0xFF4CA8)
         val STORM_COLORS = intArrayOf(0x6C8CFF, 0x9A6CFF, 0x4CC8FF, 0xC06CFF, 0x5CE8FF, 0x7C5CFF)
+
+        fun holeBall(view: StarView, canvas: SolidCanvas, center: Vector3f) =
+            canvas.ball(center, hole(view), Quaternionf(), 0, 0, 0f, if (view.isNear) 14 else 7)
+
+        /** The disc of a black hole and the light around it. */
+        fun holeLight(view: StarView, canvas: LightCanvas, center: Vector3f) {
+            val hole = hole(view)
+            disc(view, canvas, center, hole, tilt(view))
+            // Light from behind it, bent around it.
+            canvas.ring(center, hole * 0.99f, hole * 1.12f, 0xFFF4DC, 0xFFD08A, view.by(0.5f, 1f), view.by(0.3f, 0.7f))
+            canvas.ring(center, hole * 1.12f, hole * 1.7f, 0xFF9A3C, 0xB02808, view.by(0.25f, 0.55f), 0f)
+            canvas.glow(center, hole * 5f, 0xFF7A2A, view.by(0.08f, 0.3f))
+        }
+
+        fun hole(view: StarView) = view.by(0.2f, 0.33f)
+
+        fun tilt(view: StarView) = Quaternionf().rotationXYZ(
+            (0.35 + 0.3 * sin(view.time * 0.006 + view.seed)).toFloat(), 0f, (0.4 * sin(view.time * 0.0047 + 2)).toFloat(),
+        )
+
+        private fun disc(view: StarView, canvas: LightCanvas, center: Vector3f, hole: Float, tilt: Quaternionf) {
+            val sides = if (view.isNear) 72 else 28
+            val rings = if (view.isNear) 7 else 3
+            val points = Array(rings + 1) { ring ->
+                val radius = hole * Mth.lerp(ring.toFloat() / rings, 1.35f, 3.5f)
+                Array(sides) { side -> (Mth.TWO_PI * side / sides).let { Vector3f(cos(it) * radius, 0f, sin(it) * radius).rotate(tilt).add(center) } }
+            }
+            fun alpha(ring: Int, side: Int): Float {
+                if (ring == rings) return 0f
+                val share = ring.toFloat() / rings
+                val angle = Mth.TWO_PI * side / sides
+                // Spirals, faster on the inside.
+                val flow = angle - view.time * 0.085
+                val swirl = 0.55 + 0.25 * sin(flow * 3 - share * 7) + 0.2 * sin(flow * 8 + share * 11 - view.time * 0.03)
+                return (swirl * (1 - share * share) * (if (ring == 0) 0.6 else 1.0) * view.by(0.3f, 0.95f)).toFloat()
+            }
+            for (ring in 0 until rings) for (side in 0 until sides) {
+                val next = (side + 1) % sides
+                val a = light(ring, rings, alpha(ring, side)); val b = light(ring, rings, alpha(ring, next))
+                val c = light(ring + 1, rings, alpha(ring + 1, side)); val d = light(ring + 1, rings, alpha(ring + 1, next))
+                val (pa, pb) = points[ring][side] to points[ring][next]
+                val (pc, pd) = points[ring + 1][side] to points[ring + 1][next]
+                // It has to show from above and below.
+                canvas.triangle(pa, pc, pd, a, c, d); canvas.triangle(pa, pd, pb, a, d, b)
+                canvas.triangle(pa, pd, pc, a, d, c); canvas.triangle(pa, pb, pd, a, b, d)
+            }
+        }
+
+        private fun light(ring: Int, rings: Int, alpha: Float): Int {
+            val share = ring.toFloat() / rings
+            val rgb = if (share < 0.35f) mixColor(0xFFF2D0, 0xFFA040, share / 0.35f) else mixColor(0xFFA040, 0x8A1E0A, (share - 0.35f) / 0.65f)
+            return (alpha.coerceIn(0f, 1f) * 255).toInt() shl 24 or rgb
+        }
 
         /** Makes the surface of a small ball white hot. */
         fun shine(canvas: LightCanvas, at: Vector3f, radius: Float) = canvas.glow(canvas.towards(at, radius * 1.05f), radius * 1.3f, 0xFFFFFF, 0.9f)
