@@ -10,11 +10,13 @@ import damien.nodeworks.screen.ProcessingHandlerOpenData
 import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.EditBox
 
 /**
  * The window of everything that handles recipes, the Crafting Cards and the Advanced Handlers: a list of the
  * network's Processing Sets to tick, a search box above it and what is picked below. With [modes] there are two
- * buttons at the top that switch the list between recipes and labels.
+ * buttons at the top that switch the list between recipes and labels. Once a label is picked it is named above the
+ * search box, and the list has the recipes it stands for.
  */
 class RecipePicker(private val screen: AnScreen<*>, private val target: Target, private val modes: Boolean) {
 
@@ -23,6 +25,8 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
         /** Read each frame. */
         val picks: Picks
         val maxRecipes: Int
+        /** The most recipes a label stands for, 0 for all. */
+        val maxByLabel: Int
         /** False when the list is empty because there is no network to ask. */
         val hasNetwork: Boolean get() = true
         /** A picked recipe that isn't listed belongs to another network, rather than being gone. */
@@ -58,9 +62,16 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
     private val pickedAtOpen = picks.recipes.toHashSet()
     private var modeButtons: List<ChoiceButton> = emptyList()
 
-    private val searchY = TOP + if (modes) MODES_H else 0
-    private val listY = searchY + SEARCH_H
-    private val statusY = listY + LIST_H + 5
+    private lateinit var searchBox: EditBox
+
+    /** The label whose recipes the list has, null while it has all recipes or the labels to pick from. */
+    private val label get() = picks.tag.takeIf { picks.tagMode && it.isNotEmpty() }
+    private val showsTags get() = picks.tagMode && label == null
+
+    private val labelY = TOP + if (modes) MODES_H else 0
+    /** The line with the label takes its room from the list, so the window keeps its size. */
+    private val labelH get() = if (label == null) 0 else LABEL_H
+    private val statusY = labelY + SEARCH_H + LIST_H + 5
 
     /** What the network has. */
     fun offer(recipes: List<Recipe>, tags: List<AdvancedHandlerOpenData.TagEntry>) {
@@ -79,18 +90,31 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
                 }) { trLines("$key.tip") }
             }
         }
-        screen.textField(PAD, searchY, INNER, tr("search"), search) {
+        searchBox = screen.textField(PAD, labelY, INNER, tr("search"), search) {
             search = it
             filter()
         }
-        list.place(screen.guiLeft + PAD, screen.guiTop + listY, INNER, ROWS)
+        place()
+    }
+
+    private fun place() {
+        searchBox.y = screen.guiTop + labelY + labelH
+        val height = LIST_H - labelH
+        list.place(screen.guiLeft + PAD, searchBox.y + SEARCH_H, INNER, height / ROW_H, height)
     }
 
     private fun refresh() {
         val now = target.picks
         if (now == picks) return
+        val before = label
         if (now.tagMode != picks.tagMode) list.first = 0
         picks = now
+        if (label != before) {
+            list.first = 0
+            // It was typed to find the label, or one of its recipes.
+            if (now.tag != before.orEmpty()) searchBox.value = ""
+            place()
+        }
         modeButtons.forEachIndexed { i, button -> button.selected = now.tagMode == (i == 1) }
         filter()
     }
@@ -100,10 +124,19 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
         val picked = picks.recipes.toHashSet()
         val known = recipes.mapTo(HashSet()) { it.set.name }
         // One that something else handles is left out: with hundreds of recipes those would bury the ones still to assign.
-        shown = picks.recipes.filter { it !in known && words.isEmpty() }.map { Row(it, null) } +
-            recipes.filter { (it.claimedBy.isEmpty() || it.set.name in picked) && words in it.search }.map { Row(it.set.name, it) }
-        tags = allTags.filter { (it.tag == picks.tag || (it.claimedBy.isEmpty() && it.setCount > 0)) && words in it.tag }
-        list.rows = if (picks.tagMode) tags.size else shown.size
+        shown = label?.let { tag -> handledBy(tag).filter { words in it.search }.map { Row(it.set.name, it) } }
+            ?: (picks.recipes.filter { it !in known && words.isEmpty() }.map { Row(it, null) } +
+                recipes.filter { (it.claimedBy.isEmpty() || it.set.name in picked) && words in it.search }.map { Row(it.set.name, it) })
+        tags = allTags.filter { it.claimedBy.isEmpty() && it.setCount > 0 && words in it.tag }
+        list.rows = if (showsTags) tags.size else shown.size
+    }
+
+    /** What [tag] runs here, without what something else handles by name. */
+    private fun handledBy(tag: String): List<Recipe> {
+        val free = recipes.filter { it.tag == tag && it.claimedBy.isEmpty() }
+        // The same ones TagResolution keeps.
+        val kept = if (target.maxByLabel > 0) free.sortedBy { it.set.name }.take(target.maxByLabel) else free
+        return kept.sortedWith(compareBy({ it.sortKey }, { it.set.name }))
     }
 
     // ---- Drawing ----
@@ -111,17 +144,18 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
     /** Draws the list and under it what is picked, or [problem] instead. [roomAtEnd] is kept free beside that. */
     fun draw(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, problem: String? = null, roomAtEnd: Int = 0) {
         refresh()
+        label?.let { drawLabel(graphics, it, mouseX, mouseY) }
         NineSlice.PANEL_INSET.draw(graphics, list.x - 1, list.y - 1, list.w + 2, list.h + 2)
         val hovered = list.rowAt(mouseX, mouseY)
         list.forEachShown { i, y ->
             (if (i % 2 == 0) NineSlice.ROW_HIGHLIGHT else NineSlice.ROW).draw(graphics, list.x, y, list.w, ROW_H)
-            if (picks.tagMode) drawTag(graphics, tags[i], y, i == hovered) else drawRecipe(graphics, shown[i], y, i == hovered)
+            if (showsTags) drawTag(graphics, tags[i], y, i == hovered) else drawRecipe(graphics, shown[i], y, i == hovered)
         }
         if (list.rows == 0) drawNote(graphics)
         list.drawBar(graphics, mouseX, mouseY)
         val (text, color) = when {
             problem != null -> problem to AnScreen.PROBLEM
-            picks.tagMode && picks.tag.isNotEmpty() -> tr("recipe_picker.tag", picks.tag) to AnScreen.LABEL_GRAY
+            label != null -> tr("recipe_picker.tag_recipes", handledBy(picks.tag).size) to AnScreen.LABEL_GRAY
             picks.tagMode || picks.recipes.isEmpty() -> tr("recipe_picker.handles_nothing") to AnScreen.LABEL_GRAY
             else -> tr("recipe_picker.recipes", picks.recipes.size, target.maxRecipes) to if (isFull) FULL else AnScreen.LABEL_GRAY
         }
@@ -138,12 +172,27 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
         return mouseX in end - width until end && mouseY - screen.guiTop in statusY - 2..statusY + 10
     }
 
+    private fun overLabel(mouseX: Int, mouseY: Int) = label != null &&
+        mouseX - screen.guiLeft in PAD until PAD + INNER && mouseY - screen.guiTop in labelY until labelY + LABEL_BUTTON_H
+
+    /** Names the picked label, a click drops it. */
+    private fun drawLabel(graphics: GuiGraphicsExtractor, tag: String, mouseX: Int, mouseY: Int) {
+        val x = screen.guiLeft + PAD
+        val y = screen.guiTop + labelY
+        val hovered = overLabel(mouseX, mouseY)
+        (if (hovered) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, x, y, INNER, LABEL_BUTTON_H)
+        Icons.X.draw(graphics, x + INNER - 12, y + 4, 8)
+        graphics.drawString(font, font.fit(tr("recipe_picker.tag", tag), INNER - 20), x + 5, y + 4, AnScreen.WHITE)
+        if (hovered) screen.tooltip(trLines("recipe_picker.drop_tag.tip", tag))
+    }
+
     private val isFull get() = picks.recipes.size >= target.maxRecipes
 
     private fun drawNote(graphics: GuiGraphicsExtractor) {
         val lines = trLines(when {
             !target.hasNetwork -> "recipe_picker.no_network_near"
             search.isNotBlank() -> "no_matches"
+            label != null -> if (recipes.any { it.tag == picks.tag }) "all_handled" else "recipe_picker.no_tagged_sets"
             if (picks.tagMode) allTags.any { it.setCount > 0 } else recipes.isNotEmpty() -> "all_handled"
             else -> if (picks.tagMode) "recipe_picker.no_tags" else "recipe_picker.no_sets"
         })
@@ -163,7 +212,7 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
     }
 
     private fun drawRecipe(graphics: GuiGraphicsExtractor, row: Row, y: Int, hovered: Boolean) {
-        val picked = row.name in picks.recipes
+        val picked = label != null || row.name in picks.recipes
         check(graphics, y, picked)
         val x = list.x + 3 + CHECK + 3
         val recipe = row.recipe
@@ -196,31 +245,33 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
     }
 
     private fun drawTag(graphics: GuiGraphicsExtractor, tag: AdvancedHandlerOpenData.TagEntry, y: Int, hovered: Boolean) {
-        check(graphics, y, tag.tag == picks.tag)
         val icons = tag.icons.take(TAG_ICONS)
         val iconsX = list.x + list.w - 2 - icons.size * 17
         icons.forEachIndexed { n, icon -> IngredientIcons.draw(graphics, icon, iconsX + n * 17, y + 2) }
-        val x = list.x + 3 + CHECK + 4
+        val x = list.x + 5
         graphics.drawString(font, font.fit(tag.tag, iconsX - 4 - x), x, y + 6, AnScreen.WHITE)
-        shade(graphics, y, tag.claimedBy.isNotEmpty(), hovered)
+        shade(graphics, y, false, hovered)
         if (!hovered) return
-        // What the label runs here, without what something else handles by name.
-        val made = recipes.filter { it.tag == tag.tag && it.claimedBy.isEmpty() }.sortedBy { it.sortKey }.mapNotNull { it.set.outputs.firstOrNull() }
+        val made = handledBy(tag.tag).mapNotNull { it.set.outputs.firstOrNull() }
         screen.tooltip(listOf(tag.tag, tr("recipe_picker.tag_recipes", tag.setCount)) + made.take(TIP_RECIPES).map(::line) + listOfNotNull(
             if (made.size > TIP_RECIPES) "+${made.size - TIP_RECIPES}" else null,
-            tag.claimedBy.takeIf { it.isNotEmpty() }?.let { tr("recipe_picker.handled_by", it) },
         ))
     }
 
     // ---- Input ----
 
-    /** Ticks or unticks the row at the mouse. False when there is none. */
+    /** Picks or drops what is at the mouse. False when there is nothing. */
     fun clicked(mouseX: Int, mouseY: Int): Boolean {
+        if (overLabel(mouseX, mouseY)) {
+            target.pickTag(picks.tag, false)
+            click()
+            return true
+        }
         val i = list.rowAt(mouseX, mouseY) ?: return false
-        if (picks.tagMode) {
-            val tag = tags[i].tag
-            target.pickTag(tag, tag != picks.tag)
-        } else {
+        // The label decides which recipes belong.
+        if (label != null) return true
+        if (showsTags) target.pickTag(tags[i].tag, true)
+        else {
             val name = shown[i].name
             val on = name !in picks.recipes
             if (on && isFull) return true
@@ -236,6 +287,8 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
         private const val INNER = WIDTH - 2 * PAD
         private const val TOP = 24
         private const val MODES_H = 18
+        private const val LABEL_H = 20
+        private const val LABEL_BUTTON_H = 16
         private const val SEARCH_H = 18
         private const val ROW_H = 20
         private const val ROWS = 8

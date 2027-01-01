@@ -16,7 +16,7 @@ item_ids:
 
 Tick the recipes to run. The other settings are on the buttons to the left of the window.
 
-- Choose **By label** and tick a [label](./advanced_processing_set.md#recipe-labels) to run all its recipes.
+- Choose **By label** and pick a [label](./advanced_processing_set.md#recipe-labels) to run all its recipes.
 - Pick the channels of the input and output Storage Cards with **Insert** and **Extract**.
 - Enable [Work in Batches](../items-blocks/processing_handler.md#work-in-batches) and **Distributed** to share whole batches evenly among machines of equal priority.
 - Set **Parallel** to **Per Input Card** to run several recipes at once, one per input card.

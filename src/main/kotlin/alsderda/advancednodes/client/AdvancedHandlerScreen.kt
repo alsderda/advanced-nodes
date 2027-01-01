@@ -1,5 +1,6 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.interfaces.InterfaceHandler
@@ -52,6 +53,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
             return RecipePicker.Picks(handler.tagMode, handler.savedSetNames(), handler.boundTag)
         }
     override val maxRecipes get() = menu.maxSets
+    override val maxByLabel get() = AnServerConfig.advancedHandler.maxByLabel
 
     private val picker = RecipePicker(this, this, modes = true)
     override val panes get() = picker.panes

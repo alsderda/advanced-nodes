@@ -2,6 +2,7 @@ package alsderda.advancednodes.client
 
 import alsderda.advancednodes.card.CraftingCardMenu
 import alsderda.advancednodes.card.CraftingCardSettings
+import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.network.SetCraftingCardPayload
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.text
@@ -30,6 +31,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
 
     override val picks get() = RecipePicker.Picks(settings.tagMode, settings.recipes, settings.tag)
     override val maxRecipes get() = CraftingCardSettings.maxRecipes(advanced)
+    override val maxByLabel get() = AnServerConfig.advancedCraftingCard.maxByLabel
     override val hasNetwork get() = menu.data.network
     override val mayBeElsewhere get() = menu.data.inHand
 
