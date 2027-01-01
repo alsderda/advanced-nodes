@@ -2,6 +2,7 @@ package alsderda.advancednodes.tool
 
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.config.AnServerConfig
+import alsderda.advancednodes.craft.BufferTier
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.text
 import damien.nodeworks.block.PipeBlock
@@ -89,7 +90,7 @@ class NetworkTool(properties: Properties) : BuildTool(properties) {
 
     override fun takes(block: ItemStackTemplate, registries: HolderLookup.Provider): Boolean = block.withCount(1) in PARTS
 
-    override fun choices(inventory: Inventory): List<ItemStackTemplate> = PARTS
+    override fun choices(inventory: Inventory): List<ItemStackTemplate> = PARTS.filter { BufferTier.of(it.item().value())?.enabled != false }
 
     override fun replacement(settings: ToolSettings, state: BlockState): ItemStackTemplate? =
         if (state.block is PipeBlock) nodeOf(settings.advancedNodes) else null

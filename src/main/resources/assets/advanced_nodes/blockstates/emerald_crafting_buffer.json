@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "advanced_nodes:block/emerald_crafting_buffer"
+    }
+  }
+}

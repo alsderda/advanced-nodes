@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "advanced_nodes:item/netherite_crafting_buffer"
+  }
+}

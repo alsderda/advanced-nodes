@@ -6,6 +6,7 @@ import alsderda.advancednodes.mixin.NodeRendererAccessor
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnMenus
+import damien.nodeworks.render.CraftingStorageRenderer
 import damien.nodeworks.render.InstructionStorageRenderer
 import damien.nodeworks.render.InventoryTerminalRenderer
 import damien.nodeworks.render.NodeRenderer
@@ -49,6 +50,7 @@ object AnClient {
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_TERMINAL) { ctx -> InventoryTerminalRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_NODE) { ctx -> NodeRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_STORAGE_METER) { ctx -> AdvancedMeterRenderer(ctx) }
+        event.registerBlockEntityRenderer(AnBlockEntities.CRAFTING_BUFFER) { ctx -> CraftingStorageRenderer(ctx) }
         colorCards()
     }
 

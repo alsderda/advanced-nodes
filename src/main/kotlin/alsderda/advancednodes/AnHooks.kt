@@ -99,6 +99,11 @@ object AnHooks {
     fun meterType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
         if (AnBlocks.isAdvancedMeter(state.block)) AnBlockEntities.ADVANCED_STORAGE_METER else type
 
+    /** As [handlerType], for the Crafting Buffer block entity. */
+    @JvmStatic
+    fun bufferType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
+        if (AnBlocks.bufferTier(state.block) != null) AnBlockEntities.CRAFTING_BUFFER else type
+
     /** An item put into an Advanced Broadcast Antenna's crystal slot is linked to it, if it can be. */
     @JvmStatic
     fun linkToAntenna(antenna: BroadcastAntennaBlockEntity, slot: Int, stack: ItemStack) {

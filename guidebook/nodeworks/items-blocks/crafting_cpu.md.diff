@@ -1,8 +1,18 @@
 diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..14e901ca97321086872e867d6b5110dd6f0773bf 100644
+index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..c17ac8fefbdaff46361717e3ae2d0bd8add5eb09 100644
 --- a/guidebook/items-blocks/crafting_cpu.md
 +++ b/guidebook/items-blocks/crafting_cpu.md
-@@ -111,6 +111,25 @@ other), and arrange heat sources so each Coolant has only one or two
+@@ -66,6 +66,9 @@ Substrate faces touching the Core, other Substrate, or Coolant do nothing,
+ so sandwich Substrate between Buffers and Co-Processors for the best
+ effect.
+ 
++> **[Advanced Nodes](../advanced_nodes/index.md):** [Larger Crafting Buffers](../advanced_nodes/crafting_buffers.md) hold more
++> items for a little more heat.
++
+ All of these just need to touch the Core or chain off something that's already
+ part of the CPU. No wrench, no GUI step. Add blocks and they get absorbed on the
+ next tick.
+@@ -111,6 +114,25 @@ other), and arrange heat sources so each Coolant has only one or two
  heat faces to deal with. Then add Substrate on the remaining Buffer/
  Co-Processor faces to crank the speed.
  

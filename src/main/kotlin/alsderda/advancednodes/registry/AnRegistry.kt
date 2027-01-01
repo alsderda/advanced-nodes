@@ -12,6 +12,8 @@ import alsderda.advancednodes.card.CraftingCardOpenData
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.card.TransferCardOpenData
 import alsderda.advancednodes.card.TransferSettings
+import alsderda.advancednodes.craft.BufferItem
+import alsderda.advancednodes.craft.BufferTier
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.meter.AdvancedMeterMenu
 import alsderda.advancednodes.meter.MeterOpenData
@@ -32,12 +34,14 @@ import alsderda.advancednodes.tool.ToolMenu
 import alsderda.advancednodes.tool.ToolOpenData
 import alsderda.advancednodes.tool.ToolSettings
 import damien.nodeworks.block.BroadcastAntennaBlock
+import damien.nodeworks.block.CraftingStorageBlock
 import damien.nodeworks.block.InstructionStorageBlock
 import damien.nodeworks.block.InventoryTerminalBlock
 import damien.nodeworks.block.MultiProcessingHandlerBlock
 import damien.nodeworks.block.ProcessingStorageBlock
 import damien.nodeworks.block.StorageMeterBlock
 import damien.nodeworks.block.entity.BroadcastAntennaBlockEntity
+import damien.nodeworks.block.entity.CraftingStorageBlockEntity
 import damien.nodeworks.block.entity.InstructionStorageBlockEntity
 import damien.nodeworks.block.entity.InventoryTerminalBlockEntity
 import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
@@ -97,6 +101,8 @@ object AnBlocks {
         private set
     lateinit var MICRO_STAR_STORAGE: Block
         private set
+    lateinit var CRAFTING_BUFFERS: Map<BufferTier, Block>
+        private set
 
     fun isAdvancedStorage(block: Block): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && block === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(block: Block): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && block === ADVANCED_MULTI_PROCESSING_HANDLER
@@ -105,6 +111,7 @@ object AnBlocks {
     fun isAdvancedTerminal(block: Block): Boolean = ::ADVANCED_TERMINAL.isInitialized && block === ADVANCED_TERMINAL
     fun isAdvancedAntenna(block: Block): Boolean = ::ADVANCED_BROADCAST_ANTENNA.isInitialized && block === ADVANCED_BROADCAST_ANTENNA
     fun isAdvancedMeter(block: Block): Boolean = ::ADVANCED_STORAGE_METER.isInitialized && block === ADVANCED_STORAGE_METER
+    fun bufferTier(block: Block): BufferTier? = if (::CRAFTING_BUFFERS.isInitialized) CRAFTING_BUFFERS.entries.firstOrNull { it.value === block }?.key else null
 
     internal fun register() {
         ADVANCED_PROCESSING_STORAGE = block(
@@ -151,6 +158,9 @@ object AnBlocks {
                 .isSuffocating { _, _, _ -> false }.isViewBlocking { _, _, _ -> false },
             ::MicroStarItem,
         )
+        CRAFTING_BUFFERS = BufferTier.entries.associateWith { tier ->
+            block(tier.id, ::CraftingStorageBlock, BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops(), ::BufferItem)
+        }
     }
 
     /** As Bedrock, against explosions. */
@@ -249,6 +259,9 @@ object AnBlockEntities {
         private set
     lateinit var MICRO_STAR_STORAGE: BlockEntityType<MicroStarBlockEntity>
         private set
+    /** Of every [BufferTier]. */
+    lateinit var CRAFTING_BUFFER: BlockEntityType<CraftingStorageBlockEntity>
+        private set
 
     fun isAdvancedStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && type === ADVANCED_PROCESSING_STORAGE
     /** Also an Interface Handler, which is an Advanced Handler with more to it. */
@@ -269,13 +282,14 @@ object AnBlockEntities {
         ADVANCED_BROADCAST_ANTENNA = type("advanced_broadcast_antenna", ::BroadcastAntennaBlockEntity, AnBlocks.ADVANCED_BROADCAST_ANTENNA)
         ADVANCED_STORAGE_METER = type("advanced_storage_meter", ::StorageMeterBlockEntity, AnBlocks.ADVANCED_STORAGE_METER)
         MICRO_STAR_STORAGE = type("micro_star_storage", ::MicroStarBlockEntity, AnBlocks.MICRO_STAR_STORAGE)
+        CRAFTING_BUFFER = type("crafting_buffer", ::CraftingStorageBlockEntity, *AnBlocks.CRAFTING_BUFFERS.values.toTypedArray())
     }
 
     private fun <T : BlockEntity> type(
-        path: String, factory: (BlockPos, BlockState) -> T, block: Block,
+        path: String, factory: (BlockPos, BlockState) -> T, vararg blocks: Block,
     ): BlockEntityType<T> {
         val supplier = BlockEntityType.BlockEntitySupplier<T> { pos, state -> factory(pos, state) }
-        return Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(path), BlockEntityType(supplier, block))
+        return Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id(path), BlockEntityType(supplier, *blocks))
     }
 }
 
@@ -347,6 +361,7 @@ object AnCreativeTab {
                     output.accept(AnItems.ADVANCED_PROCESSING_SET)
                     output.accept(AnItems.ADVANCED_UPGRADE)
                     output.accept(AnBlocks.ADVANCED_INSTRUCTION_STORAGE)
+                    AnBlocks.CRAFTING_BUFFERS.forEach { (tier, block) -> if (tier.enabled) output.accept(block) }
                     output.accept(AnBlocks.ADVANCED_TERMINAL)
                     output.accept(AnItems.ADVANCED_WIRELESS_TERMINAL)
                     output.accept(AnBlocks.ADVANCED_NODE)

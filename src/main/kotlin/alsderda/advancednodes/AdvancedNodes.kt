@@ -109,8 +109,12 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         event.registerBlockEntity(Capabilities.Fluid.BLOCK, AnBlockEntities.ADVANCED_INTERFACE_HANDLER) { entity, _ -> AdvancedHandler.of(entity)?.interfaceHandler?.fluids }
     }
 
-    /** Before any chunk with sets in it loads. */
-    private fun onServerAboutToStart(event: ServerAboutToStartEvent) = OldSets.onServerStarting(event.server)
+    /** Before any chunk loads, and once the server config is there. */
+    private fun onServerAboutToStart(event: ServerAboutToStartEvent) {
+        OldSets.onServerStarting(event.server)
+        // For the recipes of the Crafting Buffers, see BufferRecipes.
+        event.server.recipeManager.finalizeRecipeLoading(event.server.worldData.enabledFeatures())
+    }
 
     private fun onLogin(event: PlayerEvent.PlayerLoggedInEvent) {
         (event.entity as? ServerPlayer)?.connection?.send(OldSetsPayload(OldSets.inWorld))

@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "advanced_nodes:block/copper_crafting_buffer"
+    }
+  }
+}

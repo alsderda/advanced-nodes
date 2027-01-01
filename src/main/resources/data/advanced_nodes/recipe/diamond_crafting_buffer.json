@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "MMM",
+    "MBM",
+    "MMM"
+  ],
+  "key": {
+    "M": "minecraft:diamond_block",
+    "B": "advanced_nodes:gold_crafting_buffer"
+  },
+  "result": {
+    "id": "advanced_nodes:diamond_crafting_buffer",
+    "count": 1
+  }
+}

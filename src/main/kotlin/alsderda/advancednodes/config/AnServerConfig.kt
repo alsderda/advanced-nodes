@@ -1,6 +1,7 @@
 package alsderda.advancednodes.config
 
 import alsderda.advancednodes.card.CraftingCardSettings
+import alsderda.advancednodes.craft.BufferTier
 import alsderda.advancednodes.stock.StockRules
 import alsderda.advancednodes.tool.ToolEnchantments
 import damien.nodeworks.card.TransferCard
@@ -64,6 +65,13 @@ object AnServerConfig {
     val advancedHandler = section("advancedHandler", ::Handler)
     val buildingTools = section("buildingTools", ::Tools)
     val autocrafting = section("autocrafting", ::Crafting)
+    val craftingBuffers = section(
+        "craftingBuffers", ::Buffers,
+        " The Crafting Buffers there are. Each one that is on is made from the one before it that",
+        " is on, holds more items and generates more heat. The first one goes by a normal Crafting",
+        " Buffer. One that is already in a world when you turn it off keeps working, but as the",
+        " one before it. Changes need a restart.",
+    )
     val stockManager = section("stockManager", ::Stock)
 
     val SPEC: ModConfigSpec = builder.build()
@@ -176,6 +184,18 @@ object AnServerConfig {
         )
     }
 
+    class Buffers internal constructor(b: ModConfigSpec.Builder) {
+        private val tiers = BufferTier.entries.associateWith { b.worldRestart().define(it.name.lowercase(), it.byDefault) }
+
+        // At most 100, so that a CPU full of the highest tier still fits in a Long.
+        val capacityMultiplier by b.worldRestart()
+            .comment(" How many times as many items each one holds as the one before it. Can be a decimal, such as 1.5.")
+            .defineInRange("capacityMultiplier", 2.0, 1.0, 100.0).now()
+        val extraHeat by b.worldRestart().number("extraHeatPerTier", 1, 0..100, " How much more heat each one generates than the one before it.")
+
+        fun has(tier: BufferTier): Boolean = tiers.getValue(tier).let { if (SPEC.isLoaded) it.get() else tier.byDefault }
+    }
+
     class Stock internal constructor(b: ModConfigSpec.Builder) {
         val maxKeep by b.number("maxKeep", 1_000_000_000, 1..Int.MAX_VALUE, " The highest number for Keep. In buckets for fluids.")
         val maxBatch by b.number("maxBatch", 1_000_000_000, 1..Int.MAX_VALUE, " The highest number for Batch. In buckets for fluids.")
@@ -222,7 +242,8 @@ object AnServerConfig {
     /** Null when the file doesn't have the value yet. */
     private fun isId(value: Any?) = value is String && Identifier.tryParse(value) != null
 
-    private fun <T> section(name: String, define: (ModConfigSpec.Builder) -> T): T {
+    private fun <T> section(name: String, define: (ModConfigSpec.Builder) -> T, vararg comment: String): T {
+        if (comment.isNotEmpty()) builder.comment(*comment)
         builder.push(name)
         return define(builder).also { builder.pop() }
     }
