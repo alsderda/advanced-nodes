@@ -6,6 +6,7 @@ import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.LOG
 import alsderda.advancednodes.smoke.SmokeScenarios.check
+import com.mojang.serialization.JsonOps
 import damien.nodeworks.block.CraftingStorageBlock
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.network.NetworkDiscovery
@@ -17,6 +18,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.crafting.CraftingInput
+import net.minecraft.world.item.crafting.Recipe
 import net.minecraft.world.item.crafting.RecipeType
 import net.neoforged.neoforge.common.ModConfigSpec
 
@@ -63,6 +65,11 @@ internal object BufferChecks {
         val byDefault = BufferTier.entries - BufferTier.COPPER
         check("every tier but Copper is on by default", BufferTier.entries.filter { it.enabled } == byDefault)
         recipes(server, level, byDefault)
+        val iron = server.recipeManager.recipeMap().values().single { it.id().identifier().toString() == "advanced_nodes:iron_crafting_buffer" }
+        val ops = server.registryAccess().createSerializationContext(JsonOps.INSTANCE)
+        val encoded = Recipe.CODEC.encodeStart(ops, iron.value())
+        check("the Iron upgrade can be saved with the normal buffer as its ingredient", encoded.result().orElse(null)?.asJsonObject
+            ?.getAsJsonObject("key")?.get("B")?.asString == "nodeworks:crafting_storage") { encoded }
         with(server, BufferTier.entries) {
             recipes(server, level, BufferTier.entries)
             check("with every tier each doubles", BufferTier.entries.map { it.capacity(512) } == listOf(1024L, 2048L, 4096L, 8192L, 16384L, 32768L)) { BufferTier.entries.map { it.capacity(512) } }

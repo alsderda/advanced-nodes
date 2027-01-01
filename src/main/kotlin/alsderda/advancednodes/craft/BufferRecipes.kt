@@ -12,7 +12,6 @@ import net.minecraft.world.item.crafting.RecipeHolder
 import net.minecraft.world.item.crafting.RecipeMap
 import net.minecraft.world.item.crafting.ShapedRecipe
 import net.minecraft.world.item.crafting.ShapedRecipePattern
-import java.util.Optional
 
 /**
  * The recipes of the [BufferTier]s as the data packs have them go through every tier. This leaves out those that are
@@ -29,23 +28,27 @@ object BufferRecipes {
         val id = holder.id().identifier()
         val tier = ids[id.path].takeIf { id.namespace == AdvancedNodes.MOD_ID } ?: return holder
         if (!tier.enabled) return null
+        val previous = BufferTier.entries.getOrNull(tier.ordinal - 1) ?: return holder
+        if (previous.enabled) return holder
+
+        // Leave data pack replacements alone unless they use the same upgrade pattern.
         val recipe = holder.value()
-        // Anything else is a modpack's own recipe.
-        if (recipe !is ShapedRecipe || recipe.javaClass != ShapedRecipe::class.java) return holder
+        if (recipe !is ShapedRecipe || recipe.javaClass != ShapedRecipe::class.java || recipe.width != 3 || recipe.height != 3) return holder
+        val slots = recipe.pattern.ingredients()
+        val material = slots.first().orElse(null) ?: return holder
+        if (slots[4].orElse(null) != Ingredient.of(AnBlocks.CRAFTING_BUFFERS.getValue(previous))) return holder
+        if (slots.indices.any { it != 4 && slots[it].orElse(null) != material }) return holder
+        val result = recipe.assemble(CraftingInput.EMPTY)
+        if (BufferTier.of(result.item) != tier) return holder
+
+        val base = tier.below?.let(AnBlocks.CRAFTING_BUFFERS::getValue) ?: ModBlocks.CRAFTING_STORAGE
         return RecipeHolder(
             holder.id(),
             ShapedRecipe(
                 Recipe.CommonInfo(recipe.showNotification()), CraftingRecipe.CraftingBookInfo(recipe.category(), recipe.group()),
-                ShapedRecipePattern(recipe.width, recipe.height, recipe.pattern.ingredients().map { it.map(::adapt) }, Optional.empty()),
-                ItemStackTemplate.fromNonEmptyStack(recipe.assemble(CraftingInput.EMPTY)),
+                ShapedRecipePattern.of(mapOf('M' to material, 'B' to Ingredient.of(base)), "MMM", "MBM", "MMM"),
+                ItemStackTemplate.fromNonEmptyStack(result),
             ),
         )
-    }
-
-    private fun adapt(ingredient: Ingredient): Ingredient {
-        if (ingredient.isCustom) return ingredient
-        val tier = ingredient.items().toList().singleOrNull()?.let { BufferTier.of(it.value()) } ?: return ingredient
-        if (tier.enabled) return ingredient
-        return Ingredient.of(tier.below?.let(AnBlocks.CRAFTING_BUFFERS::getValue) ?: ModBlocks.CRAFTING_STORAGE)
     }
 }
