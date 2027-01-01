@@ -245,6 +245,8 @@ internal object StarChecks {
         net.run(3)
         val star = star(level, corner)
         check("the last one builds it", star != null && star.corner == corner && cube.all { star(level, it) === star }) { star?.corner }
+        val shown = cube.associateWith { level.getBlockEntity(it)!!.getUpdateTag(level.registryAccess()).getIntOr("starCount", 0) }
+        check("only its lowest block tells clients what the stars in it look like", shown.all { (pos, count) -> count == if (pos == corner) 1 else 0 }) { shown.filterValues { it > 0 } }
         val ticking = cube.filter { ticks(level.getBlockState(it)) }
         check("only the pulling corner ticks", ticking == listOf(corner)) { ticking }
         val across = BlockPos(-2, corner.y, -2)
