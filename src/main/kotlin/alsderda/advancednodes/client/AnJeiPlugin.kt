@@ -70,7 +70,10 @@ class AnJeiPlugin : IModPlugin {
             override fun getGuiExtraAreas(screen: MultiProcessingHandlerScreen): List<Rect2i> = listOf(BatchesToggle.area(screen.guiLeft, screen.guiTop))
         })
         registration.addGuiContainerHandler(AdvancedHandlerScreen::class.java, object : IGuiContainerHandler<AdvancedHandlerScreen> {
-            override fun getGuiExtraAreas(screen: AdvancedHandlerScreen): List<Rect2i> = listOf(BatchesToggle.area(screen.guiLeft, screen.guiTop))
+            override fun getGuiExtraAreas(screen: AdvancedHandlerScreen): List<Rect2i> = screen.besideArea()
+        })
+        registration.addGuiContainerHandler(CraftingCardScreen::class.java, object : IGuiContainerHandler<CraftingCardScreen> {
+            override fun getGuiExtraAreas(screen: CraftingCardScreen): List<Rect2i> = screen.besideArea()
         })
         registration.addGuiContainerHandler(MicroStarScreen::class.java, object : IGuiContainerHandler<MicroStarScreen> {
             override fun getGuiExtraAreas(screen: MicroStarScreen): List<Rect2i> = listOf(screen.sideArea())
