@@ -25,18 +25,20 @@ internal object BufferChecks {
     private val MATERIALS = listOf(Items.COPPER_BLOCK, Items.IRON_BLOCK, Items.GOLD_BLOCK, Items.DIAMOND_BLOCK, Items.EMERALD_BLOCK, Items.NETHERITE_BLOCK)
 
     /** As after a restart with just [tiers] turned on. */
-    private fun with(server: MinecraftServer, tiers: Collection<BufferTier>, body: () -> Unit) {
+    private fun with(server: MinecraftServer, tiers: Collection<BufferTier>, multiplier: Number = 2.0, heat: Int = 1, body: () -> Unit) {
         fun restart() {
             AnServerConfig.SPEC.resetCaches(ModConfigSpec.RestartType.WORLD)
             server.recipeManager.finalizeRecipeLoading(server.worldData.enabledFeatures())
         }
-        val values = BufferTier.entries.associateWith { AnServerConfig.SPEC.values.get<ModConfigSpec.BooleanValue>("craftingBuffers.${it.name.lowercase()}") }
+        fun value(name: String) = AnServerConfig.SPEC.values.get<ModConfigSpec.ConfigValue<Any>>("craftingBuffers.$name")
+        val values = BufferTier.entries.associate { value(it.name.lowercase()) to (it in tiers) } +
+            mapOf(value("capacityMultiplier") to multiplier, value("extraHeatPerTier") to heat)
         try {
-            for ((tier, value) in values) value.set(tier in tiers)
+            for ((value, to) in values) value.set(to)
             restart()
             body()
         } finally {
-            for (value in values.values) value.set(value.default)
+            for (value in values.keys) value.set(value.default)
             restart()
         }
     }
@@ -63,13 +65,25 @@ internal object BufferChecks {
         recipes(server, level, byDefault)
         with(server, BufferTier.entries) {
             recipes(server, level, BufferTier.entries)
-            check("with every tier each doubles", BufferTier.entries.map { it.times } == listOf(2L, 4L, 8L, 16L, 32L, 64L)) { BufferTier.entries.map { it.times } }
+            check("with every tier each doubles", BufferTier.entries.map { it.capacity(512) } == listOf(1024L, 2048L, 4096L, 8192L, 16384L, 32768L)) { BufferTier.entries.map { it.capacity(512) } }
             check("with every tier each makes one more heat", BufferTier.entries.map { it.extraHeat } == listOf(1, 2, 3, 4, 5, 6)) { BufferTier.entries.map { it.extraHeat } }
         }
         val some = listOf(BufferTier.IRON, BufferTier.NETHERITE)
         with(server, some) {
             recipes(server, level, some)
-            check("a tier that is off holds as much as the one before it", BufferTier.entries.map { it.times } == listOf(1L, 2L, 2L, 2L, 2L, 4L)) { BufferTier.entries.map { it.times } }
+            check("a tier that is off holds as much as the one before it", BufferTier.entries.map { it.capacity(512) } == listOf(512L, 1024L, 1024L, 1024L, 1024L, 2048L)) { BufferTier.entries.map { it.capacity(512) } }
+        }
+        with(server, some, multiplier = 3, heat = 0) {
+            check("the config sets how much more each tier holds and its heat", BufferTier.entries.map { it.capacity(512) to it.extraHeat } ==
+                listOf(512L to 0, 1536L to 0, 1536L to 0, 1536L to 0, 1536L to 0, 4608L to 0)) { BufferTier.entries.map { it.capacity(512) to it.extraHeat } }
+        }
+        for ((multiplier, holds) in listOf(1.5 to listOf(768L, 1152L, 1728L, 2592L, 3888L, 5832L), 2.1 to listOf(1075L, 2258L, 4742L, 9957L, 20911L, 43912L))) {
+            with(server, BufferTier.entries, multiplier = multiplier) {
+                check("the multiplier can be $multiplier", BufferTier.entries.map { it.capacity(512) } == holds) { BufferTier.entries.map { it.capacity(512) } }
+            }
+        }
+        with(server, BufferTier.entries, multiplier = 100, heat = 5) {
+            check("the largest multiplier fits", BufferTier.NETHERITE.capacity(512) == 512_000_000_000_000L && BufferTier.NETHERITE.extraHeat == 30) { BufferTier.NETHERITE.capacity(512) }
         }
         with(server, emptyList()) { recipes(server, level, emptyList()) }
         recipes(server, level, byDefault)

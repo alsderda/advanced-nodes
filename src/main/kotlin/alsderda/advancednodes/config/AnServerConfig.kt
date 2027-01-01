@@ -68,9 +68,9 @@ object AnServerConfig {
     val craftingBuffers = section(
         "craftingBuffers", ::Buffers,
         " The Crafting Buffers there are. Each one that is on is made from the one before it that",
-        " is on, holds twice as many items and generates 1 more heat. The first one goes by a",
-        " normal Crafting Buffer. One that is already in a world when you turn it off keeps",
-        " working, but as the one before it. Changes need a restart.",
+        " is on, holds more items and generates more heat. The first one goes by a normal Crafting",
+        " Buffer. One that is already in a world when you turn it off keeps working, but as the",
+        " one before it. Changes need a restart.",
     )
     val stockManager = section("stockManager", ::Stock)
 
@@ -186,6 +186,12 @@ object AnServerConfig {
 
     class Buffers internal constructor(b: ModConfigSpec.Builder) {
         private val tiers = BufferTier.entries.associateWith { b.worldRestart().define(it.name.lowercase(), it.byDefault) }
+
+        // At most 100, so that a CPU full of the highest tier still fits in a Long.
+        val capacityMultiplier by b.worldRestart()
+            .comment(" How many times as many items each one holds as the one before it. Can be a decimal, such as 1.5.")
+            .defineInRange("capacityMultiplier", 2.0, 1.0, 100.0).now()
+        val extraHeat by b.worldRestart().number("extraHeatPerTier", 1, 0..100, " How much more heat each one generates than the one before it.")
 
         fun has(tier: BufferTier): Boolean = tiers.getValue(tier).let { if (SPEC.isLoaded) it.get() else tier.byDefault }
     }

@@ -38,7 +38,7 @@ Each tier holds twice as many items as the one before it, in the same number of 
 | Netherite | 16,384 | 8 | 7 |
 
 
-Modpacks can add a Copper tier or leave some out, which changes these numbers.
+Modpacks can add a Copper tier, leave some out or change these numbers.
 The tooltip shows what applies to each one.
 
 A craft with too many different items needs more buffers, not larger ones.

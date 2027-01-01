@@ -32,7 +32,7 @@ public abstract class CraftingStorageBlockEntityMixin {
     @ModifyReturnValue(method = "getStorageCapacity", at = @At("RETURN"))
     private long advancedNodes$capacity(long capacity) {
         BufferTier tier = advancedNodes$tier();
-        return tier == null ? capacity : capacity * tier.getTimes();
+        return tier == null ? capacity : tier.capacity(capacity);
     }
 
     @ModifyReturnValue(method = "getStorageHeat", at = @At("RETURN"))
