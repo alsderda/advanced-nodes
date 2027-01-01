@@ -139,6 +139,8 @@
   "gui.advanced_nodes.recipe_picker.no_network_near": "No network nearby\nGo closer to yours, or carry a\nPortable Inventory Terminal\nthat is linked to it.",
   "gui.advanced_nodes.recipe_picker.made_from": "from",
   "gui.advanced_nodes.recipe_picker.handled_by": "Already handled by %s",
+  "gui.advanced_nodes.recipe_picker.partial": "Partial list (%s shown)",
+  "gui.advanced_nodes.recipe_picker.incomplete": "Network too large to show\nall recipes for this label",
   "gui.advanced_nodes.recipe_picker.tag_recipes": "Recipes: %s",
   "gui.advanced_nodes.transfer_card.item.mode": "Mode: %s",
   "gui.advanced_nodes.transfer_card.item.mode_crafting": "Mode: %s, crafting: %s",

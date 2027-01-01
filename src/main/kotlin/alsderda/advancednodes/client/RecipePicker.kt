@@ -54,6 +54,7 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
 
     private var recipes: List<Recipe> = emptyList()
     private var allTags: List<AdvancedHandlerOpenData.TagEntry> = emptyList()
+    private var previews = emptyMap<String, LabelPreview>()
     private var shown: List<Row> = emptyList()
     private var tags: List<AdvancedHandlerOpenData.TagEntry> = emptyList()
     private var search = ""
@@ -77,6 +78,7 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
     fun offer(recipes: List<Recipe>, tags: List<AdvancedHandlerOpenData.TagEntry>) {
         this.recipes = recipes.sortedWith(compareBy({ it.set.name !in pickedAtOpen }, { it.sortKey }, { it.set.name }))
         allTags = tags
+        previews = if (modes) labelPreviews(recipes, tags, target.maxByLabel) else emptyMap()
         filter()
     }
 
@@ -106,13 +108,11 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
     private fun refresh() {
         val now = target.picks
         if (now == picks) return
-        val before = label
-        if (now.tagMode != picks.tagMode) list.first = 0
+        val switched = now.tagMode != picks.tagMode || now.tag != picks.tag
         picks = now
-        if (label != before) {
+        if (switched) {
             list.first = 0
-            // It was typed to find the label, or one of its recipes.
-            if (now.tag != before.orEmpty()) searchBox.value = ""
+            searchBox.value = ""
             place()
         }
         modeButtons.forEachIndexed { i, button -> button.selected = now.tagMode == (i == 1) }
@@ -124,19 +124,19 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
         val picked = picks.recipes.toHashSet()
         val known = recipes.mapTo(HashSet()) { it.set.name }
         // One that something else handles is left out: with hundreds of recipes those would bury the ones still to assign.
-        shown = label?.let { tag -> handledBy(tag).filter { words in it.search }.map { Row(it.set.name, it) } }
+        shown = label?.let { tag -> preview(tag).recipes.filter { words in it.search }.map { Row(it.set.name, it) } }
             ?: (picks.recipes.filter { it !in known && words.isEmpty() }.map { Row(it, null) } +
                 recipes.filter { (it.claimedBy.isEmpty() || it.set.name in picked) && words in it.search }.map { Row(it.set.name, it) })
         tags = allTags.filter { it.claimedBy.isEmpty() && it.setCount > 0 && words in it.tag }
         list.rows = if (showsTags) tags.size else shown.size
     }
 
-    /** What [tag] runs here, without what something else handles by name. */
-    private fun handledBy(tag: String): List<Recipe> {
-        val free = recipes.filter { it.tag == tag && it.claimedBy.isEmpty() }
-        // The same ones TagResolution keeps.
-        val kept = if (target.maxByLabel > 0) free.sortedBy { it.set.name }.take(target.maxByLabel) else free
-        return kept.sortedWith(compareBy({ it.sortKey }, { it.set.name }))
+    private fun preview(tag: String) = previews[tag] ?: LabelPreview(emptyList(), false)
+
+    private fun count(tag: String): String {
+        val preview = preview(tag)
+        return if (preview.partial) tr("recipe_picker.partial", preview.recipes.size)
+        else tr("recipe_picker.tag_recipes", preview.recipes.size)
     }
 
     // ---- Drawing ----
@@ -155,7 +155,7 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
         list.drawBar(graphics, mouseX, mouseY)
         val (text, color) = when {
             problem != null -> problem to AnScreen.PROBLEM
-            label != null -> tr("recipe_picker.tag_recipes", handledBy(picks.tag).size) to AnScreen.LABEL_GRAY
+            label != null -> count(picks.tag) to AnScreen.LABEL_GRAY
             picks.tagMode || picks.recipes.isEmpty() -> tr("recipe_picker.handles_nothing") to AnScreen.LABEL_GRAY
             else -> tr("recipe_picker.recipes", picks.recipes.size, target.maxRecipes) to if (isFull) FULL else AnScreen.LABEL_GRAY
         }
@@ -191,6 +191,7 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
     private fun drawNote(graphics: GuiGraphicsExtractor) {
         val lines = trLines(when {
             !target.hasNetwork -> "recipe_picker.no_network_near"
+            label != null && preview(picks.tag).partial -> "recipe_picker.incomplete"
             search.isNotBlank() -> "no_matches"
             label != null -> if (recipes.any { it.tag == picks.tag }) "all_handled" else "recipe_picker.no_tagged_sets"
             if (picks.tagMode) allTags.any { it.setCount > 0 } else recipes.isNotEmpty() -> "all_handled"
@@ -247,15 +248,16 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
     }
 
     private fun drawTag(graphics: GuiGraphicsExtractor, tag: AdvancedHandlerOpenData.TagEntry, y: Int, hovered: Boolean) {
-        val icons = tag.icons.take(TAG_ICONS)
+        val preview = preview(tag.tag)
+        val icons = preview.icons
         val iconsX = list.x + list.w - 2 - icons.size * 17
         icons.forEachIndexed { n, icon -> IngredientIcons.draw(graphics, icon, iconsX + n * 17, y + 2) }
         val x = list.x + 5
         graphics.drawString(font, font.fit(tag.tag, iconsX - 4 - x), x, y + 6, AnScreen.WHITE)
         shade(graphics, y, false, hovered)
         if (!hovered) return
-        val made = handledBy(tag.tag).mapNotNull { it.set.outputs.firstOrNull() }
-        screen.tooltip(listOf(tag.tag, tr("recipe_picker.tag_recipes", tag.setCount)) + made.take(TIP_RECIPES).map(::line) + listOfNotNull(
+        val made = preview.outputs
+        screen.tooltip(listOf(tag.tag, count(tag.tag)) + made.take(TIP_RECIPES).map(::line) + listOfNotNull(
             if (made.size > TIP_RECIPES) "+${made.size - TIP_RECIPES}" else null,
         ))
     }
@@ -284,6 +286,24 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
     }
 
     companion object {
+        internal class LabelPreview(val recipes: List<Recipe>, val partial: Boolean) {
+            val outputs = recipes.mapNotNull { recipe -> recipe.set.outputs.firstOrNull { !it.optional } ?: recipe.set.outputs.firstOrNull() }
+            val icons = outputs.distinctBy { it.itemId }.take(TAG_ICONS)
+        }
+
+        // The menu can carry fewer recipes than the network has. Apply the server's limit by
+        // recipe name before sorting for display, and never present a truncated list as complete.
+        internal fun labelPreviews(recipes: List<Recipe>, tags: List<AdvancedHandlerOpenData.TagEntry>, limit: Int): Map<String, LabelPreview> {
+            val groups = recipes.filter { it.tag.isNotEmpty() }.groupBy { it.tag }
+            val counts = tags.associate { it.tag to it.setCount }
+            return (groups.keys + counts.keys).associateWith { tag ->
+                val group = groups[tag].orEmpty()
+                val free = group.filter { it.claimedBy.isEmpty() }
+                val kept = if (limit > 0) free.sortedBy { it.set.name }.take(limit) else free
+                LabelPreview(kept.sortedWith(compareBy({ it.sortKey }, { it.set.name })), group.size < (counts[tag] ?: 0))
+            }
+        }
+
         const val WIDTH = 196
         private const val PAD = 7
         private const val INNER = WIDTH - 2 * PAD
