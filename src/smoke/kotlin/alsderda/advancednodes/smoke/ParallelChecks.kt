@@ -1,6 +1,7 @@
 @file:Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
 package alsderda.advancednodes.smoke
 
+import alsderda.advancednodes.card.FluidRules
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.mixin.SchedulerImplAccessor
@@ -27,7 +28,9 @@ import net.minecraft.world.Container
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.material.Fluids
 import net.minecraft.world.level.storage.TagValueInput
 
 /** Three blue input cards and one shared red output. Barrels have ample room, so
@@ -131,6 +134,40 @@ internal object ParallelChecks {
             (level.getBlockEntity(cpuPos) as? CraftingCoreBlockEntity)?.let { CardClaims.of(it).clearAll() }
             for (side in sides) level.removeBlock(front.relative(side), false)
             for (block in listOf(front, pos, cpuPos)) level.removeBlock(block, false)
+        }
+    }
+
+    /** What each of three machines got of 60 batches. They hold 32, but show room for 8: what they take at once. */
+    fun slowTanks(level: ServerLevel, pos: BlockPos, block: Block): List<Int> {
+        val front = pos.east()
+        val inputs = listOf(Direction.NORTH, Direction.SOUTH, Direction.EAST)
+        val cpuPos = pos.west(2)
+        @Suppress("CAST_NEVER_SUCCEEDS")
+        val pending = (ResumeScheduler.scheduler as Any as SchedulerImplAccessor).advancedNodesPendingJobs()
+        val before = pending.toSet()
+        try {
+            level.setBlockAndUpdate(pos, block.defaultBlockState().setValue(ProcessingHandlerBlock.FACING, Direction.EAST))
+            val handler = AdvancedHandler.of(level.getBlockEntity(pos))!!
+            handler.setParallelMode(ParallelMode.PER_INPUT_CARD)
+            handler.setDistributed(true)
+            level.setBlockAndUpdate(cpuPos, ModBlocks.CRAFTING_CORE.defaultBlockState())
+            val cpu = level.getBlockEntity(cpuPos) as CraftingCoreBlockEntity
+            level.setBlockAndUpdate(front, ModBlocks.NODE.defaultBlockState())
+            val node = level.getBlockEntity(front) as NodeBlockEntity
+            for (side in inputs + Direction.UP) {
+                TestTanks.place(level, front.relative(side), TestTanks.MACHINE, capacity = 16_000).perInsert = 4_000
+                node.setStack(side, 0, ItemStack(ModItems.STORAGE_CARD).also { CardChannel.set(it, if (side == Direction.UP) DyeColor.RED else DyeColor.BLUE) })
+            }
+            val lava = FluidRules.resource(Fluids.LAVA)
+            cpu.addToBufferForced(lava, 60_000, false)
+            val api = ProcessingApiInfo("slow_tanks", listOf(RecipeIngredient.of(lava, 1_000)), listOf(RecipeIngredient(ItemStack(Items.STONE), 1)), 200)
+            BlockProcessingHandler.invokeBatches(cpu, level, api, handler.entity, 60, 0, api.inputs, emptyList())
+            return with(TestTanks) { inputs.map { at(front.relative(it)).count(Fluids.LAVA) / 1_000 } }
+        } finally {
+            for (job in pending.toSet() - before) if (ResumeScheduler.scheduler.removePendingJob(job)) job.onComplete?.invoke(false)
+            (level.getBlockEntity(cpuPos) as? CraftingCoreBlockEntity)?.let { CardClaims.of(it).clearAll() }
+            for (side in inputs + Direction.UP) level.removeBlock(front.relative(side), false)
+            for (at in listOf(front, pos, cpuPos)) level.removeBlock(at, false)
         }
     }
 }

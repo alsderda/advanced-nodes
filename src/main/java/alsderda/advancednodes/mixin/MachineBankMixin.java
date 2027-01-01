@@ -1,5 +1,6 @@
 package alsderda.advancednodes.mixin;
 
+import alsderda.advancednodes.bridge.RoomRecheck;
 import alsderda.advancednodes.policy.AnDispatch;
 import alsderda.advancednodes.policy.FillFirst;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -23,12 +24,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * of a Handler with Distributed on (see {@link AnDispatch}) keeps the patch's even spread.
  */
 @Mixin(targets = "damien.nodeworks.script.cpu.MachineBank", remap = false)
-public abstract class MachineBankMixin {
+public abstract class MachineBankMixin implements RoomRecheck {
 
     @Shadow @Final private int[] priorities;
     @Shadow @Final private Function1<Integer, MachineProbe> probe;
     @Shadow @Final private MachineProbe[] probes;
     @Shadow private int probed;
+    @Shadow @Final private long[] taken;
+    @Shadow @Final private boolean[] refused;
 
     @Shadow
     private long room(int i) {
@@ -41,6 +44,20 @@ public abstract class MachineBankMixin {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void advancedNodes$init(CallbackInfo ci) {
         advancedNodes$fillFirst = AnDispatch.fillFirst();
+    }
+
+    @Override
+    public boolean advancedNodesRecheckRoom() {
+        boolean more = false;
+        for (int i = 0; i < probed; i++) {
+            if (taken[i] == 0L || refused[i] || room(i) > 0L) continue;
+            long room = probe.invoke(i).getCap();
+            if (room <= 0L) continue;
+            // The cap counts what the machine already took, so the next shares even out the totals.
+            probes[i] = new MachineProbe(taken[i] + room, probes[i].getPriority(), true);
+            more = true;
+        }
+        return more;
     }
 
     @ModifyVariable(method = "dispatch", at = @At("HEAD"), argsOnly = true)
