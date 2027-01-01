@@ -69,8 +69,6 @@ class InterfaceBuffer<R : Resource>(
     /** Takes nothing while its contents are passed on, or they could come right back. */
     var closed = false
 
-    fun held(key: BufferKey.Key): Long = slots.sumOf { if (it.key == key) it.amount.toLong() else 0L }
-
     override fun size() = slots.size
     override fun getResource(index: Int): R = slots[index].resource
     override fun getAmountAsLong(index: Int): Long = slots[index].amount.toLong()

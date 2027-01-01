@@ -86,6 +86,8 @@ object SmokeScenarios {
             check("one recipe per input card, fourth waits for release", counts == listOf(1, 1, 2)) { counts }
             val slow = ParallelChecks.slowTanks(level, base.offset(20, 0, 0), AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER)
             check("batches spread evenly over machines that take a little at a time", slow == listOf(20, 20, 20)) { slow }
+            val viaInterface = ParallelChecks.slowTanks(level, base.offset(20, 0, 0), AnBlocks.ADVANCED_INTERFACE_HANDLER)
+            check("Interface Handler spreads batches evenly over slow tanks", viaInterface == listOf(20, 20, 20)) { viaInterface }
         }
         scenario("Handlers working in batches") { BatchChecks.run(level, base.offset(0, 0, -12)) }
         scenario("fill-first machine bank") { MachineBankChecks.run(level, base.offset(0, 0, -6), ::place, ::check) }

@@ -9,6 +9,7 @@ import alsderda.advancednodes.card.TransferType
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.interfaces.InterfaceHandler
+import alsderda.advancednodes.interfaces.TransferLine
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
@@ -266,6 +267,20 @@ internal class InterfaceChecks private constructor(server: MinecraftServer, priv
         left.clearContent()
         second.push(Items.GLASS, 1)
         check("one without a name goes where it is needed", net.runUntil(4000) { job.done }, ::state)
+
+        stock(ItemStack(Items.SAND, 4))
+        left.setItem(0, ItemStack(Items.COBBLESTONE))
+        val waiting = order(Items.GLASS)
+        check("only the right line starts", net.runUntil(4000) { right.count(Items.SAND) == 1 }, ::state)
+        left.clearContent()
+        right.clearContent()
+        TransferLine.during("left") { second.push(Items.GLASS, 1) }
+        first.push(Items.DIRT, 64 * InterfaceHandler.ITEM_SLOTS / 2)
+        check("half the slots are reserved", first.inside.items.used == InterfaceHandler.ITEM_SLOTS / 2, ::state)
+        TransferLine.during("right") {
+            check("surplus on the left cannot block the right line", first.push(Items.GLASS, 1) == 1, ::state)
+        }
+        check("the right craft finishes and the surplus is stored", net.runUntil(4000) { waiting.done && net.storage.count(Items.GLASS) == 2 }, ::state)
         cards("", "")
     }
 
@@ -335,18 +350,19 @@ internal class InterfaceChecks private constructor(server: MinecraftServer, priv
         machine?.make(Items.GLASS)
         check("and gets its output", net.runUntil(4000) { net.storage.count(Items.GLASS) == 1 && cpus.none { it.isCrafting } }, ::state)
 
-        // The output comes while the CPU is unloaded.
-        order(Items.GLASS)
+        val older = order(Items.GLASS)
         val next = fed(Items.SAND)
         val cpu = cpus.single { it.isCrafting }
-        val saved = cpu.saveWithFullMetadata(level.registryAccess())
-        val loaded = cpu.isFormed
+        val younger = order(Items.GLASS)
+        check("both CPUs wait for glass", net.runUntil(4000) { left.count(Items.SAND) == 1 && right.count(Items.SAND) == 1 }, ::state)
         setFormed(cpu, false)
         next?.make(Items.GLASS)
         net.run(500)
-        check("an output waits in the handler for a CPU that is missing a part", first.inside.items.used + second.inside.items.used == 1 && net.storage.count(Items.GLASS) == 1) { "$loaded ${saved.size()} ${state()}" }
+        check("the older CPU keeps its place while missing a part", !younger.done && first.inside.items.used + second.inside.items.used == 1 && net.storage.count(Items.GLASS) == 1, ::state)
         setFormed(cpu, true)
-        check("and goes to it when it is whole again", net.runUntil(4000) { net.storage.count(Items.GLASS) == 2 && cpus.none { it.isCrafting } }, ::state)
+        check("the older craft gets its output when the CPU is whole", net.runUntil(4000) { older.done } && !younger.done, ::state)
+        for (at in listOf(left, right)) if (at.count(Items.SAND) > 0) at.make(Items.GLASS)
+        check("the next output goes to the younger craft", net.runUntil(4000) { younger.done && net.storage.count(Items.GLASS) == 3 }, ::state)
     }
 
     private fun setFormed(cpu: CraftingCoreBlockEntity, formed: Boolean) {

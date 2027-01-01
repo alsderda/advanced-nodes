@@ -46,8 +46,6 @@ class InterfaceHandler(val handler: AdvancedHandler) {
 
     val globalPos: GlobalPos? get() = entity.level?.let { GlobalPos.of(it.dimension(), entity.blockPos) }
 
-    fun held(key: BufferKey.Key) = items.held(key) + fluids.held(key)
-
     private fun wants(key: BufferKey.Key, line: String): Boolean {
         val level = level ?: return false
         return WaitingCrafts.of(level.server).wants(this, key, line)

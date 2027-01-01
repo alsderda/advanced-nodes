@@ -60,8 +60,24 @@ class WaitingCrafts private constructor(saved: List<Craft>) : SavedData() {
     fun wants(handler: InterfaceHandler, key: BufferKey.Key, name: String): Boolean {
         val waiting = sharedWith(handler).filter { key in it.left }
         if (waiting.isEmpty()) return false
-        val needed = CraftLines.order(handler.lineOf(name), waiting, Craft::lines).sumOf { it.left.getValue(key) }
-        return needed > InterfaceHandlers.sharing(handler).sumOf { it.held(key) }
+        val eligible = CraftLines.order(handler.lineOf(name), waiting, Craft::lines)
+        if (eligible.isEmpty()) return false
+        // A stack on another line may be surplus even when it is the very same item.
+        val owed = waiting.associateWith { it.left.getValue(key) }.toMutableMap()
+        for (other in InterfaceHandlers.sharing(handler)) {
+            for (slot in other.items.slots + other.fluids.slots) {
+                if (slot.key != key) continue
+                var available = slot.amount.toLong()
+                for (craft in CraftLines.order(other.lineOf(slot.line), waiting, Craft::lines)) {
+                    val needed = owed.getValue(craft)
+                    val assigned = minOf(available, needed)
+                    owed[craft] = needed - assigned
+                    available -= assigned
+                    if (available == 0L) break
+                }
+            }
+        }
+        return eligible.any { owed.getValue(it) > 0L }
     }
 
     private fun add(craft: Craft) {
@@ -106,29 +122,30 @@ class WaitingCrafts private constructor(saved: List<Craft>) : SavedData() {
         val waiting = sharedWith(handlers.first())
         /** What is kept for crafts that can't take it now. */
         val kept = HashMap<Pair<Craft, BufferKey.Key>, Long>()
-        for (handler in handlers) {
+        for (handler in handlers.sortedBy { it.entity.blockPos }) {
             val surplus = LinkedHashMap<InterfaceBuffer<*>.Slot, Int>()
             for (slot in handler.items.slots + handler.fluids.slots) {
                 val key = slot.key ?: continue
                 val wanting = waiting.filter { key in it.left }
                 val order = if (wanting.isEmpty()) wanting else CraftLines.order(handler.lineOf(slot.line), wanting, Craft::lines)
-                for (craft in order) {
-                    val job = craft.job?.takeIf { it.advancedNodesState() == WaitingJob.State.LIVE } ?: continue
-                    val given = minOf(slot.amount.toLong(), job.advancedNodesRequiredLeft(key)).toInt()
-                    if (given <= 0) continue
-                    give(job, slot, given)
-                    craft.readLeft()
-                    setDirty()
-                    if (slot.isEmpty) break
-                }
                 var left = slot.amount
                 for (craft in order) {
                     if (left <= 0) break
-                    if (craft.job?.advancedNodesState() == WaitingJob.State.LIVE) continue
-                    val owed = kept.getOrPut(craft to key) { craft.left[key] ?: 0L }
-                    val keeps = minOf(left.toLong(), owed).toInt()
-                    kept[craft to key] = owed - keeps
-                    left -= keeps
+                    val job = craft.job
+                    if (job != null && job.advancedNodesState() == WaitingJob.State.LIVE) {
+                        val given = minOf(left.toLong(), job.advancedNodesRequiredLeft(key)).toInt()
+                        if (given <= 0) continue
+                        give(job, slot, given)
+                        left -= given
+                        craft.readLeft()
+                        setDirty()
+                    } else {
+                        // Reserve in queue order before a younger craft can claim the same output.
+                        val owed = kept.getOrPut(craft to key) { craft.left[key] ?: 0L }
+                        val keeps = minOf(left.toLong(), owed).toInt()
+                        kept[craft to key] = owed - keeps
+                        left -= keeps
+                    }
                 }
                 if (left > 0) surplus[slot] = left
             }
