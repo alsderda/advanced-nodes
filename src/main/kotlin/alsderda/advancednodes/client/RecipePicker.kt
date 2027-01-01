@@ -201,9 +201,11 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
         }
     }
 
+    /** Greyed out while the label decides, so it doesn't look like something to click. */
     private fun check(graphics: GuiGraphicsExtractor, y: Int, on: Boolean) {
         NineSlice.SLOT.draw(graphics, list.x + 3, y + 4, CHECK, CHECK)
         if (on) Icons.CHECKMARK.draw(graphics, list.x + 4, y + 5, CHECK - 2)
+        if (label != null) graphics.fill(list.x + 3, y + 4, list.x + 3 + CHECK, y + 4 + CHECK, LOCKED)
     }
 
     private fun shade(graphics: GuiGraphicsExtractor, y: Int, blocked: Boolean, hovered: Boolean) {
@@ -227,7 +229,7 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
         Icons.ARROW_RIGHT.draw(graphics, x + INPUTS * 18 + 1, y + 2)
         icons(graphics, recipe.set.outputs, x + INPUTS * 18 + 18, y, OUTPUTS)
         val full = !picked && isFull
-        shade(graphics, y, full || recipe.claimedBy.isNotEmpty(), hovered)
+        shade(graphics, y, full || recipe.claimedBy.isNotEmpty(), hovered && label == null)
         if (!hovered) return
         screen.tooltip(recipe.set.outputs.map(::line) + tr("recipe_picker.made_from") + recipe.set.inputs.map(::line) + listOfNotNull(
             recipe.tag.takeIf { it.isNotEmpty() }?.let { tr("recipe_picker.tag", it) },
@@ -302,6 +304,7 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
         private const val TIP_RECIPES = 8
         const val FULL = 0xFFFFAA00.toInt()
         private const val BLOCKED = 0x90000000.toInt()
+        private const val LOCKED = 0xA0202020.toInt()
         private const val HOVERED = 0x22FFFFFF
 
         fun height(modes: Boolean) = TOP + (if (modes) MODES_H else 0) + SEARCH_H + LIST_H + STATUS_H
