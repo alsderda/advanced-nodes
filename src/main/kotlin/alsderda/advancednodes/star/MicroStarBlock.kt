@@ -138,6 +138,31 @@ class MicroStarBlock(properties: Properties) : NeighborAwareBlock(properties) {
         /** Whether it is on an edge or a corner of a finished cube. Only there can something connect. */
         fun isEdge(state: BlockState): Boolean = SIDES.values.count { state.getValue(it) == StarSide.JOINED } in 3..4
 
+        private fun isJoined(state: BlockState, side: Direction) = state.getValue(SIDES.getValue(side)) == StarSide.JOINED
+
+        /** Whether it is the lowest block that its finished cube has in the chunk section of [pos]. */
+        fun isFirstInSection(state: BlockState, pos: BlockPos): Boolean =
+            (isJoined(state, Direction.EAST) || isJoined(state, Direction.WEST)) &&
+                (pos.x and 15 == 0 || !isJoined(state, Direction.WEST)) &&
+                (pos.y and 15 == 0 || !isJoined(state, Direction.DOWN)) &&
+                (pos.z and 15 == 0 || !isJoined(state, Direction.NORTH))
+
+        /** The lowest block of the finished cube [pos] is in, by what the blocks look like, which is all a client knows. */
+        fun cornerOf(level: BlockGetter, pos: BlockPos): BlockPos {
+            val at = pos.mutable()
+            for (side in LOWER_SIDES) {
+                var steps = 0
+                while (++steps < MicroStars.SIZE) {
+                    val state = level.getBlockState(at)
+                    if (state.block !is MicroStarBlock || !isJoined(state, side)) break
+                    at.move(side)
+                }
+            }
+            return at.immutable()
+        }
+
+        private val LOWER_SIDES = listOf(Direction.WEST, Direction.DOWN, Direction.NORTH)
+
         /** [state] for the block at [pos] of the cube at [corner], null for one that isn't in a finished cube. */
         fun stateAt(state: BlockState, pos: BlockPos, corner: BlockPos?, isConnected: (Direction) -> Boolean): BlockState {
             // One per chunk so a partly unloaded cube still pays for its energy.

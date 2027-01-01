@@ -9,10 +9,13 @@ import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.script.NetworkInventoryCache
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.HolderLookup
 import net.minecraft.core.SectionPos
 import net.minecraft.core.UUIDUtil
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
@@ -35,6 +38,25 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
             setChanged()
         }
 
+    /** What the stars in it look like. Only the lowest block of a cube has this on a client. */
+    val shown = ShownLook()
+    private var sentLook: StarLook? = null
+
+    /** Tells the clients when the stars look different, at most once a second. */
+    private fun sendLook(level: ServerLevel, star: MicroStar) {
+        if (Math.floorMod(level.gameTime + worldPosition.hashCode(), LOOK_TICKS) != 0) return
+        val look = StarLook.of(star)
+        if (look == sentLook) return
+        sentLook = look
+        level.sendBlockUpdated(worldPosition, blockState, blockState, Block.UPDATE_CLIENTS)
+    }
+
+    override fun getUpdateTag(registries: HolderLookup.Provider): CompoundTag = super.getUpdateTag(registries).also { tag ->
+        val look = star?.takeIf { it.corner == worldPosition }?.let(StarLook::of) ?: return@also
+        tag.putInt(STAR_COUNT, look.count)
+        tag.putInt(STAR_GLOW, look.glow)
+    }
+
     fun look() {
         (level as? ServerLevel)?.scheduleTick(worldPosition, blockState.block, 1)
     }
@@ -42,7 +64,9 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
     fun serverTick(level: ServerLevel) {
         val star = star?.takeIf { it.corner != null } ?: return
         star.tick(level.gameTime)
-        if (star.corner == worldPosition) star.pull(level, this)
+        if (star.corner != worldPosition) return
+        star.pull(level, this)
+        sendLook(level, star)
     }
 
     /** Whether a pipe or another block of the network joins it on [side], or one that can bring FE. */
@@ -101,6 +125,7 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
     override fun loadAdditional(input: ValueInput) {
         super.loadAdditional(input)
         starId = input.read("storage", UUIDUtil.CODEC).orElse(null)
+        input.getInt(STAR_COUNT).ifPresent { shown.set(StarLook(it.coerceIn(1, StarLook.MAX_COUNT), input.getIntOr(STAR_GLOW, 0).coerceIn(0, StarLook.MAX_GLOW))) }
         // Some movers load into an existing block, others load it before setting its level.
         if (starId != null) stars?.recheck(worldPosition)
         look()
@@ -135,5 +160,12 @@ class MicroStarBlockEntity(pos: BlockPos, state: BlockState) : NetworkBlockEntit
         override fun getCapacityAsLong(): Long = built?.capacityAsLong ?: 0L
         override fun insert(amount: Int, transaction: TransactionContext): Int = built?.insert(amount, transaction) ?: 0
         override fun extract(amount: Int, transaction: TransactionContext): Int = 0
+    }
+
+    private companion object {
+        /** Only sent to clients, never saved. */
+        const val STAR_COUNT = "starCount"
+        const val STAR_GLOW = "starGlow"
+        const val LOOK_TICKS = 20
     }
 }

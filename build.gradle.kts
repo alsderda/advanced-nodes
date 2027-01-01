@@ -187,6 +187,9 @@ dependencies {
     compileOnly(ae2)
     if (providers.gradleProperty("ae2").isPresent) runtimeOnly(ae2)
 
+    // Iris' API only, so shader packs draw the light in Micro Star Storages right. Players may run without it.
+    compileOnly("maven.modrinth:iris:${providers.gradleProperty("iris_version").get()}")
+
     val junitVersion = providers.gradleProperty("junit_version").get()
     testImplementation("org.junit.jupiter:junit-jupiter-api:$junitVersion")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:$junitVersion")

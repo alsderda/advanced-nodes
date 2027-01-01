@@ -19,6 +19,8 @@ item_ids:
 Build a solid 4×4×4 cube. Connect a <ItemLink id="pipe" /> and FE power to separate edge or corner blocks.
 No node or card required.
 
+The black hole inside gets bigger and brighter with the total amount stored. Adding Nether Stars brings more comets around it, up to twelve.
+
 **Overflow is destroyed**, even when pulling from other storage.
 
 ## Slots

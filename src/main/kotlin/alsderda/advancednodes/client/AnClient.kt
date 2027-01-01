@@ -23,7 +23,10 @@ object AnClient {
         modBus.addListener(::onScreens)
         modBus.addListener(::onRenderers)
         modBus.addListener(AnClientNetwork::register)
+        modBus.addListener(StarLight::register)
         ToolClient.register(modBus)
+        NeoForge.EVENT_BUS.addListener(StarClock::onTick)
+        NeoForge.EVENT_BUS.addListener(StarPreviewCommand::register)
         NeoForge.EVENT_BUS.addListener<ClientPlayerNetworkEvent.LoggingOut> {
             AdvancedTerminalClient.leftWorld()
             ToolClient.leftWorld()
@@ -49,6 +52,7 @@ object AnClient {
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_TERMINAL) { ctx -> InventoryTerminalRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_NODE) { ctx -> NodeRenderer(ctx) }
         event.registerBlockEntityRenderer(AnBlockEntities.ADVANCED_STORAGE_METER) { ctx -> AdvancedMeterRenderer(ctx) }
+        event.registerBlockEntityRenderer(AnBlockEntities.MICRO_STAR_STORAGE) { MicroStarRenderer() }
         colorCards()
     }
 
