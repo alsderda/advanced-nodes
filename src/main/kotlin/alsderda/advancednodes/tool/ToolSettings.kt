@@ -44,6 +44,14 @@ data class ToolSettings(
         return copy(slots = if (block == null) kept else kept + (slot to block))
     }
 
+    /** With [block] selected. Without a slot yet it gets the first free one of [capacity], or else that of [current]. */
+    fun withPicked(block: ItemStackTemplate, current: ItemStackTemplate?, capacity: Int): ToolSettings {
+        val picked = copy(selected = block)
+        if (block in slots.values) return picked
+        val slot = (0 until capacity).firstOrNull { it !in slots } ?: slots.entries.firstOrNull { it.value == current }?.key ?: return this
+        return picked.withSlot(slot, block)
+    }
+
     /** With what is in two slots swapped. */
     fun withSwapped(a: Int, b: Int): ToolSettings =
         copy(slots = slots.mapKeys { (slot, _) -> if (slot == a) b else if (slot == b) a else slot })

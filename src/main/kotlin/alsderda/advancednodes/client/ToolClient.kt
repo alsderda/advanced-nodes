@@ -3,6 +3,7 @@ package alsderda.advancednodes.client
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.config.AnClientConfig
 import alsderda.advancednodes.network.OpenToolPayload
+import alsderda.advancednodes.network.PickBlockPayload
 import alsderda.advancednodes.network.SelectBlockPayload
 import alsderda.advancednodes.network.ToolStatusPayload
 import alsderda.advancednodes.registry.AnItems
@@ -22,6 +23,8 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.ItemStackTemplate
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.HitResult
 import net.neoforged.bus.api.IEventBus
 import net.neoforged.neoforge.client.event.ClientTickEvent
 import net.neoforged.neoforge.client.event.InputEvent
@@ -34,7 +37,7 @@ import net.neoforged.neoforge.common.NeoForge
 import com.mojang.blaze3d.platform.InputConstants
 import java.text.NumberFormat
 
-/** The building tools in the hand: Shift + scroll, the key for their settings, and the blocks above the hotbar. */
+/** The building tools in the hand: Shift + scroll, Shift + pick block, the key for their settings, and the blocks above the hotbar. */
 object ToolClient {
     private val category = KeyMapping.Category(id("advanced_nodes"))
     private val settingsKey = KeyMapping(BuildTool.SETTINGS_KEY, KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM.getOrCreate(InputConstants.KEY_G), category)
@@ -69,7 +72,10 @@ object ToolClient {
             for (tool in tools()) event.register(tool) { graphics, _, stack, x, y -> decorate(graphics, stack, x, y) }
         }
         NeoForge.EVENT_BUS.addListener<InputEvent.MouseScrollingEvent> { if (scrolled(it)) it.isCanceled = true }
-        NeoForge.EVENT_BUS.addListener<InputEvent.InteractionKeyMappingTriggered> { InstantPlacing.used(it, ::selected) }
+        NeoForge.EVENT_BUS.addListener<InputEvent.InteractionKeyMappingTriggered> {
+            if (it.isPickBlock && picked()) it.isCanceled = true
+            InstantPlacing.used(it, ::selected)
+        }
         NeoForge.EVENT_BUS.addListener<ClientTickEvent.Post> {
             tick()
             InstantPlacing.tick()
@@ -113,6 +119,19 @@ object ToolClient {
         chosenIn = minecraft.player!!.inventory.selectedSlot
         showFor = SHOW_TICKS
         PlatformServices.clientNetworking.sendToServer(SelectBlockPayload(next))
+        return true
+    }
+
+    /** Only the server knows what some blocks are as an item, so the slots change once it answers. */
+    private fun picked(): Boolean {
+        val minecraft = Minecraft.getInstance()
+        if (minecraft.player?.isShiftKeyDown != true) return false
+        val (_, stack) = held() ?: return false
+        if (ToolSettings.of(stack).configuring) return false
+        val hit = (minecraft.hitResult as? BlockHitResult)?.takeIf { it.type == HitResult.Type.BLOCK } ?: return false
+        chosen = null
+        showFor = SHOW_TICKS
+        PlatformServices.clientNetworking.sendToServer(PickBlockPayload(hit.blockPos))
         return true
     }
 

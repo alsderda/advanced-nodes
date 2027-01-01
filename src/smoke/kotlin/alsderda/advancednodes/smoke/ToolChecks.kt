@@ -103,6 +103,7 @@ internal object ToolChecks {
         configuration(net, player)
         settings(player)
         freeTool(net, player)
+        picking(net, player)
         instant(net, player)
         pickup(net, player)
         enchantments(net, player)
@@ -419,6 +420,55 @@ internal object ToolChecks {
         player.setShiftKeyDown(true)
         click(player, pipe, Direction.UP)
         check("it leaves pipes as they are", level.getBlockState(pipe).block === ModBlocks.PIPE && level.getBlockState(pipe.above()).block === Blocks.OAK_PLANKS)
+    }
+
+    private fun picking(net: LiveNetwork, player: ServerPlayer) {
+        val level = net.level
+        val before = player.mainHandItem
+        val at = net.origin.offset(3, 3, -2)
+        val old = level.getBlockState(at)
+        fun pick(state: BlockState) {
+            SmokeScenarios.place(level, at, state)
+            ToolBuilding.pick(player, at)
+        }
+        fun now() = ToolSettings.of(player.mainHandItem)
+        fun template(item: Item) = ItemStackTemplate(item)
+        val fill = listOf(Items.DIRT, Items.SAND, Items.GRAVEL, Items.GLASS, Items.BRICKS, Items.CLAY, Items.ICE, Items.TNT, Items.MELON).map(::template)
+        val stone = template(Items.STONE)
+
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(AnItems.ADVANCED_BUILDING_TOOL))
+        pick(Blocks.DIRT.defaultBlockState())
+        check("a picked block goes in an empty tool", now().slots == mapOf(0 to fill[0]) && now().selected == fill[0]) { now() }
+        ToolSettings.set(player.mainHandItem, ToolSettings(selected = fill[0], slots = mapOf(0 to fill[0], 2 to fill[2])))
+        pick(Blocks.STONE.defaultBlockState())
+        check("a picked block goes in the first free slot and is selected", now().slots == mapOf(0 to fill[0], 1 to stone, 2 to fill[2]) && now().selected == stone) { now() }
+        pick(Blocks.GRAVEL.defaultBlockState())
+        check("one that has a slot is only selected", now().slots.size == 3 && now().selected == fill[2]) { now() }
+        val full = fill.withIndex().associate { (i, block) -> i to block }
+        ToolSettings.set(player.mainHandItem, ToolSettings(selected = fill[4], slots = full))
+        pick(Blocks.STONE.defaultBlockState())
+        check("with all slots full it replaces the selected block", now().slots == full + (4 to stone) && now().selected == stone) { now() }
+        val kept = now()
+        pick(Blocks.WATER.defaultBlockState())
+        check("what isn't a block to build with is refused", now() == kept) { now() }
+        SmokeScenarios.place(level, at, Blocks.DIAMOND_BLOCK.defaultBlockState())
+        val home = player.position()
+        player.setPos(home.x + 50, home.y, home.z)
+        ToolBuilding.pick(player, at)
+        player.setPos(home)
+        check("a block out of reach isn't picked", now() == kept) { now() }
+
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack(AnItems.ADVANCED_NETWORK_TOOL))
+        pick(Blocks.STONE.defaultBlockState())
+        check("the network tool picks no other blocks", now().slots.isEmpty()) { now() }
+        pick(ModBlocks.PIPE.defaultBlockState())
+        check("but parts of a network", now().slots == mapOf(0 to PIPE) && now().selected == PIPE) { now() }
+        ToolSettings.set(player.mainHandItem, now().copy(configuring = true))
+        pick(ModBlocks.NODE.defaultBlockState())
+        check("and nothing in configuration mode", now().slots == mapOf(0 to PIPE)) { now() }
+
+        level.setBlockAndUpdate(at, old)
+        player.setItemInHand(InteractionHand.MAIN_HAND, before)
     }
 
     private fun instant(net: LiveNetwork, player: ServerPlayer) {

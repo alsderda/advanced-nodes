@@ -139,6 +139,7 @@ object AnNetwork {
     private fun tools(registrar: PayloadRegistrar) {
         registrar.toServer(OpenToolPayload.TYPE, OpenToolPayload.CODEC) { _, player -> ToolMenu.open(player) }
         registrar.toServer(SelectBlockPayload.TYPE, SelectBlockPayload.CODEC) { payload, player -> ToolBuilding.select(player, payload.block) }
+        registrar.toServer(PickBlockPayload.TYPE, PickBlockPayload.CODEC) { payload, player -> ToolBuilding.pick(player, payload.pos) }
         registrar.toServer(InstantPlacePayload.TYPE, InstantPlacePayload.CODEC) { payload, player -> InstantBuilding.place(player, payload.first, payload.cells) }
         registrar.toServer(SetToolPayload.TYPE, SetToolPayload.CODEC) { payload, player ->
             (player.containerMenu as? ToolMenu)?.takeIf { it.containerId == payload.containerId }?.apply(player, payload.settings)

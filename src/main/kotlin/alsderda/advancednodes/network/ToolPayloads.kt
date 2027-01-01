@@ -47,6 +47,16 @@ data class SelectBlockPayload(val block: ItemStackTemplate) : CustomPacketPayloa
     override fun type() = TYPE
 }
 
+/** C2S: put the block at [pos] in a slot of the tool in the main hand. */
+data class PickBlockPayload(val pos: BlockPos) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<PickBlockPayload> = type("tool_pick")
+        val CODEC: StreamCodec<FriendlyByteBuf, PickBlockPayload> =
+            StreamCodec.composite(BlockPos.STREAM_CODEC, PickBlockPayload::pos, ::PickBlockPayload)
+    }
+    override fun type() = TYPE
+}
+
 /** C2S: the click that placed [first] is still held and reached [cells], see [HoldColumn]. */
 data class InstantPlacePayload(val first: BlockPos, val cells: List<BlockPos>) : CustomPacketPayload {
     companion object {
