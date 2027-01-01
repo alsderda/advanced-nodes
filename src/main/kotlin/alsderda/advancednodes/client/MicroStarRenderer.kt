@@ -75,6 +75,7 @@ class MicroStarRenderer : BlockEntityRenderer<MicroStarBlockEntity, MicroStarRen
 
     override fun submit(state: State, pose: PoseStack, collector: SubmitNodeCollector, camera: CameraRenderState) {
         val view = state.view ?: return
+        if (StarLight.isInShadowPass) return
         val eye = Vector3f(
             (camera.pos.x - state.blockPos.x).toFloat(), (camera.pos.y - state.blockPos.y).toFloat(), (camera.pos.z - state.blockPos.z).toFloat(),
         ).sub(state.center)

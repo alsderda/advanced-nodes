@@ -6,9 +6,10 @@ import com.mojang.blaze3d.pipeline.ColorTargetState
 import com.mojang.blaze3d.pipeline.DepthStencilState
 import com.mojang.blaze3d.pipeline.RenderPipeline
 import com.mojang.blaze3d.platform.CompareOp
+import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
-import com.mojang.logging.LogUtils
+import com.mojang.blaze3d.vertex.VertexFormat
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.rendertype.RenderSetup
 import net.minecraft.client.renderer.rendertype.RenderType
@@ -16,6 +17,8 @@ import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.resources.Identifier
 import net.minecraft.util.Mth
+import net.irisshaders.iris.api.v0.IrisApi
+import net.irisshaders.iris.api.v0.IrisProgram
 import net.neoforged.fml.ModList
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent
 import org.joml.Quaternionf
@@ -36,33 +39,37 @@ object StarLight {
     /** A round glow on its left half, and on its right half a stripe with soft edges. */
     private val TEXTURE = Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, "textures/block/micro_star_light.png")
 
-    /** As a beacon's beam, but adds its light to what is behind it, and shows from both sides. */
+    /** As a beacon's beam, but adds its light to what is behind it, and shows from both sides. The vertices are in the
+     *  format that Iris wants for [IrisSupport], with another one it crashes. */
     private val PIPELINE: RenderPipeline = RenderPipeline.builder(RenderPipelines.BEACON_BEAM_SNIPPET)
         .withLocation(Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, "pipeline/micro_star_light"))
+        .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
         .withColorTargetState(ColorTargetState(BlendFunction.LIGHTNING))
         .withDepthStencilState(DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
         .withCull(false)
         .build()
 
     val LIGHT: RenderType = RenderType.create("advanced_nodes_micro_star_light", RenderSetup.builder(PIPELINE).withTexture("Sampler0", TEXTURE).createRenderSetup())
-    val SOLID: RenderType = RenderTypes.beaconBeam(TEXTURE, false)
+    val SOLID: RenderType = RenderTypes.entitySolid(TEXTURE)
 
     fun register(event: RegisterRenderPipelinesEvent) {
         event.registerPipeline(PIPELINE)
-        if (ModList.get().isLoaded("iris")) tellIris()
+        if (HAS_IRIS) IrisSupport.assign(PIPELINE)
     }
 
-    /** Shader packs replace the game's shaders, and Iris has to know with which one. */
-    private fun tellIris() {
-        try {
-            val api = Class.forName("net.irisshaders.iris.api.v0.IrisApi")
-            val program = Class.forName("net.irisshaders.iris.api.v0.IrisProgram")
-            val beam = program.enumConstants.first { (it as Enum<*>).name == "BEACON_BEAM" }
-            api.getMethod("assignPipeline", RenderPipeline::class.java, program).invoke(api.getMethod("getInstance").invoke(null), PIPELINE, beam)
-        } catch (e: ReflectiveOperationException) {
-            LogUtils.getLogger().warn("Could not tell Iris how to draw the stars in Micro Star Storages", e)
-        }
-    }
+    private val HAS_IRIS = ModList.get().isLoaded("iris")
+
+    /** Whether shadows are being drawn for a shader pack. Light has none. */
+    val isInShadowPass: Boolean get() = HAS_IRIS && IrisSupport.isInShadowPass
+}
+
+/** Only to be touched when Iris is there. */
+private object IrisSupport {
+    /** Shader packs replace the game's shaders, and Iris has to know with which one. The one for glowing eyes only adds
+     *  light. Others, such as the one for beacon beams, can make it many times brighter and its soft edges hard. */
+    fun assign(pipeline: RenderPipeline) = IrisApi.getInstance().assignPipeline(pipeline, IrisProgram.EMISSIVE_ENTITIES)
+
+    val isInShadowPass: Boolean get() = IrisApi.getInstance().isRenderingShadowPass
 }
 
 /** Points in a row, kept from frame to frame so drawing leaves nothing to clean up. */
