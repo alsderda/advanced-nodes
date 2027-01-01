@@ -236,4 +236,23 @@ object ToolBuilding {
         ToolSettings.set(stack, settings.copy(selected = block))
         ToolStatus.update(player)
     }
+
+    /** The player wants the block at [pos] in the tool, see [ToolSettings.withPicked]. */
+    fun pick(player: ServerPlayer, pos: BlockPos) {
+        val stack = player.mainHandItem
+        val tool = stack.item as? BuildTool ?: return
+        val settings = ToolSettings.of(stack)
+        val level = player.level()
+        // One block further than the client's reach, as Minecraft allows for its own pick block.
+        if (player.isSpectator || settings.configuring || !player.isWithinBlockInteractionRange(pos, 1.0) || !level.isLoaded(pos)) return
+        val state = level.getBlockState(pos)
+        val item = state.getCloneItemStack(pos, level, false, player)
+        val block = if (item.isEmpty) null else ItemStackTemplate.fromNonEmptyStack(item.copyWithCount(1))
+        if (block == null || !tool.takes(block, player.registryAccess())) {
+            problem(player, text("tool.cant_pick", if (item.isEmpty) state.block.name else item.hoverName))
+            return
+        }
+        ToolSettings.set(stack, settings.withPicked(block, tool.selected(settings), ToolEnchantments.slots(stack)))
+        ToolStatus.update(player)
+    }
 }

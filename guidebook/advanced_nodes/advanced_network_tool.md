@@ -27,6 +27,8 @@ Both tools build from network storage and order more blocks as you run low.
 
 1. Sneak and right-click an <ItemLink id="advanced_nodes:advanced_broadcast_antenna" /> to link.
 2. Press `G` to choose blocks. Click an empty slot or drag a block from JEI.
+   Or look at a block and press Shift + pick block (middle mouse button). It goes in a free slot, or replaces the
+   selected block when all slots are full.
 3. Shift-scroll to switch blocks. Right-click to place one. Blocks in your inventory get used first.
 
 Enable **Instant placing** and hold right-click to build a straight line toward you.
