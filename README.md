@@ -36,9 +36,8 @@ on FE, and Nether Stars add slots.
 
 ### Fit bigger crafts in a Crafting CPU
 
-**Diamond, Emerald and Netherite Crafting Buffers** each hold twice as many items as the one before, for just
-one more heat.
-Modpacks can turn each of them off, or add Copper, Iron and Gold ones.
+**Iron, Gold, Diamond, Emerald and Netherite Crafting Buffers** each hold twice as many items as the one before, for
+just one more heat. Modpacks can turn each of them off, or add a Copper one.
 
 ### Label your recipes
 

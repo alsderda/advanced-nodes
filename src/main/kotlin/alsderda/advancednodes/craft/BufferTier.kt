@@ -12,8 +12,8 @@ import net.minecraft.world.level.block.Block
  */
 enum class BufferTier(val id: String, val byDefault: Boolean) {
     COPPER("copper_crafting_buffer", false),
-    IRON("iron_crafting_buffer", false),
-    GOLD("gold_crafting_buffer", false),
+    IRON("iron_crafting_buffer", true),
+    GOLD("gold_crafting_buffer", true),
     DIAMOND("diamond_crafting_buffer", true),
     EMERALD("emerald_crafting_buffer", true),
     NETHERITE("netherite_crafting_buffer", true);

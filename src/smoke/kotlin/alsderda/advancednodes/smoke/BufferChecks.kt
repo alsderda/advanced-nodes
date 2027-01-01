@@ -58,8 +58,8 @@ internal object BufferChecks {
     }
 
     fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
-        val byDefault = listOf(BufferTier.DIAMOND, BufferTier.EMERALD, BufferTier.NETHERITE)
-        check("Diamond, Emerald and Netherite are on by default", BufferTier.entries.filter { it.enabled } == byDefault)
+        val byDefault = BufferTier.entries - BufferTier.COPPER
+        check("every tier but Copper is on by default", BufferTier.entries.filter { it.enabled } == byDefault)
         recipes(server, level, byDefault)
         with(server, BufferTier.entries) {
             recipes(server, level, BufferTier.entries)
@@ -84,7 +84,7 @@ internal object BufferChecks {
         val types = cpu().bufferTypesCapacity
         val heat = cpu().heatGenerated
         check("the normal buffer adds 512 items", items == 256L + 512L) { items }
-        for ((tier, times) in byDefault.zip(listOf(2, 4, 8))) {
+        for ((tier, times) in byDefault.zip(listOf(2, 4, 8, 16, 32))) {
             val more = byDefault.indexOf(tier) + 1
             SmokeScenarios.place(level, buffer, AnBlocks.CRAFTING_BUFFERS.getValue(tier).defaultBlockState())
             net.run(5)
