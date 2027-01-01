@@ -94,6 +94,7 @@ object SmokeScenarios {
             scenario("terminal reload") { TerminalChecks.reloaded(level, base.offset(0, 0, 28)) }
             scenario("antenna reload") { AntennaChecks.reloaded(level, base.offset(0, 0, 88)) }
             scenario("micro star reload") { StarChecks.reloaded(server, level, base.offset(0, 0, 312)) }
+            scenario("Interface Handler reload") { InterfaceChecks.reloaded(server, level, base.offset(0, 0, 356)) }
             scenario("running order reload") { StockChecks.reloaded(server, level, base.offset(0, 0, 72)) }
         } else {
             scenario("config") { ConfigChecks.run(level) }
@@ -125,6 +126,7 @@ object SmokeScenarios {
             scenario("crafting with fluids") { FluidCraftChecks.run(server, level, base.offset(0, 0, 136)) }
             scenario("storage meter") { MeterChecks.run(server, level, base.offset(0, 0, 128)) }
             scenario("crafting card") { CraftingCardChecks.run(server, level, base.offset(0, 0, 56)) }
+            scenario("Interface Handler") { InterfaceChecks.run(server, level, base.offset(0, 0, 340)) }
             scenario("full storage") { FullStorageChecks.run(server, level, base.offset(0, 0, 168)) }
             scenario("stock manager") { StockChecks.run(server, level, base.offset(0, 0, 64)) }
             scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }
@@ -138,6 +140,7 @@ object SmokeScenarios {
             scenario("storage and terminal upgrades") { simpleUpgrades(level, base.offset(0, 0, 34)) }
             scenario("reload setup") { reloadSetup(level, persisted) }
             scenario("micro star reload setup") { StarChecks.leave(server, level, base.offset(0, 0, 312)) }
+            scenario("Interface Handler reload setup") { InterfaceChecks.leave(server, level, base.offset(0, 0, 356)) }
             // Last, so its order is still running when the server stops.
             scenario("running order setup") { StockChecks.leaveRunning(server, level, base.offset(0, 0, 72)) }
         }

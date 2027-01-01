@@ -2,6 +2,7 @@ package alsderda.advancednodes.handler
 
 import alsderda.advancednodes.bridge.AdvancedStateHolder
 import alsderda.advancednodes.config.AnServerConfig
+import alsderda.advancednodes.interfaces.InterfaceHandler
 import alsderda.advancednodes.mixin.MultiProcessingHandlerAccessor
 import alsderda.advancednodes.registry.AnBlockEntities
 import alsderda.advancednodes.tag.RecipeTags
@@ -42,6 +43,9 @@ import net.minecraft.world.level.storage.ValueOutput
  * card, see [ParallelMode] and [alsderda.advancednodes.policy.PerCardDispatch]. Nodeworks'
  * own switch is on for it, so its one-job-per-Handler rule stands aside.
  *
+ * An Advanced Interface Handler is one too, with an [interfaceHandler] for its inventory. It is never
+ * limited to one recipe at a time.
+ *
  * Its settings are saved as `tagMode`, `recipeTag` and `distributed`.
  */
 class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBlockEntity) : TagHandler {
@@ -60,8 +64,12 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     var distributed: Boolean = true
         private set
 
+    /** Set for an Advanced Interface Handler. */
+    val interfaceHandler: InterfaceHandler? = if (AnBlockEntities.isInterfaceHandler(entity.type)) InterfaceHandler(this) else null
+    val isInterface: Boolean get() = interfaceHandler != null
+
     /** Meant only while Nodeworks' switch is on, see [parallelMode]. */
-    private var perInputCard: Boolean = false
+    private var perInputCard: Boolean = isInterface
 
     /** How many recipes may run through this Handler at once. */
     val parallelMode: ParallelMode
@@ -136,7 +144,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     }
 
     fun setParallelMode(mode: ParallelMode) {
-        if (parallelMode == mode) return
+        if (parallelMode == mode || (isInterface && mode == ParallelMode.OFF)) return
         perInputCard = mode == ParallelMode.PER_INPUT_CARD
         entity.setParallel(mode != ParallelMode.OFF)
         markDirtyAndSync()
@@ -167,6 +175,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         output.putBoolean(KEY_DISTRIBUTED, distributed)
         // Beside Nodeworks' own "parallel", which a build without this key reads as on.
         output.putString(KEY_PARALLEL_MODE, parallelMode.key)
+        interfaceHandler?.save(output)
     }
 
     internal fun load(input: ValueInput) {
@@ -175,6 +184,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         distributed = input.getBooleanOr(KEY_DISTRIBUTED, true)
         // Nodeworks has read "parallel" by now.
         perInputCard = ParallelMode.of(entity.parallel, input.getStringOr(KEY_PARALLEL_MODE, "")) == ParallelMode.PER_INPUT_CARD
+        interfaceHandler?.load(input)
     }
 
     private fun markDirtyAndSync() {

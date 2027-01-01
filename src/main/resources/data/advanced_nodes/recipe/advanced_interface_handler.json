@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": ["advanced_nodes:advanced_multi_processing_handler", "minecraft:hopper", "minecraft:bucket"],
+  "result": { "id": "advanced_nodes:advanced_interface_handler", "count": 1 }
+}

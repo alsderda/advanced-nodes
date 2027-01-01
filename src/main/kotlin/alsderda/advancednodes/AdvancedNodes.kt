@@ -4,7 +4,9 @@ import alsderda.advancednodes.antenna.AdvancedAntenna
 import alsderda.advancednodes.client.AnClient
 import alsderda.advancednodes.config.AnClientConfig
 import alsderda.advancednodes.config.AnServerConfig
+import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
+import alsderda.advancednodes.interfaces.InterfaceHandlers
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.item.OldSets
 import alsderda.advancednodes.network.AnNetwork
@@ -103,6 +105,8 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
 
     private fun onCapabilities(event: RegisterCapabilitiesEvent) {
         event.registerBlockEntity(Capabilities.Energy.BLOCK, AnBlockEntities.MICRO_STAR_STORAGE) { entity, side -> entity.energyAt(side) }
+        event.registerBlockEntity(Capabilities.Item.BLOCK, AnBlockEntities.ADVANCED_INTERFACE_HANDLER) { entity, _ -> AdvancedHandler.of(entity)?.interfaceHandler?.items }
+        event.registerBlockEntity(Capabilities.Fluid.BLOCK, AnBlockEntities.ADVANCED_INTERFACE_HANDLER) { entity, _ -> AdvancedHandler.of(entity)?.interfaceHandler?.fluids }
     }
 
     /** Before any chunk with sets in it loads. */
@@ -114,6 +118,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
 
     private fun onServerStopping(event: ServerStoppingEvent) {
         AdvancedHandlerTracker.reset()
+        InterfaceHandlers.reset()
         CardClaims.reset()
         NodeCardEdit.reset()
         InstantBuilding.reset()
@@ -131,6 +136,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         NodeCardEdit.tick()
         tick++
         AdvancedHandlerTracker.tick(tick)
+        InterfaceHandlers.tick(event.server)
         MicroStars.settle(event.server, discardUnused = true)
         NodeWarnings.tick(event.server, tick)
         ToolBuilding.sendSounds()

@@ -2,6 +2,8 @@ package alsderda.advancednodes.card
 
 import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.craft.Problem
+import alsderda.advancednodes.interfaces.InterfaceHandlers
+import alsderda.advancednodes.interfaces.TransferLine
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
@@ -102,6 +104,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     private val transfers = TransferItems(crafting)
     private var settings = TransferSettings()
     private var channel: ChannelFilter = ChannelFilter.All
+    private var name = ""
     private var countdown = 0
     /** How often the wait is doubled, up to four times the interval, see [TransferRules.Pace]. */
     private var idle = 0
@@ -124,6 +127,7 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
     override fun configure(stack: ItemStack) {
         settings = TransferSettings.of(stack)
         channel = TransferCard.getChannelFilter(stack)
+        name = cardName(stack)
         countdown = 0
         othersAt = null
         idle = 0
@@ -246,7 +250,8 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         val tank = if (moves(TransferType.FLUID)) PlatformServices.storage.getFluidStorage(level, pos, face) else null
         if (target == null) transfers.dropPass()
         if (target == null && tank == null) return TransferRules.Pace.SLOWER
-        val snapshot = NetworkDiscovery.discoverNetwork(level, node.blockPos)
+        val network = NetworkDiscovery.discoverNetwork(level, node.blockPos)
+        val snapshot = if (settings.mode == TransferMode.EXTRACT) InterfaceHandlers.extractingInto(level, network, channel) else network
         val tick = PlatformServices.modState.tickCount
         val others = othersAt?.let { tick - it >= settings.runInterval } ?: true
         if (others) {
@@ -285,8 +290,10 @@ private class TransferRuntime(private val node: AdvancedNodeBlockEntity, private
         run.sharedReserves = sharedReserves
         MoveSpill.onTopOf(level, node.blockPos) { NetworkRateLimits.forTransferCards(node.networkId).timedMove(tick, atomic = false) {
             if (settings.mode == TransferMode.EXTRACT) {
-                if (others) extractFluids(run)
-                transfers.extract(run, matchers, cards)
+                TransferLine.during(name) {
+                    if (others) extractFluids(run)
+                    transfers.extract(run, matchers, cards)
+                }
             } else {
                 bringEntries(run, others)
             }

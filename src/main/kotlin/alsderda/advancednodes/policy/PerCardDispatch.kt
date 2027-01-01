@@ -2,6 +2,9 @@ package alsderda.advancednodes.policy
 
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.interfaces.InterfaceDispatch
+import alsderda.advancednodes.interfaces.InterfaceHandler
+import alsderda.advancednodes.interfaces.InterfaceHandlers
 import alsderda.advancednodes.mixin.MachineAccessor
 import alsderda.advancednodes.mixin.StepSlotAccessor
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
@@ -51,8 +54,13 @@ object PerCardDispatch {
         var slots: List<Any> = emptyList()
         /** The cards that got a batch. */
         val used = LinkedHashSet<CardClaims.Card>()
+        val fedBlocks = HashSet<BlockPos>()
         /** A card that could take the recipe has another one on it. */
         var taken = false
+        /** Those that share crafts with the Interface Handler calling, empty for any other handler. */
+        var interfaces: List<InterfaceHandler> = emptyList()
+        /** Blocks looked into for ingredients of an earlier recipe, with whether there are any. */
+        val leftovers = HashMap<Pair<BlockPos, Direction>, Boolean>()
     }
 
     private val current = ThreadLocal<Call?>()
@@ -78,7 +86,7 @@ object PerCardDispatch {
             ParallelMode.PER_INPUT_CARD -> {
                 val holder = HandlerReservations.holder(level.dimension(), handler.blockPos)
                 if (holder != null && (holder.cpu != owner || holder.opId != opId)) return true
-                current.set(Call(level, pos, owner, opId))
+                current.set(Call(level, pos, owner, opId).apply { interfaces = advanced.interfaceHandler?.let(InterfaceHandlers::sharing).orEmpty() })
                 false
             }
         }
@@ -172,7 +180,10 @@ object PerCardDispatch {
     @JvmStatic
     fun sent(slots: List<Any?>) {
         val call = current.get() ?: return
-        for (slot in slots) for (card in (slot as StepSlotAccessor).advancedNodesCards()) call.used += cardOf(call, card as CardSnapshot)
+        for (slot in slots) for (card in (slot as StepSlotAccessor).advancedNodesCards()) {
+            call.used += cardOf(call, card as CardSnapshot)
+            call.fedBlocks += card.capability.adjacentPos
+        }
     }
 
     /** Nothing could be sent: is that because another recipe is on a card? */
@@ -186,7 +197,16 @@ object PerCardDispatch {
         if (call.used.isNotEmpty()) CardClaims.claim(cpu, opId, CardClaims.Claim(call.handler, call.used.toList()), pending)
     }
 
-    private fun free(call: Call, card: CardSnapshot): Boolean = !CardClaims.taken(cardOf(call, card), call.cpu, call.opId)
+    private fun free(call: Call, card: CardSnapshot): Boolean =
+        !CardClaims.taken(cardOf(call, card), call.cpu, call.opId) && (call.interfaces.isEmpty() || !hasLeftovers(call, card))
+
+    /** Another recipe's ingredients are still in the machine, which an Interface Handler never adds to. */
+    private fun hasLeftovers(call: Call, card: CardSnapshot): Boolean {
+        val pos = card.capability.adjacentPos
+        if (pos in call.fedBlocks) return false
+        val face = (card.capability as? StorageSideCapability)?.defaultFace ?: Direction.UP
+        return call.leftovers.getOrPut(pos to face) { InterfaceDispatch.holdsIngredient(call.level, pos, face, call.interfaces) }
+    }
 
     /** Falls back to what the card faces, should Nodeworks list a card that is on no Node. */
     private fun cardOf(call: Call, card: CardSnapshot): CardClaims.Card = call.cards.getOrPut(card) {

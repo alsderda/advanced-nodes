@@ -81,6 +81,8 @@ object AnBlocks {
         private set
     lateinit var ADVANCED_MULTI_PROCESSING_HANDLER: Block
         private set
+    lateinit var ADVANCED_INTERFACE_HANDLER: Block
+        private set
     lateinit var ADVANCED_INSTRUCTION_STORAGE: Block
         private set
     lateinit var ADVANCED_TERMINAL: Block
@@ -98,6 +100,7 @@ object AnBlocks {
 
     fun isAdvancedStorage(block: Block): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && block === ADVANCED_PROCESSING_STORAGE
     fun isAdvancedHandler(block: Block): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && block === ADVANCED_MULTI_PROCESSING_HANDLER
+    fun isInterfaceHandler(block: Block): Boolean = ::ADVANCED_INTERFACE_HANDLER.isInitialized && block === ADVANCED_INTERFACE_HANDLER
     fun isAdvancedInstructionStorage(block: Block): Boolean = ::ADVANCED_INSTRUCTION_STORAGE.isInitialized && block === ADVANCED_INSTRUCTION_STORAGE
     fun isAdvancedTerminal(block: Block): Boolean = ::ADVANCED_TERMINAL.isInitialized && block === ADVANCED_TERMINAL
     fun isAdvancedAntenna(block: Block): Boolean = ::ADVANCED_BROADCAST_ANTENNA.isInitialized && block === ADVANCED_BROADCAST_ANTENNA
@@ -110,6 +113,10 @@ object AnBlocks {
         )
         ADVANCED_MULTI_PROCESSING_HANDLER = block(
             "advanced_multi_processing_handler", ::MultiProcessingHandlerBlock,
+            BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops().noOcclusion(),
+        )
+        ADVANCED_INTERFACE_HANDLER = block(
+            "advanced_interface_handler", ::MultiProcessingHandlerBlock,
             BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops().noOcclusion(),
         )
         ADVANCED_INSTRUCTION_STORAGE = block(
@@ -226,6 +233,8 @@ object AnBlockEntities {
         private set
     lateinit var ADVANCED_MULTI_PROCESSING_HANDLER: BlockEntityType<MultiProcessingHandlerBlockEntity>
         private set
+    lateinit var ADVANCED_INTERFACE_HANDLER: BlockEntityType<MultiProcessingHandlerBlockEntity>
+        private set
     lateinit var ADVANCED_INSTRUCTION_STORAGE: BlockEntityType<InstructionStorageBlockEntity>
         private set
     lateinit var ADVANCED_TERMINAL: BlockEntityType<InventoryTerminalBlockEntity>
@@ -242,13 +251,17 @@ object AnBlockEntities {
         private set
 
     fun isAdvancedStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_PROCESSING_STORAGE.isInitialized && type === ADVANCED_PROCESSING_STORAGE
-    fun isAdvancedHandler(type: BlockEntityType<*>): Boolean = ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && type === ADVANCED_MULTI_PROCESSING_HANDLER
+    /** Also an Interface Handler, which is an Advanced Handler with more to it. */
+    fun isAdvancedHandler(type: BlockEntityType<*>): Boolean =
+        ::ADVANCED_MULTI_PROCESSING_HANDLER.isInitialized && type === ADVANCED_MULTI_PROCESSING_HANDLER || isInterfaceHandler(type)
+    fun isInterfaceHandler(type: BlockEntityType<*>): Boolean = ::ADVANCED_INTERFACE_HANDLER.isInitialized && type === ADVANCED_INTERFACE_HANDLER
     fun isAdvancedInstructionStorage(type: BlockEntityType<*>): Boolean = ::ADVANCED_INSTRUCTION_STORAGE.isInitialized && type === ADVANCED_INSTRUCTION_STORAGE
     fun isAdvancedMeter(type: BlockEntityType<*>): Boolean = ::ADVANCED_STORAGE_METER.isInitialized && type === ADVANCED_STORAGE_METER
 
     internal fun register() {
         ADVANCED_PROCESSING_STORAGE = type("advanced_processing_storage", ::ProcessingStorageBlockEntity, AnBlocks.ADVANCED_PROCESSING_STORAGE)
         ADVANCED_MULTI_PROCESSING_HANDLER = type("advanced_multi_processing_handler", ::MultiProcessingHandlerBlockEntity, AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER)
+        ADVANCED_INTERFACE_HANDLER = type("advanced_interface_handler", ::MultiProcessingHandlerBlockEntity, AnBlocks.ADVANCED_INTERFACE_HANDLER)
         ADVANCED_INSTRUCTION_STORAGE = type("advanced_instruction_storage", ::InstructionStorageBlockEntity, AnBlocks.ADVANCED_INSTRUCTION_STORAGE)
         ADVANCED_TERMINAL = type("advanced_terminal", ::InventoryTerminalBlockEntity, AnBlocks.ADVANCED_TERMINAL)
         ADVANCED_NODE = type("advanced_node", ::AdvancedNodeBlockEntity, AnBlocks.ADVANCED_NODE)
@@ -329,6 +342,7 @@ object AnCreativeTab {
                 .icon { ItemStack(AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER.asItem()) }
                 .displayItems { _, output ->
                     output.accept(AnBlocks.ADVANCED_MULTI_PROCESSING_HANDLER)
+                    output.accept(AnBlocks.ADVANCED_INTERFACE_HANDLER)
                     output.accept(AnBlocks.ADVANCED_PROCESSING_STORAGE)
                     output.accept(AnItems.ADVANCED_PROCESSING_SET)
                     output.accept(AnItems.ADVANCED_UPGRADE)

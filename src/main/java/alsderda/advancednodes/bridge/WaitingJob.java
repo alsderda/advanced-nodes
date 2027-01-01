@@ -1,0 +1,44 @@
+package alsderda.advancednodes.bridge;
+
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity;
+import damien.nodeworks.platform.ItemStorageHandle;
+import damien.nodeworks.resource.Resource;
+import damien.nodeworks.resource.ResourceContainer;
+import damien.nodeworks.script.BufferKey;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.Set;
+
+/** What an Interface Handler asks of a Nodeworks job that waits for its outputs. */
+public interface WaitingJob {
+    enum State {
+        /** Takes its outputs. */
+        LIVE,
+        /** Its Crafting CPU is not formed right now. */
+        PAUSED,
+        /** Its craft was cancelled. */
+        CANCELLED,
+        /** Done, failed or unloaded. */
+        OVER
+    }
+
+    CraftingCoreBlockEntity advancedNodesCpu();
+
+    int advancedNodesOpId();
+
+    State advancedNodesState();
+
+    Set<BufferKey.Key> advancedNodesOutputs();
+
+    long advancedNodesRequiredLeft(BufferKey.Key key);
+
+    /** {@code source} only matters to a cancelled job, which never gets anything here. */
+    void advancedNodesTake(ItemStack stack, ItemStorageHandle source);
+
+    void advancedNodesTake(Resource resource, long amount, ResourceContainer source);
+
+    void advancedNodesDropTimeLimit();
+
+    /** Has the job fail on the next tick. */
+    void advancedNodesEnd();
+}

@@ -2,6 +2,7 @@ package alsderda.advancednodes.client
 
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.interfaces.InterfaceHandler
 import alsderda.advancednodes.network.SetDistributedPayload
 import alsderda.advancednodes.network.SetParallelModePayload
 import alsderda.advancednodes.network.SetTagModePayload
@@ -42,6 +43,8 @@ import net.minecraft.world.item.DyeColor
  * handles or nothing handles yet, to tick. In Tags mode it has the recipe tags to pick one from,
  * and once one is picked the sets carrying it, with a chip naming the tag in place of the search
  * box.
+ *
+ * An Interface Handler has no output channel. Its screen shows how full it is there instead.
  *
  * What is ticked and set is read from the client's block entity each frame, the sets and tags
  * come with the menu.
@@ -93,6 +96,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         private const val NO_NETWORK = 0x888888
 
         private const val GUIDE_PAGE = "nodeworks:advanced_nodes/advanced_multi_processing_handler.md"
+        private const val INTERFACE_GUIDE_PAGE = "nodeworks:advanced_nodes/advanced_interface_handler.md"
     }
 
     /** One set, with what it is searched and sorted by. */
@@ -125,12 +129,13 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
 
     private lateinit var searchBox: EditBox
     private lateinit var inputs: ChannelPickerWidget
-    private lateinit var outputs: ChannelPickerWidget
+    private var outputs: ChannelPickerWidget? = null
     private lateinit var modeButton: ChoiceButton
     private lateinit var parallelButton: ChoiceButton
     private lateinit var distributedToggle: ToggleButton
 
     private val handler: AdvancedHandler? get() = AdvancedHandler.of(Minecraft.getInstance().level?.getBlockEntity(menu.devicePos))
+    private val isInterface get() = handler?.isInterface == true
     private val parallel get() = handler?.parallelMode ?: ParallelMode.OFF
 
     override val titleColor: Int get() = handler?.networkId?.let(NetworkSettingsRegistry::getColor) ?: NO_NETWORK
@@ -162,7 +167,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         distributedToggle.on = handler.distributed
         distributedToggle.active = handler.entity.worksInBatches
         if (!inputs.expanded && inputs.currentColor != handler.entity.inputChannel) inputs.setColor(handler.entity.inputChannel)
-        if (!outputs.expanded && outputs.currentColor != handler.entity.outputChannel) outputs.setColor(handler.entity.outputChannel)
+        outputs?.let { if (!it.expanded && it.currentColor != handler.entity.outputChannel) it.setColor(handler.entity.outputChannel) }
     }
 
     private fun list() {
@@ -195,13 +200,14 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         // Both swatches line up after the wider of the two labels.
         val pickerX = PAD + maxOf(font.width(tr("handler.in")), font.width(tr("handler.out"))) + GAP
         inputs = channelPicker(pickerX, TOP_ROW_Y, handler?.entity?.inputChannel ?: DyeColor.BLUE, "handler.in.tip", output = false)
-        outputs = channelPicker(pickerX, BOTTOM_ROW_Y, handler?.entity?.outputChannel ?: DyeColor.RED, "handler.out.tip", output = true)
+        outputs = if (isInterface) null else channelPicker(pickerX, BOTTOM_ROW_Y, handler?.entity?.outputChannel ?: DyeColor.RED, "handler.out.tip", output = true)
 
         parallelButton = add(ChoiceButton(leftPos + CONTROL_X, topPos + TOP_ROW_Y, WIDTH - PAD - CONTROL_X, CONTROL_H, "") { cycleParallel(back = false) }) {
             val mode = parallel
             listOf(
-                tr("parallel.current", text("parallel.${mode.key}")), tr("parallel.${mode.key}.tip"),
-                tr("parallel.click", text("parallel.${mode.next().key}")),
+                tr("parallel.current", text("parallel.${mode.key}")),
+                tr(if (isInterface && mode == ParallelMode.PER_INPUT_CARD) "interface.per_input_card.tip" else "parallel.${mode.key}.tip"),
+                tr("parallel.click", text("parallel.${mode.next(canBeOff = !isInterface).key}")),
             )
         }
         distributedToggle = add(ToggleButton(leftPos + CONTROL_X, topPos + BOTTOM_ROW_Y, tr("handler.distributed"), handler?.distributed != false) {
@@ -213,7 +219,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         }) }
         add(BatchesToggle(leftPos, topPos, menu.containerId, menu.devicePos))
         add(HelpButton(leftPos + WIDTH - PAD - HelpButton.SIZE, topPos + BOTTOM_ROW_Y + (CONTROL_H - HelpButton.SIZE) / 2, text("handler.guide")) {
-            PlatformServices.guidebook.open(GUIDE_PAGE)
+            PlatformServices.guidebook.open(if (isInterface) INTERFACE_GUIDE_PAGE else GUIDE_PAGE)
         }) { trLines("handler.guide") }
 
         val x = leftPos + PAD + LIST_PAD
@@ -229,7 +235,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         onChange = { if (it != null) send(MultiProcessingHandlerSetChannelPayload(menu.devicePos, output, it.id)) },
     ))
 
-    private fun cycleParallel(back: Boolean) = send(SetParallelModePayload(menu.devicePos, parallel.next(back).id))
+    private fun cycleParallel(back: Boolean) = send(SetParallelModePayload(menu.devicePos, parallel.next(back, canBeOff = !isInterface).id))
 
     // ---- Drawing ----
 
@@ -244,9 +250,20 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         drawList(graphics, mouseX, mouseY)
 
         label(graphics, tr("handler.in"), PAD, TOP_ROW_Y + 5)
-        label(graphics, tr("handler.out"), PAD, BOTTOM_ROW_Y + 5)
+        if (isInterface) drawContents(graphics, mouseX, mouseY) else label(graphics, tr("handler.out"), PAD, BOTTOM_ROW_Y + 5)
         for ((name, y) in listOf(tr("parallel") to TOP_ROW_Y, tr("handler.distributed") to BOTTOM_ROW_Y)) {
             label(graphics, name, CONTROL_X - GAP - font.width(name), y + 5)
+        }
+    }
+
+    /** How full the handler is. Orange with fluids in it, which are lost with the block. */
+    private fun drawContents(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        val slots = menu.usedSlots.get()
+        val tanks = menu.usedTanks.get()
+        val text = tr("interface.contents", slots + tanks)
+        label(graphics, text, PAD, BOTTOM_ROW_Y + 5, if (tanks > 0) ORANGE else WHITE)
+        if (mouseX - leftPos in PAD until PAD + font.width(text) && mouseY - topPos in BOTTOM_ROW_Y until BOTTOM_ROW_Y + CONTROL_H) {
+            tooltip(trLines("interface.contents.tip", slots, InterfaceHandler.ITEM_SLOTS, tanks, InterfaceHandler.TANKS))
         }
     }
 

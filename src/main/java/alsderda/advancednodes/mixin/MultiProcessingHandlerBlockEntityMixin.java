@@ -51,6 +51,11 @@ public abstract class MultiProcessingHandlerBlockEntityMixin implements Advanced
         return AnHooks.handlerType(type, state);
     }
 
+    @Inject(method = "<init>", at = @At("TAIL"))
+    private void advancedNodes$built(BlockPos pos, BlockState state, CallbackInfo ci) {
+        AnHooks.handlerBuilt((MultiProcessingHandlerBlockEntity) (Object) this);
+    }
+
     @Inject(method = "boundSetNames", at = @At("HEAD"), cancellable = true)
     private void advancedNodes$boundSetNames(CallbackInfoReturnable<List<String>> cir) {
         List<String> names = AnHooks.boundSetNames((MultiProcessingHandlerBlockEntity) (Object) this);
