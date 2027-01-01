@@ -139,8 +139,33 @@ internal object ParallelChecks {
 
     /** What each of three machines got of 60 batches. They hold 32, but show room for 8: what they take at once. */
     fun slowTanks(level: ServerLevel, pos: BlockPos, block: Block): List<Int> {
-        val front = pos.east()
         val inputs = listOf(Direction.NORTH, Direction.SOUTH, Direction.EAST)
+        val lava = RecipeIngredient.of(FluidRules.resource(Fluids.LAVA), 1_000)
+        return send(level, pos, block, inputs, listOf(lava), 60, { TestTanks.Tank(16_000).apply { perInsert = 4_000 } }) { _, tanks ->
+            with(TestTanks) { tanks.map { it.count(Fluids.LAVA) / 1_000 } }
+        }
+    }
+
+    /** How much of 6 batches of a fluid that needs 12,000 mB and one that needs 6,000 mB a machine with two
+     *  tanks of 8,000 mB got, and how much the CPU kept. What is in the machine can't be taken out again. */
+    fun twoFluids(level: ServerLevel, pos: BlockPos, block: Block): List<Long> {
+        val water = FluidRules.resource(Fluids.WATER)
+        val lava = FluidRules.resource(Fluids.LAVA)
+        val inputs = listOf(RecipeIngredient.of(water, 2_000), RecipeIngredient.of(lava, 1_000))
+        return send(level, pos, block, listOf(Direction.NORTH), inputs, 6, {
+            TestTanks.Tank(8_000).apply { newHandlers = true; gives = false }
+        }) { cpu, tanks ->
+            with(TestTanks) { listOf(Fluids.WATER, Fluids.LAVA).map { tanks.single().count(it).toLong() } } +
+                listOf(water, lava).map { cpu.getBufferCount(it.key) }
+        }
+    }
+
+    /** Sends [batches] of a recipe with [ingredients] to a [tank] next to each of [inputs], and then reads what happened. */
+    private fun <T> send(
+        level: ServerLevel, pos: BlockPos, block: Block, inputs: List<Direction>, ingredients: List<RecipeIngredient>, batches: Long,
+        tank: () -> TestTanks.Tank, read: (CraftingCoreBlockEntity, List<TestTanks.Tank>) -> T,
+    ): T {
+        val front = pos.east()
         val cpuPos = pos.west(2)
         @Suppress("CAST_NEVER_SUCCEEDS")
         val pending = (ResumeScheduler.scheduler as Any as SchedulerImplAccessor).advancedNodesPendingJobs()
@@ -155,14 +180,14 @@ internal object ParallelChecks {
             level.setBlockAndUpdate(front, ModBlocks.NODE.defaultBlockState())
             val node = level.getBlockEntity(front) as NodeBlockEntity
             for (side in inputs + Direction.UP) {
-                TestTanks.place(level, front.relative(side), TestTanks.MACHINE, capacity = 16_000).perInsert = 4_000
+                TestTanks.place(level, front.relative(side), TestTanks.MACHINE)
+                TestTanks.set(front.relative(side), tank())
                 node.setStack(side, 0, ItemStack(ModItems.STORAGE_CARD).also { CardChannel.set(it, if (side == Direction.UP) DyeColor.RED else DyeColor.BLUE) })
             }
-            val lava = FluidRules.resource(Fluids.LAVA)
-            cpu.addToBufferForced(lava, 60_000, false)
-            val api = ProcessingApiInfo("slow_tanks", listOf(RecipeIngredient.of(lava, 1_000)), listOf(RecipeIngredient(ItemStack(Items.STONE), 1)), 200)
-            BlockProcessingHandler.invokeBatches(cpu, level, api, handler.entity, 60, 0, api.inputs, emptyList())
-            return with(TestTanks) { inputs.map { at(front.relative(it)).count(Fluids.LAVA) / 1_000 } }
+            for (ingredient in ingredients) cpu.addToBufferForced(ingredient.resource!!, ingredient.count * batches, false)
+            val api = ProcessingApiInfo("tanks", ingredients, listOf(RecipeIngredient(ItemStack(Items.STONE), 1)), 200)
+            BlockProcessingHandler.invokeBatches(cpu, level, api, handler.entity, batches, 0, api.inputs, emptyList())
+            return read(cpu, inputs.map { TestTanks.at(front.relative(it)) })
         } finally {
             for (job in pending.toSet() - before) if (ResumeScheduler.scheduler.removePendingJob(job)) job.onComplete?.invoke(false)
             (level.getBlockEntity(cpuPos) as? CraftingCoreBlockEntity)?.let { CardClaims.of(it).clearAll() }
