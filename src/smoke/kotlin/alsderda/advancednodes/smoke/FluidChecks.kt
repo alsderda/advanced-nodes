@@ -37,6 +37,7 @@ import net.minecraft.world.level.material.Fluid
 import net.minecraft.world.level.material.Fluids
 import net.neoforged.neoforge.capabilities.Capabilities
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent
+import net.neoforged.neoforge.transfer.DelegatingResourceHandler
 import net.neoforged.neoforge.transfer.fluid.FluidResource
 import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler
 import net.neoforged.neoforge.transfer.transaction.TransactionContext
@@ -56,6 +57,8 @@ internal object TestTanks {
         var takesLater: Int? = null
         /** The most a compartment takes at once, as in machines whose tanks have a transfer rate. */
         var perInsert = Int.MAX_VALUE
+        /** The block makes a new handler each time it is asked for one, as some machines do. */
+        var newHandlers = false
         private var left: Int? = null
 
         override fun insert(index: Int, resource: FluidResource, amount: Int, transaction: TransactionContext): Int =
@@ -90,7 +93,10 @@ internal object TestTanks {
     }
 
     fun register(event: RegisterCapabilitiesEvent) =
-        event.registerBlock(Capabilities.Fluid.BLOCK, { _, pos, _, _, side -> sides[pos to side] ?: at(pos) }, Blocks.SPONGE, MACHINE)
+        event.registerBlock(Capabilities.Fluid.BLOCK, { _, pos, _, _, side ->
+            val tank = sides[pos to side] ?: at(pos)
+            if (tank.newHandlers) object : DelegatingResourceHandler<FluidResource>(tank) {} else tank
+        }, Blocks.SPONGE, MACHINE)
 
     fun FluidStacksResourceHandler.count(fluid: Fluid): Int =
         (0 until size()).sumOf { if (getResource(it).`is`(fluid)) getAmountAsInt(it) else 0 }
@@ -247,6 +253,10 @@ internal object FluidChecks {
 
         sides.remove(block to Direction.UP)
         sides.remove(block to Direction.SOUTH)
+        place(level, block, MACHINE, capacity = 1000).newHandlers = true
+        net.run(25)
+        val room = NetworkStorageHelper.roomFor(level, NetworkDiscovery.discoverNetwork(level, net.nodePos), FluidRules.resource(WATER), 10_000)
+        check("room behind two faces counts once, also when each gets a handler of its own", room == 2000L) { room }
         level.removeBlock(block, false)
         firstNode.setStack(Direction.DOWN, 0, ItemStack.EMPTY)
         firstNode.setStack(Direction.UP, 0, ItemStack(ModItems.STORAGE_CARD))

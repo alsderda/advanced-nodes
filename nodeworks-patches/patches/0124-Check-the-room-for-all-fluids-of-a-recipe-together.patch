@@ -1,0 +1,189 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 11:10:54 +0100
+Subject: [PATCH] Check the room for all fluids of a recipe together
+
+Room for fluids was simulated per tank object. A block that makes a new handler
+for each lookup looked like an empty one to every fluid, so the first could fill
+the tank the next one needed. Fluids now join the transaction items are simulated
+in, both when a handler sends a recipe and when room in the network is added up.
+
+diff --git a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+index fdfe0b06edf4581f0f7a4705f63b06a392addb9b..207b722b3bdc24a4a254bf39a3f2bd22e82c36ac 100644
+--- a/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
++++ b/common/src/main/kotlin/damien/nodeworks/platform/PlatformServices.kt
+@@ -996,6 +996,9 @@ fun interface InsertSimulation {
+      *  inserts of this simulation. 0 when [from] can't join it. */
+     fun take(from: ItemStorageHandle, count: Long, filter: (ItemStack) -> Boolean): Long = 0L
+ 
++    /** [insert] for a fluid, in mB. */
++    fun insertFluid(dest: FluidStorageHandle, fluidId: String, amount: Long): Long? = null
++
+     companion object {
+         val NONE = InsertSimulation { _, _ -> null }
+     }
+diff --git a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
+index 81c435fc6172a7f792da79f8bf213539888de58b..ee5275c8b79c1ecfcec1d6569d729f845204693d 100644
+--- a/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
++++ b/common/src/main/kotlin/damien/nodeworks/resource/FluidResourceType.kt
+@@ -2,6 +2,7 @@ package damien.nodeworks.resource
+ 
+ import damien.nodeworks.network.CardSnapshot
+ import damien.nodeworks.platform.FluidStorageHandle
++import damien.nodeworks.platform.InsertSimulation
+ import damien.nodeworks.platform.PlatformServices
+ import damien.nodeworks.platform.ResourceKind
+ import damien.nodeworks.script.CardHandle
+@@ -77,5 +78,8 @@ object FluidResourceType : ResourceType {
+         override fun extract(id: String, amount: Long): Long = storage.extractFluid(handle, { it == id }, amount)
+ 
+         override fun simulateInsert(parts: List<Pair<String, Long>>): List<Long> = storage.simulateInsertFluids(handle, parts)
++
++        override fun simulateInsert(simulation: InsertSimulation, id: String, amount: Long): Long? =
++            simulation.insertFluid(handle, id, amount)
+     }
+ }
+diff --git a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
+index 3fb91a855c72f6348333150e9ff38e557c7ee2d0..47abf5818f21448cb231d8bb72ae6ad458e65b00 100644
+--- a/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
++++ b/common/src/main/kotlin/damien/nodeworks/resource/ResourceType.kt
+@@ -1,5 +1,6 @@
+ package damien.nodeworks.resource
+ 
++import damien.nodeworks.platform.InsertSimulation
+ import damien.nodeworks.script.NetworkInventoryCache
+ import net.minecraft.core.BlockPos
+ import net.minecraft.core.Direction
+@@ -92,6 +93,9 @@ interface ResourceContainer {
+ 
+     fun simulateInsert(id: String, amount: Long): Long =
+         if (amount <= 0L) 0L else simulateInsert(listOf(id to amount)).firstOrNull() ?: 0L
++
++    /** How much goes in as part of [simulation], null when this can't join one. */
++    fun simulateInsert(simulation: InsertSimulation, id: String, amount: Long): Long? = null
+ }
+ 
+ /** One thing of a [ResourceType], like water. */
+@@ -168,13 +172,18 @@ object ResourceTypes {
+         (of(key)?.id ?: key).substringBefore('[').substringAfter(':').replace('_', ' ')
+ }
+ 
+-/** Inserts simulated one after the other over any number of containers. */
+-class ResourceSimulation {
++/**
++ * Inserts simulated one after the other over any number of containers. The ones that can't join
++ * [simulation] only see what went into the same [ResourceContainer.inventory]. That misses a block
++ * that hands out a new handler each time it is asked, [simulation] doesn't.
++ */
++class ResourceSimulation(private val simulation: InsertSimulation = InsertSimulation.NONE) {
+     private val placed = HashMap<Any, MutableList<Pair<String, Long>>>()
+ 
+     /** How much of [amount] [container] still takes, after everything simulated before. */
+     fun insert(container: ResourceContainer, id: String, amount: Long): Long {
+         if (amount <= 0L) return 0L
++        container.simulateInsert(simulation, id, amount)?.let { return it }
+         val before = placed.getOrPut(container.inventory ?: container) { ArrayList() }
+         val took = container.simulateInsert(before + (id to amount)).lastOrNull() ?: 0L
+         if (took > 0L) before += id to took
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+index 80f33f71ae00cf9fefc039403ba5fea5f608adf9..ac0942ee590a2b78ee109a4943e0e8cdaa9c860c 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/NetworkStorageHelper.kt
+@@ -504,17 +504,26 @@ object NetworkStorageHelper {
+         channel: ChannelFilter = ChannelFilter.All,
+     ): Long {
+         var room = 0L
+-        val simulation = ResourceSimulation()
++        // Asked afterwards: AE2 opens transactions of its own, which fail inside another.
++        val apart = ArrayList<damien.nodeworks.resource.ResourceContainer>()
+         // Some blocks make a new handler each time they are asked, like a cauldron. One without a
+         // block entity is the same from every side.
+         val opened = HashMap<Any, damien.nodeworks.resource.ResourceContainer?>()
+-        for (card in getStorageCards(snapshot)) {
++        PlatformServices.storage.simulateInserts { sim ->
++            for (card in getStorageCards(snapshot)) {
++                if (room >= limit) break
++                if (!channel.matches(card.channel)) continue
++                val cap = card.capability as? StorageSideCapability ?: continue
++                if (!cap.accepts(resource)) continue
++                val side = if (level.getBlockEntity(cap.adjacentPos) == null) null else cap.defaultFace
++                val container = opened.getOrPut(cap.adjacentPos to side) { open(level, card, resource.type) } ?: continue
++                val took = container.simulateInsert(sim, resource.id, limit - room)
++                if (took == null) apart += container else room += took
++            }
++        }
++        val simulation = ResourceSimulation()
++        for (container in apart) {
+             if (room >= limit) break
+-            if (!channel.matches(card.channel)) continue
+-            val cap = card.capability as? StorageSideCapability ?: continue
+-            if (!cap.accepts(resource)) continue
+-            val side = if (level.getBlockEntity(cap.adjacentPos) == null) null else cap.defaultFace
+-            val container = opened.getOrPut(cap.adjacentPos to side) { open(level, card, resource.type) } ?: continue
+             room += simulation.insert(container, resource.id, limit - room)
+         }
+         return room
+diff --git a/common/src/main/kotlin/damien/nodeworks/script/cpu/BlockProcessingHandler.kt b/common/src/main/kotlin/damien/nodeworks/script/cpu/BlockProcessingHandler.kt
+index 69abff5478005686eeabea81d0450957e884a145..cfb3c8e12025f7cf154ce09c829beabd6659b829 100644
+--- a/common/src/main/kotlin/damien/nodeworks/script/cpu/BlockProcessingHandler.kt
++++ b/common/src/main/kotlin/damien/nodeworks/script/cpu/BlockProcessingHandler.kt
+@@ -352,7 +352,7 @@ object BlockProcessingHandler {
+         exact: BooleanArray? = null,
+     ): Boolean =
+         PlatformServices.storage.simulateInserts { sim ->
+-            val resources = ResourceSimulation()
++            val resources = ResourceSimulation(sim)
+             for (slot in slots) {
+                 var need = slot.perBatch * batches
+                 if (need > Int.MAX_VALUE) return@simulateInserts false
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+index a995ae334fdd54fc94f370b3599296047b344b73..ec31572e6e75093745a86bce085d01bb23bb8fbf 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/CompositeStorageService.kt
+@@ -224,6 +224,8 @@ class CompositeStorageService(private val base: NeoForgeStorageService) : Storag
+                 override fun insert(dest: ItemStorageHandle, stack: ItemStack) = if (ae2(dest) != null) null else sim.insert(dest, stack)
+                 override fun take(from: ItemStorageHandle, count: Long, filter: (ItemStack) -> Boolean) =
+                     if (ae2(from) != null) 0L else sim.take(from, count, filter)
++                override fun insertFluid(dest: FluidStorageHandle, fluidId: String, amount: Long) =
++                    if (ae2(dest) != null) null else sim.insertFluid(dest, fluidId, amount)
+             })
+         }
+ 
+diff --git a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+index c66e6135181405ab41fdbf120905ff1a98f27844..2e2104417971930e87d45aea866be4aee9b4f37d 100644
+--- a/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
++++ b/neoforge/src/main/kotlin/damien/nodeworks/platform/NeoForgeStorageService.kt
+@@ -579,6 +579,11 @@ class NeoForgeStorageService : StorageService {
+                     }
+                     return count - left
+                 }
++
++                override fun insertFluid(dest: FluidStorageHandle, fluidId: String, amount: Long): Long? {
++                    val routed = (dest as? NeoForgeFluidStorageHandle)?.routed ?: return null
++                    return insertInto(routed, fluidId, amount, tx)
++                }
+             })
+         }
+ 
+@@ -851,14 +856,16 @@ class NeoForgeStorageService : StorageService {
+         val routed = (dest as NeoForgeFluidStorageHandle).routed ?: return super.simulateInsertFluids(dest, parts)
+         // Asked in the middle of simulated item inserts too, where another root can't open.
+         return Transaction.open(Transaction.getCurrentOpenedTransaction()).use { tx ->
+-            parts.map { (fluidId, amount) ->
+-                val fluid = FluidStacks.of(fluidId, 1)
+-                if (fluid == null || amount <= 0L) 0L
+-                else routed.insert(FluidResource.of(fluid), minOf(amount, Int.MAX_VALUE.toLong()).toInt(), tx).toLong()
+-            }
++            parts.map { (fluidId, amount) -> insertInto(routed, fluidId, amount, tx) }
+         }
+     }
+ 
++    private fun insertInto(tanks: ResourceHandler<FluidResource>, fluidId: String, amount: Long, tx: Transaction): Long {
++        if (amount <= 0L) return 0L
++        val fluid = FluidStacks.of(fluidId, 1) ?: return 0L
++        return tanks.insert(FluidResource.of(fluid), minOf(amount, Int.MAX_VALUE.toLong()).toInt(), tx).toLong()
++    }
++
+     override fun countFluid(storage: FluidStorageHandle, filter: (String) -> Boolean): Long {
+         val handler = (storage as NeoForgeFluidStorageHandle).handler
+         var total = 0L

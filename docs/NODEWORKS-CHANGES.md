@@ -83,6 +83,7 @@ The number after each line is the patch that makes the change.
 ## Machines and handlers
 
 - Ingredients only go into a machine when there is room for all of them. ([0004](../nodeworks-patches/patches/0004-Send-processing-inputs-in-whole-batches.patch))
+- This also holds for recipes with several fluids: one fluid never takes the tank another one needs. ([0124](../nodeworks-patches/patches/0124-Check-the-room-for-all-fluids-of-a-recipe-together.patch))
 - A craft waits for a busy machine. ([0007](../nodeworks-patches/patches/0007-Wait-for-a-busy-machine-instead-of-cancelling-the-craft.patch))
 - The list of recipes a script's handler takes is always up to date, and Handler blocks come first on the network it is on now. ([0076](../nodeworks-patches/patches/0076-Ask-the-network-as-it-is-now-which-recipes-a-script-takes.patch))
 - Handlers in a script wait for a busy machine too. ([0069](../nodeworks-patches/patches/0069-Let-a-script-s-handler-wait-for-a-busy-machine-too.patch))
