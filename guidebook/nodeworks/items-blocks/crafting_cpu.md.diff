@@ -1,5 +1,5 @@
 diff --git a/guidebook/items-blocks/crafting_cpu.md b/guidebook/items-blocks/crafting_cpu.md
-index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..71818963e38e0b4241f8d3b6ef1075abeaa439a1 100644
+index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..c17ac8fefbdaff46361717e3ae2d0bd8add5eb09 100644
 --- a/guidebook/items-blocks/crafting_cpu.md
 +++ b/guidebook/items-blocks/crafting_cpu.md
 @@ -66,6 +66,9 @@ Substrate faces touching the Core, other Substrate, or Coolant do nothing,
@@ -7,7 +7,7 @@ index 03a2fc8ae944126e7209f970a7f8ac540428fd4b..71818963e38e0b4241f8d3b6ef1075ab
  effect.
  
 +> **[Advanced Nodes](../advanced_nodes/index.md):** [Larger Crafting Buffers](../advanced_nodes/crafting_buffers.md) hold more
-+> items for the same heat.
++> items for a little more heat.
 +
  All of these just need to touch the Core or chain off something that's already
  part of the CPU. No wrench, no GUI step. Add blocks and they get absorbed on the

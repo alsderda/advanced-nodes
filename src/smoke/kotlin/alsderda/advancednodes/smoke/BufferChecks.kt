@@ -64,6 +64,7 @@ internal object BufferChecks {
         with(server, BufferTier.entries) {
             recipes(server, level, BufferTier.entries)
             check("with every tier each doubles", BufferTier.entries.map { it.times } == listOf(2L, 4L, 8L, 16L, 32L, 64L)) { BufferTier.entries.map { it.times } }
+            check("with every tier each makes one more heat", BufferTier.entries.map { it.extraHeat } == listOf(1, 2, 3, 4, 5, 6)) { BufferTier.entries.map { it.extraHeat } }
         }
         val some = listOf(BufferTier.IRON, BufferTier.NETHERITE)
         with(server, some) {
@@ -84,10 +85,11 @@ internal object BufferChecks {
         val heat = cpu().heatGenerated
         check("the normal buffer adds 512 items", items == 256L + 512L) { items }
         for ((tier, times) in byDefault.zip(listOf(2, 4, 8))) {
+            val more = byDefault.indexOf(tier) + 1
             SmokeScenarios.place(level, buffer, AnBlocks.CRAFTING_BUFFERS.getValue(tier).defaultBlockState())
             net.run(5)
             check("a $tier buffer holds $times times as many items", cpu().isFormed && cpu().bufferCapacity == 256L + 512L * times) { cpu().bufferCapacity }
-            check("a $tier buffer has the slots and heat of a normal one", cpu().bufferTypesCapacity == types && cpu().heatGenerated == heat) {
+            check("a $tier buffer has the slots of a normal one and $more more heat", cpu().bufferTypesCapacity == types && cpu().heatGenerated == heat + more) {
                 "${cpu().bufferTypesCapacity} ${cpu().heatGenerated}"
             }
             check("a $tier buffer lights up", level.getBlockState(buffer).getValue(CraftingStorageBlock.FORMED))

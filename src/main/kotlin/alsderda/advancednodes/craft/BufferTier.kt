@@ -8,7 +8,7 @@ import net.minecraft.world.level.block.Block
 
 /**
  * The Crafting Buffers above Nodeworks' own, lowest first. Each that is turned on in the config holds twice as many
- * items as the one below it that is, in as many slots and with the same heat.
+ * items as the one below it that is, in as many slots, and makes one more heat.
  */
 enum class BufferTier(val id: String, val byDefault: Boolean) {
     COPPER("copper_crafting_buffer", false),
@@ -20,8 +20,14 @@ enum class BufferTier(val id: String, val byDefault: Boolean) {
 
     val enabled: Boolean get() = AnServerConfig.craftingBuffers.has(this)
 
-    /** How many times what Nodeworks' buffer holds. One that is turned off but still around counts as the tier below. */
-    val times: Long get() = 1L shl entries.count { it <= this && it.enabled }
+    /** How many tiers above Nodeworks' buffer. One that is turned off but still around counts as the tier below. */
+    private val steps: Int get() = entries.count { it <= this && it.enabled }
+
+    /** How many times what Nodeworks' buffer holds. */
+    val times: Long get() = 1L shl steps
+
+    /** On top of the heat of Nodeworks' buffer. */
+    val extraHeat: Int get() = steps
 
     /** The tier this one is made from, null for Nodeworks' own buffer. */
     val below: BufferTier? get() = entries.lastOrNull { it < this && it.enabled }

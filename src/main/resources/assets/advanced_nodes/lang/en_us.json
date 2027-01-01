@@ -35,6 +35,7 @@
   "block.advanced_nodes.emerald_crafting_buffer": "Emerald Crafting Buffer",
   "block.advanced_nodes.netherite_crafting_buffer": "Netherite Crafting Buffer",
   "gui.advanced_nodes.buffer.capacity": "Holds %s items in %s slots",
+  "gui.advanced_nodes.buffer.heat": "Generates %s heat",
   "block.advanced_nodes.advanced_terminal": "Advanced Terminal",
   "item.advanced_nodes.advanced_wireless_terminal": "Advanced Wireless Terminal",
   "message.advanced_nodes.upgraded_instruction_storage": "Upgraded to an Advanced Instruction Storage",

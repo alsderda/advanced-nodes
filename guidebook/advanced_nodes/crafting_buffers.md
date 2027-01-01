@@ -24,18 +24,18 @@ item_ids:
 </Row>
 
 Use these in a [Crafting CPU](../items-blocks/crafting_cpu.md) like a normal <ItemLink id="crafting_storage" />.
-Each tier holds twice as many items as the one before it, with the same slots and heat.
+Each tier holds twice as many items as the one before it, in the same number of slots, and generates 1 more heat.
 
 | Crafting Buffer | Items | Slots | Heat |
 |---|---|---|---|
 | Normal | 512 | 8 | 2 |
-| Diamond | 1,024 | 8 | 2 |
-| Emerald | 2,048 | 8 | 2 |
-| Netherite | 4,096 | 8 | 2 |
+| Diamond | 1,024 | 8 | 3 |
+| Emerald | 2,048 | 8 | 4 |
+| Netherite | 4,096 | 8 | 5 |
 
 
 Modpacks can add Copper, Iron and Gold tiers or leave some out, which changes these numbers.
-The tooltip shows how much each one holds.
+The tooltip shows what applies to each one.
 
 A craft with too many different items needs more buffers, not larger ones.
 

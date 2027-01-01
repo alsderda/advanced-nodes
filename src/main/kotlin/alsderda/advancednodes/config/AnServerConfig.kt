@@ -68,9 +68,9 @@ object AnServerConfig {
     val craftingBuffers = section(
         "craftingBuffers", ::Buffers,
         " The Crafting Buffers there are. Each one that is on is made from the one before it that",
-        " is on, and holds twice as many items. The first one is made from a normal Crafting",
-        " Buffer and holds twice as many as that. One that is already in a world when you turn it",
-        " off keeps working, but holds only as many as the one before it. Changes need a restart.",
+        " is on, holds twice as many items and generates 1 more heat. The first one goes by a",
+        " normal Crafting Buffer. One that is already in a world when you turn it off keeps",
+        " working, but as the one before it. Changes need a restart.",
     )
     val stockManager = section("stockManager", ::Stock)
 
