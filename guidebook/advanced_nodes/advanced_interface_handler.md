@@ -19,8 +19,10 @@ that waits for it. What no craft waits for, such as byproducts, goes to your mai
 
 ## Setup
 
+The settings are on the buttons to the left of the window.
+
 1. Put the handler between your network and the machines, as you would a [Processing Handler](../items-blocks/processing_handler.md).
-2. Put a [Storage Card](../items-blocks/storage_card.md) on the **In** channel on every machine that gets ingredients.
+2. Put a [Storage Card](../items-blocks/storage_card.md) on the **Insert** channel on every machine that gets ingredients.
 3. Put a Transfer Card or an [Advanced Transfer Card](./advanced_transfer_card.md) set to **Extract** on every machine that
    makes something. It needs no output Storage Card.
 

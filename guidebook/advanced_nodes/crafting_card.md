@@ -29,7 +29,7 @@ Missing a recipe? Check whether another card, Handler or script already runs it.
 
 <ItemImage id="advanced_nodes:advanced_crafting_card" scale="4" />
 
-Set **Insert** and **Extract** separately. For a furnace above the node, set **Insert** to **Up** and leave **Extract** unchanged.
+Set **Insert** and **Extract** separately with the buttons to the left of the window. For a furnace above the node, set **Insert** to **Up** and leave **Extract** unchanged.
 
 Choose **By label** to run all recipes with a [label](./advanced_processing_set.md#recipe-labels). The card skips recipes assigned by name elsewhere.
 

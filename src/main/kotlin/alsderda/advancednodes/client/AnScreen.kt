@@ -6,7 +6,6 @@ import damien.nodeworks.compat.hasShiftDownCompat
 import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
 import damien.nodeworks.compat.renderComponentTooltip
-import damien.nodeworks.screen.Icons
 import damien.nodeworks.screen.NineSlice
 import damien.nodeworks.screen.widget.ChannelPickerWidget
 import damien.nodeworks.screen.widget.FacePickerWidget
@@ -21,8 +20,10 @@ import net.minecraft.client.gui.narration.NarrationElementOutput
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
+import net.minecraft.client.renderer.Rect2i
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.Style
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.AbstractContainerMenu
@@ -42,6 +43,8 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     protected open val panes: List<ScrollPane> get() = emptyList()
     private val tips = ArrayList<Pair<AbstractWidget, () -> List<String>>>()
 
+    private var beside = 0
+
     init {
         inventoryLabelY = -9999
         titleLabelY = -9999
@@ -53,6 +56,7 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
         channelPickers.clear()
         facePickers.clear()
         tips.clear()
+        beside = 0
         build()
     }
 
@@ -74,16 +78,33 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     /** Draw behind the slots, inside the window frame and title bar. */
     protected abstract fun drawPanel(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int)
 
-    protected fun <T : AbstractWidget> add(widget: T, tip: (() -> List<String>)? = null): T {
+    internal fun <T : AbstractWidget> add(widget: T, tip: (() -> List<String>)? = null): T {
         addRenderableWidget(widget)
         if (tip != null) tips += widget to tip
         if (widget is ChannelPickerWidget) channelPickers += widget
         if (widget is FacePickerWidget) facePickers += widget
+        // Not widgets of the screen themselves, only their pop-ups are needed.
+        ((widget as? SidePicker)?.picker as? ChannelPickerWidget)?.let { channelPickers += it }
+        ((widget as? SidePicker)?.picker as? FacePickerWidget)?.let { facePickers += it }
         return widget
     }
 
+    /** Adds the button [make] gives for a position, under the last one to the left of the window. */
+    protected fun <T : AbstractWidget> addBeside(make: (Int, Int) -> T, tip: (() -> List<String>)? = null): T {
+        val x = leftPos - SideToggle.SIZE - SideToggle.TO_WINDOW
+        val y = topPos + BESIDE_Y + beside++ * (SideToggle.SIZE + SideToggle.GAP)
+        // Long lines would leave the screen, there is less room beside the window.
+        return add(make(x, y), tip?.let { lines -> { lines().flatMap(::wrap) } })
+    }
+
+    private fun wrap(line: String): List<String> = font.splitter.splitLines(line, TIP_W, Style.EMPTY).map { it.string }
+
+    /** Where the buttons of [addBeside] are, for JEI to keep clear of. */
+    fun besideArea(): List<Rect2i> = if (beside == 0) emptyList() else
+        listOf(Rect2i(leftPos - SideToggle.SIZE - SideToggle.TO_WINDOW, topPos + BESIDE_Y, SideToggle.SIZE, beside * (SideToggle.SIZE + SideToggle.GAP)))
+
     /** A text field that keeps [value] over a re-layout through [onChange]. */
-    protected fun textField(x: Int, y: Int, w: Int, hint: String, value: String, max: Int = 64, onChange: (String) -> Unit): EditBox =
+    internal fun textField(x: Int, y: Int, w: Int, hint: String, value: String, max: Int = 64, onChange: (String) -> Unit): EditBox =
         add(EditBox(font, leftPos + x, topPos + y, w, 14, Component.literal(hint)).also {
             it.setMaxLength(max)
             it.setTextColor(WHITE)
@@ -95,7 +116,7 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     protected fun pickerOpen() = channelPickers.any { it.expanded } || facePickers.any { it.expanded }
 
     /** Show [lines] at the mouse, the first as the heading. */
-    protected fun tooltip(lines: List<String>) {
+    internal fun tooltip(lines: List<String>) {
         tooltip = lines.mapIndexed { i, s -> Component.literal(s).also { if (i > 0) it.withStyle(ChatFormatting.GRAY) } }
     }
 
@@ -106,7 +127,7 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
     /** [text] cut to [width] pixels. */
     protected fun fit(text: String, width: Int): String = font.fit(text, width)
 
-    protected fun label(graphics: GuiGraphicsExtractor, text: String, x: Int, y: Int, color: Int = LABEL_GRAY) =
+    internal fun label(graphics: GuiGraphicsExtractor, text: String, x: Int, y: Int, color: Int = LABEL_GRAY) =
         graphics.drawString(font, text, leftPos + x, topPos + y, color)
 
     override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
@@ -126,7 +147,7 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
         if (hidden && menu.carried.isEmpty) super.extractRenderState(graphics, -1, -1, partialTick)
         else super.extractRenderState(graphics, mouseX, mouseY, partialTick)
         drawOver(graphics, mouseX, mouseY)
-        for (p in channelPickers) p.renderOverlay(graphics, mouseX, mouseY)
+        for (p in channelPickers) if (p.visible || p.expanded) p.renderOverlay(graphics, mouseX, mouseY)
         for (p in facePickers) p.renderOverlay(graphics, mouseX, mouseY)
         if (pickerOpen() || hidden) return
         tips.firstOrNull { (w, _) -> w.visible && mouseX in w.x until w.x + w.width && mouseY in w.y until w.y + w.height }?.let { tooltip(it.second()) }
@@ -178,6 +199,8 @@ abstract class AnScreen<M : AbstractContainerMenu>(menu: M, inventory: Inventory
 
     companion object {
         const val TITLE_H = 20
+        private const val BESIDE_Y = TITLE_H + 2
+        private const val TIP_W = 220
         const val LABEL_GRAY = 0xFFAAAAAA.toInt()
         const val WHITE = 0xFFFFFFFF.toInt()
         const val PROBLEM = 0xFFFF8866.toInt()
@@ -207,24 +230,6 @@ internal fun ScrollableCountField.scrollFluid(mouseX: Double, mouseY: Double, sc
 }
 
 internal fun click() = Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f))
-
-/** A small button with a question mark. */
-class HelpButton(x: Int, y: Int, name: Component, private val onPress: () -> Unit) : AbstractWidget(x, y, SIZE, SIZE, name) {
-
-    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
-        (if (isHovered) NineSlice.BUTTON_HOVER else NineSlice.BUTTON).draw(graphics, x, y, width, height)
-        Icons.QUESTION_9.drawTopLeft(graphics, x + (width - ICON) / 2, y + (height - ICON) / 2, ICON, ICON)
-    }
-
-    override fun onClick(event: MouseButtonEvent, doubleClick: Boolean) = onPress()
-
-    override fun updateWidgetNarration(output: NarrationElementOutput) = defaultButtonNarrationText(output)
-
-    companion object {
-        const val SIZE = 14
-        private const val ICON = 9
-    }
-}
 
 /** A Nodeworks-style text button that can stay pressed. */
 class ChoiceButton(x: Int, y: Int, w: Int, h: Int, var text: String, var selected: Boolean = false, private val selectedColor: Int = 0xFFFFFFFF.toInt(), private val onPress: () -> Unit) :
