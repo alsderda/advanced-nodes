@@ -23,9 +23,10 @@ object AnClient {
         modBus.addListener(::onScreens)
         modBus.addListener(::onRenderers)
         modBus.addListener(AnClientNetwork::register)
+        modBus.addListener(StarLight::register)
         ToolClient.register(modBus)
         NeoForge.EVENT_BUS.addListener(StarClock::onTick)
-        NeoForge.EVENT_BUS.addListener(StarStyleCommand::register)
+        NeoForge.EVENT_BUS.addListener(StarPreviewCommand::register)
         NeoForge.EVENT_BUS.addListener<ClientPlayerNetworkEvent.LoggingOut> {
             AdvancedTerminalClient.leftWorld()
             ToolClient.leftWorld()

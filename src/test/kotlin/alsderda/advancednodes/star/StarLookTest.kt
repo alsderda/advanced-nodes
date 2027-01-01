@@ -6,12 +6,12 @@ import org.junit.jupiter.api.Test
 
 class StarLookTest {
     @Test
-    fun oneToSixStarsCircleInIt() {
+    fun oneToTwelveCometsCircleInIt() {
         val first = (0..252).groupBy { StarLook.countOf(it, 252) }.mapValues { (_, stars) -> stars.first() }
-        assertEquals(mapOf(1 to 0, 2 to 3, 3 to 9, 4 to 27, 5 to 83, 6 to 252), first)
+        assertEquals(mapOf(1 to 0, 2 to 1, 3 to 2, 4 to 4, 5 to 7, 6 to 12, 7 to 20, 8 to 33, 9 to 55, 10 to 92, 11 to 152, 12 to 252), first)
         // The config can leave no room for any, or less than were put in before.
-        assertEquals(6, StarLook.countOf(0, 0))
-        assertEquals(6, StarLook.countOf(300, 252))
+        assertEquals(12, StarLook.countOf(0, 0))
+        assertEquals(12, StarLook.countOf(300, 252))
         assertEquals(1, StarLook.countOf(0, 1))
     }
 

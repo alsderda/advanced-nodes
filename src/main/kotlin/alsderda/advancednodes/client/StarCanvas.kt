@@ -1,15 +1,28 @@
 package alsderda.advancednodes.client
 
+import alsderda.advancednodes.AdvancedNodes
+import com.mojang.blaze3d.pipeline.BlendFunction
+import com.mojang.blaze3d.pipeline.ColorTargetState
+import com.mojang.blaze3d.pipeline.DepthStencilState
+import com.mojang.blaze3d.pipeline.RenderPipeline
+import com.mojang.blaze3d.platform.CompareOp
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
+import com.mojang.logging.LogUtils
+import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.client.renderer.rendertype.RenderSetup
+import net.minecraft.client.renderer.rendertype.RenderType
+import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.client.renderer.texture.OverlayTexture
+import net.minecraft.resources.Identifier
 import net.minecraft.util.Mth
+import net.neoforged.fml.ModList
+import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent
 import org.joml.Quaternionf
 import org.joml.Vector3f
-import kotlin.math.cos
-import kotlin.math.exp
-import kotlin.math.pow
-import kotlin.math.sin
+
+/** [rgb] with an [alpha] from 0 to 1. */
+fun withAlpha(rgb: Int, alpha: Float): Int = (alpha.coerceIn(0f, 1f) * 255).toInt() shl 24 or (rgb and 0xFFFFFF)
 
 /** Mixes [from] and [to], both RGB. */
 fun mixColor(from: Int, to: Int, share: Float): Int {
@@ -18,173 +31,171 @@ fun mixColor(from: Int, to: Int, share: Float): Int {
     return channel(16) or channel(8) or channel(0)
 }
 
-private fun withAlpha(rgb: Int, alpha: Float): Int = (alpha.coerceIn(0f, 1f) * 255).toInt() shl 24 or (rgb and 0xFFFFFF)
+/** How light without a solid surface is drawn. */
+object StarLight {
+    /** A round glow on its left half, and on its right half a stripe with soft edges. */
+    private val TEXTURE = Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, "textures/block/micro_star_light.png")
 
-/** Shapes made of light, for a render type that takes triangles with a color and adds them up. Positions are from the
- *  center of the cube, and so is [eye]. */
-class LightCanvas(private val pose: PoseStack.Pose, private val vertices: VertexConsumer, private val eye: Vector3f, facing: Quaternionf) {
+    /** As a beacon's beam, but adds its light to what is behind it, and shows from both sides. */
+    private val PIPELINE: RenderPipeline = RenderPipeline.builder(RenderPipelines.BEACON_BEAM_SNIPPET)
+        .withLocation(Identifier.fromNamespaceAndPath(AdvancedNodes.MOD_ID, "pipeline/micro_star_light"))
+        .withColorTargetState(ColorTargetState(BlendFunction.LIGHTNING))
+        .withDepthStencilState(DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
+        .withCull(false)
+        .build()
+
+    val LIGHT: RenderType = RenderType.create("advanced_nodes_micro_star_light", RenderSetup.builder(PIPELINE).withTexture("Sampler0", TEXTURE).createRenderSetup())
+    val SOLID: RenderType = RenderTypes.beaconBeam(TEXTURE, false)
+
+    fun register(event: RegisterRenderPipelinesEvent) {
+        event.registerPipeline(PIPELINE)
+        if (ModList.get().isLoaded("iris")) tellIris()
+    }
+
+    /** Shader packs replace the game's shaders, and Iris has to know with which one. */
+    private fun tellIris() {
+        try {
+            val api = Class.forName("net.irisshaders.iris.api.v0.IrisApi")
+            val program = Class.forName("net.irisshaders.iris.api.v0.IrisProgram")
+            val beam = program.enumConstants.first { (it as Enum<*>).name == "BEACON_BEAM" }
+            api.getMethod("assignPipeline", RenderPipeline::class.java, program).invoke(api.getMethod("getInstance").invoke(null), PIPELINE, beam)
+        } catch (e: ReflectiveOperationException) {
+            LogUtils.getLogger().warn("Could not tell Iris how to draw the stars in Micro Star Storages", e)
+        }
+    }
+}
+
+/** Points in a row, kept from frame to frame so drawing leaves nothing to clean up. */
+class StarPath(size: Int) {
+    private val at = FloatArray(size * 3)
+    /** How many points it has now. */
+    var size = 0
+
+    fun x(i: Int) = at[i * 3]
+    fun y(i: Int) = at[i * 3 + 1]
+    fun z(i: Int) = at[i * 3 + 2]
+    fun set(i: Int, x: Float, y: Float, z: Float) {
+        at[i * 3] = x
+        at[i * 3 + 1] = y
+        at[i * 3 + 2] = z
+    }
+}
+
+/** Draws flat shapes for the render types in [StarLight]. Positions are from the center of the cube, and so is [eye]. */
+class StarCanvas(private val pose: PoseStack.Pose, private val vertices: VertexConsumer, private val eye: Vector3f, facing: Quaternionf) {
     private val right = Vector3f(1f, 0f, 0f).rotate(facing)
     private val up = Vector3f(0f, 1f, 0f).rotate(facing)
+    private val moved = Vector3f()
 
-    private fun point(at: Vector3f, color: Int) {
-        vertices.addVertex(pose, at.x, at.y, at.z).setColor(color)
+    private fun point(x: Float, y: Float, z: Float, color: Int, u: Float, v: Float) {
+        pose.pose().transformPosition(x, y, z, moved)
+        vertices.addVertex(moved.x, moved.y, moved.z, color, u, v, OverlayTexture.NO_OVERLAY, FULL_BRIGHT, 0f, 1f, 0f)
     }
 
-    /** On a plane that faces the player. */
-    fun facing(at: Vector3f, x: Float, y: Float): Vector3f =
-        Vector3f(at.x + right.x * x + up.x * y, at.y + right.y * x + up.y * y, at.z + right.z * x + up.z * y)
+    /** A point without any texture, for shapes that only have colors. */
+    fun plain(x: Float, y: Float, z: Float, color: Int) = point(x, y, z, color, STRIPE_U, 0.5f)
 
-    /** [by] blocks closer to the player. */
-    fun towards(at: Vector3f, by: Float): Vector3f = Vector3f(eye).sub(at).normalize(by).add(at)
-
-    /** The order decides from where it shows. */
-    fun triangle(a: Vector3f, b: Vector3f, c: Vector3f, colorA: Int, colorB: Int, colorC: Int) {
-        point(a, colorA); point(b, colorB); point(c, colorC)
-    }
+    /** A point on a plane through [at] that faces the player. */
+    fun facing(at: Vector3f, x: Float, y: Float, color: Int) =
+        plain(at.x + right.x * x + up.x * y, at.y + right.y * x + up.y * y, at.z + right.z * x + up.z * y, color)
 
     /** A soft round glow. */
-    fun glow(at: Vector3f, radius: Float, rgb: Int, alpha: Float) {
-        for (ring in 0 until GLOW_RINGS) ring(at, radius * ring / GLOW_RINGS, radius * (ring + 1) / GLOW_RINGS, rgb, rgb, alpha * FALLOFF[ring], alpha * FALLOFF[ring + 1])
+    fun glow(x: Float, y: Float, z: Float, radius: Float, color: Int) {
+        val ax = (right.x + up.x) * radius
+        val ay = (right.y + up.y) * radius
+        val az = (right.z + up.z) * radius
+        val bx = (right.x - up.x) * radius
+        val by = (right.y - up.y) * radius
+        val bz = (right.z - up.z) * radius
+        point(x - ax, y - ay, z - az, color, GLOW_LOW_U, GLOW_HIGH_V)
+        point(x + bx, y + by, z + bz, color, GLOW_HIGH_U, GLOW_HIGH_V)
+        point(x + ax, y + ay, z + az, color, GLOW_HIGH_U, GLOW_LOW_V)
+        point(x - bx, y - by, z - bz, color, GLOW_LOW_U, GLOW_LOW_V)
     }
 
     /** A ring that faces the player, or a disc with an [inner] radius of 0. */
-    fun ring(at: Vector3f, inner: Float, outer: Float, innerColor: Int, outerColor: Int, innerAlpha: Float, outerAlpha: Float) =
-        band(at, innerColor, outerColor, innerAlpha, outerAlpha, SIDES, { inner }) { outer }
-
-    /** As [ring], with radii that depend on the angle. */
-    inline fun band(
-        at: Vector3f, innerColor: Int, outerColor: Int, innerAlpha: Float, outerAlpha: Float, sides: Int, inner: (Float) -> Float, outer: (Float) -> Float,
-    ) {
-        var lastIn: Vector3f? = null
-        var lastOut: Vector3f? = null
-        for (i in 0..sides) {
-            val angle = (i % sides) * Mth.TWO_PI / sides
-            val x = Mth.cos(angle.toDouble())
-            val y = Mth.sin(angle.toDouble())
-            val near = inner(angle)
-            val far = outer(angle)
-            val nextIn = facing(at, x * near, y * near)
-            val nextOut = facing(at, x * far, y * far)
-            if (lastIn != null && lastOut != null) quad(lastIn, lastOut, nextOut, nextIn, innerColor, outerColor, innerAlpha, outerAlpha)
-            lastIn = nextIn
-            lastOut = nextOut
+    fun ring(at: Vector3f, inner: Float, outer: Float, innerColor: Int, outerColor: Int) {
+        for (i in 0 until RING_SIDES) {
+            val (x0, y0) = CIRCLE[i]
+            val (x1, y1) = CIRCLE[i + 1]
+            facing(at, x0 * inner, y0 * inner, innerColor)
+            facing(at, x0 * outer, y0 * outer, outerColor)
+            facing(at, x1 * outer, y1 * outer, outerColor)
+            facing(at, x1 * inner, y1 * inner, innerColor)
         }
     }
 
-    fun quad(inA: Vector3f, outA: Vector3f, outB: Vector3f, inB: Vector3f, innerColor: Int, outerColor: Int, innerAlpha: Float, outerAlpha: Float) {
-        val inner = withAlpha(innerColor, innerAlpha)
-        val outer = withAlpha(outerColor, outerAlpha)
-        triangle(inA, outA, outB, inner, outer, outer)
-        triangle(inA, outB, inB, inner, outer, inner)
+    /** What looks like a black ball, which is the same from everywhere. It is where the front of the ball is, and smaller
+     *  for that, so it hides what is inside. */
+    fun blackBall(at: Vector3f, radius: Float) {
+        val toEye = Vector3f(eye).sub(at)
+        val distance = toEye.length()
+        val closer = minOf(radius, distance * 0.5f)
+        ring(toEye.mul(closer / distance).add(at), 0f, radius * (distance - closer) / distance, BLACK, BLACK)
     }
 
-    /** A line with soft edges through [points], as wide from everywhere. The functions get how far along it is, from 0 to 1. */
-    inline fun ribbon(points: List<Vector3f>, width: (Float) -> Float, color: (Float) -> Int, alpha: (Float) -> Float) {
-        var side: Vector3f? = null
-        for (i in 1 until points.size) {
-            val from = points[i - 1]
-            val to = points[i]
-            val next = sideOf(from, to) ?: side ?: continue
-            val start = side ?: next
-            val a = (i - 1f) / (points.size - 1)
-            val b = i.toFloat() / (points.size - 1)
-            strip(from, to, start, next, width(a), width(b), color(a), color(b), alpha(a), alpha(b))
-            side = next
+    /** A line with soft edges along [path], as wide from everywhere. [width] and [color] get how far along it is, from 0 to 1. */
+    inline fun ribbon(path: StarPath, width: (Float) -> Float, color: (Float) -> Int) {
+        begin(path)
+        for (i in 0 until path.size) {
+            val share = i / (path.size - 1f)
+            next(path, i, width(share), color(share))
         }
     }
 
-    fun sideOf(from: Vector3f, to: Vector3f): Vector3f? =
-        Vector3f(eye).sub(to).cross(Vector3f(to).sub(from)).takeIf { it.lengthSquared() > 1e-10f }?.normalize()
+    // The two ends of the last cut through the ribbon.
+    private var lastColor = 0
+    private val low = Vector3f()
+    private val high = Vector3f()
+    private val side = Vector3f()
 
-    fun strip(
-        from: Vector3f, to: Vector3f, fromSide: Vector3f, toSide: Vector3f, fromWidth: Float, toWidth: Float,
-        fromColor: Int, toColor: Int, fromAlpha: Float, toAlpha: Float,
-    ) {
-        val a = withAlpha(fromColor, fromAlpha)
-        val b = withAlpha(toColor, toAlpha)
-        val a0 = withAlpha(fromColor, 0f)
-        val b0 = withAlpha(toColor, 0f)
-        val fromLow = Vector3f(fromSide).mul(-fromWidth).add(from)
-        val fromHigh = Vector3f(fromSide).mul(fromWidth).add(from)
-        val toLow = Vector3f(toSide).mul(-toWidth).add(to)
-        val toHigh = Vector3f(toSide).mul(toWidth).add(to)
-        triangle(fromLow, toLow, to, a0, b0, b); triangle(fromLow, to, from, a0, b, a)
-        triangle(from, to, toHigh, a, b, b0); triangle(from, toHigh, fromHigh, a, b0, a0)
+    fun begin(path: StarPath) {
+        side.set(0f, 0f, 0f)
+        require(path.size > 1)
     }
 
-    /** A cube of light. */
-    fun cube(at: Vector3f, half: Float, turn: Quaternionf, rgb: Int, alpha: Float) {
-        val color = withAlpha(rgb, alpha)
-        for (side in 0 until 6) {
-            val corners = List(4) { cubeCorner(side, it, at, half, turn) }
-            triangle(corners[0], corners[1], corners[2], color, color, color)
-            triangle(corners[0], corners[2], corners[3], color, color, color)
+    fun next(path: StarPath, i: Int, width: Float, color: Int) {
+        val x = path.x(i)
+        val y = path.y(i)
+        val z = path.z(i)
+        val a = maxOf(i - 1, 0)
+        val b = minOf(i + 1, path.size - 1)
+        val alongX = path.x(b) - path.x(a)
+        val alongY = path.y(b) - path.y(a)
+        val alongZ = path.z(b) - path.z(a)
+        val viewX = eye.x - x
+        val viewY = eye.y - y
+        val viewZ = eye.z - z
+        val sideX = viewY * alongZ - viewZ * alongY
+        val sideY = viewZ * alongX - viewX * alongZ
+        val sideZ = viewX * alongY - viewY * alongX
+        val length = Mth.sqrt(sideX * sideX + sideY * sideY + sideZ * sideZ)
+        // Straight towards the player it has no side of its own.
+        if (length > 1e-6f) side.set(sideX / length, sideY / length, sideZ / length)
+        val dx = side.x * width
+        val dy = side.y * width
+        val dz = side.z * width
+        if (i > 0) {
+            point(low.x, low.y, low.z, lastColor, STRIPE_U, 1f)
+            point(x - dx, y - dy, z - dz, color, STRIPE_U, 1f)
+            point(x + dx, y + dy, z + dz, color, STRIPE_U, 0f)
+            point(high.x, high.y, high.z, lastColor, STRIPE_U, 0f)
         }
+        low.set(x - dx, y - dy, z - dz)
+        high.set(x + dx, y + dy, z + dz)
+        lastColor = color
     }
 
     private companion object {
-        const val GLOW_RINGS = 5
-        const val SIDES = 24
-        val FALLOFF = FloatArray(GLOW_RINGS + 1) { ring ->
-            val x = ring.toFloat() / GLOW_RINGS
-            if (ring == GLOW_RINGS) 0f else exp(-4.5f * x * x)
-        }
-    }
-}
-
-/** Solid shapes with a texture, for a render type that takes quads as a beacon's beam does. */
-class SolidCanvas(private val pose: PoseStack.Pose, private val vertices: VertexConsumer, private val eye: Vector3f) {
-
-    private fun point(at: Vector3f, color: Int, u: Float, v: Float) {
-        vertices.addVertex(pose, at.x, at.y, at.z).setColor(color).setUv(u, v)
-            .setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT).setNormal(pose, 0f, 1f, 0f)
-    }
-
-    fun cube(at: Vector3f, half: Float, turn: Quaternionf, rgb: Int) {
-        for (side in 0 until 6) {
-            // No light falls on it, so its sides need their own shades to tell them apart.
-            val color = withAlpha(mixColor(0, rgb, SHADES[side]), 1f)
-            for (i in 0..3) point(cubeCorner(side, i, at, half, turn), color, if (i == 1 || i == 2) 1f else 0f, if (i >= 2) 1f else 0f)
-        }
-    }
-
-    /** A ball that is [middle] where it faces the player and [rim] around that. [shift] moves the texture over it. */
-    fun ball(at: Vector3f, radius: Float, turn: Quaternionf, middle: Int, rim: Int, shift: Float, detail: Int) {
-        val rings = detail
-        val sides = detail * 2
-        val view = Vector3f(eye).sub(at).normalize()
-        val normals = Array((rings + 1) * (sides + 1)) { i ->
-            val down = Mth.PI * (i / (sides + 1)) / rings
-            val around = Mth.TWO_PI * (i % (sides + 1)) / sides
-            Vector3f(sin(down) * cos(around), cos(down), sin(down) * sin(around)).rotate(turn)
-        }
-        val colors = IntArray(normals.size) { withAlpha(mixColor(rim, middle, normals[it].dot(view).coerceAtLeast(0f).pow(0.8f)), 1f) }
-        fun corner(ring: Int, side: Int) {
-            val i = ring * (sides + 1) + side
-            point(Vector3f(normals[i]).mul(radius).add(at), colors[i], side * 2f / sides + shift, ring.toFloat() / rings + shift * 0.37f)
-        }
-        for (ring in 0 until rings) for (side in 0 until sides) {
-            corner(ring, side); corner(ring, side + 1); corner(ring + 1, side + 1); corner(ring + 1, side)
-        }
-    }
-
-    private companion object {
+        const val BLACK = 0xFF shl 24
         const val FULL_BRIGHT = 0xF000F0
-        val SHADES = floatArrayOf(0.9f, 0.9f, 0.78f, 0.78f, 1f, 0.68f)
+        const val STRIPE_U = 0.75f
+        // Half a pixel inside, or the stripe next to it would show along the edge.
+        const val GLOW_LOW_U = 0.5f / 128
+        const val GLOW_HIGH_U = 63.5f / 128
+        const val GLOW_LOW_V = 0.5f / 64
+        const val GLOW_HIGH_V = 63.5f / 64
+        const val RING_SIDES = 28
+        val CIRCLE = List(RING_SIDES + 1) { (Mth.TWO_PI * (it % RING_SIDES) / RING_SIDES).toDouble().let { a -> Mth.cos(a) to Mth.sin(a) } }
     }
-}
-
-/** The corners of each side of a cube, in the order that faces outwards. */
-private val CUBE = floatArrayOf(
-    -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f, 1f, -1f, 1f, 1f,
-    1f, -1f, -1f, -1f, -1f, -1f, -1f, 1f, -1f, 1f, 1f, -1f,
-    1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f,
-    -1f, -1f, -1f, -1f, -1f, 1f, -1f, 1f, 1f, -1f, 1f, -1f,
-    -1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, -1f, -1f, 1f, -1f,
-    -1f, -1f, -1f, 1f, -1f, -1f, 1f, -1f, 1f, -1f, -1f, 1f,
-)
-
-private fun cubeCorner(side: Int, corner: Int, at: Vector3f, half: Float, turn: Quaternionf): Vector3f {
-    val i = (side * 4 + corner) * 3
-    return Vector3f(CUBE[i], CUBE[i + 1], CUBE[i + 2]).mul(half).rotate(turn).add(at)
 }
