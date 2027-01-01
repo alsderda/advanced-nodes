@@ -1,0 +1,107 @@
+package alsderda.advancednodes.smoke
+
+import alsderda.advancednodes.config.AnServerConfig
+import alsderda.advancednodes.craft.BufferTier
+import alsderda.advancednodes.registry.AnBlockEntities
+import alsderda.advancednodes.registry.AnBlocks
+import alsderda.advancednodes.smoke.LiveNetwork.Companion.LOG
+import alsderda.advancednodes.smoke.SmokeScenarios.check
+import damien.nodeworks.block.CraftingStorageBlock
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
+import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.registry.ModBlocks
+import damien.nodeworks.script.CraftingHelper
+import net.minecraft.core.BlockPos
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.minecraft.world.item.crafting.CraftingInput
+import net.minecraft.world.item.crafting.RecipeType
+import net.neoforged.neoforge.common.ModConfigSpec
+
+/** The Crafting Buffer of each [BufferTier]: its recipe, and in the Crafting CPU of a running network. */
+internal object BufferChecks {
+    private val MATERIALS = listOf(Items.COPPER_BLOCK, Items.IRON_BLOCK, Items.GOLD_BLOCK, Items.DIAMOND_BLOCK, Items.EMERALD_BLOCK, Items.NETHERITE_BLOCK)
+
+    /** As after a restart with just [tiers] turned on. */
+    private fun with(server: MinecraftServer, tiers: Collection<BufferTier>, body: () -> Unit) {
+        fun restart() {
+            AnServerConfig.SPEC.resetCaches(ModConfigSpec.RestartType.WORLD)
+            server.recipeManager.finalizeRecipeLoading(server.worldData.enabledFeatures())
+        }
+        val values = BufferTier.entries.associateWith { AnServerConfig.SPEC.values.get<ModConfigSpec.BooleanValue>("craftingBuffers.${it.name.lowercase()}") }
+        try {
+            for ((tier, value) in values) value.set(tier in tiers)
+            restart()
+            body()
+        } finally {
+            for (value in values.values) value.set(value.default)
+            restart()
+        }
+    }
+
+    private fun item(tier: BufferTier?) = (tier?.let(AnBlocks.CRAFTING_BUFFERS::getValue) ?: ModBlocks.CRAFTING_STORAGE).asItem()
+
+    private fun made(server: MinecraftServer, level: ServerLevel, tier: BufferTier, from: BufferTier?): Boolean {
+        val grid = CraftingInput.of(3, 3, List(9) { ItemStack(if (it == 4) item(from) else MATERIALS[tier.ordinal]) })
+        return server.recipeManager.getRecipeFor(RecipeType.CRAFTING, grid, level).map { it.value().assemble(grid).let { made -> made.item === item(tier) && made.count == 1 } }.orElse(false)
+    }
+
+    /** Each tier that is on is made from the one before it that is on, and from nothing else. */
+    private fun recipes(server: MinecraftServer, level: ServerLevel, tiers: List<BufferTier>) {
+        for (tier in BufferTier.entries) {
+            val from = (listOf(null) + BufferTier.entries).filter { made(server, level, tier, it) }
+            val expected = if (tier in tiers) listOf(tiers.lastOrNull { it < tier }) else emptyList()
+            check("with $tiers, $tier is made from $expected", from == expected) { from }
+        }
+    }
+
+    fun run(server: MinecraftServer, level: ServerLevel, origin: BlockPos) {
+        val byDefault = listOf(BufferTier.DIAMOND, BufferTier.EMERALD, BufferTier.NETHERITE)
+        check("Diamond, Emerald and Netherite are on by default", BufferTier.entries.filter { it.enabled } == byDefault)
+        recipes(server, level, byDefault)
+        with(server, BufferTier.entries) {
+            recipes(server, level, BufferTier.entries)
+            check("with every tier each doubles", BufferTier.entries.map { it.times } == listOf(2L, 4L, 8L, 16L, 32L, 64L)) { BufferTier.entries.map { it.times } }
+        }
+        val some = listOf(BufferTier.IRON, BufferTier.NETHERITE)
+        with(server, some) {
+            recipes(server, level, some)
+            check("a tier that is off holds as much as the one before it", BufferTier.entries.map { it.times } == listOf(1L, 2L, 2L, 2L, 2L, 4L)) { BufferTier.entries.map { it.times } }
+        }
+        with(server, emptyList()) { recipes(server, level, emptyList()) }
+        recipes(server, level, byDefault)
+
+        val net = LiveNetwork(server, level, origin)
+        net.build()
+        net.run(5)
+        val core = origin.east(4)
+        val buffer = origin.east(5)
+        fun cpu() = level.getBlockEntity(core) as CraftingCoreBlockEntity
+        val items = cpu().bufferCapacity
+        val types = cpu().bufferTypesCapacity
+        val heat = cpu().heatGenerated
+        check("the normal buffer adds 512 items", items == 256L + 512L) { items }
+        for ((tier, times) in byDefault.zip(listOf(2, 4, 8))) {
+            SmokeScenarios.place(level, buffer, AnBlocks.CRAFTING_BUFFERS.getValue(tier).defaultBlockState())
+            net.run(5)
+            check("a $tier buffer holds $times times as many items", cpu().isFormed && cpu().bufferCapacity == 256L + 512L * times) { cpu().bufferCapacity }
+            check("a $tier buffer has the slots and heat of a normal one", cpu().bufferTypesCapacity == types && cpu().heatGenerated == heat) {
+                "${cpu().bufferTypesCapacity} ${cpu().heatGenerated}"
+            }
+            check("a $tier buffer lights up", level.getBlockState(buffer).getValue(CraftingStorageBlock.FORMED))
+            net.storage.clearContent()
+            net.storage.setItem(0, ItemStack(LOG, 1))
+            net.recount()
+            val craft = CraftingHelper.submit("minecraft:oak_planks", 4, level, NetworkDiscovery.discoverNetwork(level, origin))
+            check("a CPU with a $tier buffer crafts", craft.result != null) { craft.reason }
+            net.runUntil(3000) { cpu().scheduler.isIdle && !cpu().isCrafting }
+            net.reload(buffer)
+            net.run(5)
+            check("a $tier buffer is kept over a reload", level.getBlockEntity(buffer)?.type === AnBlockEntities.CRAFTING_BUFFER &&
+                cpu().bufferCapacity == 256L + 512L * times) { cpu().bufferCapacity }
+        }
+        net.clear()
+    }
+}

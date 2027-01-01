@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "advanced_nodes:block/iron_crafting_buffer"
+    }
+  }
+}

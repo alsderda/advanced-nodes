@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "advanced_nodes:block/netherite_crafting_buffer"
+    }
+  }
+}

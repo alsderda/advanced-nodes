@@ -107,6 +107,7 @@ object SmokeScenarios {
         } else {
             scenario("config") { ConfigChecks.run(level) }
             scenario("CPU order setting") { CpuOrderChecks.run(server, level, base.offset(0, 0, 160)) }
+            scenario("larger Crafting Buffers") { BufferChecks.run(server, level, base.offset(0, 0, 160)) }
             scenario("set edit keeps foreign keys") { setEditKeepsTag(level) }
             scenario("set tooltips") { setTooltips(level) }
             scenario("storage upgrade") { storageUpgrade(level, base) }
@@ -307,7 +308,7 @@ object SmokeScenarios {
             AnBlocks.ADVANCED_TERMINAL to ModBlocks.INVENTORY_TERMINAL,
             AnBlocks.ADVANCED_NODE to ModBlocks.NODE,
             AnBlocks.ADVANCED_BROADCAST_ANTENNA to ModBlocks.BROADCAST_ANTENNA,
-        ).withIndex()) {
+        ).plus(AnBlocks.CRAFTING_BUFFERS.values.map { it to ModBlocks.CRAFTING_STORAGE }).withIndex()) {
             val (block, original) = pair
             val pos = base.east(index * 3)
             place(level, pos, block.defaultBlockState())

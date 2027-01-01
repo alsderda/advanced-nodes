@@ -34,6 +34,11 @@ The **Micro Star Storage** is a 4x4x4 cube that holds up to 256 kinds of items o
 the 64-bit limit it holds fewer kinds, but quintillions of each. It joins your network with just a Vacuum Pipe. It runs
 on FE, and Nether Stars add slots.
 
+### Fit bigger crafts in a Crafting CPU
+
+**Diamond, Emerald and Netherite Crafting Buffers** each hold twice as many items as the one before, for the same heat.
+Modpacks can turn each of them off, or add Copper, Iron and Gold ones.
+
 ### Label your recipes
 
 Give your recipes a label such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of

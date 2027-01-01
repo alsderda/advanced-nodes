@@ -9,6 +9,12 @@
     "advanced_nodes:advanced_node",
     "advanced_nodes:stock_manager",
     "advanced_nodes:advanced_broadcast_antenna",
-    "advanced_nodes:micro_star_storage"
+    "advanced_nodes:micro_star_storage",
+    "advanced_nodes:copper_crafting_buffer",
+    "advanced_nodes:iron_crafting_buffer",
+    "advanced_nodes:gold_crafting_buffer",
+    "advanced_nodes:diamond_crafting_buffer",
+    "advanced_nodes:emerald_crafting_buffer",
+    "advanced_nodes:netherite_crafting_buffer"
   ]
 }

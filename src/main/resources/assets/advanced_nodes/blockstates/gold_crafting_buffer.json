@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "advanced_nodes:block/gold_crafting_buffer"
+    }
+  }
+}

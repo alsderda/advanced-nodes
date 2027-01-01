@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "advanced_nodes:block/diamond_crafting_buffer"
+    }
+  }
+}
