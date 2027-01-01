@@ -1,12 +1,14 @@
 package alsderda.advancednodes.screen
 
 import alsderda.advancednodes.handler.AdvancedHandler
+import alsderda.advancednodes.interfaces.InterfaceHandler
 import alsderda.advancednodes.registry.AnMenus
 import damien.nodeworks.screen.BlockBackedMenu
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.inventory.AbstractContainerMenu
+import net.minecraft.world.inventory.DataSlot
 import net.minecraft.world.item.ItemStack
 
 /**
@@ -49,6 +51,18 @@ class AdvancedHandlerMenu(
         tagMode = data.tagMode
         boundTag = data.boundTag
         version++
+    }
+
+    /** How many of an Interface Handler's slots and tanks have something in them. */
+    val usedSlots = addDataSlot(used { it.items.used })
+    val usedTanks = addDataSlot(used { it.fluids.used })
+
+    private fun used(count: (InterfaceHandler) -> Int): DataSlot {
+        val own = handler?.interfaceHandler ?: return DataSlot.standalone()
+        return object : DataSlot() {
+            override fun get() = count(own)
+            override fun set(value: Int) = Unit
+        }
     }
 
     companion object {

@@ -39,6 +39,11 @@ on FE, and Nether Stars add slots.
 Give your recipes a label such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of
 them, including the ones you add later. You also choose how it shares the work between your machines.
 
+### Collect everything your machines make
+
+An **Advanced Interface Handler** has an inventory of its own. Whatever your machines put into it goes to the craft
+that waits for it, and everything else goes to storage, so byproducts don't clog your machines.
+
 ### Build straight from your network
 
 The **Advanced Network Tool** places pipes, nodes and other network parts from your storage, and orders more before

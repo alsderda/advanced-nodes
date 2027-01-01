@@ -1,10 +1,13 @@
 package alsderda.advancednodes.mixin;
 
+import alsderda.advancednodes.AnHooks;
 import alsderda.advancednodes.bridge.BatchesHolder;
 import alsderda.advancednodes.registry.AnBlockEntities;
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import org.spongepowered.asm.mixin.Mixin;
@@ -36,6 +39,11 @@ public abstract class ProcessingHandlerBlockEntityMixin implements BatchesHolder
         BlockEntity self = (BlockEntity) (Object) this;
         self.setChanged();
         if (self.getLevel() != null) self.getLevel().sendBlockUpdated(self.getBlockPos(), self.getBlockState(), self.getBlockState(), Block.UPDATE_ALL);
+    }
+
+    @Inject(method = "preRemoveSideEffects", at = @At("TAIL"))
+    private void advancedNodes$broken(BlockPos pos, BlockState state, CallbackInfo ci) {
+        AnHooks.handlerBroken((ProcessingHandlerBlockEntity) (Object) this);
     }
 
     @Inject(method = "saveAdditional", at = @At("TAIL"))

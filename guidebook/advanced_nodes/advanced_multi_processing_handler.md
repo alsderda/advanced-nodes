@@ -18,6 +18,8 @@ item_ids:
 - Enable [Work in Batches](../items-blocks/processing_handler.md#work-in-batches) and **Distributed** to share whole batches evenly among machines of equal priority.
 - Set **Parallel** to **Per Input Card** to run several recipes at once, one per input card.
 
+Machines that are slow, lose power or make byproducts work better with an [Advanced Interface Handler](./advanced_interface_handler.md).
+
 ## Recipe
 
 <Recipe id="advanced_nodes:advanced_multi_processing_handler" />

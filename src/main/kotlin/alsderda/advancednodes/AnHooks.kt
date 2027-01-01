@@ -8,6 +8,7 @@ import alsderda.advancednodes.card.FluidRules
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
+import alsderda.advancednodes.interfaces.InterfaceHandlers
 import alsderda.advancednodes.handler.AnTagRegistry
 import alsderda.advancednodes.handler.TagHandler
 import alsderda.advancednodes.item.AdvancedProcessingSet
@@ -67,7 +68,11 @@ object AnHooks {
      *  Nodes' for the Advanced Handler block, Nodeworks' [type] otherwise. */
     @JvmStatic
     fun handlerType(type: BlockEntityType<*>, state: BlockState): BlockEntityType<*> =
-        if (AnBlocks.isAdvancedHandler(state.block)) AnBlockEntities.ADVANCED_MULTI_PROCESSING_HANDLER else type
+        when {
+            AnBlocks.isAdvancedHandler(state.block) -> AnBlockEntities.ADVANCED_MULTI_PROCESSING_HANDLER
+            AnBlocks.isInterfaceHandler(state.block) -> AnBlockEntities.ADVANCED_INTERFACE_HANDLER
+            else -> type
+        }
 
     /** As [handlerType], for the Processing Storage block entity. */
     @JvmStatic
@@ -113,6 +118,17 @@ object AnHooks {
 
     // ---- Handler block entity ------------------------------------------------
 
+    /** A new one, before it loads anything. */
+    @JvmStatic
+    fun handlerBuilt(entity: MultiProcessingHandlerBlockEntity) {
+        if (AnBlockEntities.isInterfaceHandler(entity.type)) entity.setParallel(true)
+    }
+
+    @JvmStatic
+    fun handlerBroken(entity: ProcessingHandlerBlockEntity) {
+        AdvancedHandler.of(entity)?.interfaceHandler?.drop()
+    }
+
     @JvmStatic
     fun boundSetNames(entity: MultiProcessingHandlerBlockEntity): List<String>? = AdvancedHandler.of(entity)?.boundSetNames()
 
@@ -133,12 +149,12 @@ object AnHooks {
      *  opened its own instead. */
     @JvmStatic
     fun openHandlerMenu(block: Block, level: ServerLevel, player: ServerPlayer, entity: ProcessingHandlerBlockEntity): Boolean {
-        if (!AnBlocks.isAdvancedHandler(block)) return false
+        if (!AnBlocks.isAdvancedHandler(block) && !AnBlocks.isInterfaceHandler(block)) return false
         val advanced = AdvancedHandler.of(entity) ?: return true
         val openData = AdvancedHandlerServerLogic.buildOpenData(level, advanced)
         PlatformServices.menu.openExtendedMenu(
             player,
-            Component.translatable("container.advanced_nodes.advanced_multi_processing_handler"),
+            Component.translatable("container.advanced_nodes." + if (advanced.isInterface) "advanced_interface_handler" else "advanced_multi_processing_handler"),
             openData,
             AdvancedHandlerOpenData.STREAM_CODEC,
             { syncId, inv, _ -> AdvancedHandlerMenu.createServer(syncId, inv, advanced) },
@@ -153,7 +169,10 @@ object AnHooks {
     fun afterRegistrySync(handler: ProcessingHandlerBlockEntity) {
         val advanced: TagHandler = AdvancedHandler.of(handler) ?: handler as? CraftingCardHandler ?: return
         AnTagRegistry.sync(advanced)
-        if (handler.level is ServerLevel && !advanced.gone) AdvancedHandlerTracker.add(advanced)
+        if (handler.level is ServerLevel && !advanced.gone) {
+            AdvancedHandlerTracker.add(advanced)
+            (advanced as? AdvancedHandler)?.interfaceHandler?.let(InterfaceHandlers::add)
+        }
     }
 
     @JvmStatic
@@ -206,12 +225,14 @@ object AnHooks {
     // ---- Diagnostic Tool -----------------------------------------------------
 
     private val pendingDiagnosticLine = ThreadLocal<String?>()
+    private val diagnosticOutputs = ThreadLocal<String?>()
 
     /** The Diagnostic Tool lists a Multi-Processing Handler's sets: a Tags-mode Handler
      *  lists what its tag resolved to, and its binding line names the tag. */
     @JvmStatic
     fun diagnosticNames(entity: MultiProcessingHandlerBlockEntity, names: List<String>): List<String> {
         val advanced = AdvancedHandler.of(entity)
+        diagnosticOutputs.set(if (advanced?.isInterface == true) tr("diagnostic.interface_outputs") else null)
         val line = advanced?.diagnosticLine()
         pendingDiagnosticLine.set(line)
         if (advanced == null || line == null) return names
@@ -223,6 +244,8 @@ object AnHooks {
     @JvmStatic
     fun diagnosticDetail(detail: Any?): Any? {
         diagnosticFluid.get()?.let { fluid -> return if (detail is String) fluidDetail(detail, fluid) else detail }
+        // An Interface Handler has no output channel.
+        if (detail is String && detail.startsWith(NodeworksTexts.CHANNEL + NodeworksTexts.OUTPUTS)) diagnosticOutputs.get()?.let { return it }
         val line = pendingDiagnosticLine.get() ?: return detail
         if (detail !is String || !(detail.startsWith(NodeworksTexts.RECIPES) || detail == NodeworksTexts.NOT_BOUND)) return detail
         pendingDiagnosticLine.remove()
@@ -232,6 +255,7 @@ object AnHooks {
     @JvmStatic
     fun diagnosticReset() {
         pendingDiagnosticLine.remove()
+        diagnosticOutputs.remove()
         diagnosticFluid.remove()
     }
 

@@ -16,7 +16,10 @@ enum class ParallelMode(val id: Int, val key: String) {
     ON(2, "on");
 
     /** The mode a click goes to, or the one a right click goes back to. */
-    fun next(back: Boolean = false): ParallelMode = entries[(ordinal + (if (back) entries.size - 1 else 1)) % entries.size]
+    fun next(back: Boolean = false, canBeOff: Boolean = true): ParallelMode {
+        val next = entries[(ordinal + (if (back) entries.size - 1 else 1)) % entries.size]
+        return if (next == OFF && !canBeOff) next.next(back) else next
+    }
 
     companion object {
         fun byId(id: Int): ParallelMode? = entries.firstOrNull { it.id == id }

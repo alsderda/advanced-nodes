@@ -1,14 +1,18 @@
 package alsderda.advancednodes.mixin;
 
 import alsderda.advancednodes.bridge.RoomRecheck;
+import alsderda.advancednodes.bridge.WaitingJob;
+import alsderda.advancednodes.interfaces.InterfaceDispatch;
 import alsderda.advancednodes.policy.AnDispatch;
 import alsderda.advancednodes.policy.PerCardDispatch;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity;
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity;
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity;
+import damien.nodeworks.network.CardSnapshot;
 import damien.nodeworks.network.NetworkSnapshot;
 import damien.nodeworks.script.BufferKey;
 import damien.nodeworks.script.RecipeIngredient;
@@ -16,6 +20,7 @@ import damien.nodeworks.script.cpu.BankWait;
 import damien.nodeworks.script.cpu.BlockProcessingHandler;
 import damien.nodeworks.script.cpu.MachineBank;
 import damien.nodeworks.script.cpu.StepOutcome;
+import damien.nodeworks.script.cpu.StepTransfers;
 import kotlin.jvm.functions.Function0;
 import kotlin.jvm.functions.Function2;
 import net.minecraft.server.level.ServerLevel;
@@ -62,6 +67,7 @@ public abstract class BlockProcessingHandlerMixin {
             return;
         }
         AnDispatch.begin(handler);
+        InterfaceDispatch.begin(handler);
     }
 
     @Inject(method = "invokeBatches$common", at = @At("RETURN"))
@@ -72,9 +78,28 @@ public abstract class BlockProcessingHandlerMixin {
         BlockProcessingHandler.BatchInvoke sent = cir.getReturnValue();
         if (sent != null && sent.getResult() instanceof BlockProcessingHandler.InvokeResult.InProgress running) {
             PerCardDispatch.claim(cpu, opId, running.getPending());
+            InterfaceDispatch.started((WaitingJob) (Object) running.getJob());
         }
         PerCardDispatch.end();
         AnDispatch.end();
+        InterfaceDispatch.end();
+    }
+
+    @ModifyExpressionValue(
+        method = "invokeBatches$common",
+        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/script/NetworkStorageHelper;getStorageCards(Ldamien/nodeworks/network/NetworkSnapshot;)Ljava/util/List;")
+    )
+    private List<CardSnapshot> advancedNodes$outputCards(List<CardSnapshot> cards) {
+        return InterfaceDispatch.outputCards(cards);
+    }
+
+    @WrapOperation(
+        method = {"routeInput", "routeResource"},
+        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/script/cpu/StepTransfers;record(Ljava/lang/Object;Ljava/lang/Object;J)V")
+    )
+    private void advancedNodes$delivered(StepTransfers<Object, Object> transfers, Object card, Object key, long count, Operation<Void> original) {
+        original.call(transfers, card, key, count);
+        InterfaceDispatch.delivered(card, count);
     }
 
     @ModifyArg(
@@ -128,6 +153,7 @@ public abstract class BlockProcessingHandlerMixin {
     private void advancedNodes$sent(ServerLevel level, CraftingCoreBlockEntity cpu, ProcessingStorageBlockEntity.ProcessingApiInfo api,
                                     List<Object> slots, long batches, CallbackInfoReturnable<StepOutcome> cir) {
         if (cir.getReturnValue().getSent() > 0L) PerCardDispatch.sent(slots);
+        InterfaceDispatch.stepsDone(cir.getReturnValue().getSent());
     }
 
     /** Per input card: the pooled send, one choice of free cards after the other. */
