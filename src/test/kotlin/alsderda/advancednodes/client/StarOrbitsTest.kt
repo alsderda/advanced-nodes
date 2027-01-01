@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test
 import kotlin.math.abs
 
 class StarOrbitsTest {
-    private fun at(star: Int, time: Double) = StarOrbits.at(star, time, 1.0, Vector3f())
+    private fun at(star: Int, time: Double) = StarOrbits.at(star, time, 1.0, StarOrbits.MAX_RADIUS, Vector3f())
 
     @Test
     fun theyStayInsideAndMoveSmoothly() {
