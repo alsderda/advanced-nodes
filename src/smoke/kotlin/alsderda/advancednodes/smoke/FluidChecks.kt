@@ -54,10 +54,12 @@ internal object TestTanks {
         var gives = true
         /** After the first time, it only takes this much more, whatever it said then. */
         var takesLater: Int? = null
+        /** The most a compartment takes at once, as in machines whose tanks have a transfer rate. */
+        var perInsert = Int.MAX_VALUE
         private var left: Int? = null
 
         override fun insert(index: Int, resource: FluidResource, amount: Int, transaction: TransactionContext): Int =
-            if (!takes) 0 else super.insert(index, resource, minOf(amount, left ?: amount), transaction).also {
+            if (!takes) 0 else super.insert(index, resource, minOf(amount, left ?: amount, perInsert), transaction).also {
                 left = left?.minus(it) ?: takesLater.takeIf { _ -> it > 0 }
             }
 

@@ -1,5 +1,6 @@
 package alsderda.advancednodes.mixin;
 
+import alsderda.advancednodes.bridge.RoomRecheck;
 import alsderda.advancednodes.bridge.WaitingJob;
 import alsderda.advancednodes.interfaces.InterfaceDispatch;
 import alsderda.advancednodes.policy.AnDispatch;
@@ -124,7 +125,8 @@ public abstract class BlockProcessingHandlerMixin {
         return perCard ? PerCardDispatch.bank(slots, machines, (level, narrowed) -> stepFits(level, narrowed, 1L, null)) : machines;
     }
 
-    /** Per input card: the bank gives a machine one card. What didn't fit goes to its other free cards. */
+    /** Per input card: the bank gives a machine one card. What didn't fit is spread again as long as the
+     *  machines show more room, and only then goes to their other free cards. */
     @WrapOperation(
         method = "invokeBatches$common",
         at = @At(value = "INVOKE", target = "Ldamien/nodeworks/script/cpu/MachineBank;dispatch(JLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;)Ldamien/nodeworks/script/cpu/StepOutcome;")
@@ -134,8 +136,17 @@ public abstract class BlockProcessingHandlerMixin {
                                                    @Local(argsOnly = true) CraftingCoreBlockEntity cpu,
                                                    @Local(argsOnly = true) ProcessingStorageBlockEntity.ProcessingApiInfo api) {
         StepOutcome outcome = original.call(bank, batches, waitForPeers, send);
-        if (!PerCardDispatch.active() || outcome == null || outcome.getSent() >= batches || outcome.getLost() || outcome.getRetryAfter() > 0) return outcome;
-        return advancedNodes$fillCards(PerCardDispatch.level(), cpu, api, PerCardDispatch.slots(), batches, outcome.getSent());
+        if (!PerCardDispatch.active() || outcome == null || outcome.getLost() || outcome.getRetryAfter() > 0) return outcome;
+        long sent = outcome.getSent();
+        while (sent < batches && ((RoomRecheck) (Object) bank).advancedNodesRecheckRoom()) {
+            // Not waiting for peers: the call has already sent something.
+            StepOutcome more = original.call(bank, batches - sent, null, send);
+            sent += more.getSent();
+            if (more.getLost()) return new StepOutcome(sent, more.getReason(), false, true, 0);
+            if (more.getSent() == 0L) break;
+        }
+        if (sent >= batches) return new StepOutcome(sent, null, false, false, 0);
+        return advancedNodes$fillCards(PerCardDispatch.level(), cpu, api, PerCardDispatch.slots(), batches, sent);
     }
 
     @Inject(method = "sendSteps", at = @At("RETURN"))
