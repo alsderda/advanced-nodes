@@ -5,6 +5,7 @@ import alsderda.advancednodes.network.AdvancedTerminalStatePayload
 import alsderda.advancednodes.network.EncodeCraftingPayload
 import alsderda.advancednodes.network.EncodeProcessingPayload
 import alsderda.advancednodes.network.RequestTerminalTagsPayload
+import alsderda.advancednodes.network.SetFailedCraftReportsPayload
 import alsderda.advancednodes.network.TerminalTagsPayload
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
@@ -39,6 +40,7 @@ import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.renderer.Rect2i
 import net.minecraft.client.input.CharacterEvent
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
@@ -52,7 +54,8 @@ import org.lwjgl.glfw.GLFW
  * `InventoryTerminalScreenMixin`. Right of the crafting area: a **Crafting** and a
  * **Processing** tab that switch the crafting area, and **Save**, which puts the recipe in
  * Advanced storage on the network. Next to them what the recipe takes: **Substitutions** and
- * **Metadata**. The Processing tab adds the recipe tag, and its own meaning to Nodeworks' clear button.
+ * **Metadata**. Left of the window, on the wireless one only, whether it reports failed crafts.
+ * The Processing tab adds the recipe tag, and its own meaning to Nodeworks' clear button.
  *
  * The Processing tab lays out up to 27 inputs and nine outputs as ghost slots, three rows of
  * them on screen at a time and scrolled together as in the Processing Set editor: click
@@ -67,6 +70,9 @@ object AdvancedTerminalClient {
 
     /** Server answers per container id: is this menu an advanced one. */
     private val confirmed = HashMap<Int, Boolean>()
+    /** Whether the open wireless terminal reports failed crafts. */
+    private var reports = false
+    private var reportButton: AbstractWidget? = null
 
     /** The Processing tab's layout, kept for the session so reopening keeps the draft. */
     val inputs: Array<RecipeIngredient> = Array(EncodeRules.INPUTS) { GhostSlots.EMPTY }
@@ -127,6 +133,7 @@ object AdvancedTerminalClient {
     fun applyState(payload: AdvancedTerminalStatePayload) {
         CraftingGhosts.reset()
         confirmed[payload.containerId] = payload.advanced
+        reports = payload.reportsFailedCrafts
         if (confirmed.size > 16) confirmed.keys.filter { it != payload.containerId }.take(confirmed.size - 16).forEach(confirmed::remove)
         val screen = Minecraft.getInstance().screen as? InventoryTerminalScreen ?: return
         if (screen.menu.containerId != payload.containerId) return
@@ -204,7 +211,28 @@ object AdvancedTerminalClient {
         !collapsed && hidesGrid() && mx in craftX + LEFT_X until craftX + LEFT_X + BTN && my in craftY + 1 until craftY + 1 + BTN
 
     /** Whether the buttons can be clicked, not while the craft dialogue lies over them. */
-    fun buttonsActive(on: Boolean) = buttons.forEach { it.active = on }
+    fun buttonsActive(on: Boolean) = (buttons + listOfNotNull(reportButton)).forEach { it.active = on }
+
+    /** The wireless terminal's switch for failed crafts in the chat, below Nodeworks' last side
+     *  button at [lastX] and [lastY]. There with the crafting area collapsed too. */
+    fun reportButton(menu: InventoryTerminalMenu, lastX: Int, lastY: Int): AbstractWidget? {
+        reportButton = if (!menu.hasCrystalSlot || !isAdvanced(menu)) null else
+            SideToggle(lastX, lastY + SideToggle.SIZE + SideToggle.GAP, SideIcon.FAILED_CRAFTS::draw, text("terminal.reports"), { if (reports) SideMark.ON else SideMark.OFF }) {
+                reports = !reports
+                PlatformServices.clientNetworking.sendToServer(SetFailedCraftReportsPayload(menu.containerId, reports))
+            }
+        return reportButton
+    }
+
+    fun reportArea(): Rect2i? = reportButton?.let { Rect2i(it.x, it.y, it.width, it.height) }
+
+    fun drawReportTooltip(graphics: GuiGraphicsExtractor, font: Font, mouseX: Int, mouseY: Int) {
+        if (reportArea()?.contains(mouseX, mouseY) != true) return
+        drawTip(graphics, font, trLines(if (reports) "terminal.reports.on.tip" else "terminal.reports.off.tip"), mouseX, mouseY)
+    }
+
+    private fun drawTip(graphics: GuiGraphicsExtractor, font: Font, lines: List<String>, mouseX: Int, mouseY: Int) =
+        graphics.renderComponentTooltip(font, lines.map { Component.literal(it) }.mapIndexed { i, c -> if (i == 0) c else c.withStyle(ChatFormatting.GRAY) }, mouseX, mouseY)
 
     private fun clear() {
         inputs.fill(GhostSlots.EMPTY)
@@ -404,7 +432,7 @@ object AdvancedTerminalClient {
             else -> null
         }
         if (lines != null) {
-            graphics.renderComponentTooltip(font, lines.map { Component.literal(it) }.mapIndexed { i, c -> if (i == 0) c else c.withStyle(ChatFormatting.GRAY) }, mouseX, mouseY)
+            drawTip(graphics, font, lines, mouseX, mouseY)
             return
         }
         if (!processing) {

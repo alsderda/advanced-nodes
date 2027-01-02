@@ -84,6 +84,9 @@ object AnNetwork {
     }
 
     private fun terminal(registrar: PayloadRegistrar) {
+        registrar.toServer(SetFailedCraftReportsPayload.TYPE, SetFailedCraftReportsPayload.CODEC) { payload, player ->
+            AdvancedTerminal.reportFailedCrafts(player, payload.containerId, payload.on)
+        }
         registrar.toServer(RequestTerminalTagsPayload.TYPE, RequestTerminalTagsPayload.CODEC) { payload, player ->
             AdvancedTerminal.knownTags(player, payload.containerId)?.let { player.connection.send(TerminalTagsPayload(payload.containerId, it)) }
         }

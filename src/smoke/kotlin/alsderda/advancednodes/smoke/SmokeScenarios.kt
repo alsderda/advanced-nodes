@@ -123,6 +123,7 @@ object SmokeScenarios {
             scenario("network state") { NetworkStateChecks.run(server, level, base.offset(0, 0, 120), base.offset(1600, 0, 0)) }
             scenario("advanced terminal") { TerminalChecks.run(level, base.offset(0, 0, 28)) }
             scenario("ordering a new recipe") { TerminalChecks.orderNewRecipe(server, level, base.offset(0, 0, 96)) }
+            scenario("reports of failed crafts") { FailedCraftChecks.run(server, level, base.offset(0, 0, 96)) }
             scenario("ghosts in the crafting grid") { TerminalChecks.gridGhosts(server, level, base.offset(0, 0, 96)) }
             scenario("advanced node") { NodeChecks.run(level, base.offset(0, 0, 40)) }
             scenario("cards as items") { CardItemChecks.run(level) }
