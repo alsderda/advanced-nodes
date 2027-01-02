@@ -66,6 +66,7 @@ internal object CraftingCardChecks {
         sets.setItem(1, gold)
         val names = sets.getAllProcessingApis().map { it.name }
         check("the network has both recipes", names.size == 2) { names }
+        beforeMachine(net, names)
         plain(net, names[0])
         twice(net, names)
         settings(net, names)
@@ -84,6 +85,25 @@ internal object CraftingCardChecks {
     private fun find(net: LiveNetwork, name: String) = BlockHandlerRegistry.find(net.node.networkId, name)
     private fun order(net: LiveNetwork, item: Item, count: Int) =
         BlockCraftSubmitter.submit(net.level, net.nodePos, ItemStack(item), count, ChannelFilter.All) as? BlockCraftSubmitter.Result.Submitted
+
+    /** A new card is set up first, its machine is placed after. */
+    private fun beforeMachine(net: LiveNetwork, names: List<String>) {
+        net.level.setBlockAndUpdate(net.targetPos, Blocks.AIR.defaultBlockState())
+        for (item in listOf(AnItems.CRAFTING_CARD, AnItems.ADVANCED_CRAFTING_CARD)) {
+            put(net, item, CraftingCardSettings())
+            val runtime = net.node.runtime(Direction.UP, 0) as CraftingCardRuntime
+            val data = (item as CraftingCard).openData(net.level, runtime, net.node.getStack(Direction.UP, 0))
+            check("a new card facing air lists the network's recipes", data.offered(emptyList()).map { it.set.name }.toSet() == names.toSet()) { data }
+            check("and its labels, if it is advanced", data.tags.map { it.tag } == if (item.advanced) listOf("smelting") else emptyList<String>()) { data.tags }
+            check("it says that there is no machine", data.problem?.title?.string == "The card faces no machine") { data.problem }
+        }
+        put(net, AnItems.CRAFTING_CARD, CraftingCardSettings(listOf(names[0])))
+        check("it handles nothing without a machine", find(net, names[0]) == null)
+        SmokeScenarios.place(net.level, net.targetPos, Blocks.BARREL.defaultBlockState())
+        check("it goes to work once the machine is placed", net.runUntil(60) { find(net, names[0]) is CardHandlerPos } && handler(net).problem() == null) { handler(net).problem() }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+        net.run(2)
+    }
 
     private fun plain(net: LiveNetwork, ironName: String) {
         put(net, AnItems.CRAFTING_CARD, CraftingCardSettings(listOf(ironName)))
