@@ -663,6 +663,18 @@ data class EditorCraftablesPayload(val containerId: Int, val items: List<CraftTa
     override fun type() = TYPE
 }
 
+/** S2C: when the menu [containerId] closes, the one it was opened from comes back, see [alsderda.advancednodes.screen.ScreenReturn]. */
+data class ReturnsPayload(val containerId: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<ReturnsPayload> = type("returns")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, ReturnsPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId) },
+            { buf -> ReturnsPayload(buf.readVarInt()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 /** C2S: edit a set listed in the open Recipe Manager, or [take] it out of its storage. */
 data class OpenStoredSetPayload(val containerId: Int, val place: SetPlace, val version: Int, val take: Boolean) : CustomPacketPayload {
     companion object {

@@ -14,6 +14,7 @@ import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.network.RecipeManagerNotePayload
 import alsderda.advancednodes.network.RecipeManagerSetsPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
+import alsderda.advancednodes.network.ReturnsPayload
 import alsderda.advancednodes.network.StarListPayload
 import alsderda.advancednodes.network.StarSuggestionsPayload
 import alsderda.advancednodes.network.StarViewPayload
@@ -59,6 +60,7 @@ object AnClientNetwork {
         event.register(RecipeManagerNotePayload.TYPE) { payload, _ ->
             (Minecraft.getInstance().player?.containerMenu as? RecipeManagerMenu)?.takeIf { it.containerId == payload.containerId }?.note = payload.note
         }
+        event.register(ReturnsPayload.TYPE) { payload, _ -> ScreenReturnClient.receive(payload) }
         event.register(EditorCraftablesPayload.TYPE) { payload, _ -> StoredSetClient.receive(payload) }
         event.register(DetectedRulesPayload.TYPE) { payload, _ ->
             // Not to the screen: JEI may show a recipe over it and bring it back later.

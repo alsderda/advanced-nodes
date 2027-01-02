@@ -4,6 +4,7 @@ import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.network.EditorCraftablesPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.screen.RecipeTagSuggestions
+import alsderda.advancednodes.screen.ScreenReturn
 import alsderda.advancednodes.stock.Craftables
 import alsderda.advancednodes.text
 import damien.nodeworks.card.InstructionSet
@@ -57,12 +58,11 @@ object StoredSetEdit {
     private val reopen = ArrayList<Reopen>()
 
     fun open(player: ServerPlayer, manager: BlockPos, place: SetPlace, set: ItemStack) {
-        val before = player.containerMenu
         val session = begin(player, manager, place, set)
-        openMenu(player, session)
         // Another mod refused it: no edit.
-        if (player.containerMenu === before || player.containerMenu === player.inventoryMenu) {
+        if (!ScreenReturn.replace(player) { openMenu(player, session) }) {
             sessions.remove(player.uuid)
+            ScreenReturn.closeIfNothingOpen(player)
             return
         }
         val network = NetworkDiscovery.discoverNetwork(session.level, manager)
@@ -127,9 +127,11 @@ object StoredSetEdit {
         reopen.clear()
         for (it in due) {
             val player = it.session.player
-            if (player.level() !== it.session.level || player.hasDisconnected() || !player.isAlive || player.containerMenu !== player.inventoryMenu) continue
-            if (RecipeManagerMenu.managerFor(player, it.session.manager) == null) continue
-            RecipeManagerMenu.open(player, it.session.manager, if (it.saved) null else text("recipe_manager.changed_meanwhile"))
+            if (player.hasDisconnected() || !player.isAlive || player.containerMenu !== player.inventoryMenu) continue
+            if (player.level() === it.session.level && RecipeManagerMenu.managerFor(player, it.session.manager) != null) {
+                RecipeManagerMenu.open(player, it.session.manager, if (it.saved) null else text("recipe_manager.changed_meanwhile"))
+            }
+            ScreenReturn.closeIfNothingOpen(player)
         }
     }
 

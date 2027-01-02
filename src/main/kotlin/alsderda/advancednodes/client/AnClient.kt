@@ -31,6 +31,7 @@ object AnClient {
             CardPanelClient.leftWorld()
             RecipeManagerScreen.leftWorld()
             StoredSetClient.leftWorld()
+            ScreenReturnClient.leftWorld()
         }
     }
 
