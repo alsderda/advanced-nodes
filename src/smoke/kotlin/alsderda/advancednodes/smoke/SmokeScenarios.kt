@@ -185,11 +185,11 @@ object SmokeScenarios {
     /** The language key of [text], null for one that isn't translated. */
     internal fun keyOf(text: Component): String? = (text.contents as? TranslatableContents)?.key
 
-    internal fun recipe(level: ServerLevel, item: Item, input: Item, output: Item, tag: String? = null): ItemStack {
+    internal fun recipe(level: ServerLevel, item: Item, input: Item, output: Item, tag: String? = null, timeout: Int = 0): ItemStack {
         val stack = ItemStack(item)
         ProcessingSet.setRecipe(
             stack, "", listOf(RecipeIngredient(ItemStack(input), 1)), listOf(RecipeIngredient(ItemStack(output), 1)),
-            0, registryAccess = level.registryAccess(),
+            timeout, registryAccess = level.registryAccess(),
         )
         if (tag != null) AdvancedProcessingSet.setRecipeTag(stack, tag)
         return stack

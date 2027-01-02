@@ -88,6 +88,7 @@ The number after each line is the patch that makes the change.
 - The list of recipes a script's handler takes is always up to date, and Handler blocks come first on the network it is on now. ([0076](../nodeworks-patches/patches/0076-Ask-the-network-as-it-is-now-which-recipes-a-script-takes.patch))
 - Handlers in a script wait for a busy machine too. ([0069](../nodeworks-patches/patches/0069-Let-a-script-s-handler-wait-for-a-busy-machine-too.patch))
 - Crafts that share a machine each get their own results. ([0008](../nodeworks-patches/patches/0008-Share-one-output-collector-per-machine-between-crafts.patch))
+- A craft doesn't time out while its machine still makes something for another craft. ([0126](../nodeworks-patches/patches/0126-Keep-a-craft-waiting-while-its-machine-works-for-another-one.patch))
 - The Processing Handler and the Multi-Processing Handler have a **Work in Batches** setting that keeps
   the ingredients of a batch together in one machine. It is off for Handlers placed before the setting existed. (part
   of the add-on, not a patch)

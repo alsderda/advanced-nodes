@@ -69,6 +69,7 @@ internal object CraftingCardChecks {
         settings(net, names)
         advanced(net, names)
         parallel(net, names)
+        busyMachine(net, sets)
         net.clear()
     }
 
@@ -251,6 +252,33 @@ internal object CraftingCardChecks {
                 "$done, ${net.storage.count(Items.IRON_INGOT)} iron, ${net.storage.count(Items.GOLD_INGOT)} gold, machine ${inMachine()}"
             }
         }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+    }
+
+    /** Two CPUs share a machine that finishes all iron before it starts on the gold, which takes longer than the
+     *  time limit. Then it gives out nothing more. */
+    private fun busyMachine(net: LiveNetwork, sets: ProcessingStorageBlockEntity) {
+        val limit = 200
+        sets.setItem(0, SmokeScenarios.recipe(net.level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT, timeout = limit))
+        sets.setItem(1, SmokeScenarios.recipe(net.level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_GOLD, Items.GOLD_INGOT, timeout = limit))
+        val names = sets.getAllProcessingApis().map { it.name }
+        put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, parallel = true))
+        net.storage.clearContent()
+        net.storage.setItem(0, ItemStack(Items.RAW_IRON, 12))
+        net.storage.setItem(1, ItemStack(Items.RAW_GOLD, 2))
+        net.run(100)
+        val iron = order(net, Items.IRON_INGOT, 12)!!.pending
+        val gold = order(net, Items.GOLD_INGOT, 2)!!.pending
+        check("both recipes are in the busy machine", net.runUntil(1000) { net.target.count(Items.RAW_IRON) == 12 && net.target.count(Items.RAW_GOLD) == 2 })
+        repeat(12) {
+            net.target.removeItem((0 until net.target.containerSize).first { net.target.getItem(it).item == Items.RAW_IRON }, 1)
+            net.target.setItem(net.target.containerSize - 1, ItemStack(Items.IRON_INGOT))
+            net.run(limit / 4)
+        }
+        check("a craft waits while its machine makes something else", !gold.isComplete) { gold.failReason }
+        check("a craft fails once its machine makes nothing at all", net.runUntil(limit * 2) { gold.isComplete } && !gold.success)
+        check("the craft the machine worked on is done", net.runUntil(4000) { iron.isComplete } && iron.success) { iron.failReason }
+        net.target.clearContent()
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
     }
 
