@@ -139,6 +139,7 @@ object SmokeScenarios {
             scenario("Interface Handler") { InterfaceChecks.run(server, level, base.offset(0, 0, 340)) }
             scenario("full storage") { FullStorageChecks.run(server, level, base.offset(0, 0, 168)) }
             scenario("stock manager") { StockChecks.run(server, level, base.offset(0, 0, 64)) }
+            scenario("recipe manager") { RecipeManagerChecks.run(server, level, base.offset(0, 0, 328)) }
             scenario("advanced antenna") { AntennaChecks.run(server, level, base.offset(0, 0, 80)) }
             scenario("micro star storage") { StarChecks.run(server, level, base.offset(0, 0, 296)) }
             scenario("network tool") { ToolChecks.run(server, level, base.offset(0, 0, 176)) }

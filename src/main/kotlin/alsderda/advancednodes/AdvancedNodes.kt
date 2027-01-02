@@ -9,6 +9,7 @@ import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.interfaces.InterfaceHandlers
 import alsderda.advancednodes.item.AdvancedUpgradeItem
 import alsderda.advancednodes.item.OldSets
+import alsderda.advancednodes.manager.StoredSetEdit
 import alsderda.advancednodes.network.AnNetwork
 import alsderda.advancednodes.network.OldSetsPayload
 import alsderda.advancednodes.node.NodeCardEdit
@@ -125,6 +126,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
         InterfaceHandlers.reset()
         CardClaims.reset()
         NodeCardEdit.reset()
+        StoredSetEdit.reset()
         InstantBuilding.reset()
         ToolBuilding.reset()
         ToolOrders.reset()
@@ -138,6 +140,7 @@ class AdvancedNodes(modBus: IEventBus, container: ModContainer) {
 
     private fun onServerTick(event: ServerTickEvent.Post) {
         NodeCardEdit.tick()
+        StoredSetEdit.tick()
         tick++
         AdvancedHandlerTracker.tick(tick)
         InterfaceHandlers.tick(event.server)
