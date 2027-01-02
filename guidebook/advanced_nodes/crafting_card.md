@@ -33,6 +33,9 @@ Set **Insert** and **Extract** separately with the buttons to the left of the wi
 
 Choose **By label** to run all recipes with a [label](./advanced_processing_set.md#recipe-labels). The card skips recipes assigned by name elsewhere.
 
+Turn on **Parallel** to run several recipes at once. If crafts then fail while the machine is still busy with other crafts,
+turn on **Shared Timeout** too. Crafts sent from then on only time out once the machine makes nothing at all.
+
 Copying to a regular card keeps only individually selected recipes.
 
 <Recipe id="advanced_nodes:advanced_crafting_card" />

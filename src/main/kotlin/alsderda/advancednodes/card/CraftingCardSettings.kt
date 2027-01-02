@@ -27,6 +27,8 @@ data class CraftingCardSettings(
     val extractFace: RelDir? = null,
     /** Let several recipes run in the machine at once, as Nodeworks' Multi-Processing Handler can. */
     val parallel: Boolean = false,
+    /** See [alsderda.advancednodes.policy.SharedTimeout]. */
+    val sharedTimeout: Boolean = false,
 ) {
     /** Brought into range, and without what the plain card can't do. */
     fun sane(advanced: Boolean): CraftingCardSettings {
@@ -51,8 +53,9 @@ data class CraftingCardSettings(
                 Codec.STRING.optionalFieldOf("insert_face", "").forGetter { it.insertFace?.name.orEmpty() },
                 Codec.STRING.optionalFieldOf("extract_face", "").forGetter { it.extractFace?.name.orEmpty() },
                 Codec.BOOL.optionalFieldOf("parallel", false).forGetter(CraftingCardSettings::parallel),
-            ).apply(i) { recipes, tagMode, tag, insert, extract, parallel ->
-                CraftingCardSettings(recipes, tagMode, tag, FACES.firstOrNull { it.name == insert }, FACES.firstOrNull { it.name == extract }, parallel).sane(true)
+                Codec.BOOL.optionalFieldOf("shared_timeout", false).forGetter(CraftingCardSettings::sharedTimeout),
+            ).apply(i) { recipes, tagMode, tag, insert, extract, parallel, sharedTimeout ->
+                CraftingCardSettings(recipes, tagMode, tag, FACES.firstOrNull { it.name == insert }, FACES.firstOrNull { it.name == extract }, parallel, sharedTimeout).sane(true)
             }
         }
 
@@ -65,13 +68,14 @@ data class CraftingCardSettings(
                 buf.writeVarInt((s.insertFace?.ordinal ?: -1) + 1)
                 buf.writeVarInt((s.extractFace?.ordinal ?: -1) + 1)
                 buf.writeBoolean(s.parallel)
+                buf.writeBoolean(s.sharedTimeout)
             },
             { buf ->
                 val n = buf.readVarInt()
                 require(n in 0..MAX_RECIPES) { "too many recipes: $n" }
                 CraftingCardSettings(
                     List(n) { buf.readUtf(ProcessingHandlerOpenData.MAX_API_NAME) }, buf.readBoolean(), buf.readUtf(RecipeTags.MAX_LENGTH),
-                    FACES.getOrNull(buf.readVarInt() - 1), FACES.getOrNull(buf.readVarInt() - 1), buf.readBoolean(),
+                    FACES.getOrNull(buf.readVarInt() - 1), FACES.getOrNull(buf.readVarInt() - 1), buf.readBoolean(), buf.readBoolean(),
                 )
             },
         )

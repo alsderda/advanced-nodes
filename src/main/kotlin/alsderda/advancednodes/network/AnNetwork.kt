@@ -39,7 +39,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "23"
+    private const val VERSION = "24"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -81,6 +81,9 @@ object AnNetwork {
         }
         registrar.toServer(SetDistributedPayload.TYPE, SetDistributedPayload.CODEC) { payload, player ->
             openHandler(player, payload.pos)?.setDistributed(payload.enabled)
+        }
+        registrar.toServer(SetSharedTimeoutPayload.TYPE, SetSharedTimeoutPayload.CODEC) { payload, player ->
+            openHandler(player, payload.pos)?.setSharedTimeout(payload.enabled)
         }
         registrar.toServer(SetParallelModePayload.TYPE, SetParallelModePayload.CODEC) { payload, player ->
             ParallelMode.byId(payload.modeId)?.let { openHandler(player, payload.pos)?.setParallelMode(it) }

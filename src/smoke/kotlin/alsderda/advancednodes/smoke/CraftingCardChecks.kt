@@ -8,6 +8,7 @@ import alsderda.advancednodes.card.CraftingCardRuntime
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.handler.AnTagRegistry
 import alsderda.advancednodes.node.NodeCardEdit
+import alsderda.advancednodes.policy.SharedTimeout
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
@@ -27,6 +28,7 @@ import damien.nodeworks.screen.NodeSideScreenHandler
 import damien.nodeworks.screen.ProcessingHandlerServerLogic
 import damien.nodeworks.screen.widget.RelDir
 import damien.nodeworks.script.BlockCraftSubmitter
+import damien.nodeworks.script.CraftingHelper
 import damien.nodeworks.script.cpu.BlockHandlerRegistry
 import damien.nodeworks.script.cpu.HandlerReservations
 import java.util.UUID
@@ -69,6 +71,7 @@ internal object CraftingCardChecks {
         settings(net, names)
         advanced(net, names)
         parallel(net, names)
+        busyMachine(net, sets)
         net.clear()
     }
 
@@ -229,7 +232,8 @@ internal object CraftingCardChecks {
         NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
         fun inMachine() = net.target.count(Items.RAW_IRON) to net.target.count(Items.RAW_GOLD)
         for (parallel in listOf(false, true)) {
-            put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, parallel = parallel))
+            put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, parallel = parallel, sharedTimeout = true))
+            check("the card shares its timeout only with Parallel on ($parallel)", SharedTimeout.isOn(handler(net)) == parallel)
             net.storage.clearContent()
             net.storage.setItem(0, ItemStack(Items.RAW_IRON, 2))
             net.storage.setItem(1, ItemStack(Items.RAW_GOLD, 2))
@@ -251,6 +255,50 @@ internal object CraftingCardChecks {
                 "$done, ${net.storage.count(Items.IRON_INGOT)} iron, ${net.storage.count(Items.GOLD_INGOT)} gold, machine ${inMachine()}"
             }
         }
+        net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
+    }
+
+    /** Two CPUs share a machine that finishes all iron before it starts on the gold, which takes longer than the
+     *  timeout. With Shared Timeout the gold still waits, also on a CPU that is loaded again meanwhile. */
+    private fun busyMachine(net: LiveNetwork, sets: ProcessingStorageBlockEntity) {
+        val limit = 200
+        sets.setItem(0, SmokeScenarios.recipe(net.level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT, timeout = limit))
+        sets.setItem(1, SmokeScenarios.recipe(net.level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_GOLD, Items.GOLD_INGOT, timeout = limit))
+        val names = sets.getAllProcessingApis().map { it.name }
+        fun ironFirst(shared: Boolean, reload: Boolean): List<CraftingHelper.PendingHandlerJob> {
+            put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, parallel = true, sharedTimeout = shared))
+            net.storage.clearContent()
+            net.storage.setItem(0, ItemStack(Items.RAW_IRON, 12))
+            net.storage.setItem(1, ItemStack(Items.RAW_GOLD, 2))
+            net.run(100)
+            val iron = order(net, Items.IRON_INGOT, 12)!!
+            val gold = order(net, Items.GOLD_INGOT, 2)!!
+            check("both recipes are in the busy machine", net.runUntil(1000) { net.target.count(Items.RAW_IRON) == 12 && net.target.count(Items.RAW_GOLD) == 2 })
+            repeat(12) {
+                net.target.removeItem((0 until net.target.containerSize).first { net.target.getItem(it).item == Items.RAW_IRON }, 1)
+                net.target.setItem(net.target.containerSize - 1, ItemStack(Items.IRON_INGOT))
+                net.run(limit / 4)
+                if (it == 1 && reload) net.reload(gold.cpuPos)
+            }
+            return listOf(iron.pending, gold.pending)
+        }
+        check("Shared Timeout is off on a new card", !CraftingCardSettings().sharedTimeout)
+        val (before, alone) = ironFirst(shared = false, reload = false)
+        check("without Shared Timeout a craft fails while its machine makes something else", alone.isComplete && !alone.success)
+        net.runUntil(4000) { before.isComplete }
+        net.target.clearContent()
+
+        val (iron, gold) = ironFirst(shared = true, reload = false)
+        check("with Shared Timeout it waits", !gold.isComplete) { gold.failReason }
+        check("it fails once the machine makes nothing at all", net.runUntil(limit * 2) { gold.isComplete } && !gold.success)
+        check("the craft the machine worked on is done", net.runUntil(4000) { iron.isComplete } && iron.success) { iron.failReason }
+        net.target.clearContent()
+
+        ironFirst(shared = true, reload = true)
+        net.target.clearContent()
+        net.target.setItem(0, ItemStack(Items.GOLD_INGOT, 2))
+        check("it waits after a reload too", net.runUntil(4000) { net.storage.count(Items.GOLD_INGOT) == 2 }) { net.target.count(Items.GOLD_INGOT) }
+        net.target.clearContent()
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
     }
 

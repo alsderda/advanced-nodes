@@ -46,7 +46,7 @@ import net.minecraft.world.level.storage.ValueOutput
  * An Advanced Interface Handler is one too, with an [interfaceHandler] for its inventory. It is never
  * limited to one recipe at a time.
  *
- * Its settings are saved as `tagMode`, `recipeTag` and `distributed`.
+ * Its settings are saved as `tagMode`, `recipeTag`, `distributed` and `sharedTimeout`.
  */
 class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBlockEntity) : TagHandler {
 
@@ -62,6 +62,10 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     /** On (the default) shares a craft's batches over every machine, off fills one
      *  machine at a time, idle machines first. */
     var distributed: Boolean = true
+        private set
+
+    /** See [alsderda.advancednodes.policy.SharedTimeout]. An Interface Handler's crafts never time out. */
+    var sharedTimeout: Boolean = false
         private set
 
     /** Set for an Advanced Interface Handler. */
@@ -143,6 +147,12 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         markDirtyAndSync()
     }
 
+    fun setSharedTimeout(enabled: Boolean) {
+        if (isInterface || sharedTimeout == enabled) return
+        sharedTimeout = enabled
+        markDirtyAndSync()
+    }
+
     fun setParallelMode(mode: ParallelMode) {
         if (parallelMode == mode || (isInterface && mode == ParallelMode.OFF)) return
         perInputCard = mode == ParallelMode.PER_INPUT_CARD
@@ -173,6 +183,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         output.putBoolean(KEY_TAG_MODE, tagMode)
         output.putString(KEY_RECIPE_TAG, boundTag)
         output.putBoolean(KEY_DISTRIBUTED, distributed)
+        output.putBoolean(KEY_SHARED_TIMEOUT, sharedTimeout)
         // Beside Nodeworks' own "parallel", which a build without this key reads as on.
         output.putString(KEY_PARALLEL_MODE, parallelMode.key)
         interfaceHandler?.save(output)
@@ -182,6 +193,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         tagMode = input.getBooleanOr(KEY_TAG_MODE, false)
         boundTag = RecipeTags.normalize(input.getStringOr(KEY_RECIPE_TAG, ""))
         distributed = input.getBooleanOr(KEY_DISTRIBUTED, true)
+        sharedTimeout = input.getBooleanOr(KEY_SHARED_TIMEOUT, false)
         // Nodeworks has read "parallel" by now.
         perInputCard = ParallelMode.of(entity.parallel, input.getStringOr(KEY_PARALLEL_MODE, "")) == ParallelMode.PER_INPUT_CARD
         interfaceHandler?.load(input)
@@ -200,6 +212,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
         const val KEY_TAG_MODE = "tagMode"
         const val KEY_RECIPE_TAG = "recipeTag"
         const val KEY_DISTRIBUTED = "distributed"
+        const val KEY_SHARED_TIMEOUT = "sharedTimeout"
 
         /** Advanced Nodes' own, absent in saves from before Parallel had three settings. */
         const val KEY_PARALLEL_MODE = "parallelMode"

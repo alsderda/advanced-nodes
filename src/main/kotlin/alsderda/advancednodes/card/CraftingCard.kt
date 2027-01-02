@@ -53,6 +53,7 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
             text("crafting_card.dropped.sides").takeIf { copied.insertFace != null || copied.extractFace != null },
             text("crafting_card.dropped.tag").takeIf { copied.tagMode },
             text("crafting_card.dropped.parallel").takeIf { copied.parallel },
+            text("crafting_card.dropped.shared_timeout").takeIf { copied.sharedTimeout },
         )
         return if (dropped.isEmpty()) null else text("crafting_card.dropped", ComponentUtils.formatList(dropped, Component.literal(", ")) { it })
     }

@@ -87,6 +87,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     private var names: Set<String> = emptySet()
 
     override val singleBinding: Boolean get() = false
+    internal val sharesTimeout get() = advanced && settings.parallel && settings.sharedTimeout
     override val exclusiveUse: Boolean get() = !settings.parallel
     override fun boundSetNames(): List<String> = if (settings.tagMode) emptyList() else names.toList()
     override fun derivedSetNames(): Collection<String> = if (settings.tagMode) names else emptyList()

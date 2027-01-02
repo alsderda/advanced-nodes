@@ -6,6 +6,7 @@ import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.interfaces.InterfaceHandler
 import alsderda.advancednodes.network.SetDistributedPayload
 import alsderda.advancednodes.network.SetParallelModePayload
+import alsderda.advancednodes.network.SetSharedTimeoutPayload
 import alsderda.advancednodes.network.SetTagModePayload
 import alsderda.advancednodes.network.ToggleTagPayload
 import alsderda.advancednodes.policy.worksInBatches
@@ -62,6 +63,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
 
     private lateinit var parallelButton: SideToggle
     private lateinit var distributedToggle: SideToggle
+    private var timeoutToggle: SideToggle? = null
 
     private fun send(payload: CustomPacketPayload) = PlatformServices.clientNetworking.sendToServer(payload)
 
@@ -78,6 +80,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
             picker.offer(menu.sets.filter { it.set.inputs.isNotEmpty() || it.set.outputs.isNotEmpty() }.map { RecipePicker.Recipe(it.set, it.claimedBy, it.recipeTag) }, menu.tags)
         }
         distributedToggle.active = handler?.entity?.worksInBatches == true
+        timeoutToggle?.active = parallel != ParallelMode.OFF
     }
 
     // ---- Layout ----
@@ -111,6 +114,11 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
             handler?.distributed != false -> "handler.distributed.on.tip"
             else -> "handler.distributed.off.tip"
         }) }
+        if (!isInterface) timeoutToggle = addBeside({ x, y ->
+            SideToggle(x, y, SideIcon.SHARED_TIMEOUT::draw, text("shared_timeout"), { if (handler?.sharedTimeout == true) SideMark.ON else SideMark.OFF }) {
+                send(SetSharedTimeoutPayload(menu.devicePos, handler?.sharedTimeout == false))
+            }
+        }) { trLines(sharedTimeoutTip(parallel != ParallelMode.OFF, handler?.sharedTimeout == true)) }
         // Brings its own tooltip, for Nodeworks' screens.
         addBeside({ x, y -> BatchesToggle(leftPos, topPos, menu.containerId, menu.devicePos).also { it.setPosition(x, y) } })
         addBeside({ x, y ->

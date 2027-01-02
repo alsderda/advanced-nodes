@@ -7,6 +7,7 @@ import alsderda.advancednodes.mixin.SchedulerImplAccessor
 import alsderda.advancednodes.network.AnNetwork
 import alsderda.advancednodes.network.SetWorkInBatchesPayload
 import alsderda.advancednodes.policy.worksInBatches
+import alsderda.advancednodes.policy.SharedTimeout
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.screen.AdvancedHandlerMenu
 import alsderda.advancednodes.smoke.SmokeScenarios.check
@@ -99,6 +100,19 @@ internal object BatchChecks {
         handler().worksInBatches = false
         check("$name: off is kept too", !load(handler().saveWithFullMetadata(level.registryAccess())).worksInBatches)
         check("$name: clients get the setting", !handler().getUpdateTag(level.registryAccess()).getBooleanOr(KEY, true))
+
+        if (advanced != null) {
+            check("Shared Timeout is off on a new $name", !advanced.sharedTimeout)
+            advanced.setSharedTimeout(true)
+            check("$name: Shared Timeout is kept", AdvancedHandler.of(load(handler().saveWithFullMetadata(level.registryAccess())))!!.sharedTimeout)
+            val original = advanced.parallelMode
+            for (mode in ParallelMode.entries) {
+                advanced.setParallelMode(mode)
+                check("$name: Shared Timeout follows Parallel $mode", SharedTimeout.isOn(handler()) == (mode != ParallelMode.OFF))
+            }
+            advanced.setParallelMode(original)
+            advanced.setSharedTimeout(false)
+        }
 
         val player = FakePlayerFactory.getMinecraft(level)
         val at = player.position()
