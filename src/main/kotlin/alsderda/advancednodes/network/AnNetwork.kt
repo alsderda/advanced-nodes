@@ -7,6 +7,7 @@ import alsderda.advancednodes.card.DetectRules
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.handler.RefillMode
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.manager.RecipeManagerMenu
 import alsderda.advancednodes.meter.AdvancedMeterMenu
@@ -39,7 +40,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "25"
+    private const val VERSION = "26"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -88,6 +89,9 @@ object AnNetwork {
         }
         registrar.toServer(SetParallelModePayload.TYPE, SetParallelModePayload.CODEC) { payload, player ->
             ParallelMode.byId(payload.modeId)?.let { openHandler(player, payload.pos)?.setParallelMode(it) }
+        }
+        registrar.toServer(SetRefillModePayload.TYPE, SetRefillModePayload.CODEC) { payload, player ->
+            RefillMode.byId(payload.modeId)?.let { openHandler(player, payload.pos)?.setRefill(it) }
         }
     }
 

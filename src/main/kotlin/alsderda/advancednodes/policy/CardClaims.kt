@@ -39,6 +39,10 @@ object CardClaims {
         return holder.cpu != cpu || holder.opId != opId
     }
 
+    /** Is op [opId] of [cpu] on [card]? */
+    fun holds(card: Card, cpu: GlobalPos, opId: Int): Boolean =
+        HandlerReservations.holder(card as Any)?.let { it.cpu == cpu && it.opId == opId } == true
+
     /** Is a job other than op [opId] of [cpu] on any card [handler] sent it to? */
     fun anyTaken(handler: GlobalPos, cpu: GlobalPos, opId: Int): Boolean {
         val cards = byHandler[handler] ?: return false
@@ -50,11 +54,13 @@ object CardClaims {
         return cards.values.any { it.cpu != cpu || it.opId != opId }
     }
 
-    /** A job that just went in takes its cards until [pending] completes. */
-    fun claim(cpu: CraftingCoreBlockEntity, opId: Int, claim: Claim, pending: CraftingHelper.PendingHandlerJob) {
-        of(cpu).put(opId, claim)
+    /** A job that just went in takes its cards until [pending] completes. With [refill] it keeps those it has. */
+    fun claim(cpu: CraftingCoreBlockEntity, opId: Int, claim: Claim, pending: CraftingHelper.PendingHandlerJob, refill: Boolean) {
+        val before = if (refill) of(cpu).cards(opId) else emptyList()
+        val all = Claim(claim.handler, (before + claim.cards).distinct())
+        of(cpu).put(opId, all)
         cpu.setChanged()
-        reserve(ownerOf(cpu), opId, claim, pending)
+        reserve(ownerOf(cpu), opId, all, pending)
     }
 
     private fun reserve(cpu: GlobalPos, opId: Int, claim: Claim, pending: CraftingHelper.PendingHandlerJob) {
@@ -89,6 +95,8 @@ object CardClaims {
         internal fun put(opId: Int, claim: Claim) {
             byOp[opId] = claim
         }
+
+        internal fun cards(opId: Int): List<Card> = byOp[opId]?.cards.orEmpty()
 
         fun clear(opId: Int) {
             byOp.remove(opId)

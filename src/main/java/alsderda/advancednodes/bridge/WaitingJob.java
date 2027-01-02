@@ -1,12 +1,16 @@
 package alsderda.advancednodes.bridge;
 
+import alsderda.advancednodes.policy.RefillClock;
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity;
 import damien.nodeworks.platform.ItemStorageHandle;
 import damien.nodeworks.resource.Resource;
 import damien.nodeworks.resource.ResourceContainer;
 import damien.nodeworks.script.BufferKey;
+import damien.nodeworks.script.RecipeIngredient;
+import kotlin.Pair;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.List;
 import java.util.Set;
 
 /** What Advanced Nodes asks of a Nodeworks job that waits for its outputs, mostly for an Interface Handler. */
@@ -44,6 +48,14 @@ public interface WaitingJob {
 
     /** Something came out of its machine, maybe for another job. */
     void advancedNodesMachineWorked();
+
+    RefillClock advancedNodesRefillClock();
+
+    /** Whether the job can wait for more of {@code outputs}. One from before a restart doesn't know those that were all in by then. */
+    boolean advancedNodesCanExpect(List<RecipeIngredient> outputs);
+
+    /** More batches went into its machines, which make {@code outputs}. */
+    void advancedNodesExpect(List<Pair<RecipeIngredient, Long>> outputs);
 
     /** Has the job fail on the next tick. */
     void advancedNodesEnd();

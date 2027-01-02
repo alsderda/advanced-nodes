@@ -46,6 +46,11 @@ Don't put other handlers on the same machine network, their crafts don't get any
 
 Crafts wait as long as the machine needs, even if it runs out of power. Cancel the craft if its output will never come.
 
+## Large orders
+
+Set **Refill** to **When Half Empty** or **Continuously** if machines that work on several batches at once run partly idle
+during large orders.
+
 ## When storage is full
 
 Things wait in the handler, then in the machines. The screen shows how much is inside. Breaking the handler drops the items,

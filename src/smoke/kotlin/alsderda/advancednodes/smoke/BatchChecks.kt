@@ -3,6 +3,7 @@ package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.handler.RefillMode
 import alsderda.advancednodes.mixin.SchedulerImplAccessor
 import alsderda.advancednodes.network.AnNetwork
 import alsderda.advancednodes.network.SetWorkInBatchesPayload
@@ -102,6 +103,10 @@ internal object BatchChecks {
         check("$name: clients get the setting", !handler().getUpdateTag(level.registryAccess()).getBooleanOr(KEY, true))
 
         if (advanced != null) {
+            check("a new $name refills empty machines", advanced.refill == RefillMode.EMPTY)
+            advanced.setRefill(RefillMode.HALF)
+            check("$name: Refill is kept", AdvancedHandler.of(load(handler().saveWithFullMetadata(level.registryAccess())))!!.refill == RefillMode.HALF)
+            advanced.setRefill(RefillMode.EMPTY)
             check("Shared Timeout is off on a new $name", !advanced.sharedTimeout)
             advanced.setSharedTimeout(true)
             check("$name: Shared Timeout is kept", AdvancedHandler.of(load(handler().saveWithFullMetadata(level.registryAccess())))!!.sharedTimeout)

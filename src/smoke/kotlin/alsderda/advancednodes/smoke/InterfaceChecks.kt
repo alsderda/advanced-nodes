@@ -8,6 +8,7 @@ import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.card.TransferType
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.handler.RefillMode
 import alsderda.advancednodes.interfaces.InterfaceHandler
 import alsderda.advancednodes.interfaces.TransferLine
 import alsderda.advancednodes.registry.AnBlockEntities
@@ -242,6 +243,31 @@ internal class InterfaceChecks private constructor(server: MinecraftServer, priv
         net.runUntil(4000) { anyway.done }
     }
 
+    /** What is left in a machine doesn't keep it from getting more of the same craft. */
+    private fun refill() {
+        stock(ItemStack(Items.SAND, 64), ItemStack(Items.SAND, 36))
+        left.setItem(0, ItemStack(Items.COBBLESTONE))
+        for (slot in 1 until right.containerSize) right.setItem(slot, ItemStack(Items.BEDROCK, 64))
+        second.setRefill(RefillMode.HALF)
+        val job = order(Items.GLASS, 100)
+        check("a full load goes in", net.runUntil(4000) { right.count(Items.SAND) == 64 }, ::state)
+        fun make(count: Int) {
+            right.removeItem(0, count)
+            second.push(Items.GLASS, count)
+        }
+        make(31)
+        net.run(100)
+        check("a machine over half full gets no more", right.count(Items.SAND) == 33, ::state)
+        make(1)
+        check("a half empty one does", net.runUntil(100) { right.count(Items.SAND) == 64 } && !job.done, ::state)
+        make(64)
+        check("until the order is sent", net.runUntil(100) { right.count(Items.SAND) == 4 }, ::state)
+        make(4)
+        check("and all of it reaches the craft", net.runUntil(4000) { job.done } && net.storage.count(Items.GLASS) == 100, ::state)
+        second.setRefill(RefillMode.EMPTY)
+        listOf(left, right).forEach { it.clearContent() }
+    }
+
     private fun names() {
         for ((case, leftOut) in listOf("the same name" to "Left", "a name no input card has" to "Nobody")) {
             cards("left", "right", leftOut)
@@ -408,6 +434,7 @@ internal class InterfaceChecks private constructor(server: MinecraftServer, priv
             shared()
             slowMachine()
             fullMachines()
+            refill()
             names()
             fluids()
             fullStorage()

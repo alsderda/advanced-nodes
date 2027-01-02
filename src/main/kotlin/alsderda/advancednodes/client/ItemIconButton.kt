@@ -19,6 +19,7 @@ enum class SideMark(private val color: Int, private vararg val rows: String) {
     OFF(0xFFFF5050.toInt(), "##..##", ".####.", "..##..", ".####.", "##..##"),
     /** On, but for one recipe on each card. */
     PER_CARD(0xFFFFC040.toInt(), "####.", "#####", "#...#", "#####", "#####"),
+    HALF(0xFFFFC040.toInt(), "#####", "#...#", "#...#", "#####", "#####"),
     IN(0xFFFFFFFF.toInt(), "..#..", "..#..", "#####", ".###.", "..#.."),
     OUT(0xFFFFFFFF.toInt(), "..#..", ".###.", "#####", "..#..", "..#..");
 
@@ -38,7 +39,7 @@ enum class SideMark(private val color: Int, private vararg val rows: String) {
 
 /** The add-on's own icons for buttons beside the window. */
 enum class SideIcon {
-    PARALLEL, DISTRIBUTED, FAILED_CRAFTS, SHARED_TIMEOUT;
+    PARALLEL, DISTRIBUTED, FAILED_CRAFTS, SHARED_TIMEOUT, REFILL;
 
     fun draw(graphics: GuiGraphicsExtractor, x: Int, y: Int) =
         graphics.blit(TEXTURE, x, y, ordinal * 16f, 0f, 16, 16, entries.size * 16, 16)

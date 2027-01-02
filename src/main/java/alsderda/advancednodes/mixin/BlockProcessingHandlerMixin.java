@@ -5,6 +5,7 @@ import alsderda.advancednodes.bridge.WaitingJob;
 import alsderda.advancednodes.interfaces.InterfaceDispatch;
 import alsderda.advancednodes.policy.AnDispatch;
 import alsderda.advancednodes.policy.PerCardDispatch;
+import alsderda.advancednodes.policy.Refill;
 import alsderda.advancednodes.policy.SharedTimeout;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -22,6 +23,7 @@ import damien.nodeworks.script.cpu.BlockProcessingHandler;
 import damien.nodeworks.script.cpu.MachineBank;
 import damien.nodeworks.script.cpu.StepOutcome;
 import damien.nodeworks.script.cpu.StepTransfers;
+import kotlin.Pair;
 import kotlin.jvm.functions.Function0;
 import kotlin.jvm.functions.Function2;
 import net.minecraft.server.level.ServerLevel;
@@ -36,12 +38,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Brackets each Handler call with {@link AnDispatch}, so the machine bank knows whether
  * the call fills one machine at a time, and puts idle machines first with Distributed off.
  * With Parallel per input card, {@link PerCardDispatch} narrows the call to free cards, and it
- * waits while another recipe is on every card it could use.
+ * waits while another recipe is on every card it could use. A call that refills machines adds to the running
+ * job, see {@link Refill}.
  */
 @Mixin(value = BlockProcessingHandler.class, remap = false)
 public abstract class BlockProcessingHandlerMixin {
@@ -78,7 +82,7 @@ public abstract class BlockProcessingHandlerMixin {
                                    CallbackInfoReturnable<BlockProcessingHandler.BatchInvoke> cir) {
         BlockProcessingHandler.BatchInvoke sent = cir.getReturnValue();
         if (sent != null && sent.getResult() instanceof BlockProcessingHandler.InvokeResult.InProgress running) {
-            PerCardDispatch.claim(cpu, opId, running.getPending());
+            PerCardDispatch.claim(cpu, opId, running.getPending(), Refill.running() != null);
             WaitingJob job = (WaitingJob) (Object) running.getJob();
             InterfaceDispatch.started(job);
             SharedTimeout.sent(handler, job);
@@ -86,6 +90,17 @@ public abstract class BlockProcessingHandlerMixin {
         PerCardDispatch.end();
         AnDispatch.end();
         InterfaceDispatch.end();
+    }
+
+    @WrapOperation(
+        method = "invokeBatches$common",
+        at = @At(value = "INVOKE", target = "Ldamien/nodeworks/script/cpu/BlockProcessingHandler;startJob(Ldamien/nodeworks/block/entity/CraftingCoreBlockEntity;Lnet/minecraft/server/level/ServerLevel;Ldamien/nodeworks/block/entity/ProcessingStorageBlockEntity$ProcessingApiInfo;Lnet/minecraft/server/level/ServerLevel;Ljava/util/UUID;Ljava/util/List;Ljava/util/List;I)Ldamien/nodeworks/script/cpu/BlockProcessingHandler$InvokeResult;")
+    )
+    private BlockProcessingHandler.InvokeResult advancedNodes$refilled(
+        BlockProcessingHandler self, CraftingCoreBlockEntity cpu, ServerLevel level, ProcessingStorageBlockEntity.ProcessingApiInfo api, ServerLevel handlerLevel,
+        UUID network, List<CardSnapshot> outputCards, List<Pair<RecipeIngredient, Long>> outputs, int opId, Operation<BlockProcessingHandler.InvokeResult> original) {
+        BlockProcessingHandler.InvokeResult.InProgress running = Refill.running();
+        return running != null ? Refill.expect(running, outputs) : original.call(self, cpu, level, api, handlerLevel, network, outputCards, outputs, opId);
     }
 
     @ModifyExpressionValue(

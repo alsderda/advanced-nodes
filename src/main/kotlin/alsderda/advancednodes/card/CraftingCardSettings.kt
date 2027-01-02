@@ -2,6 +2,7 @@ package alsderda.advancednodes.card
 
 import alsderda.advancednodes.AdvancedNodes
 import alsderda.advancednodes.config.AnServerConfig
+import alsderda.advancednodes.handler.RefillMode
 import alsderda.advancednodes.tag.RecipeTags
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
@@ -29,6 +30,8 @@ data class CraftingCardSettings(
     val parallel: Boolean = false,
     /** See [alsderda.advancednodes.policy.SharedTimeout]. */
     val sharedTimeout: Boolean = false,
+    /** See [alsderda.advancednodes.policy.Refill]. */
+    val refill: RefillMode = RefillMode.EMPTY,
 ) {
     /** Brought into range, and without what the plain card can't do. */
     fun sane(advanced: Boolean): CraftingCardSettings {
@@ -54,8 +57,9 @@ data class CraftingCardSettings(
                 Codec.STRING.optionalFieldOf("extract_face", "").forGetter { it.extractFace?.name.orEmpty() },
                 Codec.BOOL.optionalFieldOf("parallel", false).forGetter(CraftingCardSettings::parallel),
                 Codec.BOOL.optionalFieldOf("shared_timeout", false).forGetter(CraftingCardSettings::sharedTimeout),
-            ).apply(i) { recipes, tagMode, tag, insert, extract, parallel, sharedTimeout ->
-                CraftingCardSettings(recipes, tagMode, tag, FACES.firstOrNull { it.name == insert }, FACES.firstOrNull { it.name == extract }, parallel, sharedTimeout).sane(true)
+                Codec.STRING.optionalFieldOf("refill", RefillMode.EMPTY.key).forGetter { it.refill.key },
+            ).apply(i) { recipes, tagMode, tag, insert, extract, parallel, sharedTimeout, refill ->
+                CraftingCardSettings(recipes, tagMode, tag, FACES.firstOrNull { it.name == insert }, FACES.firstOrNull { it.name == extract }, parallel, sharedTimeout, RefillMode.byKey(refill)).sane(true)
             }
         }
 
@@ -69,6 +73,7 @@ data class CraftingCardSettings(
                 buf.writeVarInt((s.extractFace?.ordinal ?: -1) + 1)
                 buf.writeBoolean(s.parallel)
                 buf.writeBoolean(s.sharedTimeout)
+                buf.writeVarInt(s.refill.id)
             },
             { buf ->
                 val n = buf.readVarInt()
@@ -76,6 +81,7 @@ data class CraftingCardSettings(
                 CraftingCardSettings(
                     List(n) { buf.readUtf(ProcessingHandlerOpenData.MAX_API_NAME) }, buf.readBoolean(), buf.readUtf(RecipeTags.MAX_LENGTH),
                     FACES.getOrNull(buf.readVarInt() - 1), FACES.getOrNull(buf.readVarInt() - 1), buf.readBoolean(), buf.readBoolean(),
+                    RefillMode.byId(buf.readVarInt()) ?: RefillMode.EMPTY,
                 )
             },
         )

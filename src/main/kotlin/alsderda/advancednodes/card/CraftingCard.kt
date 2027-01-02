@@ -3,6 +3,7 @@ package alsderda.advancednodes.card
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.NetworkTags
+import alsderda.advancednodes.handler.RefillMode
 import alsderda.advancednodes.handler.TagHandler
 import alsderda.advancednodes.node.AddonCard
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
@@ -54,6 +55,7 @@ class CraftingCard(properties: Properties, val advanced: Boolean) : AddonCard(pr
             text("crafting_card.dropped.tag").takeIf { copied.tagMode },
             text("crafting_card.dropped.parallel").takeIf { copied.parallel },
             text("crafting_card.dropped.shared_timeout").takeIf { copied.sharedTimeout },
+            text("refill").takeIf { copied.refill != RefillMode.EMPTY },
         )
         return if (dropped.isEmpty()) null else text("crafting_card.dropped", ComponentUtils.formatList(dropped, Component.literal(", ")) { it })
     }
