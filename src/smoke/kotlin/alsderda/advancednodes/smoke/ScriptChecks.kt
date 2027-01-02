@@ -1141,6 +1141,9 @@ internal object ScriptChecks {
         net.run(40)
         val stuck = order(Items.EMERALD)
         check("a machine that is full with nothing running in it still fails the craft", net.runUntil(3000) { stuck.job()?.isComplete == true } && stuck.job()?.success == false) { stuck }
+        val terminalAt = "${net.freePos.x}, ${net.freePos.y}, ${net.freePos.z}"
+        check("the failure says what was made and where the script is",
+            stuck.job()?.failReason?.let { it.startsWith("Making Emerald with the Scripting Terminal at $terminalAt: ") && second !in it } == true) { stuck.job()?.failReason }
 
         PlatformServices.modState.stopScript(level, net.freePos)
         for (pos in listOf(net.freePos, setsPos, secondCpu, secondCpu.west())) level.removeBlock(pos, false)

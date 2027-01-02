@@ -14,6 +14,7 @@ import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
+import damien.nodeworks.block.entity.NetworkControllerBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
@@ -134,6 +135,19 @@ internal object CraftingCardChecks {
         }
         check("only what was ordered was used", net.storage.count(Items.RAW_IRON) == 2 && net.target.isEmpty)
         check("the machine is free again", HandlerReservations.holder(net.level.dimension(), net.targetPos) == null)
+
+        val controller = net.level.getBlockEntity(net.origin) as NetworkControllerBlockEntity
+        val retries = controller.handlerRetryLimit
+        controller.handlerRetryLimit = 2
+        for (slot in 0 until net.target.containerSize) net.target.setItem(slot, ItemStack(Items.BEDROCK, 64))
+        val stuck = order(net, Items.IRON_INGOT, 1)?.pending
+        check("a craft whose machine stays full fails", net.runUntil(3000) { stuck?.isComplete == true } && stuck?.success == false) { stuck?.failReason }
+        check("the failure says what was made and where the card is", stuck?.failReason?.let {
+            it.startsWith("Making Iron Ingot with the Crafting Card at ${net.nodePos.x}, ${net.nodePos.y}, ${net.nodePos.z} (up side): ") && ironName !in it
+        } == true) { stuck?.failReason }
+        controller.handlerRetryLimit = retries
+        net.target.clearContent()
+        net.run(5)
 
         // A Handler that already has the recipe keeps it, the card says so and takes over once it is free.
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)

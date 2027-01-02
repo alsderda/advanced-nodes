@@ -68,6 +68,9 @@ object CraftProblems {
         rule("""^Cancelled""") { problem("cancelled") },
     )
 
+    /** What Nodeworks puts in front of why a processing step failed: what it makes, and the handler with its position. */
+    private val STEP = Regex("""^Making .+? with the (.+? at -?\d+, -?\d+, -?\d+.*?): """)
+
     /** No Storage Card is on the channel crafts should go to. */
     fun noStorageOn(channel: DyeColor): Problem = problem("no_storage", details = listOf(colorName(channel.serializedName)))
 
@@ -84,7 +87,14 @@ object CraftProblems {
      * processing recipe that failed and [item] the name of what that makes.
      */
     fun explain(reason: String?, recipe: String? = null, item: Component? = null, nameOf: (String) -> Component = { Component.literal(it) }): Problem {
-        val said = reason?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim() ?: return problem("unknown")
+        val line = reason?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim() ?: return problem("unknown")
+        val step = STEP.find(line) ?: return explainLine(line, recipe, item, nameOf)
+        val problem = explainLine(line.substring(step.range.last + 1), recipe, item, nameOf)
+        val handler = text("problem.handled_by", step.groupValues[1])
+        return Problem(problem.title, problem.details?.let { Component.empty().append(it).append("\n").append(handler) } ?: handler)
+    }
+
+    private fun explainLine(said: String, recipe: String?, item: Component?, nameOf: (String) -> Component): Problem {
         val made = item ?: text("problem.a_step")
         for (rule in RULES) rule.pattern.find(said)?.let { return rule.say(Match(it.groupValues, made, nameOf)) }
         val readable = if (recipe.isNullOrEmpty()) said else said.replace(recipe, made.string)
