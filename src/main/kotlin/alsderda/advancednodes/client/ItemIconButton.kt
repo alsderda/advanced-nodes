@@ -38,7 +38,7 @@ enum class SideMark(private val color: Int, private vararg val rows: String) {
 
 /** The add-on's own icons for buttons beside the window. */
 enum class SideIcon {
-    PARALLEL, DISTRIBUTED, FAILED_CRAFTS;
+    PARALLEL, DISTRIBUTED, FAILED_CRAFTS, SHARED_TIMEOUT;
 
     fun draw(graphics: GuiGraphicsExtractor, x: Int, y: Int) =
         graphics.blit(TEXTURE, x, y, ordinal * 16f, 0f, 16, 16, entries.size * 16, 16)

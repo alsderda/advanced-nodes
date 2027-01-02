@@ -9,7 +9,7 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.Set;
 
-/** What an Interface Handler asks of a Nodeworks job that waits for its outputs. */
+/** What Advanced Nodes asks of a Nodeworks job that waits for its outputs, mostly for an Interface Handler. */
 public interface WaitingJob {
     enum State {
         /** Takes its outputs. */
@@ -38,6 +38,12 @@ public interface WaitingJob {
     void advancedNodesTake(Resource resource, long amount, ResourceContainer source);
 
     void advancedNodesDropTimeLimit();
+
+    /** Whether its time starts over with any output of its machine, see {@link alsderda.advancednodes.policy.SharedTimeout}. */
+    void advancedNodesShareTimeout(boolean shared);
+
+    /** Something came out of its machine, maybe for another job. */
+    void advancedNodesMachineWorked();
 
     /** Has the job fail on the next tick. */
     void advancedNodesEnd();

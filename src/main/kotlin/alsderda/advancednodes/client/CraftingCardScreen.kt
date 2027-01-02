@@ -20,13 +20,14 @@ import net.minecraft.world.item.ItemStack
 
 /**
  * Settings of a Crafting Card, see [RecipePicker]. The Advanced card can also handle a label, and has
- * buttons beside the window for the sides of the block to use and for Parallel.
+ * buttons beside the window for the sides of the block to use, Parallel and Shared Timeout.
  */
 class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Component) :
     CardScreen<CraftingCardMenu>(menu, inventory, title, RecipePicker.WIDTH, RecipePicker.height(menu.data.advanced), menu.data.name), RecipePicker.Target {
 
     private val advanced = menu.data.advanced
     private var settings = menu.data.settings
+    private var timeoutToggle: SideToggle? = null
     private val cardIcon = ItemStack(AnItems.ADVANCED_CRAFTING_CARD)
 
     override val picks get() = RecipePicker.Picks(settings.tagMode, settings.recipes, settings.tag)
@@ -43,6 +44,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
     private fun change(next: CraftingCardSettings) {
         if (next == settings) return
         settings = next
+        refresh()
         PlatformServices.clientNetworking.sendToServer(SetCraftingCardPayload(menu.containerId, settings))
     }
 
@@ -60,6 +62,14 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         addBeside({ x, y -> SideToggle(x, y, SideIcon.PARALLEL::draw, text("parallel"), { if (settings.parallel) SideMark.ON else SideMark.OFF }) { change(settings.copy(parallel = !settings.parallel)) } }) {
             trLines(if (settings.parallel) "crafting_card.parallel.on.tip" else "crafting_card.parallel.off.tip")
         }
+        timeoutToggle = addBeside({ x, y -> SideToggle(x, y, SideIcon.SHARED_TIMEOUT::draw, text("shared_timeout"), { if (settings.sharedTimeout) SideMark.ON else SideMark.OFF }) { change(settings.copy(sharedTimeout = !settings.sharedTimeout)) } }) {
+            trLines(sharedTimeoutTip(settings.parallel, settings.sharedTimeout))
+        }
+        refresh()
+    }
+
+    private fun refresh() {
+        timeoutToggle?.active = settings.parallel
     }
 
     private fun face(key: String, mark: SideMark, chosen: () -> RelDir?, pick: (RelDir?) -> Unit) {
@@ -75,4 +85,11 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
     }
 
     override fun panelClicked(event: MouseButtonEvent): Boolean = picker.clicked(event.mouseX.toInt(), event.mouseY.toInt())
+}
+
+/** The tooltip of a Shared Timeout button. One recipe at a time has nothing to share it with. */
+internal fun sharedTimeoutTip(parallel: Boolean, on: Boolean): String = when {
+    !parallel -> "shared_timeout.not_parallel.tip"
+    on -> "shared_timeout.on.tip"
+    else -> "shared_timeout.off.tip"
 }

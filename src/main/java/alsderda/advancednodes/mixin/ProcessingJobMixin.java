@@ -2,6 +2,7 @@ package alsderda.advancednodes.mixin;
 
 import alsderda.advancednodes.bridge.WaitingJob;
 import alsderda.advancednodes.interfaces.WaitingCrafts;
+import alsderda.advancednodes.policy.SharedTimeout;
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity;
 import damien.nodeworks.platform.ItemStorageHandle;
 import damien.nodeworks.resource.Resource;
@@ -21,6 +22,7 @@ import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -29,7 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Lets an Interface Handler hand a waiting job its outputs, see {@link WaitingCrafts}. */
+/** Lets an Interface Handler hand a waiting job its outputs, see {@link WaitingCrafts}, and jobs share a timeout, see {@link SharedTimeout}. */
 @Mixin(value = ProcessingJob.class, remap = false)
 public abstract class ProcessingJobMixin implements WaitingJob {
 
@@ -38,6 +40,12 @@ public abstract class ProcessingJobMixin implements WaitingJob {
     @Shadow @Final private SchedulerImpl scheduler;
     @Shadow @Final private List<SchedulerImpl.PendingJob> pulls;
     @Shadow private long deadlineTick;
+    @Unique private boolean advancedNodes$sharedTimeout;
+
+    @Shadow
+    private void refreshDeadline() {
+        throw new AssertionError();
+    }
 
     @Shadow
     public abstract boolean getHasLivePoll$common();
@@ -110,6 +118,16 @@ public abstract class ProcessingJobMixin implements WaitingJob {
     }
 
     @Override
+    public void advancedNodesShareTimeout(boolean shared) {
+        advancedNodes$sharedTimeout = shared;
+    }
+
+    @Override
+    public void advancedNodesMachineWorked() {
+        if (advancedNodes$sharedTimeout) refreshDeadline();
+    }
+
+    @Override
     public void advancedNodesEnd() {
         for (SchedulerImpl.PendingJob pull : pulls) pull.setTimeoutAt(scheduler.getCurrentTick());
     }
@@ -119,6 +137,8 @@ public abstract class ProcessingJobMixin implements WaitingJob {
     private void advancedNodes$resumed(List<? extends CardHandle.StorageGetter> getters, List<Pair<BlockPos, Direction>> pullTargets,
                                        ResourceKey<Level> dimension, Set<GlobalPos> machines, List<Pair<BlockPos, Direction>> readTargets,
                                        List<? extends Set<Integer>> readSlots, CallbackInfo ci) {
-        if (pullTargets.isEmpty()) WaitingCrafts.resumed(this, machines);
+        if (!pullTargets.isEmpty()) return;
+        WaitingCrafts.resumed(this, machines);
+        SharedTimeout.resumed(this);
     }
 }

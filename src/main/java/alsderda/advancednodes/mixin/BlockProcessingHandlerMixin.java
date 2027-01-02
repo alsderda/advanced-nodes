@@ -5,6 +5,7 @@ import alsderda.advancednodes.bridge.WaitingJob;
 import alsderda.advancednodes.interfaces.InterfaceDispatch;
 import alsderda.advancednodes.policy.AnDispatch;
 import alsderda.advancednodes.policy.PerCardDispatch;
+import alsderda.advancednodes.policy.SharedTimeout;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -78,7 +79,9 @@ public abstract class BlockProcessingHandlerMixin {
         BlockProcessingHandler.BatchInvoke sent = cir.getReturnValue();
         if (sent != null && sent.getResult() instanceof BlockProcessingHandler.InvokeResult.InProgress running) {
             PerCardDispatch.claim(cpu, opId, running.getPending());
-            InterfaceDispatch.started((WaitingJob) (Object) running.getJob());
+            WaitingJob job = (WaitingJob) (Object) running.getJob();
+            InterfaceDispatch.started(job);
+            SharedTimeout.sent(handler, job);
         }
         PerCardDispatch.end();
         AnDispatch.end();

@@ -100,6 +100,13 @@ internal object BatchChecks {
         check("$name: off is kept too", !load(handler().saveWithFullMetadata(level.registryAccess())).worksInBatches)
         check("$name: clients get the setting", !handler().getUpdateTag(level.registryAccess()).getBooleanOr(KEY, true))
 
+        if (advanced != null) {
+            check("Shared Timeout is off on a new $name", !advanced.sharedTimeout)
+            advanced.setSharedTimeout(true)
+            check("$name: Shared Timeout is kept", AdvancedHandler.of(load(handler().saveWithFullMetadata(level.registryAccess())))!!.sharedTimeout)
+            advanced.setSharedTimeout(false)
+        }
+
         val player = FakePlayerFactory.getMinecraft(level)
         val at = player.position()
         player.setPos(pos.x + 0.5, pos.y + 1.0, pos.z + 0.5)

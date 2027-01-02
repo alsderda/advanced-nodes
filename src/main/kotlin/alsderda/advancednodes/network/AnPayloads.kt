@@ -72,6 +72,18 @@ data class SetDistributedPayload(val pos: BlockPos, val enabled: Boolean) : Cust
     override fun type() = TYPE
 }
 
+/** C2S: switch the Shared Timeout of an Advanced Multi-Processing Handler. */
+data class SetSharedTimeoutPayload(val pos: BlockPos, val enabled: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetSharedTimeoutPayload> = type("handler_set_shared_timeout")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetSharedTimeoutPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeBlockPos(p.pos); buf.writeBoolean(p.enabled) },
+            { buf -> SetSharedTimeoutPayload(buf.readBlockPos(), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 /** C2S: set how many recipes an Advanced Multi-Processing Handler runs at once, by [ParallelMode.id]. */
 data class SetParallelModePayload(val pos: BlockPos, val modeId: Int) : CustomPacketPayload {
     companion object {
