@@ -8,6 +8,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity;
+import damien.nodeworks.network.NetworkSnapshot;
 import damien.nodeworks.script.ProcessingJob;
 import damien.nodeworks.script.ScriptEngine;
 import damien.nodeworks.script.cpu.CpuOpExecutor;
@@ -33,11 +34,13 @@ public abstract class CpuOpExecutorMixin {
     @Shadow @Final
     private CraftingCoreBlockEntity cpu;
     @Shadow
+    private NetworkSnapshot snapshotForTick(ServerLevel level) { throw new AssertionError(); }
+    @Shadow
     private String formatNetworkLabel(ServerLevel level) { throw new AssertionError(); }
 
     @Inject(method = "onPlanFailed", at = @At("TAIL"))
     private void advancedNodes$report(CraftPlan plan, String reason, CallbackInfo ci) {
-        if (cpu.getLevel() instanceof ServerLevel level) FailedCraftReports.craftFailed(cpu, plan, reason, formatNetworkLabel(level));
+        if (cpu.getLevel() instanceof ServerLevel level) FailedCraftReports.craftFailed(cpu, plan, reason, snapshotForTick(level), formatNetworkLabel(level));
     }
 
     // Both early deliveries and the final one pass here. A recipe with Metadata: Any

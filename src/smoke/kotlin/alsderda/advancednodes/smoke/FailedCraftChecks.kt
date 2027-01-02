@@ -15,16 +15,20 @@ import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.InventoryTerminalMenu
 import damien.nodeworks.script.cpu.CraftPlan
 import damien.nodeworks.script.cpu.Operation
+import java.util.UUID
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.server.players.PlayerList
 import net.minecraft.world.Container
+import net.minecraft.world.entity.ai.attributes.AttributeModifier
 import net.minecraft.world.item.ItemStack
+import net.neoforged.fml.ModList
 import net.neoforged.neoforge.common.util.FakePlayer
-import java.util.UUID
+import top.theillusivec4.curios.api.CuriosApi
 
 /** An Advanced Wireless Terminal telling who carries it about failed crafts of its network. */
 internal object FailedCraftChecks {
@@ -107,6 +111,21 @@ internal object FailedCraftChecks {
                 check("a worn terminal reports too", one(fail())) { carrier.heard }
             } finally {
                 PortableTerminalOpener.extraHolders -= worn
+            }
+            if (ModList.get().isLoaded("curios")) {
+                val slots = CuriosApi.getCuriosInventory(carrier).orElseThrow()
+                // Fake players skip the login event that loads the slot definitions.
+                slots.loadDatapacks()
+                slots.addTransientSlotModifier("nodeworks", Identifier.parse("advanced_nodes:test"), 1.0, AttributeModifier.Operation.ADD_VALUE)
+                val wornSlots = slots.getStacksHandler("nodeworks").orElseThrow()
+                wornSlots.update()
+                check("the player has two terminal slots", wornSlots.slots == 2) { wornSlots.slots }
+                slots.setEquippedCurio("nodeworks", 0, elsewhere.copy())
+                slots.setEquippedCurio("nodeworks", 1, linked.copy())
+                check("the second worn terminal reports its own network", one(fail())) { carrier.heard }
+                slots.setEquippedCurio("nodeworks", 1, ItemStack.EMPTY)
+                check("removing the matching worn terminal stops reports", fail().isEmpty()) { carrier.heard }
+                slots.setEquippedCurio("nodeworks", 0, ItemStack.EMPTY)
             }
             carrier.inventory.setItem(20, linked)
             carrier.setPos(origin.x + 100_000.5, origin.y + 2.0, origin.z + 0.5)

@@ -12,7 +12,7 @@ rm -rf run/smoke/world
 ```
 
 The checks are in `src/smoke`, a small mod only the smoke server loads. The server stops by itself
-and prints `SMOKE RESULT: <n> passed, 0 failed`. Add `-Pae2` to include the AE2 checks. The build
+and prints `SMOKE RESULT: <n> passed, 0 failed`. Add `-Pae2` for the AE2 checks and `-Pcurios` for worn terminals. The build
 needs git, and downloads Nodeworks the first time. With the jars of Apothic Enchanting or Mystical Agriculture (and the
 mods they need) in `run/smoke/mods`, the tools' enchantments are checked with those too.
 

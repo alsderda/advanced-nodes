@@ -7,7 +7,7 @@ import com.mojang.serialization.Codec
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.item.PortableInventoryTerminalItem
 import damien.nodeworks.item.PortableTerminalOpener
-import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.screen.CrystalBackedSource
 import damien.nodeworks.script.cpu.CraftPlan
 import damien.nodeworks.script.cpu.CraftState
@@ -21,6 +21,8 @@ import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.item.ItemStack
+import net.neoforged.fml.ModList
+import top.theillusivec4.curios.api.CuriosApi
 
 /**
  * An Advanced Wireless Terminal can tell whoever carries it about every craft that fails on the
@@ -46,26 +48,27 @@ object FailedCraftReports {
 
     /** [plan] failed on [cpu]. [network] is how Nodeworks names the CPU's network in chat. */
     @JvmStatic
-    fun craftFailed(cpu: CraftingCoreBlockEntity, plan: CraftPlan, reason: String, network: String) {
+    fun craftFailed(cpu: CraftingCoreBlockEntity, plan: CraftPlan, reason: String, snapshot: NetworkSnapshot, network: String) {
         if (cpu.scheduler.status(plan.orderId).state == CraftState.CANCELLED) return
         val level = cpu.level as? ServerLevel ?: return
-        // Nodeworks itself tells the player who ordered it.
-        val carriers = level.server.playerList.players.filter { it.uuid != plan.submitterUuid }
-            .associateWith(::reporting).filterValues { it.isNotEmpty() }
-        if (carriers.isEmpty()) return
-        val controller = NetworkDiscovery.discoverNetwork(level, cpu.blockPos).controller?.pos ?: return
+        val controller = snapshot.controller?.pos ?: return
         val at = GlobalPos.of(level.dimension(), controller)
-        for ((player, terminals) in carriers) {
-            if (terminals.none { linkedTo(player, it) == at }) continue
+        for (player in level.server.playerList.players) {
+            // Nodeworks itself tells the player who ordered it.
+            if (player.uuid == plan.submitterUuid || !reportsFor(player, at)) continue
             player.sendSystemMessage(text("terminal.craft_failed", network, plan.rootItemName, plan.rootCount, reason).withStyle(ChatFormatting.RED))
         }
     }
 
-    /** The terminals with the setting on, in the inventory or another slot such as one of Curios. */
-    private fun reporting(player: ServerPlayer): List<ItemStack> {
+    private val curiosLoaded by lazy { ModList.get().isLoaded("curios") }
+
+    private fun reportsFor(player: ServerPlayer, controller: GlobalPos): Boolean {
+        fun matches(stack: ItemStack) = isOn(stack) && linkedTo(player, stack) == controller
         val inventory = player.inventory
-        val worn = PortableTerminalOpener.extraHolders.mapNotNull { it(player)?.invoke() }
-        return ((0 until inventory.containerSize).map(inventory::getItem) + worn).filter(::isOn)
+        if ((0 until inventory.containerSize).any { matches(inventory.getItem(it)) }) return true
+        if (PortableTerminalOpener.extraHolders.any { it(player)?.invoke()?.let(::matches) == true }) return true
+        // The hotkey only finds the first wearable terminal. A later one may cover this network.
+        return curiosLoaded && CuriosApi.getCuriosInventory(player).orElse(null)?.findFirstCurio(::matches)?.isPresent == true
     }
 
     /** The Network Controller [terminal] reaches from where the player is, by the same rules as opening it. */
