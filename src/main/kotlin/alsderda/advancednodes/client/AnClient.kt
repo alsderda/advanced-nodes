@@ -38,6 +38,7 @@ object AnClient {
         event.register(AnMenus.CRAFTING_CARD) { menu, inventory, title -> CraftingCardScreen(menu, inventory, title) }
         event.register(AnMenus.ADVANCED_STORAGE_METER) { menu, inventory, title -> AdvancedMeterScreen(menu, inventory, title) }
         event.register(AnMenus.MICRO_STAR_STORAGE) { menu, inventory, title -> MicroStarScreen(menu, inventory, title) }
+        event.register(AnMenus.RECIPE_MANAGER) { menu, inventory, title -> RecipeManagerScreen(menu, inventory, title) }
         event.register(AnMenus.TOOL) { menu, inventory, title -> ToolScreen(menu, inventory, title) }
         event.register(AnMenus.ADVANCED_TRANSFER_CARD) { menu, inventory, title -> AdvancedTransferCardScreen(menu, inventory, title) }
     }

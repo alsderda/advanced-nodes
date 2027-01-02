@@ -8,6 +8,7 @@ import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.ParallelMode
 import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.manager.RecipeManagerMenu
 import alsderda.advancednodes.meter.AdvancedMeterMenu
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.policy.smallestCpuFirst
@@ -38,7 +39,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "21"
+    private const val VERSION = "22"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -65,6 +66,8 @@ object AnNetwork {
         registrar.playToClient(StarViewPayload.TYPE, StarViewPayload.CODEC)
         registrar.playToClient(StarListPayload.TYPE, StarListPayload.CODEC)
         registrar.playToClient(StarSuggestionsPayload.TYPE, StarSuggestionsPayload.CODEC)
+        registrar.playToClient(RecipeManagerSetsPayload.TYPE, RecipeManagerSetsPayload.CODEC)
+        registrar.playToClient(RecipeManagerNotePayload.TYPE, RecipeManagerNotePayload.CODEC)
     }
 
     /** The Advanced Multi-Processing Handler's settings. */
@@ -120,6 +123,12 @@ object AnNetwork {
         }
         registrar.toServer(ListInStarPayload.TYPE, ListInStarPayload.CODEC) { payload, player ->
             (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.list(player, payload.index, payload.entry, payload.listed)
+        }
+        registrar.toServer(OpenStoredSetPayload.TYPE, OpenStoredSetPayload.CODEC) { payload, player ->
+            (player.containerMenu as? RecipeManagerMenu)?.takeIf { it.containerId == payload.containerId }?.let { if (payload.take) it.take(player, payload.place) else it.edit(player, payload.place) }
+        }
+        registrar.toServer(RenameLabelPayload.TYPE, RenameLabelPayload.CODEC) { payload, player ->
+            (player.containerMenu as? RecipeManagerMenu)?.takeIf { it.containerId == payload.containerId }?.rename(player, payload.from, payload.to)
         }
         registrar.toServer(NameCardPayload.TYPE, NameCardPayload.CODEC) { payload, player ->
             (player.containerMenu as? AddonCardMenu)?.takeIf { it.containerId == payload.containerId }?.rename(player, payload.name)

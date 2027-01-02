@@ -226,9 +226,9 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
             shade(graphics, y, false, hovered)
             return
         }
-        icons(graphics, recipe.set.inputs, x, y, INPUTS)
+        IngredientIcons.drawRow(graphics, font, recipe.set.inputs, x, y + 2, INPUTS)
         Icons.ARROW_RIGHT.draw(graphics, x + INPUTS * 18 + 1, y + 2)
-        icons(graphics, recipe.set.outputs, x + INPUTS * 18 + 18, y, OUTPUTS)
+        IngredientIcons.drawRow(graphics, font, recipe.set.outputs, x + INPUTS * 18 + 18, y + 2, OUTPUTS)
         val full = !picked && isFull
         shade(graphics, y, full || recipe.claimedBy.isNotEmpty(), hovered && label == null)
         if (!hovered) return
@@ -240,12 +240,6 @@ class RecipePicker(private val screen: AnScreen<*>, private val target: Target, 
     }
 
     private fun line(ingredient: RecipeIngredient) = IngredientIcons.line(ingredient).string
-
-    private fun icons(graphics: GuiGraphicsExtractor, items: List<RecipeIngredient>, x: Int, y: Int, room: Int) {
-        val fits = if (items.size > room) room - 1 else items.size
-        for (i in 0 until fits) IngredientIcons.drawWithCount(graphics, font, items[i], x + i * 18, y + 2)
-        if (items.size > room) graphics.drawString(font, "+${items.size - fits}", x + fits * 18 + 2, y + 6, AnScreen.LABEL_GRAY)
-    }
 
     private fun drawTag(graphics: GuiGraphicsExtractor, tag: AdvancedHandlerOpenData.TagEntry, y: Int, hovered: Boolean) {
         val preview = preview(tag.tag)

@@ -44,6 +44,11 @@ just one more heat. Modpacks can turn each of them off, or add a Copper one.
 Give your recipes a label such as `smelting`, and an **Advanced Multi-Processing Handler** takes all of
 them, including the ones you add later. You also choose how it shares the work between your machines.
 
+### Find and edit your recipes in one place
+
+The **Recipe Manager** lists every recipe stored on your network, machine recipes sorted by label. Click one to edit it
+without looking for the storage it is in, or rename a label on all its recipes at once.
+
 ### Collect everything your machines make
 
 An **Advanced Interface Handler** has an inventory of its own. Whatever your machines put into it goes to the craft

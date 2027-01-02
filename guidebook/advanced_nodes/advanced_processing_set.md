@@ -23,6 +23,8 @@ Craft the set with paper to turn it back into a regular set and keep the recipe.
 
 In [Advanced Processing Storage](./advanced_processing_storage.md), the label also covers recipes you add later.
 
+To rename a label on all its recipes at once, use a [Recipe Manager](./recipe_manager.md).
+
 ## Recipe
 
 **Use blank sets.** Crafting makes eight blank sets and erases existing recipes.

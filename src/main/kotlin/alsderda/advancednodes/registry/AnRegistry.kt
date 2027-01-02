@@ -15,6 +15,10 @@ import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.craft.BufferItem
 import alsderda.advancednodes.craft.BufferTier
 import alsderda.advancednodes.item.AdvancedUpgradeItem
+import alsderda.advancednodes.manager.RecipeManagerBlock
+import alsderda.advancednodes.manager.RecipeManagerBlockEntity
+import alsderda.advancednodes.manager.RecipeManagerMenu
+import alsderda.advancednodes.manager.RecipeManagerOpenData
 import alsderda.advancednodes.meter.AdvancedMeterMenu
 import alsderda.advancednodes.meter.MeterOpenData
 import alsderda.advancednodes.node.AdvancedNodeBlock
@@ -95,6 +99,8 @@ object AnBlocks {
         private set
     lateinit var STOCK_MANAGER: Block
         private set
+    lateinit var RECIPE_MANAGER: Block
+        private set
     lateinit var ADVANCED_BROADCAST_ANTENNA: Block
         private set
     lateinit var ADVANCED_STORAGE_METER: Block
@@ -141,6 +147,10 @@ object AnBlocks {
         )
         STOCK_MANAGER = block(
             "stock_manager", ::StockManagerBlock,
+            BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops(),
+        )
+        RECIPE_MANAGER = block(
+            "recipe_manager", ::RecipeManagerBlock,
             BlockBehaviour.Properties.of().strength(3.0f, 6.0f).requiresCorrectToolForDrops(),
         )
         ADVANCED_BROADCAST_ANTENNA = block(
@@ -253,6 +263,8 @@ object AnBlockEntities {
         private set
     lateinit var STOCK_MANAGER: BlockEntityType<StockManagerBlockEntity>
         private set
+    lateinit var RECIPE_MANAGER: BlockEntityType<RecipeManagerBlockEntity>
+        private set
     lateinit var ADVANCED_BROADCAST_ANTENNA: BlockEntityType<BroadcastAntennaBlockEntity>
         private set
     lateinit var ADVANCED_STORAGE_METER: BlockEntityType<StorageMeterBlockEntity>
@@ -279,6 +291,7 @@ object AnBlockEntities {
         ADVANCED_TERMINAL = type("advanced_terminal", ::InventoryTerminalBlockEntity, AnBlocks.ADVANCED_TERMINAL)
         ADVANCED_NODE = type("advanced_node", ::AdvancedNodeBlockEntity, AnBlocks.ADVANCED_NODE)
         STOCK_MANAGER = type("stock_manager", ::StockManagerBlockEntity, AnBlocks.STOCK_MANAGER)
+        RECIPE_MANAGER = type("recipe_manager", ::RecipeManagerBlockEntity, AnBlocks.RECIPE_MANAGER)
         ADVANCED_BROADCAST_ANTENNA = type("advanced_broadcast_antenna", ::BroadcastAntennaBlockEntity, AnBlocks.ADVANCED_BROADCAST_ANTENNA)
         ADVANCED_STORAGE_METER = type("advanced_storage_meter", ::StorageMeterBlockEntity, AnBlocks.ADVANCED_STORAGE_METER)
         MICRO_STAR_STORAGE = type("micro_star_storage", ::MicroStarBlockEntity, AnBlocks.MICRO_STAR_STORAGE)
@@ -307,6 +320,8 @@ object AnMenus {
     lateinit var TOOL: MenuType<ToolMenu>
         private set
     lateinit var MICRO_STAR_STORAGE: MenuType<MicroStarMenu>
+        private set
+    lateinit var RECIPE_MANAGER: MenuType<RecipeManagerMenu>
         private set
 
     internal fun register() {
@@ -338,6 +353,10 @@ object AnMenus {
             BuiltInRegistries.MENU, id("micro_star_storage"),
             IMenuTypeExtension.create { syncId, inv, buf -> MicroStarMenu(syncId, inv, StarOpenData.STREAM_CODEC.decode(buf)) },
         )
+        RECIPE_MANAGER = Registry.register(
+            BuiltInRegistries.MENU, id("recipe_manager"),
+            IMenuTypeExtension.create { syncId, _, buf -> RecipeManagerMenu(syncId, RecipeManagerOpenData.STREAM_CODEC.decode(buf).pos) },
+        )
         ADVANCED_TRANSFER_CARD = Registry.register(
             BuiltInRegistries.MENU, id("advanced_transfer_card"),
             IMenuTypeExtension.create { syncId, inv, buf ->
@@ -366,6 +385,7 @@ object AnCreativeTab {
                     output.accept(AnItems.ADVANCED_WIRELESS_TERMINAL)
                     output.accept(AnBlocks.ADVANCED_NODE)
                     output.accept(AnBlocks.STOCK_MANAGER)
+                    output.accept(AnBlocks.RECIPE_MANAGER)
                     output.accept(AnBlocks.ADVANCED_BROADCAST_ANTENNA)
                     output.accept(AnBlocks.ADVANCED_STORAGE_METER)
                     output.accept(AnBlocks.MICRO_STAR_STORAGE)

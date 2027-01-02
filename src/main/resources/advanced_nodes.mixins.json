@@ -58,10 +58,12 @@
 		"SchedulerImplAccessor",
 		"ScriptEngineMixin",
 		"ServerPlayerGameModeMixin",
+		"SetEditorMixin",
 		"StepSlotAccessor",
 		"StorageMeterBlockEntityMixin",
 		"StorageMeterBlockMixin",
 		"StorageSideCapabilityMixin",
+		"StoredSetMixin",
 		"WipeConfigRecipeMixin"
 	],
 	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "InventoryTerminalScreenMixin", "StockManagerScreenMixin", "InventoryRepoMixin",

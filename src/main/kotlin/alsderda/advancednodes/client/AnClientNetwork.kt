@@ -2,6 +2,7 @@ package alsderda.advancednodes.client
 
 import alsderda.advancednodes.card.AdvancedTransferCardMenu
 import alsderda.advancednodes.item.OldSets
+import alsderda.advancednodes.manager.RecipeManagerMenu
 import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
 import alsderda.advancednodes.network.CardPanelPayload
@@ -9,6 +10,8 @@ import alsderda.advancednodes.network.DetectedRulesPayload
 import alsderda.advancednodes.network.GridGhostsPayload
 import alsderda.advancednodes.network.NodeWarningsPayload
 import alsderda.advancednodes.network.OldSetsPayload
+import alsderda.advancednodes.network.RecipeManagerNotePayload
+import alsderda.advancednodes.network.RecipeManagerSetsPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.network.StarListPayload
 import alsderda.advancednodes.network.StarSuggestionsPayload
@@ -48,6 +51,12 @@ object AnClientNetwork {
         }
         event.register(StarSuggestionsPayload.TYPE) { payload, _ ->
             (Minecraft.getInstance().player?.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.receive(payload.part, payload.isFirst, payload.isLast)
+        }
+        event.register(RecipeManagerSetsPayload.TYPE) { payload, _ ->
+            (Minecraft.getInstance().player?.containerMenu as? RecipeManagerMenu)?.takeIf { it.containerId == payload.containerId }?.receive(payload)
+        }
+        event.register(RecipeManagerNotePayload.TYPE) { payload, _ ->
+            (Minecraft.getInstance().player?.containerMenu as? RecipeManagerMenu)?.takeIf { it.containerId == payload.containerId }?.note = payload.note
         }
         event.register(DetectedRulesPayload.TYPE) { payload, _ ->
             // Not to the screen: JEI may show a recipe over it and bring it back later.
