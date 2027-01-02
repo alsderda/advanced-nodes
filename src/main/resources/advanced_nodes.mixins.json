@@ -68,7 +68,7 @@
 		"StoredSetMixin",
 		"WipeConfigRecipeMixin"
 	],
-	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "SetEditorScreenMixin", "InventoryTerminalScreenMixin", "StockManagerScreenMixin", "InventoryRepoMixin",
+	"client": ["ProcessingSetScreenMixin", "ContainerHeightAccessor", "ScreenReturnMixin", "InventoryTerminalScreenMixin", "StockManagerScreenMixin", "InventoryRepoMixin",
     "ItemAtlasMixin", "NodeSideScreenMixin", "NodeRendererAccessor", "CardPreviewAccessor", "DiagnosticScreenAccessor", "NetworkControllerScreenMixin", "ProcessingHandlerScreenMixin", "MultiProcessingHandlerScreenMixin", "JeiCraftOutputHandlerMixin", "JeiCraftingHandlerMixin", "JeiInstructionSetMixin", "JeiProcessingSetMixin", "JeiTagAccessor", "MultiPlayerGameModeMixin"],
 	"injectors": {
 		"defaultRequire": 1

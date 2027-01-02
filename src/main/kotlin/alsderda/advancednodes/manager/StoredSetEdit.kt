@@ -4,6 +4,7 @@ import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.network.EditorCraftablesPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.screen.RecipeTagSuggestions
+import alsderda.advancednodes.screen.ScreenReturn
 import alsderda.advancednodes.stock.Craftables
 import alsderda.advancednodes.text
 import damien.nodeworks.card.InstructionSet
@@ -18,7 +19,6 @@ import damien.nodeworks.screen.ProcessingSetScreenHandler
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket
-import net.minecraft.network.protocol.game.ClientboundContainerClosePacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
@@ -58,14 +58,11 @@ object StoredSetEdit {
     private val reopen = ArrayList<Reopen>()
 
     fun open(player: ServerPlayer, manager: BlockPos, place: SetPlace, set: ItemStack) {
-        // Opening a menu over another makes the client close its screen first, which moves the mouse to the middle.
-        player.doCloseContainer()
         val session = begin(player, manager, place, set)
-        openMenu(player, session)
         // Another mod refused it: no edit.
-        if (player.containerMenu === player.inventoryMenu) {
+        if (!ScreenReturn.replace(player) { openMenu(player, session) }) {
             sessions.remove(player.uuid)
-            closeScreen(player)
+            ScreenReturn.closeIfNothingOpen(player)
             return
         }
         val network = NetworkDiscovery.discoverNetwork(session.level, manager)
@@ -134,12 +131,9 @@ object StoredSetEdit {
             if (player.level() === it.session.level && RecipeManagerMenu.managerFor(player, it.session.manager) != null) {
                 RecipeManagerMenu.open(player, it.session.manager, if (it.saved) null else text("recipe_manager.changed_meanwhile"))
             }
-            if (player.containerMenu === player.inventoryMenu) closeScreen(player)
+            ScreenReturn.closeIfNothingOpen(player)
         }
     }
-
-    /** The client still shows the screen of a menu that is closed here, waiting for the next one. */
-    private fun closeScreen(player: ServerPlayer) = player.connection.send(ClientboundContainerClosePacket(player.containerMenu.containerId))
 
     fun reset() {
         sessions.clear()

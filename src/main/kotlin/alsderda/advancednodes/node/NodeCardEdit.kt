@@ -1,5 +1,6 @@
 package alsderda.advancednodes.node
 
+import alsderda.advancednodes.screen.ScreenReturn
 import damien.nodeworks.card.CardChannel
 import damien.nodeworks.card.IOCard
 import damien.nodeworks.card.NodeCard
@@ -63,11 +64,11 @@ object NodeCardEdit {
 
     /** The player right-clicked the card in [slotIndex] of the open node screen. */
     fun open(player: ServerPlayer, containerId: Int, slotIndex: Int) {
-        val before = player.containerMenu
         val session = begin(player, containerId, slotIndex) ?: return
-        openMenu(player, session)
+        if (ScreenReturn.replace(player) { openMenu(player, session) }) return
         // Nothing opened (an unknown kind of card, or another mod refused): no edit.
-        if (player.containerMenu === before || player.containerMenu === player.inventoryMenu) sessions.remove(player.uuid)
+        sessions.remove(player.uuid)
+        showNode(session)
     }
 
     /** Checks the request and starts an edit of the card. Null when it isn't allowed. */
@@ -148,8 +149,13 @@ object NodeCardEdit {
         for (session in due) {
             val player = session.player
             if (player.hasDisconnected() || !player.isAlive || player.containerMenu !== player.inventoryMenu) continue
-            session.node()?.let { openNode(player, it, session.side) }
+            showNode(session)
         }
+    }
+
+    private fun showNode(session: Session) {
+        session.node()?.let { openNode(session.player, it, session.side) }
+        ScreenReturn.closeIfNothingOpen(session.player)
     }
 
     fun reset() {
