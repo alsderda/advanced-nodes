@@ -4,6 +4,7 @@ import alsderda.advancednodes.bridge.SharedTimeoutHolder
 import alsderda.advancednodes.bridge.WaitingJob
 import alsderda.advancednodes.card.CraftingCardHandler
 import alsderda.advancednodes.handler.AdvancedHandler
+import alsderda.advancednodes.handler.ParallelMode
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
 
 /**
@@ -16,8 +17,11 @@ import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
  * job's resume record.
  */
 object SharedTimeout {
-    private fun isOn(handler: ProcessingHandlerBlockEntity): Boolean =
-        if (handler is CraftingCardHandler) handler.settings.sharedTimeout else AdvancedHandler.of(handler)?.sharedTimeout == true
+    internal fun isOn(handler: ProcessingHandlerBlockEntity): Boolean {
+        if (handler is CraftingCardHandler) return handler.sharesTimeout
+        val advanced = AdvancedHandler.of(handler) ?: return false
+        return !advanced.isInterface && advanced.parallelMode != ParallelMode.OFF && advanced.sharedTimeout
+    }
 
     /** [handler] just sent [job]. */
     @JvmStatic

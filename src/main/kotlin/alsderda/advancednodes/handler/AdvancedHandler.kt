@@ -148,7 +148,7 @@ class AdvancedHandler private constructor(val entity: MultiProcessingHandlerBloc
     }
 
     fun setSharedTimeout(enabled: Boolean) {
-        if (sharedTimeout == enabled) return
+        if (isInterface || sharedTimeout == enabled) return
         sharedTimeout = enabled
         markDirtyAndSync()
     }

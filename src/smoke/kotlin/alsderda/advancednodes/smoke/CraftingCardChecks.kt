@@ -8,6 +8,7 @@ import alsderda.advancednodes.card.CraftingCardRuntime
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.handler.AnTagRegistry
 import alsderda.advancednodes.node.NodeCardEdit
+import alsderda.advancednodes.policy.SharedTimeout
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
@@ -231,7 +232,8 @@ internal object CraftingCardChecks {
         NodeConnectionHelper.propagateNetworkId(net.level, net.origin)
         fun inMachine() = net.target.count(Items.RAW_IRON) to net.target.count(Items.RAW_GOLD)
         for (parallel in listOf(false, true)) {
-            put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, parallel = parallel))
+            put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, parallel = parallel, sharedTimeout = true))
+            check("the card shares its timeout only with Parallel on ($parallel)", SharedTimeout.isOn(handler(net)) == parallel)
             net.storage.clearContent()
             net.storage.setItem(0, ItemStack(Items.RAW_IRON, 2))
             net.storage.setItem(1, ItemStack(Items.RAW_GOLD, 2))
