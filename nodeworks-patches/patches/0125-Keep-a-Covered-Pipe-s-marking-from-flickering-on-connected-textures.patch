@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: alsderda <52890033+alsderda@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 05:50:44 +0100
+Subject: [PATCH] Keep a Covered Pipe's marking from flickering on connected
+ textures
+
+The marking was drawn on exactly the same plane as the disguise. Blocks with connected textures split
+their faces into smaller quads, so the depths differed slightly and the two flickered. The marking now
+sits slightly in front of the block.
+
+diff --git a/common/src/main/resources/assets/nodeworks/models/block/covered_pipe_indicator.json b/common/src/main/resources/assets/nodeworks/models/block/covered_pipe_indicator.json
+index 90bed7560931dc07674903f45e8ed59953418efb..2df732b692b207250c79db1abae303fc85ca7795 100644
+--- a/common/src/main/resources/assets/nodeworks/models/block/covered_pipe_indicator.json
++++ b/common/src/main/resources/assets/nodeworks/models/block/covered_pipe_indicator.json
+@@ -1,8 +1,22 @@
+ {
+-  "comment": "Pipe-connectable indicator overlay for the Covered Vacuum Pipe. Loaded as a standalone model and appended to the dynamic baked model's collectParts output (NeoForgeClientSetup.onModifyBakingResult / CoveredPipeBakedModel). Cube_all gives us 6 faces with the indicator texture; cutout render_type means transparent indicator pixels punch through to the camo quads underneath so the wrapped block stays visible.",
+-  "parent": "minecraft:block/cube_all",
++  "comment": "Pipe-connectable indicator overlay for the Covered Vacuum Pipe. Loaded as a standalone model and appended to the dynamic baked model's collectParts output (NeoForgeClientSetup.onModifyBakingResult / CoveredPipeBakedModel). All 6 faces carry the indicator texture; cutout render_type means transparent indicator pixels punch through to the camo quads underneath so the wrapped block stays visible. The cube is slightly larger than the block: on exactly the same plane the overlay z-fights with camos that split their faces into smaller quads, as connected textures do.",
++  "parent": "minecraft:block/block",
+   "render_type": "cutout",
+   "textures": {
+     "all": "nodeworks:block/covered_pipe_indicator"
+-  }
++  },
++  "elements": [
++    {
++      "from": [-0.08, -0.08, -0.08],
++      "to": [16.08, 16.08, 16.08],
++      "faces": {
++        "down": { "uv": [0, 0, 16, 16], "texture": "#all", "cullface": "down" },
++        "up": { "uv": [0, 0, 16, 16], "texture": "#all", "cullface": "up" },
++        "north": { "uv": [0, 0, 16, 16], "texture": "#all", "cullface": "north" },
++        "south": { "uv": [0, 0, 16, 16], "texture": "#all", "cullface": "south" },
++        "west": { "uv": [0, 0, 16, 16], "texture": "#all", "cullface": "west" },
++        "east": { "uv": [0, 0, 16, 16], "texture": "#all", "cullface": "east" }
++      }
++    }
++  ]
+ }
