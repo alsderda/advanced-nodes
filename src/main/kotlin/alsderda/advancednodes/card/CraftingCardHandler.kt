@@ -123,8 +123,9 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     override val ownNetwork: UUID? get() = networkId
     override val gone: Boolean get() = networkId == null
 
+    /** Asks the node: the card itself has no level until it first faces a machine, but can be set up before. */
     fun network(): NetworkSnapshot? =
-        (level as? ServerLevel)?.let { NetworkDiscovery.discoverNetwork(it, node.blockPos) }
+        (node.level as? ServerLevel)?.let { NetworkDiscovery.discoverNetwork(it, node.blockPos) }
 
     /** Its own position only stands for the machine. */
     override fun isPaused(level: ServerLevel): Boolean = NetworkDiscovery.isCutOff(level, node.blockPos)
