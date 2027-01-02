@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IBP",
+    "RTR",
+    "IUP"
+  ],
+  "key": {
+    "I": "nodeworks:instruction_set",
+    "B": "minecraft:writable_book",
+    "P": "nodeworks:processing_set",
+    "R": "minecraft:comparator",
+    "T": "advanced_nodes:advanced_terminal",
+    "U": "advanced_nodes:advanced_upgrade"
+  },
+  "result": {
+    "id": "advanced_nodes:recipe_manager",
+    "count": 1
+  }
+}

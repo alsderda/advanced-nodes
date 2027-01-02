@@ -6,6 +6,7 @@ import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.manager.SetPlace
 import alsderda.advancednodes.meter.MeterSettings
 import alsderda.advancednodes.screen.RecipeTagSuggestions
 import alsderda.advancednodes.screen.AdvancedHandlerOpenData
@@ -24,6 +25,8 @@ import damien.nodeworks.script.RecipeIngredient
 import net.minecraft.core.BlockPos
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.ComponentSerialization
 import net.minecraft.network.codec.ByteBufCodecs
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
@@ -598,6 +601,87 @@ data class StarViewPayload(val containerId: Int, val view: StarView, val setting
                 p.settings?.let { StarSettings.STREAM_CODEC.encode(buf, it) }
             },
             { buf -> StarViewPayload(buf.readVarInt(), StarView.STREAM_CODEC.decode(buf), if (buf.readBoolean()) StarSettings.STREAM_CODEC.decode(buf) else null) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+// ---- Recipe Manager ----------------------------------------------------------
+
+/** S2C: sets that are new or changed in the open Recipe Manager, and places without one now. */
+data class RecipeManagerSetsPayload(val containerId: Int, val removed: List<SetPlace>, val changed: Map<SetPlace, ItemStack>, val isLast: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<RecipeManagerSetsPayload> = type("recipe_manager_sets")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, RecipeManagerSetsPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeVarInt(p.removed.size)
+                for (place in p.removed) SetPlace.STREAM_CODEC.encode(buf, place)
+                buf.writeVarInt(p.changed.size)
+                for ((place, set) in p.changed) {
+                    SetPlace.STREAM_CODEC.encode(buf, place)
+                    ItemStack.STREAM_CODEC.encode(buf, set)
+                }
+                buf.writeBoolean(p.isLast)
+            },
+            { buf ->
+                RecipeManagerSetsPayload(
+                    buf.readVarInt(), List(buf.readVarInt()) { SetPlace.STREAM_CODEC.decode(buf) },
+                    List(buf.readVarInt()) { SetPlace.STREAM_CODEC.decode(buf) to ItemStack.STREAM_CODEC.decode(buf) }.toMap(), buf.readBoolean(),
+                )
+            },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: what came of something the player did in the open Recipe Manager. */
+data class RecipeManagerNotePayload(val containerId: Int, val note: Component) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<RecipeManagerNotePayload> = type("recipe_manager_note")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, RecipeManagerNotePayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); ComponentSerialization.STREAM_CODEC.encode(buf, p.note) },
+            { buf -> RecipeManagerNotePayload(buf.readVarInt(), ComponentSerialization.STREAM_CODEC.decode(buf)) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** S2C: the [items] the network can craft, for the editor [containerId] of one of its stored sets. */
+data class EditorCraftablesPayload(val containerId: Int, val items: List<CraftTarget>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<EditorCraftablesPayload> = type("editor_craftables")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, EditorCraftablesPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeVarInt(p.items.size)
+                for (item in p.items) CraftTarget.STREAM_CODEC.encode(buf, item)
+            },
+            { buf -> EditorCraftablesPayload(buf.readVarInt(), List(buf.readVarInt()) { CraftTarget.STREAM_CODEC.decode(buf) }) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: edit a set listed in the open Recipe Manager, or [take] it out of its storage. */
+data class OpenStoredSetPayload(val containerId: Int, val place: SetPlace, val version: Int, val take: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<OpenStoredSetPayload> = type("open_stored_set")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, OpenStoredSetPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); SetPlace.STREAM_CODEC.encode(buf, p.place); buf.writeVarInt(p.version); buf.writeBoolean(p.take) },
+            { buf -> OpenStoredSetPayload(buf.readVarInt(), SetPlace.STREAM_CODEC.decode(buf), buf.readVarInt(), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: give every recipe with the label [from] the label [to], in the open Recipe Manager. */
+data class RenameLabelPayload(val containerId: Int, val from: String, val to: String) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<RenameLabelPayload> = type("rename_label")
+        val CODEC: StreamCodec<FriendlyByteBuf, RenameLabelPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeUtf(p.from, MAX_TAG_WIRE); buf.writeUtf(p.to.take(MAX_TAG_WIRE), MAX_TAG_WIRE) },
+            { buf -> RenameLabelPayload(buf.readVarInt(), buf.readUtf(MAX_TAG_WIRE), buf.readUtf(MAX_TAG_WIRE)) },
         )
     }
     override fun type() = TYPE

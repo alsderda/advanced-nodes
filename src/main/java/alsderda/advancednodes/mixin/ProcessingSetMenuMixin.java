@@ -17,7 +17,7 @@ public abstract class ProcessingSetMenuMixin implements RecipeMenuTag {
     @Override
     public void advancedNodesEditTag(Player player, String tag) {
         if (saveMode instanceof ProcessingSetScreenHandler.SaveMode.Handheld held &&
-                AdvancedProcessingSet.isAdvanced(player.getItemInHand(held.getHand()))) {
+                AdvancedProcessingSet.isAdvanced(held.setOf(player))) {
             advancedNodes$pendingTag = tag;
             markDirty();
         }
