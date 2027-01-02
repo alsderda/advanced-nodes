@@ -24,7 +24,7 @@ public interface InventoryTerminalMenuAccessor {
     InventoryTerminalNetworkSource advancedNodesSource();
 
     @Accessor("crystalHolderProvider")
-    Function0<ItemStack> advancedNodesHolder();
+    @Nullable Function0<ItemStack> advancedNodesHolder();
 
     @Accessor("serverLevel")
     @Nullable ServerLevel advancedNodesLevel();

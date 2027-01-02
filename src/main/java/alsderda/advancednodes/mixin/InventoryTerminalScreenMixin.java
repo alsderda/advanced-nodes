@@ -4,6 +4,7 @@ import alsderda.advancednodes.client.AdvancedTerminalClient;
 import alsderda.advancednodes.client.AdvancedTerminalScreenHost;
 import damien.nodeworks.screen.InventoryTerminalMenu;
 import damien.nodeworks.screen.InventoryTerminalScreen;
+import damien.nodeworks.screen.widget.ChannelPickerWidget;
 import damien.nodeworks.screen.widget.SlicedButton;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -51,6 +52,14 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
     @Shadow
     @Nullable
     private String craftDialogueItemId;
+    /** The last of Nodeworks' buttons left of the window. */
+    @Shadow
+    private int channelBtnX;
+    @Shadow
+    private int channelBtnY;
+    @Shadow
+    @Nullable
+    private ChannelPickerWidget channelPicker;
     /** Where the mouse really is this frame. */
     @Unique
     private int advancedNodes$mouseX;
@@ -98,6 +107,8 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
         for (AbstractWidget widget : widgets) {
             addRenderableWidget(widget);
         }
+        AbstractWidget reports = AdvancedTerminalClient.INSTANCE.reportButton(menu, channelBtnX, channelBtnY);
+        if (reports != null) addRenderableWidget(reports);
     }
 
     @Inject(method = "extractBackground", at = @At("TAIL"))
@@ -131,6 +142,9 @@ public abstract class InventoryTerminalScreenMixin extends AbstractContainerScre
         AdvancedTerminalClient.INSTANCE.drawHover(graphics, craftX, craftY, advancedNodes$blocked(), mouseX, mouseY);
         if (craftDialogueItemId == null) AdvancedTerminalClient.INSTANCE.drawTagField(graphics, mouseX, mouseY, partialTick);
         AdvancedTerminalClient.INSTANCE.drawTooltips(menu, graphics, font, craftX, craftY, advancedNodes$blocked(), mouseX, mouseY);
+        // The list of channels opens over the button.
+        boolean picking = channelPicker != null && channelPicker.getExpanded();
+        if (craftDialogueItemId == null && !picking) AdvancedTerminalClient.INSTANCE.drawReportTooltip(graphics, font, mouseX, mouseY);
         // The held item went wherever Nodeworks thought the mouse was.
         if (seenX != mouseX) AdvancedTerminalClient.INSTANCE.drawCarried(graphics, font, menu.getCarried(), mouseX, mouseY);
     }

@@ -142,12 +142,24 @@ data class OldSetsPayload(val older: Boolean) : CustomPacketPayload {
 // ---- Advanced Terminal -------------------------------------------------------
 
 /** S2C: the Inventory Terminal menu [containerId] belongs to an Advanced Terminal (or not). */
-data class AdvancedTerminalStatePayload(val containerId: Int, val advanced: Boolean) : CustomPacketPayload {
+data class AdvancedTerminalStatePayload(val containerId: Int, val advanced: Boolean, val reportsFailedCrafts: Boolean) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<AdvancedTerminalStatePayload> = type("terminal_state")
         val CODEC: StreamCodec<FriendlyByteBuf, AdvancedTerminalStatePayload> = CustomPacketPayload.codec(
-            { p, buf -> buf.writeVarInt(p.containerId); buf.writeBoolean(p.advanced) },
-            { buf -> AdvancedTerminalStatePayload(buf.readVarInt(), buf.readBoolean()) },
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeBoolean(p.advanced); buf.writeBoolean(p.reportsFailedCrafts) },
+            { buf -> AdvancedTerminalStatePayload(buf.readVarInt(), buf.readBoolean(), buf.readBoolean()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: whether the open Advanced Wireless Terminal reports failed crafts in the chat. */
+data class SetFailedCraftReportsPayload(val containerId: Int, val on: Boolean) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetFailedCraftReportsPayload> = type("terminal_report_failed_crafts")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetFailedCraftReportsPayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeVarInt(p.containerId); buf.writeBoolean(p.on) },
+            { buf -> SetFailedCraftReportsPayload(buf.readVarInt(), buf.readBoolean()) },
         )
     }
     override fun type() = TYPE

@@ -32,6 +32,7 @@ import alsderda.advancednodes.star.MicroStarMenu
 import alsderda.advancednodes.star.StarOpenData
 import alsderda.advancednodes.stock.StockManagerBlock
 import alsderda.advancednodes.stock.StockManagerBlockEntity
+import alsderda.advancednodes.terminal.FailedCraftReports
 import alsderda.advancednodes.tool.FreeTool
 import alsderda.advancednodes.tool.NetworkTool
 import alsderda.advancednodes.tool.ToolMenu
@@ -220,6 +221,7 @@ object AnItems {
         TransferSettings.register()
         CraftingCardSettings.register()
         ToolSettings.register()
+        FailedCraftReports.register()
         ADVANCED_PROCESSING_SET = item("advanced_processing_set", ::ProcessingSet, Item.Properties().stacksTo(64))
         ADVANCED_UPGRADE = item("advanced_upgrade", ::AdvancedUpgradeItem, Item.Properties().stacksTo(64))
         ADVANCED_WIRELESS_TERMINAL = item(

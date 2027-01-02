@@ -181,6 +181,10 @@ dependencies {
     add(clientCheck.runtimeOnlyConfigurationName, jei)
     clientMods(jei)
 
+    val curios = "maven.modrinth:curios:${providers.gradleProperty("curios_version").get()}"
+    compileOnly(curios)
+    if (providers.gradleProperty("curios").isPresent) runtimeOnly(curios)
+
     // AE2, for the Advanced Broadcast Antenna's compatibility. Players may run without it. Dev
     // and smoke runs load it with -Pae2.
     val ae2 = "maven.modrinth:ae2:${providers.gradleProperty("ae2_version").get()}"

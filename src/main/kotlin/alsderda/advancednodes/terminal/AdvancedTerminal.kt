@@ -48,6 +48,8 @@ import java.util.WeakHashMap
  *
  * - **Ghosts**: what a recipe from JEI misses in the crafting grid, see [GridGhosts].
  *
+ * - **Failed crafts**: the wireless one can report them in the chat, see [FailedCraftReports].
+ *
  * Nothing is consumed when the recipe can't be stored, and a recipe already on the network
  * is not written twice.
  */
@@ -62,8 +64,7 @@ object AdvancedTerminal {
         if (!menu.hasCrystalSlot && pos != null) {
             return AnBlocks.isAdvancedTerminal(player.level().getBlockState(pos).block)
         }
-        val holder = (menu as InventoryTerminalMenuAccessor).advancedNodesHolder() ?: return false
-        return AnItems.isAdvancedWirelessTerminal(holder.invoke().item)
+        return held(menu)?.let { AnItems.isAdvancedWirelessTerminal(it.item) } == true
     }
 
     /** A menu opened. Tells the client whether it is an advanced one. */
@@ -74,7 +75,14 @@ object AdvancedTerminal {
             advancedMenus[menu] = true
             GridGhosts.menuOpened(menu)
         }
-        player.connection.send(ClientboundCustomPayloadPacket(AdvancedTerminalStatePayload(menu.containerId, advanced)))
+        player.connection.send(ClientboundCustomPayloadPacket(AdvancedTerminalStatePayload(menu.containerId, advanced, held(menu)?.let(FailedCraftReports::isOn) == true)))
+    }
+
+    /** The handheld terminal that opened [menu], null for a placed one. */
+    private fun held(menu: InventoryTerminalMenu): ItemStack? = (menu as InventoryTerminalMenuAccessor).advancedNodesHolder()?.invoke()
+
+    fun reportFailedCrafts(player: ServerPlayer, containerId: Int, on: Boolean) {
+        FailedCraftReports.set(held(openMenu(player, containerId) ?: return) ?: return, on)
     }
 
     private fun openMenu(player: ServerPlayer, containerId: Int): InventoryTerminalMenu? {

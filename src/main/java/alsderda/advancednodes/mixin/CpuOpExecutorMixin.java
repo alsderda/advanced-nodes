@@ -3,10 +3,12 @@ package alsderda.advancednodes.mixin;
 import alsderda.advancednodes.AnHooks;
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity;
 import alsderda.advancednodes.script.RecipeLabels;
+import alsderda.advancednodes.terminal.FailedCraftReports;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity;
+import damien.nodeworks.network.NetworkSnapshot;
 import damien.nodeworks.script.ProcessingJob;
 import damien.nodeworks.script.ScriptEngine;
 import damien.nodeworks.script.cpu.CpuOpExecutor;
@@ -21,15 +23,25 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** A Crafting Card's handler is in no block, the CPU gets it from the position it is registered under.
  *  A script's handler is told the
- *  recipe's label. */
+ *  recipe's label. Failed crafts are reported to those who want to know, see {@link FailedCraftReports}. */
 @Mixin(value = CpuOpExecutor.class, remap = false)
 public abstract class CpuOpExecutorMixin {
     @Shadow @Final
     private CraftingCoreBlockEntity cpu;
+    @Shadow
+    private NetworkSnapshot snapshotForTick(ServerLevel level) { throw new AssertionError(); }
+    @Shadow
+    private String formatNetworkLabel(ServerLevel level) { throw new AssertionError(); }
+
+    @Inject(method = "onPlanFailed", at = @At("TAIL"))
+    private void advancedNodes$report(CraftPlan plan, String reason, CallbackInfo ci) {
+        if (cpu.getLevel() instanceof ServerLevel level) FailedCraftReports.craftFailed(cpu, plan, reason, snapshotForTick(level), formatNetworkLabel(level));
+    }
 
     // Both early deliveries and the final one pass here. A recipe with Metadata: Any
     // can give the result data that wasn't on its preview.
