@@ -52,6 +52,15 @@ class CraftProblemsTest {
     }
 
     @Test
+    fun `the handler of a failed step is named`() {
+        for (handler in listOf("Processing Handler at -12, 64, 7", "Crafting Card at 1, 2, 3 (up side)", "Scripting Terminal at 1, 2, 3 in the nether")) {
+            val lines = CraftProblems.explain("Making Disc: Cat with the $handler: Process input missing: minecraft:stick x4 (buffer has 0)")
+            assertEquals("Ingredients ran out", lines.title.string)
+            assertTrue(lines.details!!.string.endsWith("\nHandled by the $handler."), lines.details!!.string)
+        }
+    }
+
+    @Test
     fun `an unknown reason is passed on without the recipe's id`() {
         assertEquals(listOf("Craft failed", "Handler 'Iron Ingot' broke"), CraftProblems.explain("Handler '3fa9' broke\nat line 3", "3fa9", Component.literal("Iron Ingot")).lines())
     }

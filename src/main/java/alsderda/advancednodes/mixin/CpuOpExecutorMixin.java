@@ -57,7 +57,7 @@ public abstract class CpuOpExecutorMixin {
     }
 
     @WrapOperation(
-        method = {"executeProcess", "exclusiveHandlerFor"},
+        method = {"executeProcess", "blockHandlerFor"},
         at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;getBlockEntity(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/entity/BlockEntity;"),
         require = 2
     )

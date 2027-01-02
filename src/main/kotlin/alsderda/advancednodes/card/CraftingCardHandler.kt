@@ -98,6 +98,10 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
     override fun ownerLabel(): String =
         tr(if (advanced) "owner.advanced_crafting_card" else "owner.crafting_card", node.blockPos.x, node.blockPos.y, node.blockPos.z)
 
+    /** Its own position only stands for the machine, so the node and the side the card is in. */
+    override fun describe(): String =
+        tr(if (advanced) "described.advanced_crafting_card" else "described.crafting_card", node.blockPos.x, node.blockPos.y, node.blockPos.z, side.serializedName)
+
     fun configure(settings: CraftingCardSettings) {
         this.settings = settings
         names = emptySet()
