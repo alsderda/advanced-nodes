@@ -10,7 +10,7 @@ import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
  * Shared Timeout, a setting of the Advanced Multi-Processing Handler and the Advanced Crafting Card.
  * In Nodeworks a job's timeout starts over only with its own outputs. A machine with a long queue
  * finishes one recipe before the next, so with several recipes in it the jobs behind time out. With
- * the setting on, whatever comes out of a block starts it over for every job that waits there.
+ * the setting on, whatever comes out of a block starts it over for every job with the setting that waits there.
  *
  * A job gets the setting its handler has as it is sent, and its Crafting CPU saves it with the
  * job's resume record.
