@@ -6,6 +6,7 @@ import alsderda.advancednodes.card.TransferSettings
 import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.craft.Problem
 import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.handler.RefillMode
 import alsderda.advancednodes.manager.SetPlace
 import alsderda.advancednodes.meter.MeterSettings
 import alsderda.advancednodes.screen.RecipeTagSuggestions
@@ -94,6 +95,18 @@ data class SetParallelModePayload(val pos: BlockPos, val modeId: Int) : CustomPa
         val CODEC: StreamCodec<FriendlyByteBuf, SetParallelModePayload> = CustomPacketPayload.codec(
             { p, buf -> buf.writeBlockPos(p.pos); buf.writeVarInt(p.modeId) },
             { buf -> SetParallelModePayload(buf.readBlockPos(), buf.readVarInt()) },
+        )
+    }
+    override fun type() = TYPE
+}
+
+/** C2S: set when an Advanced Multi-Processing Handler refills its machines, by [RefillMode.id]. */
+data class SetRefillModePayload(val pos: BlockPos, val modeId: Int) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<SetRefillModePayload> = type("handler_set_refill")
+        val CODEC: StreamCodec<FriendlyByteBuf, SetRefillModePayload> = CustomPacketPayload.codec(
+            { p, buf -> buf.writeBlockPos(p.pos); buf.writeVarInt(p.modeId) },
+            { buf -> SetRefillModePayload(buf.readBlockPos(), buf.readVarInt()) },
         )
     }
     override fun type() = TYPE

@@ -35,7 +35,7 @@ class WaitingCrafts private constructor(saved: List<Craft>) : SavedData() {
         val handler: GlobalPos,
         var subnet: UUID?,
         /** The names of the input cards it went through. */
-        val lines: Set<String>,
+        var lines: Set<String>,
         /** What is still to come. */
         var left: Map<BufferKey.Key, Long>,
     ) {
@@ -200,13 +200,22 @@ class WaitingCrafts private constructor(saved: List<Craft>) : SavedData() {
 
         fun of(server: MinecraftServer): WaitingCrafts = server.overworld().dataStorage.computeIfAbsent(TYPE)
 
-        /** [handler] sent a job out through input cards with these names. */
+        /** [handler] sent a job out through input cards with these names, or more for a job that already runs. */
         fun sent(handler: InterfaceHandler, job: WaitingJob, lines: Set<String>) {
             val server = handler.level?.server ?: return
             val cpu = posOf(job) ?: return
+            val waiting = of(server)
+            val running = waiting.crafts.firstOrNull { it.job === job }
+            if (running != null) {
+                // Stays where it is in the queue.
+                running.lines += lines
+                running.readLeft()
+                waiting.setDirty()
+                return
+            }
             val craft = Craft(cpu, job.advancedNodesOpId(), handler.globalPos ?: return, handler.subnet, lines, emptyMap())
             attach(craft, job)
-            of(server).add(craft)
+            waiting.add(craft)
         }
 
         /** [job] goes on after a restart and waits at [places]. */

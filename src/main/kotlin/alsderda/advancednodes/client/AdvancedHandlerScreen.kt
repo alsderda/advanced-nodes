@@ -3,9 +3,11 @@ package alsderda.advancednodes.client
 import alsderda.advancednodes.config.AnServerConfig
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.handler.ParallelMode
+import alsderda.advancednodes.handler.RefillMode
 import alsderda.advancednodes.interfaces.InterfaceHandler
 import alsderda.advancednodes.network.SetDistributedPayload
 import alsderda.advancednodes.network.SetParallelModePayload
+import alsderda.advancednodes.network.SetRefillModePayload
 import alsderda.advancednodes.network.SetSharedTimeoutPayload
 import alsderda.advancednodes.network.SetTagModePayload
 import alsderda.advancednodes.network.ToggleTagPayload
@@ -45,6 +47,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
     private val handler: AdvancedHandler? get() = AdvancedHandler.of(Minecraft.getInstance().level?.getBlockEntity(menu.devicePos))
     private val isInterface get() = handler?.isInterface == true
     private val parallel get() = handler?.parallelMode ?: ParallelMode.OFF
+    private val refill get() = handler?.refill ?: RefillMode.EMPTY
 
     override val titleColor: Int get() = handler?.networkId?.let(NetworkSettingsRegistry::getColor) ?: NO_NETWORK
 
@@ -62,6 +65,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
     private var version = -1
 
     private lateinit var parallelButton: SideToggle
+    private lateinit var refillButton: SideToggle
     private lateinit var distributedToggle: SideToggle
     private var timeoutToggle: SideToggle? = null
 
@@ -119,6 +123,7 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
                 send(SetSharedTimeoutPayload(menu.devicePos, handler?.sharedTimeout == false))
             }
         }) { trLines(sharedTimeoutTip(parallel != ParallelMode.OFF, handler?.sharedTimeout == true)) }
+        refillButton = addBeside({ x, y -> refillToggle(x, y, { refill }) { cycleRefill(back = false) } }) { refillTip(refill) }
         // Brings its own tooltip, for Nodeworks' screens.
         addBeside({ x, y -> BatchesToggle(leftPos, topPos, menu.containerId, menu.devicePos).also { it.setPosition(x, y) } })
         addBeside({ x, y ->
@@ -136,6 +141,8 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
     }
 
     private fun cycleParallel(back: Boolean) = send(SetParallelModePayload(menu.devicePos, parallel.next(back, canBeOff = !isInterface).id))
+
+    private fun cycleRefill(back: Boolean) = send(SetRefillModePayload(menu.devicePos, refill.next(back).id))
 
     // ---- Drawing ----
 
@@ -158,6 +165,11 @@ class AdvancedHandlerScreen(menu: AdvancedHandlerMenu, inventory: Inventory, tit
         if (event.buttonNum == 1 && parallelButton.isMouseOver(event.mouseX, event.mouseY)) {
             click()
             cycleParallel(back = true)
+            return true
+        }
+        if (event.buttonNum == 1 && refillButton.isMouseOver(event.mouseX, event.mouseY)) {
+            click()
+            cycleRefill(back = true)
             return true
         }
         return picker.clicked(event.mouseX.toInt(), event.mouseY.toInt())

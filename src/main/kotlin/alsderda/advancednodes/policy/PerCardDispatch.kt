@@ -190,15 +190,19 @@ object PerCardDispatch {
     @JvmStatic
     fun waitsForCard(): Boolean = current.get()?.taken == true
 
-    /** The call sent something that now runs until [pending] completes. */
+    /** The call sent something that now runs until [pending] completes. With [refill] the job was running before, on other cards too. */
     @JvmStatic
-    fun claim(cpu: CraftingCoreBlockEntity, opId: Int, pending: CraftingHelper.PendingHandlerJob) {
+    fun claim(cpu: CraftingCoreBlockEntity, opId: Int, pending: CraftingHelper.PendingHandlerJob, refill: Boolean) {
         val call = current.get() ?: return
-        if (call.used.isNotEmpty()) CardClaims.claim(cpu, opId, CardClaims.Claim(call.handler, call.used.toList()), pending)
+        if (call.used.isNotEmpty()) CardClaims.claim(cpu, opId, CardClaims.Claim(call.handler, call.used.toList()), pending, refill)
     }
 
-    private fun free(call: Call, card: CardSnapshot): Boolean =
-        !CardClaims.taken(cardOf(call, card), call.cpu, call.opId) && (call.interfaces.isEmpty() || !hasLeftovers(call, card))
+    private fun free(call: Call, card: CardSnapshot): Boolean {
+        val at = cardOf(call, card)
+        if (CardClaims.taken(at, call.cpu, call.opId)) return false
+        // What is in the machine of a card the recipe is on already is its own.
+        return call.interfaces.isEmpty() || CardClaims.holds(at, call.cpu, call.opId) || !hasLeftovers(call, card)
+    }
 
     /** Another recipe's ingredients are still in the machine, which an Interface Handler never adds to. */
     private fun hasLeftovers(call: Call, card: CardSnapshot): Boolean {

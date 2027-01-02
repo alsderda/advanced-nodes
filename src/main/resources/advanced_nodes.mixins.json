@@ -47,6 +47,8 @@
 		"OfferPassAccessor",
 		"OperationCompanionMixin",
 		"OutputCollectorMixin",
+		"OutputStateAccessor",
+		"ProcessStateAccessor",
 		"ProcessingHandlerBlockEntityMixin",
 		"ProcessingHandlerServerLogicMixin",
 		"ProcessingJobCompanionMixin",

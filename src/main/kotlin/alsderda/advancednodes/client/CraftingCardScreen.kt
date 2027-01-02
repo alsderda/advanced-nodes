@@ -3,10 +3,13 @@ package alsderda.advancednodes.client
 import alsderda.advancednodes.card.CraftingCardMenu
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.config.AnServerConfig
+import alsderda.advancednodes.handler.RefillMode
 import alsderda.advancednodes.network.SetCraftingCardPayload
 import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.text
+import alsderda.advancednodes.tr
 import alsderda.advancednodes.trLines
+import damien.nodeworks.compat.buttonNum
 import damien.nodeworks.compat.mouseX
 import damien.nodeworks.compat.mouseY
 import damien.nodeworks.compat.renderItem
@@ -20,7 +23,7 @@ import net.minecraft.world.item.ItemStack
 
 /**
  * Settings of a Crafting Card, see [RecipePicker]. The Advanced card can also handle a label, and has
- * buttons beside the window for the sides of the block to use, Parallel and Shared Timeout.
+ * buttons beside the window for the sides of the block to use, Parallel, Shared Timeout and Refill.
  */
 class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Component) :
     CardScreen<CraftingCardMenu>(menu, inventory, title, RecipePicker.WIDTH, RecipePicker.height(menu.data.advanced), menu.data.name), RecipePicker.Target {
@@ -28,6 +31,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
     private val advanced = menu.data.advanced
     private var settings = menu.data.settings
     private var timeoutToggle: SideToggle? = null
+    private var refillButton: SideToggle? = null
     private val cardIcon = ItemStack(AnItems.ADVANCED_CRAFTING_CARD)
 
     override val picks get() = RecipePicker.Picks(settings.tagMode, settings.recipes, settings.tag)
@@ -65,6 +69,7 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         timeoutToggle = addBeside({ x, y -> SideToggle(x, y, SideIcon.SHARED_TIMEOUT::draw, text("shared_timeout"), { if (settings.sharedTimeout) SideMark.ON else SideMark.OFF }) { change(settings.copy(sharedTimeout = !settings.sharedTimeout)) } }) {
             trLines(sharedTimeoutTip(settings.parallel, settings.sharedTimeout))
         }
+        refillButton = addBeside({ x, y -> refillToggle(x, y, { settings.refill }) { change(settings.copy(refill = settings.refill.next())) } }) { refillTip(settings.refill) }
         refresh()
     }
 
@@ -84,7 +89,14 @@ class CraftingCardScreen(menu: CraftingCardMenu, inventory: Inventory, title: Co
         if (problem != null && picker.overStatus(mouseX, mouseY)) tooltip(problem.lines())
     }
 
-    override fun panelClicked(event: MouseButtonEvent): Boolean = picker.clicked(event.mouseX.toInt(), event.mouseY.toInt())
+    override fun panelClicked(event: MouseButtonEvent): Boolean {
+        if (event.buttonNum == 1 && refillButton?.isMouseOver(event.mouseX, event.mouseY) == true) {
+            click()
+            change(settings.copy(refill = settings.refill.next(back = true)))
+            return true
+        }
+        return picker.clicked(event.mouseX.toInt(), event.mouseY.toInt())
+    }
 }
 
 /** The tooltip of a Shared Timeout button. One recipe at a time has nothing to share it with. */
@@ -93,3 +105,18 @@ internal fun sharedTimeoutTip(parallel: Boolean, on: Boolean): String = when {
     on -> "shared_timeout.on.tip"
     else -> "shared_timeout.off.tip"
 }
+
+/** The Refill button, for a handler and for a card. */
+internal fun refillToggle(x: Int, y: Int, mode: () -> RefillMode, onPress: () -> Unit) = SideToggle(x, y, SideIcon.REFILL::draw, text("refill"), {
+    when (mode()) {
+        RefillMode.EMPTY -> SideMark.OFF
+        RefillMode.HALF -> SideMark.HALF
+        RefillMode.CONTINUOUS -> SideMark.ON
+    }
+}, onPress)
+
+internal fun refillTip(mode: RefillMode) = listOf(
+    tr("refill.current", text("refill.${mode.key}")),
+    tr("refill.${mode.key}.tip"),
+    tr("parallel.click", text("refill.${mode.next().key}")),
+)

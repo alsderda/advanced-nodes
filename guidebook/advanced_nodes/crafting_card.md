@@ -36,6 +36,9 @@ Choose **By label** to run all recipes with a [label](./advanced_processing_set.
 Turn on **Parallel** to run several recipes at once. If crafts then fail while the machine is still busy with other crafts,
 turn on **Shared Timeout** too. Crafts sent from then on only time out once the machine makes nothing at all.
 
+Set **Refill** to **When Half Empty** or **Continuously** if machines that work on several batches at once run partly idle
+during large orders.
+
 Copying to a regular card keeps only individually selected recipes.
 
 <Recipe id="advanced_nodes:advanced_crafting_card" />

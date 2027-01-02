@@ -20,6 +20,8 @@ Tick the recipes to run. The other settings are on the buttons to the left of th
 - Pick the channels of the input and output Storage Cards with **Insert** and **Extract**.
 - Enable [Work in Batches](../items-blocks/processing_handler.md#work-in-batches) and **Distributed** to share whole batches evenly among machines of equal priority.
 - Set **Parallel** to **Per Input Card** to run several recipes at once, one per input card.
+- Set **Refill** to **When Half Empty** or **Continuously** if machines that work on several batches at once run partly idle
+  during large orders.
 - Turn on **Shared Timeout** if crafts fail while a slow machine is still busy with other crafts. Crafts sent from then on
   only time out once the machine makes nothing at all.
 

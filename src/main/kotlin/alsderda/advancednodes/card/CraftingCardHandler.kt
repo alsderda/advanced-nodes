@@ -7,6 +7,7 @@ import alsderda.advancednodes.handler.AdvancedHandlerServerLogic
 import alsderda.advancednodes.handler.AdvancedHandlerTracker
 import alsderda.advancednodes.handler.AnTagRegistry
 import alsderda.advancednodes.handler.NetworkTags
+import alsderda.advancednodes.handler.RefillMode
 import alsderda.advancednodes.handler.TagHandler
 import alsderda.advancednodes.node.AdvancedNodeBlockEntity
 import alsderda.advancednodes.node.CardRuntime
@@ -88,6 +89,7 @@ class CraftingCardHandler(private val node: AdvancedNodeBlockEntity, private val
 
     override val singleBinding: Boolean get() = false
     internal val sharesTimeout get() = advanced && settings.parallel && settings.sharedTimeout
+    internal val refill get() = if (advanced) settings.refill else RefillMode.EMPTY
     override val exclusiveUse: Boolean get() = !settings.parallel
     override fun boundSetNames(): List<String> = if (settings.tagMode) emptyList() else names.toList()
     override fun derivedSetNames(): Collection<String> = if (settings.tagMode) names else emptyList()

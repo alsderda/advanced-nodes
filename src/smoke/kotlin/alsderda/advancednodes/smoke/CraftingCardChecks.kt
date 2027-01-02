@@ -7,6 +7,7 @@ import alsderda.advancednodes.card.CraftingCardOpenData
 import alsderda.advancednodes.card.CraftingCardRuntime
 import alsderda.advancednodes.card.CraftingCardSettings
 import alsderda.advancednodes.handler.AnTagRegistry
+import alsderda.advancednodes.handler.RefillMode
 import alsderda.advancednodes.node.NodeCardEdit
 import alsderda.advancednodes.policy.SharedTimeout
 import alsderda.advancednodes.registry.AnBlocks
@@ -14,6 +15,7 @@ import alsderda.advancednodes.registry.AnItems
 import alsderda.advancednodes.registry.AnMenus
 import alsderda.advancednodes.smoke.LiveNetwork.Companion.count
 import alsderda.advancednodes.smoke.SmokeScenarios.check
+import damien.nodeworks.block.entity.CraftingCoreBlockEntity
 import damien.nodeworks.block.entity.NetworkControllerBlockEntity
 import damien.nodeworks.block.entity.NodeBlockEntity
 import damien.nodeworks.block.entity.ProcessingHandlerBlockEntity
@@ -73,6 +75,7 @@ internal object CraftingCardChecks {
         settings(net, names)
         advanced(net, names)
         parallel(net, names)
+        refill(net, names[0])
         busyMachine(net, sets)
         net.clear()
     }
@@ -292,6 +295,56 @@ internal object CraftingCardChecks {
         net.node.setStack(Direction.UP, 0, ItemStack.EMPTY)
     }
 
+    /** An order larger than the machine, which gets the rest when its Refill setting says, also on a CPU that was loaded again. */
+    private fun refill(net: LiveNetwork, ironName: String) {
+        fun raw() = net.target.count(Items.RAW_IRON)
+        fun smelt(count: Int) {
+            var left = count
+            for (slot in 0 until net.target.containerSize) if (net.target.getItem(slot).item == Items.RAW_IRON) left -= net.target.removeItem(slot, left).count
+            net.target.setItem(net.target.containerSize - 1, ItemStack(Items.IRON_INGOT, count - left))
+        }
+        for (mode in RefillMode.entries) for (reload in listOf(false, true)) {
+            val case = "${mode.key}, reload $reload"
+            put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(listOf(ironName), refill = mode))
+            net.storage.clearContent()
+            net.target.clearContent()
+            net.storage.setItem(0, ItemStack(Items.RAW_IRON, 64))
+            net.storage.setItem(1, ItemStack(Items.RAW_IRON, 36))
+            for (slot in 1 until net.target.containerSize) net.target.setItem(slot, ItemStack(Items.BEDROCK, 64))
+            net.run(100)
+            val job = order(net, Items.IRON_INGOT, 100)!!
+            check("a machine gets as much as it has room for ($case)", net.runUntil(4000) { raw() == 64 }, ::raw)
+            if (reload) net.reload(job.cpuPos)
+            smelt(10)
+            net.target.setItem(1, ItemStack(Items.AIR))
+            net.run(100)
+            check("a little room is only used by Continuously ($case)", raw() == if (mode == RefillMode.CONTINUOUS) 90 else 54, ::raw)
+            if (mode != RefillMode.CONTINUOUS) {
+                smelt(21)
+                net.run(100)
+                check("no more while it is over half full ($case)", raw() == 33, ::raw)
+                smelt(1)
+                net.run(100)
+                val left = 32
+                check("once half is done only When Empty waits ($case)", raw() == if (mode == RefillMode.HALF) left + 36 else left, ::raw)
+            }
+            if (reload) net.reload(job.cpuPos)
+            val done = net.runUntil(6000) {
+                if (raw() > 0 && net.target.count(Items.IRON_INGOT) == 0) smelt(minOf(10, raw()))
+                raw() == 0 && net.storage.count(Items.IRON_INGOT) == 100
+            }
+            check("the whole order is made ($case)", done && net.storage.count(Items.RAW_IRON) == 0) {
+                "${net.storage.count(Items.IRON_INGOT)} made, ${raw()} in the machine, ${job.pending.failReason}"
+            }
+            val cpu = net.level.getBlockEntity(job.cpuPos) as CraftingCoreBlockEntity
+            check("the CPU and the machine are free after it ($case)", net.runUntil(4000) { !cpu.isCrafting } && cpu.opResumeInfo.isEmpty() && cpu.opChunkProgress.isEmpty() &&
+                cpu.bufferState.contentsByItemId().isEmpty() && HandlerReservations.holder(net.level.dimension(), net.targetPos) == null) { "${cpu.opResumeInfo} ${cpu.opChunkProgress} ${cpu.bufferState.contentsByItemId()}" }
+        }
+        net.target.clearContent()
+        put(net, AnItems.CRAFTING_CARD, CraftingCardSettings(listOf(ironName), refill = RefillMode.HALF))
+        check("the plain card doesn't have the setting", handler(net).refill == RefillMode.EMPTY)
+    }
+
     /** Two CPUs share a machine that finishes all iron before it starts on the gold, which takes longer than the
      *  timeout. With Shared Timeout the gold still waits, also on a CPU that is loaded again meanwhile. */
     private fun busyMachine(net: LiveNetwork, sets: ProcessingStorageBlockEntity) {
@@ -299,6 +352,24 @@ internal object CraftingCardChecks {
         sets.setItem(0, SmokeScenarios.recipe(net.level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT, timeout = limit))
         sets.setItem(1, SmokeScenarios.recipe(net.level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_GOLD, Items.GOLD_INGOT, timeout = limit))
         val names = sets.getAllProcessingApis().map { it.name }
+        put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, refill = RefillMode.CONTINUOUS))
+        net.storage.clearContent()
+        net.target.clearContent()
+        net.storage.setItem(0, ItemStack(Items.RAW_IRON, 64))
+        net.storage.setItem(1, ItemStack(Items.RAW_IRON, 1))
+        for (slot in 1 until net.target.containerSize) net.target.setItem(slot, ItemStack(Items.BEDROCK, 64))
+        net.run(100)
+        val stalled = order(net, Items.IRON_INGOT, 65)!!
+        check("the stalled machine gets its first load", net.runUntil(1000) { net.target.count(Items.RAW_IRON) == 64 })
+        net.run(limit / 2)
+        net.target.setItem(1, ItemStack.EMPTY)
+        net.run(limit / 4)
+        check("the stalled machine takes more inputs", net.target.count(Items.RAW_IRON) == 65)
+        net.run(limit / 2)
+        check("sending more inputs does not postpone a timeout", stalled.pending.isComplete && !stalled.pending.success)
+        net.target.clearContent()
+        net.run(100)
+
         fun ironFirst(shared: Boolean, reload: Boolean): List<CraftingHelper.PendingHandlerJob> {
             put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, parallel = true, sharedTimeout = shared))
             net.storage.clearContent()
