@@ -28,6 +28,12 @@ Press **+** in JEI, then click the checkmark to save. You don’t need the ingre
 
 On **Processing**, click the name tag to label the recipe. Middle-click an output to mark it optional.
 
+## Failed crafts in the chat
+
+The Advanced Wireless Terminal has a speech bubble button on the left. Turn it on to see every craft that fails on the
+terminal's network in your chat, no matter who ordered it. Only you see the messages, while you carry the terminal in
+your inventory or a Curios slot and the network is in range.
+
 ## Recipes
 
 <Recipe id="advanced_nodes:advanced_terminal" />

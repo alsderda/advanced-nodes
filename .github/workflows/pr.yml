@@ -77,10 +77,10 @@ jobs:
           scripts/ci-smoke.sh
       - name: In-game checks, after a reload
         run: scripts/ci-smoke.sh
-      - name: In-game checks with AE2, fresh world
+      - name: In-game checks with AE2 and Curios, fresh world
         run: |
           rm -rf run/smoke/world
-          scripts/ci-smoke.sh -Pae2
+          scripts/ci-smoke.sh -Pae2 -Pcurios
       - name: Client check
         run: xvfb-run --auto-servernum ./gradlew runClientCheck
       # It still writes to its caches after a build, and then saving them fails.

@@ -40,7 +40,7 @@ class AnJeiPlugin : IModPlugin {
 
     override fun registerGuiHandlers(registration: IGuiHandlerRegistration) {
         val ingredients = registration.jeiHelpers.ingredientManager
-        // JEI only knows the window, not the Stock Manager's buttons at its right.
+        // JEI only knows the window, not the buttons beside it.
         registration.addGuiContainerHandler(InventoryTerminalScreen::class.java, object : IGuiContainerHandler<InventoryTerminalScreen> {
             override fun getClickableIngredientUnderMouse(
                 factory: IClickableIngredientFactory, screen: InventoryTerminalScreen, mouseX: Double, mouseY: Double,
@@ -54,7 +54,7 @@ class AnJeiPlugin : IModPlugin {
             }
 
             override fun getGuiExtraAreas(screen: InventoryTerminalScreen): List<Rect2i> =
-                (screen as StockTerminalHost).advancedNodesStockPanel()?.sideAreas().orEmpty()
+                (screen as StockTerminalHost).advancedNodesStockPanel()?.sideAreas().orEmpty() + listOfNotNull(AdvancedTerminalClient.reportArea())
         })
         registration.addGuiContainerHandler(AdvancedTransferCardScreen::class.java, object : IGuiContainerHandler<AdvancedTransferCardScreen> {
             override fun getGuiExtraAreas(screen: AdvancedTransferCardScreen): List<Rect2i> = listOf(screen.sideArea())
