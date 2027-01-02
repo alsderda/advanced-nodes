@@ -652,12 +652,12 @@ data class EditorCraftablesPayload(val containerId: Int, val items: List<CraftTa
 }
 
 /** C2S: edit a set listed in the open Recipe Manager, or [take] it out of its storage. */
-data class OpenStoredSetPayload(val containerId: Int, val place: SetPlace, val take: Boolean) : CustomPacketPayload {
+data class OpenStoredSetPayload(val containerId: Int, val place: SetPlace, val version: Int, val take: Boolean) : CustomPacketPayload {
     companion object {
         val TYPE: CustomPacketPayload.Type<OpenStoredSetPayload> = type("open_stored_set")
         val CODEC: StreamCodec<RegistryFriendlyByteBuf, OpenStoredSetPayload> = CustomPacketPayload.codec(
-            { p, buf -> buf.writeVarInt(p.containerId); SetPlace.STREAM_CODEC.encode(buf, p.place); buf.writeBoolean(p.take) },
-            { buf -> OpenStoredSetPayload(buf.readVarInt(), SetPlace.STREAM_CODEC.decode(buf), buf.readBoolean()) },
+            { p, buf -> buf.writeVarInt(p.containerId); SetPlace.STREAM_CODEC.encode(buf, p.place); buf.writeVarInt(p.version); buf.writeBoolean(p.take) },
+            { buf -> OpenStoredSetPayload(buf.readVarInt(), SetPlace.STREAM_CODEC.decode(buf), buf.readVarInt(), buf.readBoolean()) },
         )
     }
     override fun type() = TYPE

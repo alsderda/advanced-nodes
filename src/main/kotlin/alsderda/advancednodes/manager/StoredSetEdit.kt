@@ -44,8 +44,8 @@ object StoredSetEdit {
         fun commit(): Boolean {
             val edited = working.copyWithCount(original.count)
             if (ItemStack.matches(edited, original)) return true
-            if (RecipeManagerMenu.managerFor(player, manager) == null) return false
-            val storage = StoredSets.storageWith(level, place, original) ?: return false
+            if (player.isSpectator || player.level() !== level || RecipeManagerMenu.managerFor(player, manager) == null) return false
+            val storage = StoredSets.connectedStorage(level, manager, place, original) ?: return false
             storage.setItem(place.slot, edited)
             return true
         }
@@ -127,7 +127,7 @@ object StoredSetEdit {
         reopen.clear()
         for (it in due) {
             val player = it.session.player
-            if (player.hasDisconnected() || !player.isAlive || player.containerMenu !== player.inventoryMenu) continue
+            if (player.level() !== it.session.level || player.hasDisconnected() || !player.isAlive || player.containerMenu !== player.inventoryMenu) continue
             if (RecipeManagerMenu.managerFor(player, it.session.manager) == null) continue
             RecipeManagerMenu.open(player, it.session.manager, if (it.saved) null else text("recipe_manager.changed_meanwhile"))
         }

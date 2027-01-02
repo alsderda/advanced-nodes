@@ -8,6 +8,7 @@ import alsderda.advancednodes.manager.RecipeManagerMenu
 import alsderda.advancednodes.manager.SetPlace
 import alsderda.advancednodes.manager.StoredSetEdit
 import alsderda.advancednodes.network.EditorCraftablesPayload
+import alsderda.advancednodes.network.OpenStoredSetPayload
 import alsderda.advancednodes.network.RecipeManagerSetsPayload
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
@@ -92,7 +93,14 @@ internal object RecipeManagerChecks {
         client.receive(RecipeManagerSetsPayload.CODEC.decode(buf))
         check("the list reaches the client whole", client.complete && client.sets.keys == menu.sets.keys &&
             client.sets.all { (place, set) -> ItemStack.matches(set, menu.sets[place]!!) })
-        client.receive(RecipeManagerSetsPayload(1, listOf(menu.sets.keys.first()), emptyMap(), true))
+        val first = menu.sets.keys.first()
+        val click = OpenStoredSetPayload(menu.containerId, first, client.version, true)
+        OpenStoredSetPayload.CODEC.encode(buf, click)
+        check("the click carries the displayed grid version", OpenStoredSetPayload.CODEC.decode(buf) == click && click.version == menu.version)
+        client.receive(RecipeManagerSetsPayload(1, listOf(first), emptyMap(), false))
+        check("a partial refresh cannot be clicked", !client.complete && client.version == click.version)
+        client.receive(RecipeManagerSetsPayload(1, emptyList(), emptyMap(), true))
+        check("a multipart refresh advances the grid version once", client.complete && client.version == click.version + 1)
         check("a set that is gone leaves the client's list", client.sets.size == menu.sets.size - 1)
     }
 
@@ -149,6 +157,19 @@ internal object RecipeManagerChecks {
         check("an edit of a set that was taken out is dropped", sets.getItem(1).isEmpty && player.inventory.isEmpty) { sets.getItem(1) }
         sets.setItem(1, before)
 
+        val manager = RecipeManagerMenu.managerFor(player, pos)!!
+        val listed = open(player, pos)
+        manager.toggleForcedPipeBlock(Direction.WEST)
+        listed.take(player, place(1), listed.version)
+        check("a disconnected storage keeps its listed set", sets.getItem(1) === before && player.inventory.isEmpty)
+        manager.toggleForcedPipeBlock(Direction.WEST)
+        val disconnected = editor(player, pos, place(1), before) as ProcessingSetScreenHandler
+        disconnected.setOutputCount(0, 9)
+        manager.toggleForcedPipeBlock(Direction.WEST)
+        close(player)
+        check("disconnecting storage during an edit prevents the write", sets.getItem(1) === before)
+        manager.toggleForcedPipeBlock(Direction.WEST)
+
         val far = editor(player, pos, place(1), before) as ProcessingSetScreenHandler
         far.setOutputCount(0, 9)
         player.setPos(pos.x + 30.0, pos.y.toDouble(), pos.z.toDouble())
@@ -179,20 +200,25 @@ internal object RecipeManagerChecks {
         val menu = open(player, pos)
         val set = sets.getItem(2).copy()
         for (slot in 0 until 36) player.inventory.setItem(slot, ItemStack(Items.DIRT, 64))
-        menu.take(player, place(2))
+        menu.take(player, place(2), menu.version)
         check("nothing is taken out into a full inventory", ItemStack.matches(sets.getItem(2), set))
         player.inventory.clearContent()
         sets.setItem(3, sets.getItem(3).copy().also { AdvancedProcessingSet.setRecipeTag(it, "other") })
-        menu.take(player, place(3))
+        menu.take(player, place(3), menu.version)
         check("a set that changed since it was shown isn't taken", !sets.getItem(3).isEmpty && player.inventory.isEmpty)
-        menu.take(player, SetPlace(pos, 0))
+        val seen = menu.version
+        menu.broadcastChanges()
+        val replacement = sets.getItem(3)
+        menu.take(player, place(3), seen)
+        check("a click sent before the refresh cannot take the replacement", menu.version != seen && sets.getItem(3) === replacement && player.inventory.isEmpty)
+        menu.take(player, SetPlace(pos, 0), menu.version)
         player.setPos(pos.x + 30.0, pos.y.toDouble(), pos.z.toDouble())
-        menu.take(player, place(2))
+        menu.take(player, place(2), menu.version)
         check("nothing is taken from too far away", ItemStack.matches(sets.getItem(2), set))
         player.setPos(pos.x + 0.5, pos.y + 1.0, pos.z + 0.5)
-        menu.take(player, place(2))
+        menu.take(player, place(2), menu.version)
         check("a set is taken out once", sets.getItem(2).isEmpty && ItemStack.matches(player.inventory.getItem(0), set)) { player.inventory.getItem(0) }
-        menu.take(player, place(2))
+        menu.take(player, place(2), menu.version)
         check("and not again", player.inventory.countItem(ModItems.PROCESSING_SET) == 1)
         menu.broadcastChanges()
         check("it is off the list", place(2) !in menu.sets)

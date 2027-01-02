@@ -33,8 +33,8 @@ class RecipeManagerMenu(syncId: Int, val pos: BlockPos, private val viewer: Serv
     override val blockBackingPos: BlockPos get() = pos
 
     /** On the server copies of what the player was sent. */
-    var sets: Map<SetPlace, ItemStack> = emptyMap()
-        private set
+    private val entries = LinkedHashMap<SetPlace, ItemStack>()
+    val sets: Map<SetPlace, ItemStack> get() = entries
     /** Whether the client has all of [sets]. */
     var complete = false
         private set
@@ -48,9 +48,10 @@ class RecipeManagerMenu(syncId: Int, val pos: BlockPos, private val viewer: Serv
     // ---- Client ----
 
     fun receive(payload: RecipeManagerSetsPayload) {
-        sets = sets - payload.removed.toSet() + payload.changed
-        if (payload.isLast) complete = true
-        version++
+        payload.removed.forEach(entries::remove)
+        entries.putAll(payload.changed)
+        complete = payload.isLast
+        if (complete) version++
     }
 
     // ---- Server ----
@@ -65,7 +66,9 @@ class RecipeManagerMenu(syncId: Int, val pos: BlockPos, private val viewer: Serv
         val changed = found.filter { (place, set) -> sets[place]?.let { ItemStack.matches(it, set) } != true }.mapValues { it.value.copy() }
         val removed = (sets.keys - found.keys).toList()
         if (complete && changed.isEmpty() && removed.isEmpty()) return
-        sets = sets - removed.toSet() + changed
+        removed.forEach(entries::remove)
+        entries.putAll(changed)
+        version++
         complete = true
         val parts = changed.entries.chunked(PART).ifEmpty { listOf(emptyList()) }
         parts.forEachIndexed { i, part ->
@@ -76,9 +79,9 @@ class RecipeManagerMenu(syncId: Int, val pos: BlockPos, private val viewer: Serv
     private fun tell(player: ServerPlayer, note: Component) = player.connection.send(RecipeManagerNotePayload(containerId, note))
 
     /** What [player] clicked at [place], if it still is what they saw there. */
-    private fun shown(player: ServerPlayer, place: SetPlace): ItemStack? {
-        val set = sets[place] ?: return null
-        if (StoredSets.storageWith(player.level(), place, set) != null) return set
+    private fun shown(player: ServerPlayer, place: SetPlace, seenVersion: Int): ItemStack? {
+        val set = sets[place]
+        if (seenVersion == version && set != null && StoredSets.connectedStorage(player.level(), pos, place, set) != null) return set
         lookAt = 0L
         tell(player, text("recipe_manager.changed_meanwhile"))
         return null
@@ -86,14 +89,14 @@ class RecipeManagerMenu(syncId: Int, val pos: BlockPos, private val viewer: Serv
 
     private fun mayChange(player: ServerPlayer) = player === viewer && !player.isSpectator && stillValid(player)
 
-    fun edit(player: ServerPlayer, place: SetPlace) {
-        if (mayChange(player)) StoredSetEdit.open(player, pos, place, shown(player, place) ?: return)
+    fun edit(player: ServerPlayer, place: SetPlace, seenVersion: Int) {
+        if (mayChange(player)) StoredSetEdit.open(player, pos, place, shown(player, place, seenVersion) ?: return)
     }
 
     /** Moves the set at [place] into the player's inventory. */
-    fun take(player: ServerPlayer, place: SetPlace) {
+    fun take(player: ServerPlayer, place: SetPlace, seenVersion: Int) {
         if (!mayChange(player)) return
-        val set = shown(player, place) ?: return
+        val set = shown(player, place, seenVersion) ?: return
         val inventory = player.inventory
         if (inventory.freeSlot < 0 && inventory.getSlotWithRemainingSpace(set) < 0) return tell(player, text("recipe_manager.inventory_full"))
         val storage = StoredSets.storageWith(player.level(), place, set) ?: return

@@ -39,7 +39,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar
  *  is in [alsderda.advancednodes.client.AnClientNetwork]. */
 object AnNetwork {
     /** Goes up when a packet changes, so a server and client that wouldn't understand each other don't connect. */
-    private const val VERSION = "22"
+    private const val VERSION = "23"
 
     fun register(event: RegisterPayloadHandlersEvent) {
         val registrar = event.registrar(VERSION)
@@ -129,7 +129,7 @@ object AnNetwork {
             (player.containerMenu as? MicroStarMenu)?.takeIf { it.containerId == payload.containerId }?.list(player, payload.index, payload.entry, payload.listed)
         }
         registrar.toServer(OpenStoredSetPayload.TYPE, OpenStoredSetPayload.CODEC) { payload, player ->
-            (player.containerMenu as? RecipeManagerMenu)?.takeIf { it.containerId == payload.containerId }?.let { if (payload.take) it.take(player, payload.place) else it.edit(player, payload.place) }
+            (player.containerMenu as? RecipeManagerMenu)?.takeIf { it.containerId == payload.containerId }?.let { if (payload.take) it.take(player, payload.place, payload.version) else it.edit(player, payload.place, payload.version) }
         }
         registrar.toServer(RenameLabelPayload.TYPE, RenameLabelPayload.CODEC) { payload, player ->
             (player.containerMenu as? RecipeManagerMenu)?.takeIf { it.containerId == payload.containerId }?.rename(player, payload.from, payload.to)

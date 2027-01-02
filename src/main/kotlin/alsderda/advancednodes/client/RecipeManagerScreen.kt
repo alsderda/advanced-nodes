@@ -337,6 +337,8 @@ class RecipeManagerScreen(menu: RecipeManagerMenu, inventory: Inventory, title: 
     // ---- Input ----
 
     override fun panelClicked(event: MouseButtonEvent): Boolean {
+        // The cached grid can still show the previous contents while the next snapshot arrives.
+        if (!menu.complete || version != menu.version) return true
         val mx = event.mouseX.toInt()
         val row = list.rowAt(mx, event.mouseY.toInt())?.let(rows::get) ?: return false
         if (event.buttonNum != 0) return false
@@ -358,7 +360,7 @@ class RecipeManagerScreen(menu: RecipeManagerMenu, inventory: Inventory, title: 
             is Row.Recipes -> {
                 val recipe = row.recipes.getOrNull(columnAt(mx)) ?: return true
                 menu.note = null
-                PlatformServices.clientNetworking.sendToServer(OpenStoredSetPayload(menu.containerId, recipe.place, take = hasShiftDownCompat()))
+                PlatformServices.clientNetworking.sendToServer(OpenStoredSetPayload(menu.containerId, recipe.place, version, take = hasShiftDownCompat()))
             }
         }
         click()

@@ -48,6 +48,11 @@ object StoredSets {
 
     fun find(level: ServerLevel, start: BlockPos): Map<SetPlace, ItemStack> = find(NetworkWalk.members(level, start))
 
+    fun connectedStorage(level: ServerLevel, manager: BlockPos, place: SetPlace, expected: ItemStack): Container? {
+        val storage = storageWith(level, place, expected) ?: return null
+        return storage.takeIf { NetworkWalk.members(level, manager).any { it === storage } }
+    }
+
     /** The storage at [place], while its slot holds exactly [expected]. */
     fun storageWith(level: ServerLevel, place: SetPlace, expected: ItemStack): Container? {
         if (!level.isLoaded(place.pos)) return null
