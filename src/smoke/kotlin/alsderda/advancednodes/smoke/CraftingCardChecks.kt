@@ -323,10 +323,9 @@ internal object CraftingCardChecks {
                 smelt(21)
                 net.run(100)
                 check("no more while it is over half full ($case)", raw() == 33, ::raw)
-                // A CPU that was loaded again counts from what was still in the machine.
-                smelt(if (reload) 12 else 1)
+                smelt(1)
                 net.run(100)
-                val left = if (reload) 21 else 32
+                val left = 32
                 check("once half is done only When Empty waits ($case)", raw() == if (mode == RefillMode.HALF) left + 36 else left, ::raw)
             }
             if (reload) net.reload(job.cpuPos)
@@ -353,6 +352,24 @@ internal object CraftingCardChecks {
         sets.setItem(0, SmokeScenarios.recipe(net.level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_IRON, Items.IRON_INGOT, timeout = limit))
         sets.setItem(1, SmokeScenarios.recipe(net.level, AnItems.ADVANCED_PROCESSING_SET, Items.RAW_GOLD, Items.GOLD_INGOT, timeout = limit))
         val names = sets.getAllProcessingApis().map { it.name }
+        put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, refill = RefillMode.CONTINUOUS))
+        net.storage.clearContent()
+        net.target.clearContent()
+        net.storage.setItem(0, ItemStack(Items.RAW_IRON, 64))
+        net.storage.setItem(1, ItemStack(Items.RAW_IRON, 1))
+        for (slot in 1 until net.target.containerSize) net.target.setItem(slot, ItemStack(Items.BEDROCK, 64))
+        net.run(100)
+        val stalled = order(net, Items.IRON_INGOT, 65)!!
+        check("the stalled machine gets its first load", net.runUntil(1000) { net.target.count(Items.RAW_IRON) == 64 })
+        net.run(limit / 2)
+        net.target.setItem(1, ItemStack.EMPTY)
+        net.run(limit / 4)
+        check("the stalled machine takes more inputs", net.target.count(Items.RAW_IRON) == 65)
+        net.run(limit / 2)
+        check("sending more inputs does not postpone a timeout", stalled.pending.isComplete && !stalled.pending.success)
+        net.target.clearContent()
+        net.run(100)
+
         fun ironFirst(shared: Boolean, reload: Boolean): List<CraftingHelper.PendingHandlerJob> {
             put(net, AnItems.ADVANCED_CRAFTING_CARD, CraftingCardSettings(names, parallel = true, sharedTimeout = shared))
             net.storage.clearContent()

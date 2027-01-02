@@ -6,6 +6,7 @@ import alsderda.advancednodes.policy.Refill;
 import alsderda.advancednodes.policy.RefillClock;
 import alsderda.advancednodes.policy.SharedTimeout;
 import damien.nodeworks.block.entity.CraftingCoreBlockEntity;
+import damien.nodeworks.block.entity.ProcessingStorageBlockEntity;
 import damien.nodeworks.platform.ItemStorageHandle;
 import damien.nodeworks.resource.Resource;
 import damien.nodeworks.resource.ResourceContainer;
@@ -39,6 +40,7 @@ import java.util.Set;
 @Mixin(value = ProcessingJob.class, remap = false)
 public abstract class ProcessingJobMixin implements WaitingJob {
 
+    @Shadow @Final private ProcessingStorageBlockEntity.ProcessingApiInfo api;
     @Shadow @Final private CraftingCoreBlockEntity cpu;
     @Shadow @Final private int opId;
     @Shadow @Final private SchedulerImpl scheduler;
@@ -160,7 +162,7 @@ public abstract class ProcessingJobMixin implements WaitingJob {
             state.advancedNodesSetAmount(Math.max(0L, state.advancedNodesAmount()) + output.getSecond());
             if (!output.getFirst().getOptional() && remaining.stream().noneMatch(known -> known == state)) remaining.add(state);
         }
-        refreshDeadline();
+        // Sending inputs is no evidence that the machine is producing outputs.
         progressUnsaved = true;
         saveProgress$common();
     }
@@ -178,6 +180,8 @@ public abstract class ProcessingJobMixin implements WaitingJob {
     @Inject(method = "startPoll", at = @At("HEAD"))
     private void advancedNodes$outputs(CallbackInfo ci) {
         advancedNodes$required = List.copyOf(remaining);
+        // The first poll can collect outputs before the CPU checks whether to refill.
+        advancedNodes$refillClock.refilled(Refill.load(this, api));
     }
 
     /** A job from before a restart goes on here. One that was just sent is not known yet, and is told apart by that. */

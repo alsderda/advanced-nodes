@@ -89,10 +89,15 @@ object Refill {
         val channelKeys = api.inputs.map { handler.channelKeyFor(it) }
         fun inputsFor(batches: Long) = step.inputs(api, api.inputs.map { it.count.toLong() * batches })
         // Copies with data go first, so as Nodeworks does, only as many are picked as the machines may take.
-        val batches = if (!api.metadataAny) unsent else
+        var batches = if (!api.metadataAny || unsent == 1L) unsent else
             BlockProcessingHandler.fittingBatches(api, handler, unsent, inputsFor(1L) ?: return null, channelKeys)
         if (batches <= 0L) return null
-        val inputs = inputsFor(batches) ?: return null
+        // Mixed variants may cover one batch even when no single kind covers the whole load.
+        val inputs = inputsFor(batches) ?: run {
+            if (batches == 1L) return null
+            batches = 1L
+            inputsFor(1L) ?: return null
+        }
 
         current.set(InvokeResult.InProgress(pending, job))
         val sent = try {
@@ -108,7 +113,8 @@ object Refill {
     }
 
     /** The batches whose guaranteed outputs are not all in yet. */
-    private fun load(job: WaitingJob, api: ProcessingApiInfo): Long =
+    @JvmStatic
+    fun load(job: WaitingJob, api: ProcessingApiInfo): Long =
         api.outputs.filter { !it.optional }.groupBy { it.bufferKey() }.maxOfOrNull { (key, slots) ->
             val each = slots.sumOf { it.count.toLong() }.coerceAtLeast(1L)
             (job.advancedNodesRequiredLeft(key) + each - 1L) / each

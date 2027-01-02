@@ -85,7 +85,7 @@ public abstract class BlockProcessingHandlerMixin {
             PerCardDispatch.claim(cpu, opId, running.getPending(), Refill.running() != null);
             WaitingJob job = (WaitingJob) (Object) running.getJob();
             InterfaceDispatch.started(job);
-            SharedTimeout.sent(handler, job);
+            if (Refill.running() == null) SharedTimeout.sent(handler, job);
         }
         PerCardDispatch.end();
         AnDispatch.end();
