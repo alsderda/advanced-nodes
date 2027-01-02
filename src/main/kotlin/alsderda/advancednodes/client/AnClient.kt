@@ -29,6 +29,7 @@ object AnClient {
             AdvancedTerminalClient.leftWorld()
             ToolClient.leftWorld()
             CardPanelClient.leftWorld()
+            RecipeManagerScreen.leftWorld()
         }
     }
 

@@ -334,6 +334,7 @@
   "gui.advanced_nodes.recipe_manager.processing": "Processing (%s)",
   "gui.advanced_nodes.recipe_manager.no_label": "No label",
   "gui.advanced_nodes.recipe_manager.no_label.tip": "No label\nOnly Advanced Processing Sets can have one.\nClick a recipe to label it.",
+  "gui.advanced_nodes.recipe_manager.group.tip": "Click to close or open it\nShift-click for all labels",
   "gui.advanced_nodes.recipe_manager.rename": "Rename",
   "gui.advanced_nodes.recipe_manager.rename.tip": "Rename this label\nOn all its recipes, and on the Handlers and\nCrafting Cards of this network that use it.\nChange scripts that name it yourself.",
   "gui.advanced_nodes.recipe_manager.rename.hint": "New label",

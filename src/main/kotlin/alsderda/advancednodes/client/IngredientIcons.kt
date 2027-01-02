@@ -1,7 +1,6 @@
 package alsderda.advancednodes.client
 
 import alsderda.advancednodes.text
-import damien.nodeworks.compat.drawString
 import damien.nodeworks.compat.renderItem
 import damien.nodeworks.compat.renderItemDecorations
 import damien.nodeworks.resource.ResourceIcons
@@ -24,13 +23,6 @@ object IngredientIcons {
         val resource = ingredient.resource
         if (resource != null) ResourceIcons.drawAmount(graphics, font, resource, ingredient.count.toLong(), x, y)
         else graphics.renderItemDecorations(font, RecipeGridRenderer.shownStack(ingredient), x, y, if (ingredient.count > 1) count(ingredient.count) else null)
-    }
-
-    /** As many as there is [room] for, and how many more there are. */
-    fun drawRow(graphics: GuiGraphicsExtractor, font: Font, items: List<RecipeIngredient>, x: Int, y: Int, room: Int) {
-        val fits = if (items.size > room) room - 1 else items.size
-        for (i in 0 until fits) drawWithCount(graphics, font, items[i], x + i * 18, y)
-        if (items.size > room) graphics.drawString(font, "+${items.size - fits}", x + fits * 18 + 2, y + 4, AnScreen.LABEL_GRAY)
     }
 
     /** `64 × Stone`, `1500 mB × Water` */

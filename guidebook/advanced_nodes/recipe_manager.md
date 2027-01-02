@@ -19,16 +19,18 @@ Requires a <ItemLink id="network_controller" />.
 
 ## Editing recipes
 
-- Click a recipe to edit it. Close the editor to save it and come back to the list.
+- Every slot is what one recipe makes. Click it to see and edit the recipe. Close the editor
+  to save it and come back.
 - Shift-click a recipe to take its set out of storage.
-- Hover over a recipe to see which storage it is in.
+- Hover over a recipe to see its pattern and which storage it is in.
 
 After you edit a processing recipe, tick it again on machines that pick their recipes one by one.
 Machines set to **By label** keep it.
 
 ## Renaming labels
 
-Processing Sets are grouped by [label](./advanced_processing_set.md#recipe-labels). Click a label to close or open its group.
+Processing Sets are grouped by [label](./advanced_processing_set.md#recipe-labels). Click a label to close or open its group,
+or Shift-click it for all groups.
 
 Click **Rename** to change the label on all its recipes. Handlers and Crafting Cards on the network that use the label
 change with them. Change the label in your scripts yourself.
