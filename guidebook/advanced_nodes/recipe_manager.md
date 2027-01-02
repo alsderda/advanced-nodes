@@ -22,6 +22,7 @@ Requires a <ItemLink id="network_controller" />.
 - Every slot is what one recipe makes. Click it to see and edit the recipe. Close the editor
   to save it and come back.
 - Shift-click a recipe to take its set out of storage.
+- JEI's **+** fills in ingredients the network can craft where a recipe gives a choice.
 - Hover over a recipe to see its pattern and which storage it is in.
 
 After you edit a processing recipe, tick it again on machines that pick their recipes one by one.

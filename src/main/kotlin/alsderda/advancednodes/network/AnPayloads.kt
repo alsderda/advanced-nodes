@@ -635,6 +635,22 @@ data class RecipeManagerNotePayload(val containerId: Int, val note: Component) :
     override fun type() = TYPE
 }
 
+/** S2C: the [items] the network can craft, for the editor [containerId] of one of its stored sets. */
+data class EditorCraftablesPayload(val containerId: Int, val items: List<CraftTarget>) : CustomPacketPayload {
+    companion object {
+        val TYPE: CustomPacketPayload.Type<EditorCraftablesPayload> = type("editor_craftables")
+        val CODEC: StreamCodec<RegistryFriendlyByteBuf, EditorCraftablesPayload> = CustomPacketPayload.codec(
+            { p, buf ->
+                buf.writeVarInt(p.containerId)
+                buf.writeVarInt(p.items.size)
+                for (item in p.items) CraftTarget.STREAM_CODEC.encode(buf, item)
+            },
+            { buf -> EditorCraftablesPayload(buf.readVarInt(), List(buf.readVarInt()) { CraftTarget.STREAM_CODEC.decode(buf) }) },
+        )
+    }
+    override fun type() = TYPE
+}
+
 /** C2S: edit a set listed in the open Recipe Manager, or [take] it out of its storage. */
 data class OpenStoredSetPayload(val containerId: Int, val place: SetPlace, val take: Boolean) : CustomPacketPayload {
     companion object {

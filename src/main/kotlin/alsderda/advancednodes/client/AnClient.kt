@@ -30,6 +30,7 @@ object AnClient {
             ToolClient.leftWorld()
             CardPanelClient.leftWorld()
             RecipeManagerScreen.leftWorld()
+            StoredSetClient.leftWorld()
         }
     }
 

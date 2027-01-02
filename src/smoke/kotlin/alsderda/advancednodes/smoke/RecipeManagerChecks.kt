@@ -1,11 +1,13 @@
 package alsderda.advancednodes.smoke
 
 import alsderda.advancednodes.card.CraftingCardSettings
+import alsderda.advancednodes.craft.CraftTarget
 import alsderda.advancednodes.handler.AdvancedHandler
 import alsderda.advancednodes.item.AdvancedProcessingSet
 import alsderda.advancednodes.manager.RecipeManagerMenu
 import alsderda.advancednodes.manager.SetPlace
 import alsderda.advancednodes.manager.StoredSetEdit
+import alsderda.advancednodes.network.EditorCraftablesPayload
 import alsderda.advancednodes.network.RecipeManagerSetsPayload
 import alsderda.advancednodes.registry.AnBlocks
 import alsderda.advancednodes.registry.AnItems
@@ -16,6 +18,7 @@ import damien.nodeworks.block.entity.MultiProcessingHandlerBlockEntity
 import damien.nodeworks.block.entity.ProcessingStorageBlockEntity
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.ProcessingSet
+import damien.nodeworks.network.NetworkDiscovery
 import damien.nodeworks.network.NodeConnectionHelper
 import damien.nodeworks.registry.ModItems
 import damien.nodeworks.screen.InstructionSetScreenHandler
@@ -71,6 +74,7 @@ internal object RecipeManagerChecks {
         val menu = open(player, pos)
         check("it lists every set on the network", menu.sets.keys == setOf(instructionPlace) + (0..3).map(::place)) { menu.sets.keys }
         listTravels(level, menu)
+        craftablesTravel(level, pos)
         edits(player, pos, instructions, sets, instructionPlace, ::place)
         takes(player, pos, sets, ::place)
         renames(net, player, pos, sets)
@@ -90,6 +94,15 @@ internal object RecipeManagerChecks {
             client.sets.all { (place, set) -> ItemStack.matches(set, menu.sets[place]!!) })
         client.receive(RecipeManagerSetsPayload(1, listOf(menu.sets.keys.first()), emptyMap(), true))
         check("a set that is gone leaves the client's list", client.sets.size == menu.sets.size - 1)
+    }
+
+    private fun craftablesTravel(level: ServerLevel, pos: BlockPos) {
+        val buf = RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), level.registryAccess(), ConnectionType.NEOFORGE)
+        val sent = StoredSetEdit.craftables(7, level, NetworkDiscovery.discoverNetwork(level, pos))
+        EditorCraftablesPayload.CODEC.encode(buf, sent)
+        val received = EditorCraftablesPayload.CODEC.decode(buf)
+        check("the editor learns what the network can craft", received.containerId == 7 && CraftTarget.of(ItemStack(Items.OAK_PLANKS)) in received.items.toHashSet()) { received.items }
+        check("but not what no machine handles", received.items.none { it.stack().item === Items.GRAVEL }) { received.items }
     }
 
     /** What opening the editor does, which a fake player can't. */

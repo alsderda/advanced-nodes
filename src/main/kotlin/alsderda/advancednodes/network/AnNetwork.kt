@@ -68,6 +68,7 @@ object AnNetwork {
         registrar.playToClient(StarSuggestionsPayload.TYPE, StarSuggestionsPayload.CODEC)
         registrar.playToClient(RecipeManagerSetsPayload.TYPE, RecipeManagerSetsPayload.CODEC)
         registrar.playToClient(RecipeManagerNotePayload.TYPE, RecipeManagerNotePayload.CODEC)
+        registrar.playToClient(EditorCraftablesPayload.TYPE, EditorCraftablesPayload.CODEC)
     }
 
     /** The Advanced Multi-Processing Handler's settings. */

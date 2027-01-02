@@ -1,12 +1,15 @@
 package alsderda.advancednodes.manager
 
 import alsderda.advancednodes.item.AdvancedProcessingSet
+import alsderda.advancednodes.network.EditorCraftablesPayload
 import alsderda.advancednodes.network.RecipeTagsPayload
 import alsderda.advancednodes.screen.RecipeTagSuggestions
+import alsderda.advancednodes.stock.Craftables
 import alsderda.advancednodes.text
 import damien.nodeworks.card.InstructionSet
 import damien.nodeworks.card.ProcessingSet
 import damien.nodeworks.network.NetworkDiscovery
+import damien.nodeworks.network.NetworkSnapshot
 import damien.nodeworks.platform.PlatformServices
 import damien.nodeworks.screen.InstructionSetOpenData
 import damien.nodeworks.screen.InstructionSetScreenHandler
@@ -58,8 +61,17 @@ object StoredSetEdit {
         val session = begin(player, manager, place, set)
         openMenu(player, session)
         // Another mod refused it: no edit.
-        if (player.containerMenu === before || player.containerMenu === player.inventoryMenu) sessions.remove(player.uuid)
+        if (player.containerMenu === before || player.containerMenu === player.inventoryMenu) {
+            sessions.remove(player.uuid)
+            return
+        }
+        val network = NetworkDiscovery.discoverNetwork(session.level, manager)
+        sendLabels(player, session, network)
+        player.connection.send(ClientboundCustomPayloadPacket(craftables(player.containerMenu.containerId, session.level, network)))
     }
+
+    internal fun craftables(containerId: Int, level: ServerLevel, network: NetworkSnapshot) =
+        EditorCraftablesPayload(containerId, Craftables.on(level, network).filter { it.item != null })
 
     internal fun begin(player: ServerPlayer, manager: BlockPos, place: SetPlace, set: ItemStack): Session =
         Session(player, player.level(), manager, place, set).also { sessions[player.uuid] = it }
@@ -85,9 +97,13 @@ object StoredSetEdit {
             ),
             ProcessingSetOpenData.STREAM_CODEC, { id, inv, _ -> ProcessingSetScreenHandler.createHandheld(id, inv, hand, set) },
         )
+    }
+
+    private fun sendLabels(player: ServerPlayer, session: Session, network: NetworkSnapshot) {
+        val set = session.working
         val menu = player.containerMenu as? ProcessingSetScreenHandler ?: return
         if (!AdvancedProcessingSet.isAdvanced(set)) return
-        val labels = RecipeTagSuggestions.onNetwork(player, session.level, NetworkDiscovery.discoverNetwork(session.level, session.manager))
+        val labels = RecipeTagSuggestions.onNetwork(player, session.level, network)
         player.connection.send(ClientboundCustomPayloadPacket(
             RecipeTagsPayload(menu.containerId, AdvancedProcessingSet.getRecipeTag(set), RecipeTagSuggestions(true, "", labels))
         ))

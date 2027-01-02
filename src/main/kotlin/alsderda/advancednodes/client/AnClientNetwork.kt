@@ -7,6 +7,7 @@ import alsderda.advancednodes.network.AdvancedHandlerStateSyncPayload
 import alsderda.advancednodes.network.AdvancedTerminalStatePayload
 import alsderda.advancednodes.network.CardPanelPayload
 import alsderda.advancednodes.network.DetectedRulesPayload
+import alsderda.advancednodes.network.EditorCraftablesPayload
 import alsderda.advancednodes.network.GridGhostsPayload
 import alsderda.advancednodes.network.NodeWarningsPayload
 import alsderda.advancednodes.network.OldSetsPayload
@@ -58,6 +59,7 @@ object AnClientNetwork {
         event.register(RecipeManagerNotePayload.TYPE) { payload, _ ->
             (Minecraft.getInstance().player?.containerMenu as? RecipeManagerMenu)?.takeIf { it.containerId == payload.containerId }?.note = payload.note
         }
+        event.register(EditorCraftablesPayload.TYPE) { payload, _ -> StoredSetClient.receive(payload) }
         event.register(DetectedRulesPayload.TYPE) { payload, _ ->
             // Not to the screen: JEI may show a recipe over it and bring it back later.
             (Minecraft.getInstance().player?.containerMenu as? AdvancedTransferCardMenu)?.takeIf { it.containerId == payload.containerId }?.answer = payload
